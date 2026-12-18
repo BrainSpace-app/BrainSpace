@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DependencyList, type RefObject, type SyntheticEvent } from 'react'
 import { errorMessage, type Notify } from './util'
 
 /**
@@ -55,4 +55,30 @@ export function useCopy(): { copied: boolean; copy: (text: string) => void } {
   }, [copied])
   const copy = (text: string): void => void window.api.copyText(text).then(() => setCopied(true), () => {})
   return { copied, copy }
+}
+
+/**
+ * Mounts a Radix primitive around a trigger only once it is needed: each one costs several components, which adds up
+ * in long lists. Wrapping the trigger remounts its element, so the new one takes back the focus of the old one.
+ */
+export function useMountOnDemand<T extends HTMLElement>(): {
+  mounted: boolean
+  /** Opened at once: the trigger was pressed before the primitive was there to see it. */
+  openAtOnce: boolean
+  mount: (e: SyntheticEvent<HTMLElement>, open?: boolean) => void
+  trigger: RefObject<T | null>
+} {
+  const [state, setState] = useState({ mounted: false, openAtOnce: false })
+  const trigger = useRef<T>(null)
+  const refocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!state.mounted || !refocus.current) return
+    refocus.current = false
+    trigger.current?.focus()
+  }, [state.mounted])
+  const mount = (e: SyntheticEvent<HTMLElement>, open = false): void => {
+    refocus.current = document.activeElement === e.currentTarget
+    setState({ mounted: true, openAtOnce: open })
+  }
+  return { ...state, mount, trigger }
 }
