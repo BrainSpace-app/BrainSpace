@@ -597,7 +597,7 @@
 
 .groupHead:hover .groupTools,
 .groupHead:focus-within .groupTools,
-.groupTools:has([data-state='open']) {
+.groupTools:has(> [data-state='open']) {
   opacity: 1;
 }
 
