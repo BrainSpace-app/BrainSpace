@@ -241,13 +241,6 @@ kbd {
 @container sidebar (max-width: 250px) { .queue-counts { gap: 0.2rem; } .queue-counts > span { width: 2rem; } }
 
 /* dashboard */
-.dashboard { position: relative; min-height: 100%; }
-.cover { position: absolute; inset: 0 0 auto; height: 20rem; background-size: cover; background-position: center; opacity: 0; transition: opacity 0.35s ease-out; }
-.cover.ready { opacity: 1; }
-.cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 10%, transparent) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, var(--bg) 100%); }
-.dashboard .page { position: relative; }
-.has-cover .page { padding-top: 8.6667rem; }
-.has-cover .dash-header { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(0.9333rem); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.0667rem 1.2rem; box-shadow: var(--shadow); }
 .dash-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.0667rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
 .dash-title { display: grid; gap: 0.4rem; min-width: 0; }
 .dash-title h1 { display: flex; align-items: center; gap: 0.6667rem; font-size: 1.9rem; overflow-wrap: anywhere; }
@@ -640,8 +633,7 @@ table.cards tbody tr.selected:hover { background: transparent; }
 /* top bar: back / forward, sidebar toggle, where you are; also the window's drag area */
 .topbar {
   display: flex; align-items: center; gap: 0.8rem; height: 3.4667rem; flex-shrink: 0; padding: 0 1.3333rem 0 0.9333rem;
-  border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 85%, transparent);
-  backdrop-filter: blur(0.8rem); -webkit-app-region: drag;
+  border-bottom: 1px solid var(--border); background: var(--bg); -webkit-app-region: drag;
 }
 .topbar button { -webkit-app-region: no-drag; }
 /* the macOS window buttons sit top left: make room when the sidebar is not there */
@@ -702,10 +694,6 @@ table.cards tbody tr.selected:hover { background: transparent; }
 :root[data-motion='reduce'] *,
 :root[data-motion='reduce'] ::before,
 :root[data-motion='reduce'] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-@media (prefers-reduced-transparency: reduce) {
-  .topbar { backdrop-filter: none; background: var(--bg); }
-  .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
-}
 
 .form-grid input { min-width: 0; width: 100%; }
 .counts { flex-shrink: 0; }
@@ -953,7 +941,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 .dash-section:hover > .block-controls, .dash-section:hover > .section-head > .block-options,
 .dash-section:focus-within > .block-controls, .dash-section:focus-within > .section-head > .block-options,
-.block-options:has([data-state='open']), .block-controls:has([data-state='open']) { opacity: 1; }
+.block-options:has(> [data-state='open']), .block-controls:has(> [data-state='open']) { opacity: 1; }
 .block-done { justify-self: start; }
 @media (hover: none) { .block-options, .block-controls { opacity: 1; } .block-grip { display: none; } }
 .add-block {
@@ -1030,10 +1018,8 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 
 /* Linux: WebKitGTK redraws blurred backgrounds and large soft shadows on every scrolled frame, often without the
-   GPU, and scrolling stutters. There the bars are opaque and the shadows small. */
+   GPU, and scrolling stutters. There the shadows are small. */
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
-:root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
-:root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
 /* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
    backdrop) that repaint everything under them on every frame. */
 :root[data-linux] .modal,
