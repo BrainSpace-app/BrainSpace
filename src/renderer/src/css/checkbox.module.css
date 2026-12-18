@@ -17,6 +17,3 @@
 .checkbox:disabled { opacity: 0.5; cursor: not-allowed; }
 .indicator { display: flex; }
 .indicator svg { width: 0.8rem; height: 0.8rem; }
-@media (prefers-reduced-motion: reduce) {
-  .checkbox { transition: none; }
-}

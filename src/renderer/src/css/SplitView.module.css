@@ -193,14 +193,3 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .pane,
-  .dropZone::before {
-    animation: none;
-  }
-
-  .dropZone {
-    transition: none;
-  }
-}

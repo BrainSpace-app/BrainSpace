@@ -22,6 +22,3 @@
   transition: transform 120ms;
 }
 .thumb[data-state='checked'] { transform: translateX(1rem); }
-@media (prefers-reduced-motion: reduce) {
-  .switchRoot, .thumb { transition: none; }
-}

@@ -55,4 +55,3 @@
 .hint svg { flex-shrink: 0; }
 @container (max-width: 580px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 320px) { .gallery { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
