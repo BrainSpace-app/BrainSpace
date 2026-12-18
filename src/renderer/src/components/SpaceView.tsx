@@ -28,7 +28,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
@@ -166,7 +166,7 @@ export function SpaceLookFields({
   )
 }
 
-function NotePreview({ path }: { path: string }) {
+const NotePreview = memo(function NotePreview({ path }: { path: string }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -180,7 +180,7 @@ function NotePreview({ path }: { path: string }) {
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
   return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
-}
+})
 
 /** A to-do list: tick items off, add them with Enter, take them out. */
 function TodoList({
