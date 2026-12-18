@@ -368,7 +368,7 @@ export function Dashboard({
 
   return (
     <div className="dashboard">
-      <div className={`page ${styles.overview}`}>
+      <div className={`page ${styles.overview} ${styles.home}`}>
         <header className={styles.header}>
           <div className={styles.title}>
             <h1>Home</h1>

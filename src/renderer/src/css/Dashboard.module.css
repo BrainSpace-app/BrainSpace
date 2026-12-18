@@ -128,9 +128,10 @@ section.recent {
   font-size: 1.333rem;
 }
 
-/* the long blocks (the card list, the heatmap) are laid out and drawn only once they come near the window; not those
-   whose content reaches their edge, where the containment would clip shadows and focus rings */
-.overview :global(.dash-section:not(.bare)):not(.recent) > :global(.section-body) {
+/* on Home, the long blocks (the card list, the heatmap) are laid out and drawn only once they come near the window;
+   not in a space, whose notes vary too much in height for a placeholder, and not blocks whose content reaches their
+   edge, where the containment would clip shadows and focus rings */
+.home :global(.dash-section:not(.bare)):not(.recent) > :global(.section-body) {
   content-visibility: auto;
   contain-intrinsic-size: auto 18rem;
 }
