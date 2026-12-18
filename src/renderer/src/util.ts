@@ -34,12 +34,15 @@ export function formatIn(ms: number): string {
   return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`
 }
 
+// built once: a formatter per call is slow in WebKit, and a card list formats a date per row
+const dueDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+
 export function formatDue(card: CardRecord, now: number): string {
   if (card.kind === 'new') return 'New'
   if (card.due <= now) return 'due now'
   const days = Math.round((card.due - now) / 86_400_000)
   if (days < 1) return `in ${formatIn(card.due - now)}`
-  return new Date(card.due).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  return dueDate.format(card.due)
 }
 
 export const KIND_LABEL = {
