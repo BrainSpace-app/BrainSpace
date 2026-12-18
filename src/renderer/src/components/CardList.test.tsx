@@ -47,11 +47,11 @@ afterEach(() => {
   host.remove()
 })
 
-async function renderList(version = 0): Promise<void> {
+async function renderList(version = 0, onCount = vi.fn()): Promise<void> {
   vi.useFakeTimers()
   act(() =>
     root.render(
-      <CardList decks={[]} deckId={1} query="" version={version} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
+      <CardList decks={[]} deckId={1} query="" version={version} onCount={onCount} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )
   )
   await act(async () => {
@@ -90,9 +90,11 @@ it('renders again only the row whose selection changed', async () => {
   expect(renderedRows()).toEqual(['adiós', 'adiós back'])
 })
 
-it('renders no row again when a reload finds the same cards', async () => {
-  await renderList()
+it('renders no row again and reports no new count when a reload finds the same cards', async () => {
+  const onCount = vi.fn()
+  await renderList(0, onCount)
   vi.mocked(previewText).mockClear()
-  await renderList(1)
+  await renderList(1, onCount)
   expect(renderedRows()).toEqual([])
+  expect(onCount.mock.calls).toEqual([[2, false]])
 })

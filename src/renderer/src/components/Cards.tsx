@@ -82,14 +82,21 @@ export function CardList({
   // a ref, so a new callback on every render does not reload the list
   const onCountRef = useRef(onCount)
   onCountRef.current = onCount
+  // reported only when it changes: each report renders the page around the list
+  const reported = useRef<string | null>(null)
+  const report = useCallback((count: number, more: boolean): void => {
+    if (reported.current === `${count} ${more}`) return
+    reported.current = `${count} ${more}`
+    onCountRef.current(count, more)
+  }, [])
 
   const load = useCallback(async () => {
     const found = await window.api.searchCards(query, deckId, limit)
     setCards((old) => keepUnchanged(old, found))
     setLoaded(true)
-    onCountRef.current(found.length, found.length >= limit)
+    report(found.length, found.length >= limit)
     setNow(Date.now())
-  }, [query, deckId, limit])
+  }, [query, deckId, limit, report])
 
   useEffect(() => {
     const timer = setTimeout(() => load().catch((e) => notify(errorMessage(e), 'error')), 150)
