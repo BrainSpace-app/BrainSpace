@@ -1,0 +1,6 @@
+/* where the button that opened the menu is: the menu opens next to it */
+.anchor {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+}
