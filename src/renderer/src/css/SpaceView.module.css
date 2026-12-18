@@ -289,15 +289,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .groupHead svg {
-    transition: none;
-  }
-  .playful .fresh {
-    animation: none;
-  }
-}
-
 
 
 .file {
