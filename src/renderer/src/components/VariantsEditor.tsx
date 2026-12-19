@@ -173,7 +173,7 @@ export function VariantsEditor({
   }
 
   // a card is reversed once
-  const hasReversed = variants.some((v) => v.type === 'reversed')
+  const hasReversed = variants.some((v) => v.type === 'reversed') || (editing?.from === 'card' && editing.draft.type === 'reversed')
 
   const cardForm = editing?.from === 'card' && (
     <VariantForm

@@ -123,6 +123,13 @@ describe('Add card while a card type is open', () => {
     expect(added()).toEqual([[]])
   })
 
+  it('reverses a card only once', async () => {
+    await click('Reversed')
+    expect(button('Reversed')).toBeUndefined()
+    await click('Add card')
+    expect(added()).toEqual([[{ type: 'reversed' }]])
+  })
+
   it('does not add the card while the type is half filled in, and shows what is missing each time', async () => {
     await click('Cloze')
     type('textarea', 'no gap')
