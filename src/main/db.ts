@@ -53,6 +53,36 @@ export interface QueueData {
   /** Learning cards due within the learn ahead limit, by deck. */
   learning: Map<number, number>
   answered: { deckId: number; kind: CardKind; n: number }[]
+  countLeaf: (id: number, config: DeckConfig, allow: { review: boolean; new: boolean }) => Counts
+}
+
+function leafCounter(reviews: QueueRow[], fresh: QueueRow[], learning: Map<number, number>, answered: QueueData['answered']): QueueData['countLeaf'] {
+  const totals = (rows: QueueRow[]): Map<number, number> => {
+    const counts = new Map<number, number>()
+    for (const { deckId } of rows) counts.set(deckId, (counts.get(deckId) ?? 0) + 1)
+    return counts
+  }
+  let reviewDue: Map<number, number> | undefined
+  let newDue: Map<number, number> | undefined
+  let reviewDone: Map<number, number> | undefined
+  let newDone: Map<number, number> | undefined
+  return (id, config, allow) => {
+    reviewDue ??= totals(reviews)
+    newDue ??= totals(fresh)
+    if (!reviewDone || !newDone) {
+      reviewDone = new Map()
+      newDone = new Map()
+      for (const { deckId, kind, n } of answered) {
+        if (kind === 'review') reviewDone.set(deckId, n)
+        if (kind === 'new') newDone.set(deckId, n)
+      }
+    }
+    const studiedNew = newDone.get(id) ?? 0
+    const reviewRoom = Math.max(0, config.reviewsPerDay - studiedNew - (reviewDone.get(id) ?? 0))
+    const review = allow.review ? Math.min(reviewDue.get(id) ?? 0, reviewRoom) : 0
+    const newCount = allow.new ? Math.max(0, Math.min(newDue.get(id) ?? 0, config.newPerDay - studiedNew, reviewRoom - review)) : 0
+    return { new: newCount, review, learning: learning.get(id) ?? 0 }
+  }
 }
 
 export interface DeckRow {
@@ -1197,7 +1227,9 @@ export class Store {
     const learning = this.db
       .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
       .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
-    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered: this.answeredToday(scope, todayStart) }
+    const learningByDeck = new Map(learning.map((row) => [row.deckId, row.n]))
+    const answered = this.answeredToday(scope, todayStart)
+    return { reviews, fresh, learning: learningByDeck, answered, countLeaf: leafCounter(reviews, fresh, learningByDeck, answered) }
   }
 
   /** What was answered since `todayStart` in the decks of `scope` (a JSON list of deck ids) or all decks, per deck and card kind. */
@@ -1230,6 +1262,7 @@ export class Store {
     allow = { review: true, new: true }
   ): { counts: Counts; card: StoredCard | null } {
     const ids = tree.subtree(deckId)
+    if (data && ids.length === 1) return { counts: data.countLeaf(deckId, tree.config(deckId), allow), card: null }
     const inScope = new Set(ids)
     const own = data === undefined
     data ??= this.queueData(JSON.stringify(ids), now, todayStart)

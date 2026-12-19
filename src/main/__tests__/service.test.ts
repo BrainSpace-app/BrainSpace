@@ -8,6 +8,7 @@ import { Store } from '../db'
 import { Notes } from '../notes'
 import type { GraphMemory } from '../graphMemory'
 import { Service } from '../service'
+import { dayStart } from '../study'
 
 const MIN = 60_000
 const DAY = 86_400_000
@@ -1012,6 +1013,27 @@ describe('daily limits and order, as in Anki v3', () => {
     for (let i = 0; i < 5; i++) add(`n${i}`)
     service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 5, newPerDay: 20 })
     expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
+  })
+
+  it('counts shared leaf queues the same as studying a deck on its own', () => {
+    const other = service.createDeck('Other')
+    reviews(3)
+    service.answer(service.study(1).item!.card.id, 4)
+    service.answer(add('answered today').id, 1)
+    add('available new')
+    add('available new 2')
+    add('in the other deck', 'x', other.id)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 4, newPerDay: 2 })
+
+    const tree = store.deckTree()
+    const since = dayStart(now, tree.config(1).rolloverHour)
+    const data = store.queueData(null, now, since)
+    for (const allow of [{ review: true, new: true }, { review: false, new: true }, { review: true, new: false }]) {
+      const single = store.studyQueue(1, now, since, tree, undefined, allow)
+      const shared = store.studyQueue(1, now, since, tree, data, allow)
+      expect(shared).toEqual({ counts: single.counts, card: null })
+    }
+    expect(store.studyQueue(1, now, since, tree, data).counts).toEqual({ new: 0, review: 2, learning: 1 })
   })
 
   it("applies each subdeck's limits when studying its parent", () => {
