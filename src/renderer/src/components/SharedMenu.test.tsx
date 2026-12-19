@@ -78,6 +78,14 @@ it('ignores a press of another mouse button and other keys', () => {
   expect(items()).toEqual([])
 })
 
+it('opens from a button activation without a pointer event', () => {
+  act(() => root.render(<Rows onPick={vi.fn()} />))
+  const second = button('Options for Second')
+  act(() => second.click())
+  expect(items()).toEqual(['Rename Second'])
+  expect(second.getAttribute('aria-expanded')).toBe('true')
+})
+
 it('opens a menu of its own outside a provider', () => {
   act(() =>
     root.render(
