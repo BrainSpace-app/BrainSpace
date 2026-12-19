@@ -144,16 +144,20 @@
   font-size: 0.9rem;
 }
 
+/* minmax(0, 1fr): wide content inside would widen the folder past its widget and push its tools out of view */
 .folder {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.15rem;
 }
 
-/* the folder's heading: its fold, its name, and its tools on the right */
+/* the folder's heading: its fold, its name, and its tools on the right, left of the widget's grip and menu, which
+   float in the corner (.block-controls) */
 .folderTitle {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  padding-right: max(0rem, calc(4.8rem - var(--pad)));
 }
 
 .folderName {
