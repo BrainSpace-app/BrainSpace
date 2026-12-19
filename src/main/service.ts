@@ -34,7 +34,7 @@ import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { allocateFolderLimits, folderRooms, type FolderAnswers, type FolderRoom } from '../shared/folderLimits'
-import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { PATH_SEPARATOR, Store, byDeckName, kindOf, limitCounts, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
@@ -174,53 +174,55 @@ export class Service {
   decks(): DeckInfo[] {
     const now = this.clock()
     const folders = this.deckFolders()
-    const children = new Map<number | null, DeckRow[]>()
-    for (const deck of this.store.listDecks()) {
-      children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
+    const decks = this.store.configuredDecks()
+    const children = new Map<number | null, typeof decks>()
+    for (const deck of decks) {
+      const siblings = children.get(deck.parentId)
+      if (siblings) siblings.push(deck)
+      else children.set(deck.parentId, [deck])
+    }
+    const own = this.store.progressByDeck(now)
+    const answered = new Map<number, { new: number; review: number }>()
+    for (const { deckId, kind, n } of this.store.answeredToday(null, dayStart(now, DEFAULT_CONFIG.rolloverHour))) {
+      if (kind !== 'new' && kind !== 'review') continue
+      const done = answered.get(deckId) ?? { new: 0, review: 0 }
+      done[kind] += n
+      answered.set(deckId, done)
     }
     const out: DeckInfo[] = []
-    // one read for all decks' counts
-    const tree = this.store.deckTree()
-    const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
-    const own = this.store.progressByDeck()
     const emptyProgress = { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 }
-    /** A deck's progress and card count with its subdecks'. */
-    const below = (id: number): { progress: CardProgress; total: number } => {
-      const sum = { progress: { ...emptyProgress }, total: 0 }
-      for (const sub of tree.subtree(id)) {
-        const mine = own.get(sub)
-        if (!mine) continue
-        sum.total += mine.total
-        for (const key of Object.keys(emptyProgress) as (keyof CardProgress)[]) sum.progress[key] += mine[key]
+    const keys = Object.keys(emptyProgress) as (keyof CardProgress)[]
+    const visit = (deck: (typeof decks)[number], parentPath: string, depth: number) => {
+      const { id, name, parentId, icon, cover, description, dashboard, config } = deck
+      const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
+      const mine = own.get(id)
+      const done = answered.get(id) ?? { new: 0, review: 0 }
+      const info: DeckInfo = {
+        id, name, parentId, path, depth, icon, cover, description,
+        folderPath: parentId === null ? (folders[id] ?? null) : null,
+        showQuestionWithAnswer: config.showQuestionWithAnswer,
+        dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
+        progress: mine?.progress ?? { ...emptyProgress },
+        counts: mine?.due ?? { new: 0, review: 0, learning: 0 },
+        total: mine?.total ?? 0
       }
-      return sum
-    }
-    const visit = (parentId: number | null, parentPath: string, depth: number): void => {
-      const siblings = (children.get(parentId) ?? []).sort((a, b) => byDeckName.compare(a.name, b.name))
-      for (const { id, name, icon, cover, description, dashboard } of siblings) {
-        const config = tree.config(id)
-        const sums = below(id)
-        const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
-        out.push({
-          id,
-          name,
-          parentId,
-          folderPath: parentId === null ? (folders[id] ?? null) : null,
-          path,
-          depth,
-          showQuestionWithAnswer: config.showQuestionWithAnswer,
-          icon,
-          cover,
-          description,
-          dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
-          progress: sums.progress,
-          counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
-          total: sums.total
-        })
-        visit(id, path, depth + 1)
+      out.push(info)
+      for (const child of children.get(id) ?? []) {
+        const sub = visit(child, path, depth + 1)
+        info.total += sub.info.total
+        for (const key of keys) info.progress[key] += sub.info.progress[key]
+        info.counts.new += sub.info.counts.new
+        info.counts.review += sub.info.counts.review
+        info.counts.learning += sub.info.counts.learning
+        done.new += sub.done.new
+        done.review += sub.done.review
       }
+      // A parent that cuts a child's reviews has no review room left for new cards either.
+      info.counts = limitCounts(info.counts, config, done.new, done.review)
+      return { info, done }
     }
-    visit(null, '', 0)
+    for (const siblings of children.values()) siblings.sort((a, b) => byDeckName.compare(a.name, b.name))
+    for (const root of children.get(null) ?? []) visit(root, '', 0)
     return out
   }
 

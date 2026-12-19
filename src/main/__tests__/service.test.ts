@@ -1047,6 +1047,22 @@ describe('daily limits and order, as in Anki v3', () => {
     expect(store.studyQueue(1, now, since, tree, data).counts).toEqual({ new: 0, review: 2, learning: 1 })
   })
 
+  it('matches study counts at every level with nested limits and answers today', () => {
+    const child = service.createDeck('Child', 1)
+    const leaf = service.createDeck('Leaf', child.id)
+    reviews(4, leaf.id)
+    reviews(2, 1)
+    service.answer(service.study(leaf.id).item!.card.id, 4)
+    service.answer(add('learning', 'x', leaf.id).id, 1)
+    for (const id of [1, child.id, leaf.id]) add('new', 'x', id)
+    service.setDeckOptions(leaf.id, { ...service.getDeckOptions(leaf.id), reviewsPerDay: 3 })
+    service.setDeckOptions(child.id, { ...service.getDeckOptions(child.id), newPerDay: 2 })
+    for (const reviewsPerDay of [4, 6, 10]) {
+      service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay })
+      for (const deck of service.decks()) expect(deck.counts).toEqual(service.study(deck.id).counts)
+    }
+  })
+
   it("applies each subdeck's limits when studying its parent", () => {
     const parent = service.createDeck('Parent')
     const a = service.createDeck('A', parent.id)
