@@ -19,6 +19,10 @@ export const hasChildren = (decks: DeckInfo[], id: number): boolean => decks.som
 
 export const dueOf = (d: DeckInfo): number => d.counts.new + d.counts.learning + d.counts.review
 
+/** Whether there is no deck but the Default one every library starts with, and nothing was put into or set on it yet. */
+export const isNewLibrary = (decks: DeckInfo[]): boolean =>
+  decks.every((d) => d.path === 'Default' && d.total === 0 && !d.folderPath && !d.icon && !d.cover && !d.description && !d.dashboard)
+
 export interface Summary {
   counts: Counts
   progress: CardProgress
