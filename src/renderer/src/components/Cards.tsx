@@ -698,7 +698,7 @@ function CardForm({
 
   return (
     <div className="form-grid">
-      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
+      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
