@@ -103,3 +103,46 @@ it('closes a context menu on Escape and when the window loses focus', () => {
   })
   expect(items()).toEqual([])
 })
+
+const afterFocusReturn = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+
+it('gives the focus back to the button that opened a context menu when it closes', async () => {
+  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  button.focus()
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 50 }))
+  })
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull()
+  act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  await afterFocusReturn()
+  expect(items()).toEqual([])
+  expect(document.activeElement).toBe(button)
+})
+
+it('leaves the focus where a picked item of a context menu moved it', async () => {
+  const field = document.createElement('input')
+  document.body.append(field)
+  act(() => root.render(<ContextMenuButton items={[['Rename…', () => field.focus()]]} />))
+  const button = host.querySelector('button')!
+  button.focus()
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 50 }))
+  })
+  act(() => items()[0].click())
+  await afterFocusReturn()
+  expect(document.activeElement).toBe(field)
+})
+
+it('opens a context menu below the button when it is pressed from the keyboard', () => {
+  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 40, top: 48, right: 62, bottom: 70, width: 22, height: 22, x: 40, y: 48, toJSON: () => ({}) })
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  const anchor = document.querySelector<HTMLElement>('[aria-haspopup="menu"]:not(button)')!
+  expect([anchor.style.left, anchor.style.top]).toEqual(['40px', '70px'])
+})

@@ -95,11 +95,29 @@ export function useContextMenu(): { show: (e: MouseEvent, items: MenuItem[]) => 
     action()
     if (shown.current !== before) e.preventDefault()
   }
+  /** Where the menu opened, and what had the focus before it, which gets the focus back when it closes. */
+  const place = useRef<{ x: number; y: number; back: Element | null }>({ x: 0, y: 0, back: null })
   const show = (e: MouseEvent, items: MenuItem[]): void => {
     e.preventDefault()
     e.stopPropagation()
     shown.current += 1
-    setState({ x: e.clientX, y: e.clientY, items })
+    const active = document.activeElement
+    // a menu shown from an item of this one ("Move to…") keeps where the first one opened and what it returns to
+    if (!active?.closest('[role="menu"]')) {
+      // a click from the keyboard has no pointer position: open the menu below the element that was pressed
+      const target = e.currentTarget instanceof Element ? e.currentTarget : null
+      const box = e.clientX === 0 && e.clientY === 0 ? target?.getBoundingClientRect() : null
+      place.current = { x: box ? box.left : e.clientX, y: box ? box.bottom : e.clientY, back: active }
+    }
+    setState({ x: place.current.x, y: place.current.y, items })
+  }
+  const giveBackFocus = (e: Event): void => {
+    e.preventDefault()
+    const back = place.current.back
+    const now = document.activeElement
+    // only when the focus would otherwise be lost: an item may have moved it on purpose, e.g. into a rename field
+    if (now && now !== document.body && !now.closest('[role="menu"]')) return
+    if (back instanceof HTMLElement && back.isConnected) back.focus()
   }
   const menu =
     state &&
@@ -112,7 +130,7 @@ export function useContextMenu(): { show: (e: MouseEvent, items: MenuItem[]) => 
           <DropdownMenuTrigger asChild>
             <span className={styles.pointer} style={{ left: state.x, top: state.y }} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={0} collisionPadding={8} className={styles.contextMenu}>
+          <DropdownMenuContent align="start" sideOffset={0} collisionPadding={8} className={styles.contextMenu} onCloseAutoFocus={giveBackFocus}>
             {state.items.map(([text, action, danger]) => (
               <DropdownMenuItem key={text} variant={danger ? 'destructive' : 'default'} onSelect={(e) => select(e, action)}>
                 {text}
