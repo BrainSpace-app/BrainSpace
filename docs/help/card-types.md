@@ -22,7 +22,8 @@ Plain front and back stays best for explanations and long answers. Give a card o
 
 - **While adding cards:** in **Add cards**, switch to **Advanced**. Under **Card types**, pick a type to fill
   in, or let AI suggest some with the large button at the bottom. Suggestions are shown one by one: keep or
-  discard each.
+  discard each. **Add card** also saves the type you are filling in. If something is missing in it, the card is not
+  added yet and the form says what. Suggestions you have not kept are not saved.
 - **Automatically:** with an AI plug-in installed (see [Plug-ins](help:plugins)) and **Automatically add other
   card types** switched on in Add cards (or under **New cards** in Settings › Card types), AI adds types to each
   card you add. The card is saved at once; the
