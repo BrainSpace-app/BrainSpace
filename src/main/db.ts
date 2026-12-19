@@ -1240,7 +1240,7 @@ export class Store {
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
            AND ${SINCE_RESET}
-         GROUP BY c.deck_id, kind`
+         GROUP BY c.deck_id, json_extract(r.state_before, '$.kind')`
       )
       .all(scope, scope, todayStart) as QueueData['answered']
   }

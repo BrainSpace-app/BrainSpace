@@ -1015,6 +1015,17 @@ describe('daily limits and order, as in Anki v3', () => {
     expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
   })
 
+  it('charges only the first answer to the new limit when a card graduates today', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2 })
+    const card = add('learn')
+    service.answer(card.id, 1)
+    now += 10 * MIN
+    service.answer(card.id, 4)
+    add('next')
+    expect(service.decks()[0].counts.new).toBe(1)
+    expect(service.study(1).counts.new).toBe(1)
+  })
+
   it('counts shared leaf queues the same as studying a deck on its own', () => {
     const other = service.createDeck('Other')
     reviews(3)
