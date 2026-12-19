@@ -8,6 +8,9 @@ import { IconButton } from './ui'
 const DAY = 86_400_000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+// one formatter for all cells: toLocaleDateString builds a new one per call, which made the grid slow to draw in WebKit
+const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+
 const pad = (n: number): string => String(n).padStart(2, '0')
 const key = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
@@ -132,7 +135,7 @@ function Row({
         if (!day || day.getFullYear() !== year) return <span key={i} />
         const k = key(day)
         const n = counts.get(k) ?? 0
-        const label = day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        const label = dayLabel.format(day)
         return (
           <span
             key={i}

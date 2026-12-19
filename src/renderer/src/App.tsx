@@ -3,7 +3,7 @@ import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResul
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
 import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
-import { notesChanged, notesMoved } from './noteSession'
+import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
@@ -196,9 +196,9 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
-  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
+  const folderRooms = useLoadedFolderRooms(version)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
@@ -249,14 +249,16 @@ export function App() {
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
   }
 
+  const loadDecks = useCallback(async () => setDecks(unlessSame(await window.api.decks())), [])
   const reload = useCallback(async () => {
-    setDecks(await window.api.decks())
+    await loadDecks()
     setVersion((v) => v + 1)
-  }, [])
+  }, [loadDecks])
 
+  // without a new version: the pages load their own data when they mount, and would load it all again
   useEffect(() => {
-    reload().catch((e) => notify(errorMessage(e), 'error'))
-  }, [reload, notify])
+    loadDecks().catch((e) => notify(errorMessage(e), 'error'))
+  }, [loadDecks, notify])
 
   useEffect(() => startPluginLoader(), [])
 

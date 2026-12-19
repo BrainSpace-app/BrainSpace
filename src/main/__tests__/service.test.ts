@@ -8,6 +8,7 @@ import { Store } from '../db'
 import { Notes } from '../notes'
 import type { GraphMemory } from '../graphMemory'
 import { Service } from '../service'
+import { dayStart } from '../study'
 
 const MIN = 60_000
 const DAY = 86_400_000
@@ -1012,6 +1013,54 @@ describe('daily limits and order, as in Anki v3', () => {
     for (let i = 0; i < 5; i++) add(`n${i}`)
     service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 5, newPerDay: 20 })
     expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
+  })
+
+  it('charges only the first answer to the new limit when a card graduates today', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2 })
+    const card = add('learn')
+    service.answer(card.id, 1)
+    now += 10 * MIN
+    service.answer(card.id, 4)
+    add('next')
+    expect(service.decks()[0].counts.new).toBe(1)
+    expect(service.study(1).counts.new).toBe(1)
+  })
+
+  it('counts shared leaf queues the same as studying a deck on its own', () => {
+    const other = service.createDeck('Other')
+    reviews(3)
+    service.answer(service.study(1).item!.card.id, 4)
+    service.answer(add('answered today').id, 1)
+    add('available new')
+    add('available new 2')
+    add('in the other deck', 'x', other.id)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 4, newPerDay: 2 })
+
+    const tree = store.deckTree()
+    const since = dayStart(now, tree.config(1).rolloverHour)
+    const data = store.queueData(null, now, since)
+    for (const allow of [{ review: true, new: true }, { review: false, new: true }, { review: true, new: false }]) {
+      const single = store.studyQueue(1, now, since, tree, undefined, allow)
+      const shared = store.studyQueue(1, now, since, tree, data, allow)
+      expect(shared).toEqual({ counts: single.counts, card: null })
+    }
+    expect(store.studyQueue(1, now, since, tree, data).counts).toEqual({ new: 0, review: 2, learning: 1 })
+  })
+
+  it('matches study counts at every level with nested limits and answers today', () => {
+    const child = service.createDeck('Child', 1)
+    const leaf = service.createDeck('Leaf', child.id)
+    reviews(4, leaf.id)
+    reviews(2, 1)
+    service.answer(service.study(leaf.id).item!.card.id, 4)
+    service.answer(add('learning', 'x', leaf.id).id, 1)
+    for (const id of [1, child.id, leaf.id]) add('new', 'x', id)
+    service.setDeckOptions(leaf.id, { ...service.getDeckOptions(leaf.id), reviewsPerDay: 3 })
+    service.setDeckOptions(child.id, { ...service.getDeckOptions(child.id), newPerDay: 2 })
+    for (const reviewsPerDay of [4, 6, 10]) {
+      service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay })
+      for (const deck of service.decks()) expect(deck.counts).toEqual(service.study(deck.id).counts)
+    }
   })
 
   it("applies each subdeck's limits when studying its parent", () => {

@@ -1,7 +1,7 @@
 import { LayersIcon } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './shadcn/tooltip'
+import { Hint } from './HintButton'
 
 // Small building blocks shared by the pages.
 
@@ -22,25 +22,20 @@ export function IconButton({
   className?: string
 }) {
   return (
-    <TooltipProvider delayDuration={300}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className={`icon-button ${small ? 'small' : ''} ${className}`}
-            aria-label={title}
-            disabled={disabled}
-            onClick={(e) => {
-              e.stopPropagation()
-              onClick()
-            }}
-          >
-            {icon}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent sideOffset={6}>{title}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Hint hint={title}>
+      <button
+        type="button"
+        className={`icon-button ${small ? 'small' : ''} ${className}`}
+        aria-label={title}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation()
+          onClick()
+        }}
+      >
+        {icon}
+      </button>
+    </Hint>
   )
 }
 

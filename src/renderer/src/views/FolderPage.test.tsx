@@ -475,7 +475,7 @@ it('deletes a file only after asking, and takes it out of the space', async () =
   act(() => {
     tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
   })
-  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Delete file…')!.click())
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === 'Delete file…')!.click())
   expect(deleteNote).not.toHaveBeenCalled()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Delete')!.click())
   await settle()
@@ -505,7 +505,7 @@ it('opens a file with the app picked for its type, from then on also with a doub
     act(() => {
       tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     })
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Open with…')!.click())
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === 'Open with…')!.click())
     await settle()
   }
   await openWithMenu()
@@ -573,7 +573,7 @@ it('saves a copy of a file out of the app from its right-click menu', async () =
   act(() => {
     host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
   })
-  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Save a copy…')!.click())
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === 'Save a copy…')!.click())
   expect(saveNoteCopy).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
 })
 
@@ -624,7 +624,7 @@ it('takes a file out of its folder module at once when it is deleted, and puts i
     act(() => {
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     })
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Delete file…')!.click())
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === 'Delete file…')!.click())
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Delete')!.click())
   }
 
@@ -671,7 +671,7 @@ it('takes a text out of the space from its right-click menu, asked first', async
   act(() => {
     text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
   })
-  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent?.startsWith('Remove “Text”'))!.click())
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.startsWith('Remove “Text”'))!.click())
   expect(space.get()!.groups[0].modules).toHaveLength(1)
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Remove')!.click())
   expect(space.get()!.groups[0].modules).toEqual([])
@@ -712,7 +712,7 @@ it('offers to delete a note from the right-click menu on its heading', async () 
   act(() => {
     heading.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
   })
-  const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].map((b) => b.textContent)
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((b) => b.textContent)
   expect(items).toContain('Delete note…')
   expect(items).not.toContain('New deck')
 })
@@ -1151,7 +1151,7 @@ describe('undo', () => {
     act(() => {
       host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     })
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Delete file…')!.click())
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === 'Delete file…')!.click())
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Delete')!.click())
     await settle()
     expect(space.get()!.groups[0].modules).toEqual([])
@@ -1338,13 +1338,13 @@ describe('importing and exporting a folder or a space', () => {
     act(() => {
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     })
-    expect([...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].map((b) => b.textContent)).toContain('Export deck file (.bsdeck)…')
+    expect([...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((b) => b.textContent)).toContain('Export deck file (.bsdeck)…')
     act(() => document.body.click())
     const module = host.querySelector<HTMLElement>('[data-module="w"]')!
     act(() => {
       module.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     })
-    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')]
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
     expect(items.map((b) => b.textContent)).toContain('Export folder (.bsspace)…')
     act(() => items.find((b) => b.textContent === 'Export folder (.bsspace)…')!.click())
     expect(exportFolder).toHaveBeenCalledWith('Spanish/Week 1')
