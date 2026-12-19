@@ -69,10 +69,10 @@ export function VariantsEditor({
   const canSuggest = usePluginProvides('cards.suggestVariants')
   const editableTypes = useContributions('cardType').filter(({ item }) => item.edit)
   /**
-   * The tile open: one of the card's variants (an index in `variants`, or `variants.length` for a new one), or one of
-   * AI's suggestions (an index in `suggested`), to look at, change, and keep or discard.
+   * The tile open: one of the card's variants (an index in `variants`, or null for a new one), or one of AI's
+   * suggestions (an index in `suggested`), to look at, change, and keep or discard.
    */
-  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number; draft: Variant; error: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number | null; draft: Variant; error: string | null } | null>(null)
   const [suggested, setSuggested] = useState<Variant[]>([])
   const [suggesting, setSuggesting] = useState(false)
   const canAsk = front.trim() !== '' && back.trim() !== ''
@@ -88,12 +88,14 @@ export function VariantsEditor({
     }
   }
 
+  /** The card's variants with the open one in its place, or at the end when it is new. */
+  const withOpen = (variant: Variant): Variant[] =>
+    editing?.index == null ? [...variants, variant] : variants.map((v, i) => (i === editing.index ? variant : v))
+
   const save = (): void => {
     const variant = checked()
-    if (!variant || !editing) return
-    const next = [...variants]
-    next[editing.index] = variant
-    onChange(next)
+    if (!variant) return
+    onChange(withOpen(variant))
     setEditing(null)
   }
 
@@ -122,21 +124,14 @@ export function VariantsEditor({
    * still to keep or discard); a new one left empty is dropped; one half filled in stays open and says what is
    * missing.
    */
-  const open = (from: 'card' | 'suggested', index: number, draft: Variant): void => {
+  const open = (from: 'card' | 'suggested', index: number | null, draft: Variant): void => {
     if (editing) {
-      const isNew = editing.from === 'card' && editing.index >= variants.length
       try {
         const variant = parseVariant(editing.draft)
         if (editing.from === 'suggested') setSuggested((all) => all.map((v, i) => (i === editing.index ? variant : v)))
-        else {
-          const next = [...variants]
-          next[editing.index] = variant
-          onChange(next)
-          // a new one was added at the end: a new tile to open goes after it
-          if (isNew && from === 'card' && index >= variants.length) index = next.length
-        }
+        else onChange(withOpen(variant))
       } catch (e) {
-        if (!(isNew && isBlank(editing.draft))) return setEditing({ ...editing, error: errorMessage(e) })
+        if (!(editing.index === null && isBlank(editing.draft))) return setEditing({ ...editing, error: errorMessage(e) })
       }
     }
     setEditing({ from, index, draft, error: null })
@@ -147,7 +142,7 @@ export function VariantsEditor({
     onChange(variants.filter((_, i) => i !== index))
     if (editing?.from !== 'card') return
     if (editing.index === index) setEditing(null)
-    else if (editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
+    else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
 
   /** Drops one of the suggestions, also while another is open. */
@@ -155,7 +150,7 @@ export function VariantsEditor({
     setSuggested((all) => all.filter((_, i) => i !== index))
     if (editing?.from !== 'suggested') return
     if (editing.index === index) setEditing(null)
-    else if (editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
+    else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
 
   const cardForm = editing?.from === 'card' && (
@@ -165,8 +160,8 @@ export function VariantsEditor({
       onChange={change}
       onCancel={() => setEditing(null)}
       onSave={save}
-      saveLabel={editing.index >= variants.length ? 'Add' : 'Done'}
-      onRemove={editing.index < variants.length ? () => remove(editing.index) : undefined}
+      saveLabel={editing.index === null ? 'Add' : 'Done'}
+      onRemove={editing.index === null ? undefined : () => remove(editing.index!)}
     />
   )
 
@@ -193,7 +188,7 @@ export function VariantsEditor({
             />
           )
         )}
-        {editing?.from === 'card' && editing.index >= variants.length && cardForm}
+        {editing?.from === 'card' && editing.index === null && cardForm}
 
         {suggested.map((variant, i) =>
           editing?.from === 'suggested' && editing.index === i ? (
@@ -270,7 +265,7 @@ export function VariantsEditor({
             type="button"
             className={styles.chip}
             title={TYPE_HINTS[type]}
-            onClick={() => open('card', variants.length, blank(type))}
+            onClick={() => open('card', null, blank(type))}
           >
             <CardTypeIcon type={type} size={14} />
             {TYPE_LABELS[type]}
@@ -282,7 +277,7 @@ export function VariantsEditor({
             type="button"
             className={styles.chip}
             title={TYPE_HINTS.plugin}
-            onClick={() => open('card', variants.length, { type: 'plugin', plugin: pluginId, kind: item.id, data: {} })}
+            onClick={() => open('card', null, { type: 'plugin', plugin: pluginId, kind: item.id, data: {} })}
           >
             <CardTypeIcon type="plugin" size={14} />
             {item.label}
