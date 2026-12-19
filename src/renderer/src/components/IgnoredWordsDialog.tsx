@@ -2,7 +2,7 @@ import { PencilIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import styles from '../css/IgnoredWords.module.css'
 import { addWords, removeWord, renameWord, searchWords } from '../ignoredWords'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { DialogButtons, IconButton } from './ui'
 
 /**
@@ -18,6 +18,8 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
   // Escape leaves the field, which would otherwise keep the change
   const cancelled = useRef(false)
   const shown = searchWords(list, query)
+  const dirty = adding.trim() !== '' || list.join('\n') !== words.join('\n')
+  const { close, question } = useDiscardQuestion(dirty, onClose)
 
   const add = (): void => {
     setList(addWords(list, adding))
@@ -36,8 +38,10 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
   return (
     <Modal
       title="Ignored words"
-      onClose={onClose}
-      footer={<DialogButtons onCancel={onClose} onConfirm={() => onSave(list)} />}
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
+      footer={<DialogButtons onCancel={() => close()} onConfirm={() => onSave(list)} />}
     >
       <p className={styles.help}>
         Words the card graph leaves out of topic names and of comparing cards by words, such as course names or
