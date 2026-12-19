@@ -27,3 +27,47 @@ describe('FieldInput toolbar', () => {
     spy.mockRestore()
   })
 })
+
+describe('FieldInput focus', () => {
+  const setup = async (autoFocus: boolean) => {
+    const el = document.createElement('div')
+    document.body.append(el)
+    const root = createRoot(el)
+    const render = (back: string): Promise<void> =>
+      act(async () => {
+        root.render(
+          <>
+            <FieldInput label="Front" value="a question" onChange={() => {}} notify={() => {}} autoFocus={autoFocus} />
+            <FieldInput label="Back" value={back} onChange={() => {}} notify={() => {}} />
+          </>
+        )
+        await Promise.resolve()
+      })
+    await render('an answer')
+    const fields = [...el.querySelectorAll('[contenteditable="true"]')]
+    return {
+      render,
+      close: () => {
+        act(() => root.unmount())
+        el.remove()
+      },
+      focused: () => fields.indexOf(document.activeElement!),
+      // browsers move the focus along with the selection, happy-dom does not
+      selected: () => fields.findIndex((field) => field.contains(document.getSelection()!.anchorNode))
+    }
+  }
+
+  it('starts in the field with autoFocus and stays there when another field gets a value', async () => {
+    const { render, close, focused, selected } = await setup(true)
+    expect([focused(), selected()]).toEqual([0, 0])
+    await render('another answer')
+    expect([focused(), selected()]).toEqual([0, 0])
+    close()
+  })
+
+  it('does not take the selection without autoFocus', async () => {
+    const { close, selected } = await setup(false)
+    expect(selected()).toBe(-1)
+    close()
+  })
+})

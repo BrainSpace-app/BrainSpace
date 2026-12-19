@@ -1,6 +1,7 @@
 import { HistoryExtension } from '@lexical/history'
 import { $generateHtmlFromNodes, $generateNodesFromDOM } from '@lexical/html'
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, ListExtension } from '@lexical/list'
+import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
@@ -47,6 +48,7 @@ import {
   type LexicalEditor,
   type NodeKey,
   PASTE_COMMAND,
+  SKIP_DOM_SELECTION_TAG,
   type TextFormatType
 } from 'lexical'
 import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
@@ -160,7 +162,7 @@ function ValuePlugin({ value, onChange }: { value: string; onChange: (value: str
   useEffect(() => {
     if (value === last.current) return
     last.current = value
-    editor.update(() => $importField(editor, value), { tag: IMPORT_TAG, discrete: true })
+    editor.update(() => $importField(editor, value), { tag: [IMPORT_TAG, SKIP_DOM_SELECTION_TAG], discrete: true })
     editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
   }, [editor, value])
 
@@ -866,14 +868,16 @@ export function FieldInput({
           ) : (
             <>
               <Toolbar notify={notify} onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
-              <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
+              <ContentEditable id={id} className="editor-input" />
             </>
           )}
         </div>
-        <ValuePlugin value={value} onChange={onChange} />
         <InputPlugin onImages={addImages} />
         <CaretPlugin />
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
+        {/* after MathPlugin: its transform, registered later, would update the imported text and take the focus */}
+        <ValuePlugin value={value} onChange={onChange} />
+        {autoFocus && <AutoFocusPlugin />}
         <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
       </LexicalExtensionComposer>
