@@ -20,7 +20,8 @@ export function Modal({
   actions,
   className = '',
   keepOpen = false,
-  notice
+  notice,
+  onKeyDown
 }: {
   title: string
   className?: string
@@ -35,6 +36,8 @@ export function Modal({
   keepOpen?: boolean
   /** Shown above the footer, e.g. the question from `useDiscardQuestion`. */
   notice?: ReactNode
+  /** Shortcuts of the dialog. Its keys never reach the window, so a listener there would miss them. */
+  onKeyDown?: (e: KeyboardEvent) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -45,23 +48,41 @@ export function Modal({
     const around = opener?.closest('[role="dialog"]')
     return [opener, around ? (openers.get(around) ?? null) : null]
   })
+  const layerInFront = useRef(false)
+  const onKey = (e: KeyboardEvent): void => {
+    // with a modal opened from a modal, the keys go only to the top one
+    const top = [...document.querySelectorAll('.backdrop')].at(-1)
+    if (ref.current !== top || e.isComposing) return
+    if (e.key !== 'Escape') return onKeyDown?.(e)
+    if (layerInFront.current) return
+    e.preventDefault()
+    onClose()
+  }
+  const latestOnKey = useRef(onKey)
+  latestOnKey.current = onKey
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      // with a modal opened from a modal, Escape closes only the top one
-      const top = [...document.querySelectorAll('.backdrop')].at(-1)
-      if (e.key === 'Escape' && ref.current === top) onClose()
+    // asked before the UI kit sees the key: a menu, tooltip or picture over this dialog closes on Escape and may be
+    // gone when the key gets here. `defaultPrevented` does not tell, as the settings behind a modal set it too
+    const beforeLayers = (e: KeyboardEvent): void => {
+      const around = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null
+      layerInFront.current =
+        (around !== null && around !== dialog.current) || document.querySelector('[data-radix-popper-content-wrapper]') !== null
     }
-    window.addEventListener('keydown', onKey)
+    // keys pressed while nothing in the dialog has the focus
+    const onWindowKey = (e: KeyboardEvent): void => latestOnKey.current(e)
+    window.addEventListener('keydown', beforeLayers, true)
+    window.addEventListener('keydown', onWindowKey)
     // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
     // its focus events do not reach the document, where the trap listens
     const stopFocus = (e: Event): void => e.stopPropagation()
     const element = ref.current
     element?.addEventListener('focusin', stopFocus)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', beforeLayers, true)
+      window.removeEventListener('keydown', onWindowKey)
       element?.removeEventListener('focusin', stopFocus)
     }
-  }, [onClose])
+  }, [])
   // after the effect above, so the first focus inside the dialog does not reach the document either
   useEffect(() => {
     const element = dialog.current
@@ -78,6 +99,8 @@ export function Modal({
       onKeyDown={(e) => {
         e.stopPropagation()
         trapTab(e, dialog.current)
+        // not from a menu or picture that is a portal of something in the dialog
+        if (e.currentTarget.contains(e.target as Node)) onKey(e.nativeEvent)
       }}
       onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
     >
