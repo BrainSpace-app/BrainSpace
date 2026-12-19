@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
@@ -48,6 +48,14 @@ function blank(type: BuiltinType): Variant {
   }
 }
 
+export interface VariantsEditorHandle {
+  /**
+   * The variants to save, with the one still open taken over; a new one left empty is dropped. Null when the open one
+   * is half filled in: it stays open and says what is missing. AI's suggestions are not part of it.
+   */
+  finish: () => Variant[] | null
+}
+
 /**
  * A card's other types (variants, shared/cardTypes.ts) as tiles: add one by hand with the type chips, or let AI
  * suggest some, which are kept or discarded one by one. Each tile opens into its few fields to edit.
@@ -57,13 +65,15 @@ export function VariantsEditor({
   back,
   variants,
   onChange,
-  notify
+  notify,
+  ref
 }: {
   front: string
   back: string
   variants: Variant[]
   onChange: (variants: Variant[]) => void
   notify: Notify
+  ref?: Ref<VariantsEditorHandle>
 }) {
   const [settings] = useCardTypeSettings()
   const canSuggest = usePluginProvides('cards.suggestVariants')
@@ -75,6 +85,11 @@ export function VariantsEditor({
   const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number | null; draft: Variant; error: string | null } | null>(null)
   const [suggested, setSuggested] = useState<Variant[]>([])
   const [suggesting, setSuggesting] = useState(false)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  // also when the same error is shown again: the button that asked for it can be far from the form
+  useEffect(() => {
+    if (editing?.error) errorRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [editing])
   const canAsk = front.trim() !== '' && back.trim() !== ''
 
   /** The draft, checked; shows what is wrong and returns null when it cannot be studied. */
@@ -98,6 +113,18 @@ export function VariantsEditor({
     onChange(withOpen(variant))
     setEditing(null)
   }
+
+  const finish = (): Variant[] | null => {
+    if (editing?.from !== 'card') return variants
+    try {
+      return withOpen(parseVariant(editing.draft))
+    } catch (e) {
+      if (editing.index === null && isBlank(editing.draft)) return variants
+      setEditing({ ...editing, error: errorMessage(e) })
+      return null
+    }
+  }
+  useImperativeHandle(ref, () => ({ finish }))
 
   /** After a suggestion is kept or discarded, the next one opens: suggestions are gone through one by one. */
   const settle = (index: number, keep: Variant | null): void => {
@@ -125,14 +152,14 @@ export function VariantsEditor({
    * missing.
    */
   const open = (from: 'card' | 'suggested', index: number | null, draft: Variant): void => {
-    if (editing) {
-      try {
-        const variant = parseVariant(editing.draft)
-        if (editing.from === 'suggested') setSuggested((all) => all.map((v, i) => (i === editing.index ? variant : v)))
-        else onChange(withOpen(variant))
-      } catch (e) {
-        if (!(editing.index === null && isBlank(editing.draft))) return setEditing({ ...editing, error: errorMessage(e) })
-      }
+    if (editing?.from === 'suggested') {
+      const variant = checked()
+      if (!variant) return
+      setSuggested((all) => all.map((v, i) => (i === editing.index ? variant : v)))
+    } else if (editing) {
+      const next = finish()
+      if (!next) return
+      if (next !== variants) onChange(next)
     }
     setEditing({ from, index, draft, error: null })
   }
@@ -157,6 +184,7 @@ export function VariantsEditor({
     <VariantForm
       draft={editing.draft}
       error={editing.error}
+      errorRef={errorRef}
       onChange={change}
       onCancel={() => setEditing(null)}
       onSave={save}
@@ -196,6 +224,7 @@ export function VariantsEditor({
               key={`s${i}`}
               draft={editing.draft}
               error={editing.error}
+              errorRef={errorRef}
               onChange={change}
               suggested={`Suggestion ${i + 1} of ${suggested.length}`}
               onCancel={() => settle(i, null)}
@@ -343,6 +372,7 @@ export function VariantTile({
 function VariantForm({
   draft,
   error,
+  errorRef,
   onChange,
   onCancel,
   onSave,
@@ -354,6 +384,7 @@ function VariantForm({
 }: {
   draft: Variant
   error: string | null
+  errorRef: Ref<HTMLParagraphElement>
   onChange: (draft: Variant) => void
   onCancel: () => void
   onSave: () => void
@@ -397,7 +428,11 @@ function VariantForm({
         )}
       </div>
       <VariantFields draft={draft} onChange={onChange} />
-      {error && <p className={styles.error}>{error}</p>}
+      {error && (
+        <p ref={errorRef} role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
       <div className={styles.formActions}>
         {onRemove && (
           <button type="button" className={`icon-button ${styles.formRemove}`} title="Remove this type" onClick={onRemove}>
