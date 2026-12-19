@@ -6,6 +6,7 @@ import type { BrainSpaceApi, CardRecord, DeckInfo } from '../../../shared/api'
 import type { Variant } from '../../../shared/cardTypes'
 import type { PluginInfo } from '../../../shared/plugins'
 import { setPluginInfos } from '../plugins/info'
+import { registrationsFor, registry } from '../plugins/registry'
 import { AddCardsDialog, ReviewTypes } from './AddCardsDialog'
 import { CardViewer } from './Cards'
 
@@ -70,6 +71,7 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   setPluginInfos([])
+  registry.clear()
   vi.restoreAllMocks()
 })
 
@@ -104,6 +106,21 @@ describe('Add card while a card type is open', () => {
     await click('Add card')
     expect(added()).toEqual([[]])
     expect(clozeField()).toBeNull()
+  })
+
+  it('drops a type with only empty fields added or a tick changed', async () => {
+    await click('Multiple choice')
+    await click('Option')
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Option 2 is right"]')!.click())
+    await click('Add card')
+    expect(added()).toEqual([[]])
+  })
+
+  it("drops a plug-in's type left blank", async () => {
+    act(() => registrationsFor('spell-quiz', ['card.type'], registry, [], ['spell']).cardType({ id: 'spell', label: 'Spelling', render: () => null, edit: () => <p>Word</p> }))
+    await click('Spelling')
+    await click('Add card')
+    expect(added()).toEqual([[]])
   })
 
   it('does not add the card while the type is half filled in, and shows what is missing each time', async () => {

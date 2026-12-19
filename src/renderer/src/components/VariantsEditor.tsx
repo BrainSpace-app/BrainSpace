@@ -21,11 +21,7 @@ function usePluginTypeLabel(): (variant: { plugin: string; kind: string }) => st
 /** Whether a variant has nothing typed in yet: a new one left like that is simply dropped. */
 function isBlank(v: Variant): boolean {
   if (v.type === 'plugin') return v.data === null || JSON.stringify(v.data) === '{}'
-  return (
-    v.type !== 'reversed' &&
-    JSON.stringify(v, (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : value.trim() ? value : undefined)) ===
-      JSON.stringify(blank(v.type), (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : undefined))
-  )
+  return v.type !== 'reversed' && Object.entries(v).every(([key, value]) => key === 'type' || isEmpty(value))
 }
 
 /** A new variant of a type, to fill in. */
@@ -116,13 +112,9 @@ export function VariantsEditor({
 
   const finish = (): Variant[] | null => {
     if (editing?.from !== 'card') return variants
-    try {
-      return withOpen(parseVariant(editing.draft))
-    } catch (e) {
-      if (editing.index === null && isBlank(editing.draft)) return variants
-      setEditing({ ...editing, error: errorMessage(e) })
-      return null
-    }
+    if (editing.index === null && isBlank(editing.draft)) return variants
+    const variant = checked()
+    return variant && withOpen(variant)
   }
   useImperativeHandle(ref, () => ({ finish }))
 
@@ -179,6 +171,9 @@ export function VariantsEditor({
     if (editing.index === index) setEditing(null)
     else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
+
+  // a card is reversed once
+  const hasReversed = variants.some((v) => v.type === 'reversed')
 
   const cardForm = editing?.from === 'card' && (
     <VariantForm
@@ -287,8 +282,7 @@ export function VariantsEditor({
 
       <div className={styles.addRow}>
         <span className={styles.addLabel}>{variants.length || editing ? 'Add another' : 'Add yourself'}</span>
-        {/* a card is reversed once */}
-        {VARIANT_TYPES.filter((type) => type !== 'reversed' || !variants.some((v) => v.type === 'reversed')).map((type) => (
+        {VARIANT_TYPES.filter((type) => type !== 'reversed' || !hasReversed).map((type) => (
           <button
             key={type}
             type="button"
@@ -511,9 +505,9 @@ function ItemList<T>({
   )
 }
 
-/** Whether a list item has nothing typed in yet. */
-const isEmpty = (item: unknown): boolean =>
-  typeof item === 'string' ? !item.trim() : Object.values(item as Record<string, unknown>).every((v) => typeof v !== 'string' || !v.trim())
+/** Whether a field, a list item or a list has nothing typed in yet; ticks alone do not count. */
+const isEmpty = (value: unknown): boolean =>
+  typeof value === 'string' ? !value.trim() : typeof value !== 'object' || value === null || Object.values(value).every(isEmpty)
 
 const OPTIONAL_QUESTION = "Question · empty asks the card's front"
 
