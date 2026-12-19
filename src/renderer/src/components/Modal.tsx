@@ -73,14 +73,20 @@ export function Modal({
     window.addEventListener('keydown', beforeLayers, true)
     window.addEventListener('keydown', onWindowKey)
     // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
-    // its focus events do not reach the document, where the trap listens
+    // its focus events do not reach the document, where the trap listens, nor does the focus leaving for this modal.
+    // That one is stopped on the body, after React, for the onBlur of what loses the focus
     const stopFocus = (e: Event): void => e.stopPropagation()
     const element = ref.current
+    const stopFocusLeaving = (e: FocusEvent): void => {
+      if (element?.contains(e.relatedTarget as Node | null)) e.stopPropagation()
+    }
     element?.addEventListener('focusin', stopFocus)
+    document.body.addEventListener('focusout', stopFocusLeaving)
     return () => {
       window.removeEventListener('keydown', beforeLayers, true)
       window.removeEventListener('keydown', onWindowKey)
       element?.removeEventListener('focusin', stopFocus)
+      document.body.removeEventListener('focusout', stopFocusLeaving)
     }
   }, [])
   // after the effect above, so the first focus inside the dialog does not reach the document either

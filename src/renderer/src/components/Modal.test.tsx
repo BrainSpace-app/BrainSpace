@@ -141,6 +141,31 @@ it('keeps its focus events from the document, where a dialog of the UI kit traps
   document.removeEventListener('focusin', atDocument)
 })
 
+it('keeps the document from seeing the focus leave for it, but not what loses the focus', () => {
+  const atDocument = vi.fn()
+  const onBlur = vi.fn()
+  document.addEventListener('focusout', atDocument)
+  act(() =>
+    root.render(
+      <>
+        <button onBlur={onBlur}>Behind</button>
+        <Modal title="Invitations" onClose={() => {}}>
+          <button>Done</button>
+        </Modal>
+      </>
+    )
+  )
+  atDocument.mockClear()
+  const leave = (relatedTarget: HTMLElement | null): void =>
+    act(() => void button('Behind').dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget })))
+  leave(button('Done'))
+  expect(atDocument).not.toHaveBeenCalled()
+  expect(onBlur).toHaveBeenCalledTimes(1)
+  leave(null)
+  expect(atDocument).toHaveBeenCalledTimes(1)
+  document.removeEventListener('focusout', atDocument)
+})
+
 it('moves the focus into the dialog, keeps Tab inside it, and gives the focus back when it closes', () => {
   const opener = document.createElement('button')
   document.body.append(opener)
@@ -290,25 +315,43 @@ it('closes only the top one of two dialogs, and keeps the keys from the form and
   expect(atWindow).not.toHaveBeenCalled()
 })
 
-it('closes over a dialog of the UI kit that leaves Escape to it, as the settings do', () => {
-  const onClose = vi.fn()
+it('takes the focus from a dialog of the UI kit behind it, as the settings, and closes alone on Escape', () => {
   const onSettings = vi.fn()
-  act(() =>
-    root.render(
+  const onBlur = vi.fn()
+  function Settings() {
+    const [open, setOpen] = useState(false)
+    return (
       <Dialog open onOpenChange={onSettings}>
-        <DialogContent aria-describedby={undefined} onEscapeKeyDown={(e) => e.preventDefault()}>
+        <DialogContent
+          aria-describedby={undefined}
+          onKeyDown={(e) => e.stopPropagation()}
+          onEscapeKeyDown={(e) => document.querySelector('.backdrop') && e.preventDefault()}
+        >
           <DialogTitle>Settings</DialogTitle>
-          <Modal title="Invitations" onClose={onClose}>
-            <button>Done</button>
-          </Modal>
+          <button onClick={() => setOpen(true)} onBlur={onBlur}>
+            Invitations
+          </button>
+          {open && (
+            <Modal title="Invitations" onClose={() => setOpen(false)}>
+              <button>Done</button>
+            </Modal>
+          )}
         </DialogContent>
       </Dialog>
     )
-  )
-  act(() => button('Done').focus())
+  }
+  act(() => root.render(<Settings />))
+  const opener = button('Invitations')
+  act(() => opener.focus())
+  act(() => opener.click())
+  expect(document.activeElement).toBe(button('Done'))
+  expect(onBlur).toHaveBeenCalledTimes(1)
   press('Escape')
-  expect(onClose).toHaveBeenCalledTimes(1)
+  expect(document.querySelector('.backdrop')).toBeNull()
+  expect(document.activeElement).toBe(opener)
   expect(onSettings).not.toHaveBeenCalled()
+  press('Escape')
+  expect(onSettings).toHaveBeenCalledWith(false)
 })
 
 it('leaves Escape to a control in it that stops the key', () => {
