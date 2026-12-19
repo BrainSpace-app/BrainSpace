@@ -76,6 +76,7 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') finishEditing()
                   if (e.key === 'Escape') {
+                    e.stopPropagation()
                     cancelled.current = true
                     setEditing(null)
                   }
