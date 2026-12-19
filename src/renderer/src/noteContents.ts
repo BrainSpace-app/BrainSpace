@@ -31,8 +31,8 @@ async function load(): Promise<void> {
   const at = generation
   const [notes, pdfs, files] = await Promise.all([
     read(() => window.api.noteTree(), current?.notes ?? []),
-    read(() => window.api.pdfList(''), []),
-    read(() => window.api.noteFiles(''), [])
+    read(() => window.api.pdfList(''), current?.pdfs ?? []),
+    read(() => window.api.noteFiles(''), current?.files ?? [])
   ])
   if (at !== generation) return
   const next: NoteContents = {
