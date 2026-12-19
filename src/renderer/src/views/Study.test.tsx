@@ -97,6 +97,21 @@ it('opens the card being studied in the editor from the Edit button or the E key
   await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 })
 
+it('ends the session on Escape, but not while the key is still held from closing a dialog', async () => {
+  const onDone = vi.fn()
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const escape = (repeat: boolean): void => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat })))
+  const before = host.innerHTML
+  escape(true)
+  await settle()
+  expect(onDone).not.toHaveBeenCalled()
+  expect(host.innerHTML).toBe(before)
+  escape(false)
+  await settle()
+  expect(onDone.mock.calls.length > 0 || host.innerHTML !== before).toBe(true)
+})
+
 it('bookmarks the card being studied from the button or the M key, and keeps the answer on screen', async () => {
   let marked = false
   const study = vi.fn(() => Promise.resolve({ ...session, item: { ...session.item!, bookmarked: marked } }))

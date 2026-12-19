@@ -52,11 +52,12 @@ export function Modal({
   const onKey = (e: KeyboardEvent): void => {
     // with a modal opened from a modal, the keys go only to the top one
     const top = [...document.querySelectorAll('.backdrop')].at(-1)
-    if (ref.current !== top || e.isComposing) return
+    // an input method takes the key; WebKit ends the composition first and leaves only the code 229
+    if (ref.current !== top || e.isComposing || e.keyCode === 229) return
     if (e.key !== 'Escape') return onKeyDown?.(e)
     if (layerInFront.current) return
     e.preventDefault()
-    onClose()
+    if (!e.repeat) onClose()
   }
   const latestOnKey = useRef(onKey)
   latestOnKey.current = onKey
@@ -174,6 +175,15 @@ export function useDiscardQuestion(
   const [pending, setPending] = useState<(() => void) | null>(null)
   /** Where the focus was when the question came; its own button takes the focus, and goes with it. */
   const askedFrom = useRef<HTMLElement | null>(null)
+  // the card editor gives up the focus on Escape before the dialog hears of the key
+  const focusAtKey = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const remember = (): void => {
+      focusAtKey.current = focusedElement()
+    }
+    window.addEventListener('keydown', remember, true)
+    return () => window.removeEventListener('keydown', remember, true)
+  }, [])
   const asking = pending !== null && dirty
   useEffect(() => {
     if (asking) return
@@ -187,7 +197,8 @@ export function useDiscardQuestion(
   }, [dirty])
   const close = (then: () => void = onClose): void => {
     if (!dirty) return then()
-    if (!asking) askedFrom.current = focusedElement()
+    const focused = focusedElement()
+    if (!asking) askedFrom.current = focused === document.body ? focusAtKey.current : focused
     setPending((now) => (now === then ? null : then))
   }
   const discard = (): void => {

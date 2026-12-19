@@ -278,7 +278,26 @@ it('leaves Escape to an input method that is composing text', () => {
   const onClose = vi.fn()
   act(() => root.render(<Form onClose={onClose} />))
   press('Escape', { isComposing: true })
+  press('Escape', { keyCode: 229 })
   expect(onClose).not.toHaveBeenCalled()
+})
+
+it('asks once while Escape is held', () => {
+  act(() => root.render(<Form onClose={vi.fn()} />))
+  type('Ciao')
+  press('Escape')
+  press('Escape', { repeat: true })
+  expect(document.body.textContent).toContain('Discard this card?')
+})
+
+it('gives the focus back to an editor that gave it up on Escape before the question came', () => {
+  act(() => root.render(<Form onClose={vi.fn()} />))
+  type('Ciao')
+  const input = document.querySelector('input')!
+  input.addEventListener('keydown', () => input.blur())
+  press('Escape')
+  act(() => button('Keep editing').click())
+  expect(document.activeElement).toBe(input)
 })
 
 it('closes only the top one of two dialogs, and keeps the keys from the form and the page behind', () => {
