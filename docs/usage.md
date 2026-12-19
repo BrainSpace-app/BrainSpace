@@ -48,8 +48,8 @@ others, and All decks, use the default one. The activity
 heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
 recorded from this version on. Importing an Anki package again gives cards that were imported before, and never studied here, their Anki progress. Settings has the theme,
 a background tint, the accent color, the layout (sidebar side and width, content width, subdecks as tiles or a
-list, density), whether animations play (**Animations: Off** turns them off; **Like the system** follows macOS’s
-Reduce motion), and import, export and backup.
+list, density), whether animations play (**Animations: Off** turns them off; **Like the system** follows the system’s
+Reduce motion setting), and import, export and backup.
 
 Decks nest to any depth, e.g. degree › semester › subject. Studying, browsing, counting or exporting a deck
 includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: import and export
