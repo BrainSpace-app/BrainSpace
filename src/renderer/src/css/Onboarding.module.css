@@ -19,11 +19,11 @@
   inset: -20%;
   pointer-events: none;
   background:
-    radial-gradient(40% 40% at 30% 35%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
-    radial-gradient(35% 35% at 70% 65%, color-mix(in srgb, var(--new) 20%, transparent), transparent 70%),
-    radial-gradient(30% 30% at 60% 25%, color-mix(in srgb, var(--good) 14%, transparent), transparent 70%);
+    radial-gradient(40% 40% at 30% 35%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 70%),
+    radial-gradient(35% 35% at 70% 65%, color-mix(in srgb, var(--new) 34%, transparent), transparent 70%),
+    radial-gradient(30% 30% at 60% 25%, color-mix(in srgb, var(--good) 26%, transparent), transparent 70%);
   filter: blur(40px);
-  animation: drift 18s ease-in-out infinite alternate;
+  animation: drift 7s ease-in-out infinite alternate;
 }
 
 .intro,
@@ -55,14 +55,43 @@
   line-height: 1.55;
 }
 
-.scene .title { animation: rise 700ms 200ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
-.scene .text { animation: rise 700ms 380ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.scene { animation: scene-in 550ms both cubic-bezier(0.16, 1, 0.3, 1); }
+.scene .title { font-size: clamp(2.2rem, 5.5vw, 4rem); }
+.word { display: inline-block; animation: word-in 520ms both cubic-bezier(0.16, 1, 0.3, 1); }
+.scene .text { animation: rise 500ms 380ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+.burst {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  grid-row: 2;
+  pointer-events: none;
+}
+.flash {
+  position: absolute;
+  width: 40rem;
+  height: 40rem;
+  margin: -20rem 0 0 -20rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 60%);
+  animation: flash 900ms both ease-out;
+}
+.spark {
+  position: absolute;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: -0.225rem 0 0 -0.225rem;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0.8rem var(--accent);
+  animation: spark 900ms both cubic-bezier(0.1, 0.8, 0.3, 1);
+}
 
 .play {
   display: grid;
   place-items: center;
-  width: 5rem;
-  height: 5rem;
+  width: 6.5rem;
+  height: 6.5rem;
   margin: 1rem 0 0.5rem;
   border: 0;
   border-radius: 50%;
@@ -72,7 +101,7 @@
   cursor: pointer;
   animation: pulse 2.4s ease-out infinite;
 }
-.play svg { width: 2rem; height: 2rem; margin-left: 0.2rem; fill: currentColor; }
+.play svg { width: 2.6rem; height: 2.6rem; margin-left: 0.2rem; fill: currentColor; }
 .play:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 
 .progress {
@@ -116,9 +145,10 @@
 .picture {
   display: grid;
   place-items: center;
-  height: 14rem;
+  height: 18rem;
   margin-bottom: 1rem;
 }
+.picture > * { scale: 1.35; }
 
 /* hello */
 .hello { position: relative; display: grid; place-items: center; width: 12rem; height: 12rem; }
@@ -128,9 +158,9 @@
   inset: 0;
   border: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
   border-radius: 50%;
-  animation: ripple 3.2s ease-out infinite;
+  animation: ripple 1.8s ease-out infinite;
 }
-.ringLate { animation-delay: 1.6s; }
+.ringLate { animation-delay: 0.9s; }
 
 /* study */
 .study { display: grid; justify-items: center; gap: 1.2rem; perspective: 60rem; }
@@ -139,7 +169,7 @@
   width: 15rem;
   height: 9rem;
   transform-style: preserve-3d;
-  animation: flip 1s 1.4s both cubic-bezier(0.5, 0, 0.2, 1);
+  animation: flip 700ms 600ms both cubic-bezier(0.5, 0, 0.2, 1);
 }
 .front,
 .back {
@@ -236,7 +266,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: travel 1.8s ease-in-out infinite;
+  animation: travel 1.1s ease-in-out infinite;
 }
 .lock {
   position: absolute;
@@ -248,6 +278,10 @@
 }
 
 @keyframes overlay-in { from { opacity: 0; } }
+@keyframes scene-in { from { opacity: 0; transform: scale(1.12); filter: blur(14px); } }
+@keyframes word-in { from { opacity: 0; transform: translateY(0.6em) scale(0.9); filter: blur(10px); } }
+@keyframes flash { from { opacity: 0; transform: scale(0.2); } 30% { opacity: 1; } to { opacity: 0; transform: scale(1.2); } }
+@keyframes spark { from { opacity: 1; transform: rotate(var(--angle)) translateX(0); } to { opacity: 0; transform: rotate(var(--angle)) translateX(var(--reach)); } }
 @keyframes drift { to { transform: translate(4%, -3%) rotate(8deg) scale(1.08); } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes pop { from { opacity: 0; transform: scale(0.6); } }

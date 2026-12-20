@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react'
+import { Fragment, useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react'
 import {
   BrainIcon,
   ChevronLeftIcon,
@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './shadcn/
 
 const reducedMotion = (): boolean => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-const delay = (i: number): CSSProperties => ({ animationDelay: `${i * 120}ms` })
+const delay = (i: number): CSSProperties => ({ animationDelay: `${i * 80}ms` })
 
 function Hello() {
   return (
@@ -49,7 +49,7 @@ function Study() {
       </div>
       <div className={styles.ratings}>
         {RATINGS.map((rating, i) => (
-          <span key={rating.label} className={`${styles.rating} ${rating.className}`} style={delay(i + 20)}>
+          <span key={rating.label} className={`${styles.rating} ${rating.className}`} style={delay(i + 7)}>
             {rating.label}
           </span>
         ))}
@@ -94,13 +94,39 @@ function Devices() {
       <LaptopIcon className={styles.device} strokeWidth={1.4} />
       <div className={styles.wire}>
         {[0, 1, 2].map((i) => (
-          <span key={i} className={styles.packet} style={{ animationDelay: `${i * 600}ms` }} />
+          <span key={i} className={styles.packet} style={{ animationDelay: `${i * 360}ms` }} />
         ))}
         <LockIcon className={styles.lock} />
       </div>
       <SmartphoneIcon className={styles.device} strokeWidth={1.4} />
     </div>
   )
+}
+
+const SPARKS = Array.from({ length: 16 }, (_, i) => i)
+
+/** A flash of light and sparks flying out from the middle, each time a scene begins. */
+function Burst() {
+  return (
+    <div className={styles.burst} aria-hidden="true">
+      <span className={styles.flash} />
+      {SPARKS.map((i) => (
+        <span key={i} className={styles.spark} style={{ '--angle': `${(360 / SPARKS.length) * i}deg`, '--reach': `${10 + (i % 3) * 4}rem` } as CSSProperties} />
+      ))}
+    </div>
+  )
+}
+
+/** The title word by word, each one landing a moment after the last. */
+function Words({ text }: { text: string }) {
+  return text.split(' ').map((word, i) => (
+    <Fragment key={i}>
+      {i > 0 && ' '}
+      <span className={styles.word} style={{ animationDelay: `${120 + i * 70}ms` }}>
+        {word}
+      </span>
+    </Fragment>
+  ))
 }
 
 const PICTURES: Record<SceneKind, ComponentType> = { hello: Hello, study: Study, spaces: Spaces, notes: Notes, devices: Devices }
@@ -189,11 +215,14 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
                 </button>
               ))}
             </div>
+            <Burst key={`burst-${scene.kind}`} />
             <div key={scene.kind} className={styles.scene}>
               <div className={styles.picture} aria-hidden="true">
                 <Picture />
               </div>
-              <DialogTitle className={styles.title}>{scene.title}</DialogTitle>
+              <DialogTitle className={styles.title} aria-label={scene.title}>
+                <Words text={scene.title} />
+              </DialogTitle>
               <DialogDescription className={styles.text}>{scene.text}</DialogDescription>
             </div>
             <div className={styles.controls}>

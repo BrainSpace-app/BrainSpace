@@ -26,4 +26,4 @@ export const SCENES: readonly Scene[] = [
   { kind: 'devices', title: 'Your library, wherever you are', text: 'Keep it on this computer, or sync it encrypted through a folder or a server of your own.', chord: [130.81, 196, 293.66, 392] }
 ]
 
-export const SCENE_MS = 7000
+export const SCENE_MS = 4500

@@ -10,7 +10,7 @@ export interface Soundtrack {
 const silent: Soundtrack = { play: () => {}, setMuted: () => {}, stop: () => {} }
 
 const VOLUME = 0.16
-const FADE_S = 1.6
+const FADE_S = 0.8
 
 type AudioContextClass = typeof AudioContext
 
