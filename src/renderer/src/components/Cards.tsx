@@ -15,7 +15,7 @@ import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
-import type { VariantsEditor as Editor } from './VariantsEditor'
+import type { VariantsEditor as Editor, VariantsEditorHandle } from './VariantsEditor'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
@@ -679,6 +679,7 @@ function CardForm({
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
   const [variants, setVariants] = useState(card.variants)
+  const typesRef = useRef<VariantsEditorHandle>(null)
   const [bookmarked, setBookmarked] = useState(card.bookmarked)
   useEffect(() => setBookmarked(card.bookmarked), [card.bookmarked])
   const [cardTypes] = useCardTypeSettings()
@@ -689,11 +690,14 @@ function CardForm({
     front !== start.front || back !== start.back || tags !== start.tags || deckId !== start.deckId || JSON.stringify(variants) !== start.variants
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
-  const save = (): Promise<void> =>
-    run(async () => {
-      await window.api.updateCard(card.id, { deckId, front, back, tags, variants })
+  const save = (): void => {
+    const all = typesRef.current ? typesRef.current.finish() : variants
+    if (!all) return
+    void run(async () => {
+      await window.api.updateCard(card.id, { deckId, front, back, tags, variants: all })
       await onSaved()
     })
+  }
 
   return (
     <div className="form-grid">
@@ -707,7 +711,7 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
-      {cardTypes.on && <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
+      {cardTypes.on && <CardTypesSection ref={typesRef} front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>
