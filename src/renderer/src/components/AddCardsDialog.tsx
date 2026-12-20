@@ -3,6 +3,7 @@ import styles from '../css/CardTypes.module.css'
 import type { LexicalEditor } from 'lexical'
 import { ArrowLeftIcon, CheckIcon, LoaderCircleIcon, RectangleHorizontalIcon, SlidersHorizontalIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import type { DeckInfo } from '../../../shared/api'
 import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
@@ -110,9 +111,12 @@ export function AddCardsDialog({
       const entry: Added = { id: card.id, front, back, variants: own, ai: ai ? 'working' : 'off' }
       setAdded((list) => [entry, ...list].slice(0, 20))
       if (ai) generate(entry)
-      setFront('')
-      setBack('')
-      setVariants([])
+      // emptied before Front takes the focus: an import into the same editor would cancel a focus still pending
+      flushSync(() => {
+        setFront('')
+        setBack('')
+        setVariants([])
+      })
       onAdded()
       frontRef.current?.focus()
     })

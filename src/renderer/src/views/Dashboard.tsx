@@ -442,7 +442,7 @@ export function Dashboard({
                   <>
                     {b.kind === 'text' ? (
                       changing ? (
-                        <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} />
+                        <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} autoFocus />
                       ) : (
                         <div className="block-text">
                           <CardContent content={b.html ?? ''} side="back" />
