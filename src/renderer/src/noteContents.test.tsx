@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../shared/notes'
-import { reloadNoteContents, useNoteContents, type NoteContents } from './noteContents'
+import { notesFolderChanged, reloadNoteContents, useNoteContents, type NoteContents } from './noteContents'
 import { notesChanged } from './noteSession'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -108,4 +108,41 @@ it('keeps files during a failed refresh but accepts an empty listing', async () 
   noteFiles.mockResolvedValueOnce([])
   await act(reloadNoteContents)
   expect(seen[0].at(-1)).toMatchObject({ pdfs: [], files: [] })
+})
+
+it('never falls back to the previous folder when a new listing fails', async () => {
+  pdfList.mockResolvedValueOnce([{ name: 'A', path: 'A.pdf' }])
+  act(() => root.render(<Reader index={0} />))
+  await settle()
+  expect(seen[0].at(-1)?.files[0].path).toBe('x.txt')
+
+  notes = [{ kind: 'note', path: 'B.md', name: 'B' }]
+  pdfList.mockRejectedValueOnce(new Error('unavailable'))
+  noteFiles.mockRejectedValueOnce(new Error('unavailable'))
+  act(() => notesFolderChanged())
+  expect(seen[0].at(-1)).toBeNull()
+  await settle()
+  expect(seen[0].at(-1)).toEqual({ notes, pdfs: [], files: [] })
+})
+
+it('loads the new folder immediately and ignores late and queued reads from the old folder', async () => {
+  act(() => root.render(<Reader index={0} />))
+  await settle()
+  const old = notes
+  let finish!: (value: NoteEntry[]) => void
+  noteTree.mockReturnValueOnce(new Promise<NoteEntry[]>((resolve) => { finish = resolve }))
+  const pending = reloadNoteContents()
+  const queued = reloadNoteContents()
+  await settle()
+
+  notes = [{ kind: 'note', path: 'B.md', name: 'B' }]
+  act(() => notesFolderChanged())
+  await settle()
+  expect(seen[0].at(-1)?.notes).toEqual(notes)
+  await act(async () => {
+    finish(old)
+    await Promise.all([pending, queued])
+  })
+  expect(seen[0].at(-1)?.notes).toEqual(notes)
+  expect(noteTree).toHaveBeenCalledTimes(3)
 })

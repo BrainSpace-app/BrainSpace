@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { NoteEntry } from '../../shared/notes'
 import type { PdfFile } from '../../shared/pdfs'
 import { isAttachmentPath } from './dragItem'
-import { onNotesChanged } from './noteSession'
+import { notesChanged, onNotesChanged } from './noteSession'
 
 export interface NoteContents {
   notes: NoteEntry[]
@@ -18,7 +18,7 @@ let current: NoteContents | null = null
 let generation = 0
 let running: Promise<void> | null = null
 let queued: Promise<void> | null = null
-const listeners = new Set<(contents: NoteContents) => void>()
+const listeners = new Set<(contents: NoteContents | null) => void>()
 let pollers = 0
 let stopWatching: (() => void) | null = null
 let stopPolling: (() => void) | null = null
@@ -50,11 +50,15 @@ async function load(): Promise<void> {
  * read runs makes one more read after it, as what changed may have come too late for the running one.
  */
 export function reloadNoteContents(): Promise<void> {
+  const at = generation
   if (!running) {
-    running = load().finally(() => (running = null))
+    running = load().finally(() => {
+      if (at === generation) running = null
+    })
     return running
   }
   queued ??= running.then(() => {
+    if (at !== generation) return
     queued = null
     return reloadNoteContents()
   })
@@ -84,11 +88,17 @@ function poll(): void {
   }
 }
 
-function forget(): void {
-  stopWatching?.()
-  stopWatching = null
-  current = null
+function resetContents(): void {
   generation++
+  current = null
+  running = null
+  queued = null
+}
+
+export function notesFolderChanged(): void {
+  resetContents()
+  for (const listener of listeners) listener(null)
+  notesChanged()
 }
 
 /**
@@ -101,10 +111,14 @@ export function useNoteContents({ poll: polls = false } = {}): NoteContents | nu
   useEffect(() => {
     listeners.add(setContents)
     if (!stopWatching) watch()
-    else if (current) setContents(current)
+    else setContents(current)
     return () => {
       listeners.delete(setContents)
-      if (!listeners.size) forget()
+      if (!listeners.size) {
+        stopWatching?.()
+        stopWatching = null
+        resetContents()
+      }
     }
   }, [])
   useEffect(() => {
