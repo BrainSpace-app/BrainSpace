@@ -80,7 +80,8 @@
   grid-row: 1;
   display: flex;
   gap: 0.4rem;
-  padding: 1.2rem 1.6rem 0;
+  /* clear of the window's buttons, which sit over the app's own title bar */
+  padding: 2.6rem 1.6rem 0;
 }
 .segment {
   flex: 1;

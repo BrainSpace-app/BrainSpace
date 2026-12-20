@@ -146,6 +146,8 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
       <DialogContent
         className={styles.overlay}
         aria-modal="true"
+        // only Escape and its own buttons close it: a click or focus elsewhere in the app must not end it
+        onInteractOutside={(e) => e.preventDefault()}
         onKeyDown={(e) => {
           if (!started) return
           if (e.key === 'ArrowRight') go(at + 1)
