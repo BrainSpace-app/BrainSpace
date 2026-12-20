@@ -28,10 +28,11 @@ const dialog = <AddCardsDialog decks={[deck]} deckId={1} onAdded={vi.fn()} onClo
 
 it('opens with the cursor in the front', async () => {
   act(() => root.render(dialog))
-  await settle()
+  await act(() => vi.dynamicImportSettled())
   const [front] = document.querySelectorAll('.editor-input')
   expect(front).toBeDefined()
-  expect(document.activeElement).toBe(front)
+  // browsers move the focus along with the selection, happy-dom does not
+  expect(front.contains(document.getSelection()!.anchorNode)).toBe(true)
 })
 
 it('leaves the keys of a card being studied alone while a dialog is open', async () => {
