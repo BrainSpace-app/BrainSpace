@@ -58,7 +58,7 @@ In a card's view (click a card in the list), its types appear as buttons. Each s
 solution, and **Try it** lets you answer it. The card list shows a card's types as icons in the **Types**
 column.
 
-![A card's view with the buttons True or false, Matching, Cloze, Ordering and Typed answer below its back. Matching is chosen and shows its pairs and the button Try it.](screenshots/card-types-view.webp)
+![A cell biology card with Multiple choice and Matching variants. Matching shows four organelles paired with their functions and a Try it button.](screenshots/card-types-view.webp)
 
 ## Settings for card types
 
