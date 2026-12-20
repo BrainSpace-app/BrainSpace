@@ -252,8 +252,6 @@ kbd {
 .big-icon svg { width: 1.8667rem; height: 1.8667rem; }
 .dash-actions { align-items: center; }
 .empty-small { margin: 0; padding: 1.2rem; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius); }
-div.empty-small { display: grid; justify-items: center; gap: 0.8rem; }
-.empty-small p { margin: 0; }
 .empty-cta { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.8rem; }
 .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
 .progress-block { display: grid; gap: 0.5333rem; }

@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { $getRoot, getNearestEditorFromDOMNode } from 'lexical'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DeckInfo } from '../../../shared/api'
 import type { Variant } from '../../../shared/cardTypes'
-import { ReviewTypes } from './AddCardsDialog'
+import { AddCardsDialog, ReviewTypes } from './AddCardsDialog'
 
 let edited: Variant[] = []
 vi.mock('./VariantsEditor', () => ({
@@ -82,5 +84,29 @@ describe('ReviewTypes', () => {
     render({ ...card, variants: [...own, ordering('one')], made: made(), ai: 'done' }, onSave)
     save()
     expect(onSave).toHaveBeenCalledWith([...own, ordering('one')])
+  })
+})
+
+describe('AddCardsDialog', () => {
+  it('empties the fields and puts the cursor in Front after a card was added', async () => {
+    const addCard = vi.fn(() => Promise.resolve({ id: 1 }))
+    window.api = { addCard } as unknown as typeof window.api
+    const decks = [{ id: 1, name: 'Deck', path: 'Deck', parentId: null, depth: 0 }] as DeckInfo[]
+    act(() => root.render(<AddCardsDialog decks={decks} deckId={1} onAdded={() => {}} onClose={() => {}} notify={() => {}} />))
+    await act(() => vi.dynamicImportSettled())
+    const fields = [...document.querySelectorAll('.editor-input')]
+    // browsers move the focus along with the selection, happy-dom does not
+    const selected = (): number => fields.findIndex((field) => field.contains(document.getSelection()!.anchorNode))
+    for (const field of fields) act(() => getNearestEditorFromDOMNode(field)!.update(() => void $getRoot().selectEnd().insertText('text'), { discrete: true }))
+    expect(selected()).toBe(1)
+
+    await act(async () => {
+      document.querySelector('form')!.requestSubmit()
+      await Promise.resolve()
+    })
+
+    expect(addCard).toHaveBeenCalledOnce()
+    expect(fields.map((field) => field.textContent)).toEqual(['', ''])
+    expect(selected()).toBe(0)
   })
 })

@@ -81,6 +81,8 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | [[←]] | Show the previous card |
 | [[→]] | Show the next card |
 | [[E]] | Edit the card |
+| [[M]] | Bookmark the card, or take the bookmark off |
+| [[Esc]] | Close the card |
 
 ### In the card graph
 

@@ -28,12 +28,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Welcome } from '../components/Welcome'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { exportCsv, importApkg } from '../data'
-import { dueOf, totals } from '../decks'
+import { dueOf, isNewLibrary, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
+
+/** Sections that only repeat what Welcome says while there are no cards. */
+const AFTER_WELCOME: readonly Block['kind'][] = ['today', 'recent', 'subdecks']
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
 export function Dashboard({
@@ -122,8 +125,14 @@ export function Dashboard({
       const at = rest.findIndex((b) => b.id === target) + (after ? 1 : 0)
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
-  // the favorites show once a space is starred
-  const visible = blocks.filter((b) => !b.hidden && (b.kind !== 'favorites' || favoriteSpaces.length > 0))
+  const welcome = isNewLibrary(decks)
+  // the favorites show once a space is starred, and the decks beside Welcome while one is being named
+  const visible = blocks.filter(
+    (b) =>
+      !b.hidden &&
+      (b.kind !== 'favorites' || favoriteSpaces.length > 0) &&
+      (!welcome || !AFTER_WELCOME.includes(b.kind) || (b.kind === 'subdecks' && addingSub))
+  )
   const moveBy = (id: string, by: -1 | 1): void => {
     const at = visible.findIndex((b) => b.id === id)
     const target = visible[at + by]
@@ -253,14 +262,6 @@ export function Dashboard({
       ),
       body: (
         <>
-          {children.length === 0 && !addingSub && (
-            <div className="empty-small">
-              <p className="muted">No decks yet. Create one for a subject or a semester, or import one from Anki.</p>
-              <Button onClick={() => setAddingSub(true)}>
-                <PlusIcon /> New deck
-              </Button>
-            </div>
-          )}
           <div className={`deck-tiles ${layout}`}>
             {children.map((d) => (
               <DeckTile
@@ -372,15 +373,19 @@ export function Dashboard({
         <header className={styles.header}>
           <div className={styles.title}>
             <h1>Home</h1>
-            <span className="muted">
-              {children.length > 0 && `${plural(children.length, 'deck')} · `}
-              {plural(total, 'card')} · {due} due today
-            </span>
+            {!welcome && (
+              <span className="muted">
+                {children.length > 0 && `${plural(children.length, 'deck')} · `}
+                {plural(total, 'card')} · {due} due today
+              </span>
+            )}
           </div>
           <div className="row-actions dash-actions">
-            <Button className={styles.action} onClick={() => onStudy(null)} disabled={!due}>
-              <Play fill="currentColor" /> Study {plural(due, 'card')}
-            </Button>
+            {!welcome && (
+              <Button className={styles.action} onClick={() => onStudy(null)} disabled={!due}>
+                <Play fill="currentColor" /> Study {plural(due, 'card')}
+              </Button>
+            )}
             <Button
               variant="outline"
               className={styles.action}
@@ -396,7 +401,7 @@ export function Dashboard({
         </header>
 
 
-        {decks.length === 0 && (
+        {welcome && (
           <Welcome onNewDeck={openSubdeckForm} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
         )}
 
@@ -437,7 +442,7 @@ export function Dashboard({
                   <>
                     {b.kind === 'text' ? (
                       changing ? (
-                        <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} />
+                        <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} autoFocus />
                       ) : (
                         <div className="block-text">
                           <CardContent content={b.html ?? ''} side="back" />

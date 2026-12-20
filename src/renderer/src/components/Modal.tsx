@@ -20,7 +20,8 @@ export function Modal({
   actions,
   className = '',
   keepOpen = false,
-  notice
+  notice,
+  onKeyDown
 }: {
   title: string
   className?: string
@@ -35,6 +36,8 @@ export function Modal({
   keepOpen?: boolean
   /** Shown above the footer, e.g. the question from `useDiscardQuestion`. */
   notice?: ReactNode
+  /** Shortcuts of the dialog. Its keys never reach the window, so a listener there would miss them. */
+  onKeyDown?: (e: KeyboardEvent) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -45,23 +48,48 @@ export function Modal({
     const around = opener?.closest('[role="dialog"]')
     return [opener, around ? (openers.get(around) ?? null) : null]
   })
+  const layerInFront = useRef(false)
+  const onKey = (e: KeyboardEvent): void => {
+    // with a modal opened from a modal, the keys go only to the top one
+    const top = [...document.querySelectorAll('.backdrop')].at(-1)
+    // an input method takes the key; WebKit ends the composition first and leaves only the code 229
+    if (ref.current !== top || e.isComposing || e.keyCode === 229) return
+    if (e.key !== 'Escape') return onKeyDown?.(e)
+    if (layerInFront.current) return
+    e.preventDefault()
+    if (!e.repeat) onClose()
+  }
+  const latestOnKey = useRef(onKey)
+  latestOnKey.current = onKey
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      // with a modal opened from a modal, Escape closes only the top one
-      const top = [...document.querySelectorAll('.backdrop')].at(-1)
-      if (e.key === 'Escape' && ref.current === top) onClose()
+    // asked before the UI kit sees the key: a menu, tooltip or picture over this dialog closes on Escape and may be
+    // gone when the key gets here. `defaultPrevented` does not tell, as the settings behind a modal set it too
+    const beforeLayers = (e: KeyboardEvent): void => {
+      const around = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null
+      layerInFront.current =
+        (around !== null && around !== dialog.current) || document.querySelector('[data-radix-popper-content-wrapper]') !== null
     }
-    window.addEventListener('keydown', onKey)
+    // keys pressed while nothing in the dialog has the focus
+    const onWindowKey = (e: KeyboardEvent): void => latestOnKey.current(e)
+    window.addEventListener('keydown', beforeLayers, true)
+    window.addEventListener('keydown', onWindowKey)
     // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
-    // its focus events do not reach the document, where the trap listens
+    // its focus events do not reach the document, where the trap listens, nor does the focus leaving for this modal.
+    // That one is stopped on the body, after React, for the onBlur of what loses the focus
     const stopFocus = (e: Event): void => e.stopPropagation()
     const element = ref.current
-    element?.addEventListener('focusin', stopFocus)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      element?.removeEventListener('focusin', stopFocus)
+    const stopFocusLeaving = (e: FocusEvent): void => {
+      if (element?.contains(e.relatedTarget as Node | null)) e.stopPropagation()
     }
-  }, [onClose])
+    element?.addEventListener('focusin', stopFocus)
+    document.body.addEventListener('focusout', stopFocusLeaving)
+    return () => {
+      window.removeEventListener('keydown', beforeLayers, true)
+      window.removeEventListener('keydown', onWindowKey)
+      element?.removeEventListener('focusin', stopFocus)
+      document.body.removeEventListener('focusout', stopFocusLeaving)
+    }
+  }, [])
   // after the effect above, so the first focus inside the dialog does not reach the document either
   useEffect(() => {
     const element = dialog.current
@@ -78,6 +106,8 @@ export function Modal({
       onKeyDown={(e) => {
         e.stopPropagation()
         trapTab(e, dialog.current)
+        // not from a menu or picture that is a portal of something in the dialog
+        if (e.currentTarget.contains(e.target as Node)) onKey(e.nativeEvent)
       }}
       onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
     >
@@ -145,6 +175,15 @@ export function useDiscardQuestion(
   const [pending, setPending] = useState<(() => void) | null>(null)
   /** Where the focus was when the question came; its own button takes the focus, and goes with it. */
   const askedFrom = useRef<HTMLElement | null>(null)
+  // the card editor gives up the focus on Escape before the dialog hears of the key
+  const focusAtKey = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const remember = (): void => {
+      focusAtKey.current = focusedElement()
+    }
+    window.addEventListener('keydown', remember, true)
+    return () => window.removeEventListener('keydown', remember, true)
+  }, [])
   const asking = pending !== null && dirty
   useEffect(() => {
     if (asking) return
@@ -158,7 +197,8 @@ export function useDiscardQuestion(
   }, [dirty])
   const close = (then: () => void = onClose): void => {
     if (!dirty) return then()
-    if (!asking) askedFrom.current = focusedElement()
+    const focused = focusedElement()
+    if (!asking) askedFrom.current = focused === document.body ? focusAtKey.current : focused
     setPending((now) => (now === then ? null : then))
   }
   const discard = (): void => {

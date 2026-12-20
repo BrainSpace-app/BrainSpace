@@ -1440,7 +1440,7 @@ export function SpaceView({
         )
       case 'text':
         return editingModule === m.id ? (
-          <FieldInput label="Text" value={m.html} onChange={(html) => changeModule(m.id, { html })} notify={notify} />
+          <FieldInput label="Text" value={m.html} onChange={(html) => changeModule(m.id, { html })} notify={notify} autoFocus />
         ) : (
           <div className="block-text">
             <CardHtml content={m.html} side="back" />

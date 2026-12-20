@@ -61,6 +61,15 @@ afterEach(() => {
 })
 
 describe('the Sync settings', () => {
+  it('says what is not synced, before the setup and after it', async () => {
+    const limit = 'Not synced yet: folders, spaces, notes, PDFs and the pages of spaces.'
+    expect(host.textContent).toContain(limit)
+    await click('Choose folder…')
+    await click('Start syncing without encryption')
+    expect(host.textContent).toContain('Sync now')
+    expect(host.textContent).toContain(limit)
+  })
+
   it('starts an encrypted sync in a chosen folder and shows the recovery key once', async () => {
     expect(host.textContent).toContain('Keeps your decks')
     await click('Choose folder…')

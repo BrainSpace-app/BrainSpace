@@ -7,7 +7,7 @@ import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import type { Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Input } from './shadcn/input'
@@ -55,12 +55,15 @@ export function SendToNoteDialog({
   const [mode, setMode] = useState<'existing' | 'new'>('existing')
   const [filter, setFilter] = useState('')
   const [selectedPath, setSelectedPath] = useState<string | null>(defaultNotePath)
-  const [newName, setNewName] = useState(() => `${pdfRefLabel(payload.pdfPath, payload.page).split(' · ')[0]} Notes`)
+  const [suggestedName] = useState(() => `${pdfRefLabel(payload.pdfPath, payload.page).split(' · ')[0]} Notes`)
+  const [newName, setNewName] = useState(suggestedName)
   const [includeImage, setIncludeImage] = useState(Boolean(payload.image))
   const [includeText, setIncludeText] = useState(Boolean(payload.quote || payload.comment))
   const [openAfter, setOpenAfter] = useState(false)
   const [extraNote, setExtraNote] = useState(payload.comment)
   const run = useRun(notify)
+  const dirty = newName !== suggestedName || extraNote !== payload.comment
+  const { close, question } = useDiscardQuestion(dirty, onClose)
 
   const pdfFolder = parentPath(payload.pdfPath)
 
@@ -126,7 +129,7 @@ export function SendToNoteDialog({
   }
 
   return (
-    <Modal title="Add reference to note" onClose={onClose}>
+    <Modal title="Add reference to note" onClose={() => close()} keepOpen={dirty} notice={question}>
       <form className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
         <div className={styles.previewBox}>
           <span className={styles.refChip}>
@@ -210,7 +213,7 @@ export function SendToNoteDialog({
         </div>
 
         <div className="dialog-actions">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={() => close()}>
             Cancel
           </Button>
           <Button type="submit">Add to note</Button>
@@ -249,10 +252,13 @@ export function SendToDeckDialog({
   const [placement, setPlacement] = useState<'front' | 'back'>('back')
   const [frontText, setFrontText] = useState(() => (payload.comment.trim() ? payload.comment.trim() : ''))
   const [backText, setBackText] = useState(() => payload.quote.trim())
+  const [start] = useState({ frontText, backText })
   const [tags, setTags] = useState(defaultTags)
   const [includeImage, setIncludeImage] = useState(Boolean(payload.image))
   const [includeRef, setIncludeRef] = useState(true)
   const run = useRun(notify)
+  const dirty = frontText !== start.frontText || backText !== start.backText || tags !== defaultTags
+  const { close, question } = useDiscardQuestion(dirty, onClose, 'this card')
 
   const label = pdfRefLabel(payload.pdfPath, payload.page)
   const refAttr = formatPdfRef(payload.pdfPath, payload.page, payload.annotationId)
@@ -308,7 +314,7 @@ export function SendToDeckDialog({
   }
 
   return (
-    <Modal title="Create flashcard from PDF" onClose={onClose}>
+    <Modal title="Create flashcard from PDF" onClose={() => close()} keepOpen={dirty} notice={question}>
       <form className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
         <div className={styles.previewBox}>
           <div className={styles.row}>
@@ -389,7 +395,7 @@ export function SendToDeckDialog({
         </div>
 
         <div className="dialog-actions">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={() => close()}>
             Cancel
           </Button>
           <Button type="submit" disabled={!ready || !backReady}>
