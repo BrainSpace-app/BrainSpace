@@ -36,6 +36,7 @@ export const mkdtempSync = unavailable('mkdtempSync')
 export const readFileSync = unavailable('readFileSync')
 export const writeFileSync = unavailable('writeFileSync')
 export const rmSync = unavailable('rmSync')
+export const realpathSync = Object.assign(unavailable('realpathSync'), { native: unavailable('realpathSync.native') })
 // node:async_hooks; main/pluginEvents.ts names the plug-in that caused a change, and there are no plug-ins here
 export class AsyncLocalStorage<T> {
   getStore(): T | undefined {
@@ -52,4 +53,6 @@ export const tmpdir = unavailable('tmpdir')
 export const availableParallelism = unavailable('availableParallelism')
 // node:path
 export const join = unavailable('join')
+export const dirname = unavailable('dirname')
+export const resolve = unavailable('resolve')
 export { extensionOf as extname } from '../shared/mediaNames'
