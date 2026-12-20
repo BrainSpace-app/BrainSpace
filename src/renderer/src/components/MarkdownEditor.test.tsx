@@ -79,6 +79,11 @@ it('styles inline marks and code blocks in a note with a heading', async () => {
   await vi.waitFor(() => expect(styled('keyword')).toEqual(['const']))
 })
 
+it.each(['', '# Cells\n'])('strikes text through after %j', (before) => {
+  show(`${before}Some ~~struck~~ text`)
+  expect(host.querySelector('.tok-strikethrough')?.textContent).toBe('struck')
+})
+
 it('keeps the whole note as one text and reports each change', async () => {
   const view = show('First\nSecond')
   await caret(view, 5)
