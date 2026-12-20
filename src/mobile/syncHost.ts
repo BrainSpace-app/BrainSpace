@@ -38,13 +38,14 @@ export function nativeFolderFiles(folder: string): Files {
   }
 }
 
-const files = new Map<string, Files>()
+const folders = new Map<string, Files>()
+// a WebDAV target's files are not kept: they would keep its password after it was changed
 const filesOf = (target: OwnTarget): Files => {
-  const key = JSON.stringify(target)
-  let found = files.get(key)
+  if (target.kind === 'webdav') return webdavFiles({ ...target, fetch: nativeFetch })
+  let found = folders.get(target.path)
   if (!found) {
-    found = target.kind === 'folder' ? nativeFolderFiles(target.path) : webdavFiles({ ...target, fetch: nativeFetch })
-    files.set(key, found)
+    found = nativeFolderFiles(target.path)
+    folders.set(target.path, found)
   }
   return found
 }
