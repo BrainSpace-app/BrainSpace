@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
+import { ONBOARDING_SETTING, readOnboardingSeen, showsOnboarding } from './onboarding'
 import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
 import { notesChanged, notesMoved } from './noteSession'
 import { Button } from './components/shadcn/button'
@@ -65,6 +66,7 @@ const CardGraph = lazy(() => import('./views/CardGraph').then((m) => ({ default:
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
 const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
 const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
+const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
@@ -213,6 +215,9 @@ export function App() {
   const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
   const [helpAt, setHelpAt] = useState<string | null>(null)
+  const [onboardingSeen, setOnboardingSeen] = useSetting(ONBOARDING_SETTING, readOnboardingSeen)
+  const [replayingIntroduction, setReplayingIntroduction] = useState(false)
+  const introductionOpen = replayingIntroduction || showsOnboarding(onboardingSeen, decks)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -719,6 +724,7 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
+        onIntroduction={() => setReplayingIntroduction(true)}
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
@@ -1017,6 +1023,17 @@ export function App() {
         {helpAt !== null && (
           <Suspense fallback={null}>
             <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+          </Suspense>
+        )}
+
+        {introductionOpen && (
+          <Suspense fallback={null}>
+            <Onboarding
+              onClose={() => {
+                setOnboardingSeen(true)
+                setReplayingIntroduction(false)
+              }}
+            />
           </Suspense>
         )}
 
