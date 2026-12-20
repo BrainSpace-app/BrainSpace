@@ -6,6 +6,8 @@ BrainSpace helps you remember things with flashcards. You put cards into decks, 
 
 This is **Home**, the page you start on. It shows what is due today and the decks you studied last. Your own decks appear in the sidebar on the left. In a new library, Home offers three ways to begin: **New deck**, **Import from Anki** and **Open a deck file**.
 
+The first time a new library opens, a short introduction with sound plays over the app. At its end, **Show me around** starts a tour that points out where things are. To see both again, click **Watch the introduction** on Home while the library is still empty.
+
 ## Create a deck
 
 A deck holds the cards for one topic, for example a subject or a language.
