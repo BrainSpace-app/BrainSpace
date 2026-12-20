@@ -605,19 +605,20 @@ export class SyncCore {
       if (attempt.cancelled || this.signInAttempt !== attempt) throw new Error('Signing in was cancelled.')
     }
     const { url } = await this.serverInfo(address)
-    if (!this.deps.platform.listenForSignIn) throw new Error('Signing in to a sync server is not available on this device yet.')
     // the server sends the window back to this listener: only this device can reach its address
     let answered: (code: string) => void = () => {}
     let state = ''
     let close: (() => void) | undefined
-    const listener = await this.deps.platform.listenForSignIn()
-    listener.onAnswer((answer) => {
-      const code = answer.get('code')
-      if (!code || answer.get('state') !== state) return false
-      answered(code)
-      return true
-    })
+    let listener: SignInListener | undefined
     try {
+      if (!this.deps.platform.listenForSignIn) throw new Error('Signing in to a sync server is not available on this device yet.')
+      listener = await this.deps.platform.listenForSignIn()
+      listener.onAnswer((answer) => {
+        const code = answer.get('code')
+        if (!code || answer.get('state') !== state) return false
+        answered(code)
+        return true
+      })
       const flow = await startSignIn(url, listener.redirect, this.deps.fetch, this.deps.deviceName?.(), this.config.hints?.[url])
       state = flow.state
       given()
@@ -651,7 +652,7 @@ export class SyncCore {
     } finally {
       if (this.signInAttempt === attempt) this.signInAttempt = null
       close?.()
-      listener.close()
+      listener?.close()
     }
   }
 
