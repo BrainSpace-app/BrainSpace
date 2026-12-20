@@ -1,15 +1,17 @@
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/Cards.module.css'
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { SyncCardVersion } from '../../../shared/sync'
+import historyStyles from '../css/CardHistory.module.css'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
-import { FieldInput } from './FieldInput'
+import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
@@ -22,6 +24,7 @@ import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { usePluginCardMenu } from '../plugins/slots'
 
@@ -36,10 +39,11 @@ export function CardList({
   onCount,
   onChanged,
   onTag,
-  notify
+  notify,
+  empty
 }: {
   decks: DeckInfo[]
-  deckId: number | null
+  deckId: number | readonly number[] | null
   query: string
   /** Changes whenever cards may have changed elsewhere. */
   version: number
@@ -49,8 +53,12 @@ export function CardList({
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
+  /** Shown when no card is listed, in place of the usual message. */
+  empty?: ReactNode
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
+  /** Until the first search answers, an empty list says nothing. */
+  const [loaded, setLoaded] = useState(false)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   /** The card shown in the viewer, while it is open. */
@@ -78,6 +86,7 @@ export function CardList({
   const load = useCallback(async () => {
     const found = await window.api.searchCards(query, deckId, limit)
     setCards(found)
+    setLoaded(true)
     onCountRef.current(found.length, found.length >= limit)
     setNow(Date.now())
   }, [query, deckId, limit])
@@ -186,7 +195,7 @@ export function CardList({
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
-      [`Share${n}…`, () => setSharing(ids)],
+      [`Export${n} as a deck file…`, () => setSharing(ids)],
       ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
       [`Delete${n}`, () => act(ids, 'delete'), true]
     ]
@@ -195,7 +204,7 @@ export function CardList({
   return (
     <>
       {cards.length === 0 ? (
-        <p className="muted empty-small">{query ? 'No cards match.' : 'No cards yet.'}</p>
+        loaded && <p className="muted empty-small">{empty ?? (query ? 'No cards match.' : 'No cards yet.')}</p>
       ) : (
         <div className="table-wrap">
           {chosen.length > 0 && (
@@ -349,7 +358,7 @@ export function CardList({
       {sharing && (
         <ExportDeckFileDialog
           // the file's deck: the one open, or on "All decks" the first card's
-          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          deck={decks.find((d) => d.id === (typeof deckId === 'number' ? deckId : cards.find((c) => c.id === sharing[0])?.deckId))!}
           cardIds={sharing}
           notify={notify}
           onClose={() => setSharing(null)}
@@ -422,6 +431,12 @@ export function CardViewer({
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
+  // the versions of the card that the sync recorded, newest last, and when offline changes of two authors to it were
+  // merged, who they were; for the card they were read for
+  const [history, setHistory] = useState<{ cardId: number; versions: SyncCardVersion[]; conflict: string | null } | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+  // who else is editing this card right now, by name; presence older than 30 seconds is dropped
+  const [editors, setEditors] = useState<string[]>([])
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
   const found = cards.findIndex((c) => c.id === id)
@@ -461,10 +476,52 @@ export function CardViewer({
   useEffect(() => {
     if (!card) onClose()
   }, [card, onClose])
+  useEffect(() => {
+    setShowHistory(false)
+    setHistory(null)
+    if (!card) return
+    let current = true
+    void run(async () => {
+      const versions = await window.api.syncCardVersions(card.id)
+      const conflict = await window.api.syncCardConflict(card.id)
+      // another card may be shown by now
+      if (current) setHistory({ cardId: card.id, versions, conflict })
+    })
+    return () => {
+      current = false
+    }
+  }, [card, run])
+  useEffect(() => {
+    if (!card) return
+    const seen = new Map<string, number>()
+    const off = window.api.onSyncPresence((p) => {
+      if (p.cardId !== card.id) return
+      seen.set(p.from, Date.now())
+      setEditors([...seen.keys()])
+    })
+    const timer = setInterval(() => {
+      const now = Date.now()
+      for (const [from, at] of seen) if (now - at > 30_000) seen.delete(from)
+      setEditors([...seen.keys()])
+    }, 5_000)
+    return () => {
+      off()
+      clearInterval(timer)
+    }
+  }, [card])
+  // tell the deck's other members that this card is being edited now (never while studying)
+  useEffect(() => {
+    if (!editing || !card) return
+    void window.api.syncPresence(card.id)
+    // other devices drop an editor they have not heard of for 30 seconds
+    const timer = setInterval(() => void window.api.syncPresence(card.id), 10_000)
+    return () => clearInterval(timer)
+  }, [editing, card])
   // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
   const unsaved = editing && formDirty
   const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
   if (!card) return null
+  const { versions, conflict } = history?.cardId === card.id ? history : { versions: [], conflict: null }
 
   /** Changes the toast can undo; deleting moves on to the next card. */
   const undoable = (change: () => Promise<number>, message: string): Promise<void> =>
@@ -513,6 +570,16 @@ export function CardViewer({
         )
       }
     >
+      {editors.length > 0 && (
+        <p className="muted small">
+          {editors.join(', ')} {editors.length === 1 ? 'is' : 'are'} editing this card right now
+        </p>
+      )}
+      {conflict && (
+        <p className={historyStyles.conflict}>
+          Changed offline by two people ({conflict}): the merge kept one side of each field. The history below shows both.
+        </p>
+      )}
       {editing ? (
         <CardForm
           key={card.id}
@@ -521,6 +588,7 @@ export function CardViewer({
           notify={notify}
           onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
+            void window.api.syncPresence(card.id)
             await onChanged()
             if (editOnly) onClose()
             else setEditing(false)
@@ -541,6 +609,46 @@ export function CardViewer({
           {cardTypes.on && card.variants.length > 0 && <TypePreview key={card.id} card={card} />}
           {!!parseTags(card.tags).length && (
             <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>
+          )}
+        </div>
+      )}
+      {!editing && versions.length > 0 && (
+        <div className={historyStyles.box}>
+          <button className={historyStyles.toggle} onClick={() => setShowHistory((s) => !s)}>
+            {showHistory ? 'Hide history' : `History (${versions.length})`}
+          </button>
+          <p className="muted small">
+            Last edited by {versions.at(-1)!.by} · {new Date(versions.at(-1)!.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+          </p>
+          {showHistory && (
+            <ul className={historyStyles.list}>
+              {[...versions].reverse().map((version, shown) => {
+                const index = versions.length - 1 - shown
+                return (
+                  <li key={`${index}-${version.at}`} className={historyStyles.item}>
+                    <span className={historyStyles.front}>{previewText(version.front)}</span>
+                    <span className={historyStyles.who}>
+                      {version.by} · {new Date(version.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={index === versions.length - 1}
+                      title={index === versions.length - 1 ? 'This is the current version' : 'Make this version the card again, as a new change'}
+                      onClick={() =>
+                        run(async () => {
+                          await window.api.syncRestoreCardVersion(card.id, version)
+                          notify('Version restored')
+                          await onChanged()
+                        })
+                      }
+                    >
+                      Restore this version
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </div>
       )}

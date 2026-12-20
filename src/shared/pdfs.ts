@@ -31,6 +31,21 @@ export interface PdfAnnotation {
   updatedAt: number
 }
 
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** The annotations in a list from a file made elsewhere; those this version cannot show are left out. */
+export function readPdfAnnotations(raw: unknown): PdfAnnotation[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item: unknown): PdfAnnotation[] => {
+    const { id, page, kind, color, rects, quote, comment, createdAt, updatedAt } = (item ?? {}) as Partial<PdfAnnotation>
+    const known = (kind === 'highlight' || kind === 'region' || kind === 'note') && PDF_COLORS.some((c) => c.id === color)
+    const whole = isText(id) && id !== '' && isText(quote) && isText(comment) && [page, createdAt, updatedAt].every(isNumber) && Array.isArray(rects)
+    if (!known || !whole || !rects.every((r: Partial<PdfRect> | null) => [r?.x, r?.y, r?.w, r?.h].every(isNumber))) return []
+    return [{ id, page: Math.max(1, Math.floor(page!)), kind, color: color!, rects: rects.map(({ x, y, w, h }) => ({ x, y, w, h })), quote, comment, createdAt: createdAt!, updatedAt: updatedAt! }]
+  })
+}
+
 export interface PdfAnnotationInput {
   page: number
   kind: PdfAnnotationKind

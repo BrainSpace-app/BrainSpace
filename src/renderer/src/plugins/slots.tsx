@@ -75,7 +75,7 @@ export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; not
 }
 
 /** The plug-ins' blocks on the deck dashboard, after the built-in sections. */
-export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
+export function PluginDashboardBlocks({ deck, version }: { deck: DeckInfo | null; version: number }) {
   const blocks = useContributions('dashboardBlock')
   const hostFor = useHostFor()
   return (
@@ -86,7 +86,7 @@ export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
             <h2>{item.title}</h2>
           </div>
           <div className="section-body">
-            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck }} />
+            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, deckIds: null, groupDeckIds: null, version }} />
           </div>
         </section>
       ))}
@@ -100,11 +100,33 @@ export function usePluginBlocks(): { pluginId: string; id: string; title: string
 }
 
 /** One plug-in dashboard block on its own, e.g. in a space; null while its plug-in is off. */
-export function PluginBlock({ pluginId, blockId, deck }: { pluginId: string; blockId: string; deck: DeckInfo | null }) {
+export function PluginBlock({
+  pluginId,
+  blockId,
+  deck,
+  version,
+  deckIds = null,
+  groupDeckIds = null
+}: {
+  pluginId: string
+  blockId: string
+  deck: DeckInfo | null
+  version: number
+  deckIds?: readonly number[] | null
+  groupDeckIds?: readonly number[] | null
+}) {
   const block = useContributions('dashboardBlock').find((b) => b.pluginId === pluginId && b.item.id === blockId)
   const hostFor = useHostFor()
+  // the same lists in new arrays must not make the plug-in's effects run again
+  const decksKey = JSON.stringify([deckIds, groupDeckIds])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stable = useMemo(() => ({ deckIds: frozenIds(deckIds), groupDeckIds: frozenIds(groupDeckIds) }), [decksKey])
   if (!block) return null
-  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck }} />
+  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, version, ...stable }} />
+}
+
+function frozenIds(ids: readonly number[] | null): readonly number[] | null {
+  return ids && Object.freeze([...ids])
 }
 
 /** The plug-ins' settings sections, one panel each. */

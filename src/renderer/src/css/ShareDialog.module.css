@@ -1,0 +1,18 @@
+/* Sharing a deck with people on the sync server. */
+.members { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.4rem; }
+.member { display: grid; gap: 0.2667rem; padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.6rem; }
+.who { display: flex; align-items: center; gap: 0.6667rem; }
+.name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.role { color: var(--muted); font-size: 0.85rem; }
+.words { color: var(--muted); font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; overflow-wrap: anywhere; }
+.verified { display: inline-flex; align-items: center; gap: 0.2667rem; color: var(--good); font-size: 0.8rem; }
+.changed { color: var(--again); font-size: 0.85rem; }
+.add { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; margin: 0 0 0.6667rem; }
+.user { flex: 1; min-width: 10rem; }
+.person { display: grid; gap: 0.5333rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); margin: 0 0 0.6667rem; }
+.person p { margin: 0; line-height: 1.5; }
+.code { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
+.link { display: inline; height: auto; padding: 0; font-size: inherit; }
+.remove { color: var(--again); }
+.invite { display: flex; align-items: center; gap: 0.5333rem; }

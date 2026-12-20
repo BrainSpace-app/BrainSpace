@@ -29,7 +29,11 @@ beforeEach(() => {
     setSetting: () => Promise.resolve(),
     mediaBase: () => Promise.resolve('http://127.0.0.1:1/t'),
     pluginInfo: () => Promise.resolve([]),
-    onPluginsChanged: () => () => {}
+    onPluginsChanged: () => () => {},
+    onSyncPresence: () => () => {},
+    syncPresence: () => Promise.resolve(),
+    syncCardVersions: () => Promise.resolve([]),
+    syncCardConflict: () => Promise.resolve(null)
   }
   host = document.createElement('div')
   document.body.append(host)
@@ -76,11 +80,11 @@ it('opens the card being studied in the editor from the Edit button or the E key
   const dialog = () => document.querySelector('[role="dialog"], .backdrop')
   expect(dialog()).toBeNull()
 
-  const edit = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Edit')!
+  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit card"]')!
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 
   act(() => root.render(<></>))
   act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -90,7 +94,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
   })
   await settle()
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 })
 
 it('bookmarks the card being studied from the button or the M key, and keeps the answer on screen', async () => {
@@ -107,8 +111,7 @@ it('bookmarks the card being studied from the button or the M key, and keeps the
   })
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
   await settle()
-  const bookmarkButton = () => [...host.querySelectorAll('button')].find((b) => /^Bookmark(ed)?$/.test(b.textContent?.trim() ?? ''))!
-  expect(bookmarkButton().textContent).toContain('Bookmark')
+  const bookmarkButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="Bookmark"]')!
   expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
 
   act(() => {
@@ -148,4 +151,141 @@ it('says nothing about folder limits when none holds cards back', async () => {
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
   await settle()
   expect(host.querySelector('.study-header')?.textContent).not.toContain('Held back')
+})
+
+it.each([
+  { name: 'typed answer', presentation: { type: 'typed', index: 0, question: 'Italian for: to be', answer: 'essere' } },
+  { name: 'cloze', presentation: { type: 'cloze', index: 0, text: 'Italian for to be: {{essere}}' } }
+])('lets the learner give up on a $name without typing, but not with a stray Enter', async ({ presentation }) => {
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  Object.assign((window as unknown as { api: object }).api, {
+    study: () => Promise.resolve({ ...session, item: { ...session.item!, presentation } }),
+    answer,
+    appEvent: () => Promise.resolve()
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  await vi.waitFor(() => expect(host.querySelector('.flashcard input')).not.toBeNull())
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
+
+  act(() => {
+    host.querySelector('.flashcard input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect(host.textContent).not.toContain('Not right')
+
+  act(() => button('Don’t know')?.click())
+  expect(host.textContent).toContain('Not right')
+  expect(host.textContent).toContain('essere')
+
+  act(() => button('Rate Again')!.click())
+  await settle()
+  expect(answer).toHaveBeenCalledWith(1, 1, expect.any(Number))
+})
+
+it('takes a quick second press of the space bar after the answer shows as a double press, not as Good', async () => {
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  Object.assign((window as unknown as { api: object }).api, { answer, appEvent: () => Promise.resolve() })
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const space = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+    })
+
+  space()
+  expect(host.textContent).toContain('to be')
+  now.mockReturnValue(1100)
+  space()
+  await settle()
+  expect(answer).not.toHaveBeenCalled()
+
+  now.mockReturnValue(2000)
+  space()
+  await settle()
+  expect(answer).toHaveBeenCalledTimes(1)
+  now.mockRestore()
+})
+
+const buttonLabelled = (label: string): HTMLButtonElement | undefined =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
+
+async function answerOneCard(onDone: () => void): Promise<void> {
+  Object.assign((window as unknown as { api: object }).api, {
+    answer: vi.fn(() => Promise.resolve({ leech: false, suspended: false })),
+    appEvent: () => Promise.resolve()
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  act(() => buttonLabelled('Show answer space')!.click())
+  act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Good'))!.click())
+  await settle()
+}
+
+it('shows the summary when a session with answers is ended with End, and leaves with its Done', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+
+  act(() => buttonLabelled('End')!.click())
+  expect(host.textContent).toContain('Session complete')
+  expect(host.querySelector('.flashcard')).toBeNull()
+  expect(onDone).not.toHaveBeenCalled()
+
+  act(() => buttonLabelled('Done')!.click())
+  expect(onDone).toHaveBeenCalledTimes(1)
+})
+
+it('shows the summary on Esc after an answer, and leaves on a second Esc', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+  const escape = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+
+  escape()
+  expect(host.textContent).toContain('Session complete')
+  expect(onDone).not.toHaveBeenCalled()
+  escape()
+  expect(onDone).toHaveBeenCalledTimes(1)
+})
+
+it('leaves at once when a session is ended before any answer', async () => {
+  const onDone = vi.fn()
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+
+  act(() => buttonLabelled('End')!.click())
+  expect(onDone).toHaveBeenCalledTimes(1)
+  expect(host.textContent).not.toContain('Session complete')
+})
+
+it('stops the time of the session when its summary shows, in the summary and the header alike', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0)
+  await answerOneCard(vi.fn())
+
+  clock.mockReturnValue(65_000)
+  act(() => buttonLabelled('End')!.click())
+  clock.mockReturnValue(200_000)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+
+  const summaryTime = [...host.querySelectorAll('dt')].find((dt) => dt.textContent === 'Time')?.nextElementSibling
+  expect(summaryTime?.textContent).toBe('1:05')
+  expect(host.querySelector('[role="timer"]')?.textContent).toBe('1:05')
+  clock.mockRestore()
+})
+
+it('tells plug-ins once that the session ended, with its latest decks, also when the decks changed meanwhile', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+  const appEvent = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { appEvent })
+
+  act(() => root.render(<Study deckId={[1, 2]} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(appEvent).not.toHaveBeenCalled()
+
+  act(() => root.render(<></>))
+  expect(appEvent).toHaveBeenCalledTimes(1)
+  expect(appEvent).toHaveBeenCalledWith('study.ended', { deckId: null, deckIds: [1, 2], answered: 1 })
 })

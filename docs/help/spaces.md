@@ -1,26 +1,44 @@
 # Spaces
 
 A space is a folder made into a page for a subject: its decks, notes, slides and other files, sorted into groups
-of modules, with to-do lists, texts, pictures and statistics next to them.
+of widgets, with to-do lists, texts, pictures and statistics next to them.
 
 ## Making a space
 
-Open a folder from the sidebar and choose **Make it a space**. The space starts with a group for its statistics,
-its decks, its folders and its notes. **All Spaces** in the sidebar ([[⇧⌘J]]) lists every space, and a space you
-mark as a favorite stays at the top of the sidebar and on the start page.
+Open a folder from the sidebar and choose **Make it a space**, or choose **New space** in **All spaces** to make a
+new folder and choose its **Location**. The current folder filter sets the initial location. A space starts with an **Overview** group for its statistics and a group
+each for its decks, its folders, its notes and its PDFs. A space with nothing in it yet offers **New deck**,
+**New note** and **Add files** right on its page.
 
-## Groups and modules
+**All spaces** in the sidebar ([[⇧⌘J]]) shows every space as a tile, with what is in it and how many cards are due.
+Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
+starred ones at the top of the sidebar and on the start page.
 
-- **Adding:** **Add** opens the things a space can hold: slides and files, a new note, folder or deck, what is in
-  the folder but in no group yet, and modules such as texts, pictures, to-do lists, statistics and plug-in blocks.
-- **Statistics in parts:** besides the whole **Statistics** module, the four number tiles, today's counts and the
-  progress bar can each be a module of their own.
+To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
+## Groups and widgets
+
+- **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
+  widgets such as texts, pictures, to-do lists, statistics and plug-in blocks, what is in the folder but in no group
+  yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
+  widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
+  **Add another**. The **+** in a group's heading adds to that group.
+- **Statistics in parts:** besides the whole **Statistics** widget, the four number tiles, today's counts and the
+  progress bar can each be a widget of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
-  group together (its deck modules and the decks in its folder modules), or makes their cards new again after asking.
-- **Arranging:** in **Edit space**, drag modules between places and groups, set their width, and name, order and
-  delete groups. Click a group's arrow, or a module's, to fold it.
+  group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
+  The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+- **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
+  card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
+  the preview: the card then leaves the widget.
+- **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
+  another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
+  earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
+  lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
+  for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
+  arrow to fold it. Widgets themselves don't fold.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
-  **Sort into…**.
+  **Sort into…**, or by dragging it into a group by its handle.
 
 ## Files and folders
 
@@ -37,15 +55,15 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 ## Finding spaces
 
 The sidebar's search lists matching spaces under their own heading, before the folders. On macOS and Windows the
-**Spaces** menu in the menu bar lists them all: the favorites first, then the spaces at the top level, then one submenu
+**Spaces** menu in the menu bar lists them all: the starred spaces first, then the spaces at the top level, then one submenu
 for each folder that holds spaces, by the folders' paths.
 
 ## Undo
 
-[[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a module added, moved or removed, a
-group renamed or deleted, something dragged into a folder, files copied in, a deck, note or folder made. What was
-made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
-deleted in the space comes back out of the Trash on macOS and Linux, with its decks and modules, unless the Trash was emptied
+[[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a widget added, moved, resized or
+removed, a group added, renamed, moved or deleted, something dragged into a folder, files copied in, a deck, note or
+folder made. What was made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
+deleted in the space comes back out of the Trash on macOS and Linux, with its decks and widgets, unless the Trash was emptied
 or something of that name is there again; on Windows, put it back from the Recycle Bin yourself. Set another shortcut in
 **Settings › Spaces › Undo**.
 

@@ -10,8 +10,8 @@ You can import decks you exported from Anki as an `.apkg` file, or your whole An
 file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
-- The **⋯** menu on the **All decks** page
-- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+- The **⋯** menu on the **Home** page
+- **File › Import Deck File…** ([[⌘O]]) or **Open a deck file** on a new library's **Home**, which takes deck files and
   Anki packages alike
 - **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
@@ -91,11 +91,11 @@ images. For a full copy, see [Backing up](help:data#backing-up).
 A deck file ends in `.bsdeck`. It holds a deck with its subdecks, cards, images and options. Use it to give a
 deck to someone else, or to move it to another device.
 
-### Sharing a deck
+### Exporting a deck file
 
-Click **Share** on the deck's dashboard, choose **Share…** in the deck's right-click menu in the sidebar, or use
-**File › Share Current Deck…**. To share only some cards, select them in the deck's card list, right-click them
-and choose **Share**.
+Choose **Export deck file (.bsdeck)…** in the **⋯** menu on the deck's dashboard or in the deck's right-click menu in
+the sidebar. **Share** is for sharing a deck with people through a sync server, with every change after that: see
+[Sync and sharing](help:sync#sharing-a-deck).
 
 You can add your name, which is optional, and choose **Include my learning progress**. Click
 **Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
@@ -106,9 +106,8 @@ You can add your name, which is optional, and choose **Include my learning progr
 
 Start the import in one of these places:
 
-- **Import deck file** at the bottom of the sidebar
 - **File › Import Deck File…** or [[⌘O]]
-- The **⋯** menu on the **All decks** page
+- The **⋯** menu on the **Home** page
 - **Settings › Your data › Import deck file (.bsdeck)**
 - On macOS, double-click the file
 
@@ -125,6 +124,41 @@ is kept: no card starts over.
 
 - A card that both you and the file changed keeps your version, unless you tick **Use the file’s**.
 - Cards that are no longer in the deck stay with you, unless you choose to delete them.
+
+## Space files
+
+A space file ends in `.bsspace`. It holds a whole folder or space: its decks with your learning progress, its notes,
+PDFs with your highlights and comments, other files, its subfolders and the pages of the spaces in it. Use it to share a course, or to move it to another
+device.
+
+### Exporting a folder or space
+
+- In a space, click **Export** at the top right.
+- On a folder's page, click **Export**.
+- In the sidebar, right-click a space or folder and choose **Export space (.bsspace)…** or **Export folder
+  (.bsspace)…**.
+
+Choose where to save it. BrainSpace says how many decks, notes and files went into it.
+
+To export only one deck, right-click it in a folder or space and choose **Export deck file (.bsdeck)…**.
+
+### Importing into a folder
+
+A space file, a deck file or an Anki package can go into any folder:
+
+- **Drop it** on a space, or on a folder in the sidebar.
+- In a space, or on a folder's page, click **Import**.
+- In the sidebar, right-click a folder and choose **Import deck file, space or Anki package…**, or right-click a
+  space and choose **Import into this space…**.
+- **File › Import Deck File…**, or a double-click on macOS, imports a space file at the top level.
+
+A space file always makes a new folder named after it. If the name is taken, a number is added.
+
+A deck that you have already, for example from importing the same file before, is updated and stays in the folder it is
+in. Only decks that are new to you go into the folder you import into. This is the same for a single deck file. The
+message after the import says how many decks stayed where they are. The page of an imported space shows these decks too.
+
+**Undo** in the message takes the whole import back at once. An Anki package cannot be taken back this way.
 
 ## Printing as PDF
 
@@ -169,7 +203,8 @@ Two things to know:
 - **The backup does not include your images.** They are in a separate folder (see
   [Where your data is stored](help:data#where-your-data-is-stored)). Copy that `media` folder along with
   the backup.
-- **The backup contains your settings,** including the token of the MCP server, if you set it up. Keep the file somewhere private.
+- **The backup contains your settings,** but not those of sync and the MCP server, which hold secrets. Set these
+  up again after you go back to a backup.
 
 There is no restore button in the app yet. To go back to a backup:
 

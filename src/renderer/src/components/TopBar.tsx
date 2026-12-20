@@ -1,5 +1,6 @@
 import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, MinusIcon, PanelLeftIcon, SquareIcon, XIcon } from 'lucide-react'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import styles from '../css/TopBar.module.css'
 import { IconButton } from './ui'
 import { hasOwnTitleBar, isMobile, keys } from '../platform'
 
@@ -42,16 +43,16 @@ export function TopBar({
   showWindowControls?: boolean
 }) {
   return (
-    <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
+    <header className={`topbar ${styles.header}`} onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        {onToggleSidebar && <IconButton small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />}
+        {onToggleSidebar && <IconButton className={styles.toggle} small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
       <nav className="topbar-crumbs" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (
           <span key={i} className="crumb">
-            {i > 0 && <span className="crumb-sep">›</span>}
+            {i > 0 && <span className="crumb-sep">/</span>}
             {c.onClick ? (
               <button className={`crumb-link ${c.space ? 'crumb-space' : ''}`} onClick={c.onClick} title={c.label}>
                 {c.icon}

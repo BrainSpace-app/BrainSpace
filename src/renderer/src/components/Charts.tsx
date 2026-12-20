@@ -64,8 +64,8 @@ export function Chart({ bars, legend }: { bars: Bar[]; legend?: [string, string]
 /** One bar split into new / learning / young / mature cards. */
 export function ProgressBar({ progress, legend }: { progress: CardProgress; legend?: boolean }) {
   const parts: [keyof CardProgress, string][] = [
-    ['mature', 'Mature'],
-    ['young', 'Young'],
+    ['mature', 'Well known'],
+    ['young', 'Familiar'],
     ['learning', 'Learning'],
     ['new', 'New']
   ]

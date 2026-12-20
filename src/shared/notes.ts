@@ -40,6 +40,9 @@ export const isWithin = (path: string, folder: string): boolean => path === fold
 export const movedPath = (path: string, from: string, to: string): string =>
   isWithin(path, from) ? to + path.slice(from.length) : path
 
+export const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
+  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
+
 export const allNotes = (entries: NoteEntry[]): NoteFile[] =>
   entries.flatMap((entry) => (entry.kind === 'note' ? [entry] : allNotes(entry.children)))
 

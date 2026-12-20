@@ -1,5 +1,6 @@
 import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
 
 // `window.api` by channel: the desktop's bridge (bridge.ts, Electrobun RPC to the main process) and the mobile
 // app's (src/mobile/bridge.ts, a worker) both build it from their own `call` and `on`.
@@ -87,7 +88,38 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     syncChangePassword: call('sync:changePassword'),
     syncUnlock: call('sync:unlock'),
     syncDisconnect: call('sync:disconnect'),
+    syncServerInfo: call('sync:serverInfo'),
+    syncSignIn: call('sync:signIn'),
+    syncStopSignIn: call('sync:stopSignIn'),
+    syncShareInfo: call('sync:shareInfo'),
+    syncSharePerson: call('sync:sharePerson'),
+    syncShare: call('sync:share'),
+    syncVerifyMember: call('sync:verifyMember'),
+    syncCardVersions: call('sync:cardVersions'),
+    syncCardConflict: call('sync:cardConflict'),
+    syncRestoreCardVersion: call('sync:restoreCardVersion'),
+    syncPresence: call('sync:presence'),
+    syncDeleteUpdate: call('sync:deleteUpdate'),
+    syncOfferOwnership: call('sync:offerOwnership'),
+    syncUnshare: call('sync:unshare'),
+    syncRetryRekey: call('sync:retryRekey'),
+    syncInvitations: call('sync:invitations'),
+    syncAcceptInvitation: call('sync:acceptInvitation'),
+    syncDeclineInvitation: call('sync:declineInvitation'),
+    syncBlockUser: call('sync:blockUser'),
+    syncUnblockUser: call('sync:unblockUser'),
+    syncBlocked: call('sync:blocked'),
+    syncSessions: call('sync:sessions'),
+    syncEndSession: call('sync:endSession'),
+    syncSignOutEverywhere: call('sync:signOutEverywhere'),
+    syncIdentities: call('sync:identities'),
+    syncLinkIdentity: call('sync:linkIdentity'),
+    syncUnlinkIdentity: call('sync:unlinkIdentity'),
+    syncChangeAccountPassword: call('sync:changeAccountPassword'),
+    syncPasswordLink: call('sync:passwordLink'),
+    syncStorage: call('sync:storage'),
     onSyncStatus: on('sync:status'),
+    onSyncPresence: on('sync:presence'),
     setCardVariants: call('cards:setVariants'),
     addCardVariants: call('cards:addVariants'),
     suggestVariants: call('cardTypes:suggest'),
@@ -96,6 +128,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     plugins: call('plugin:list'),
     pluginThemes: call('plugin:themes'),
     pluginUiSources: call('plugin:uiSources'),
+    pluginUiFile: call('plugin:uiFile'),
     pluginUiReport: call('plugin:uiReport'),
     pluginCall: call('plugin:call'),
     pluginSettings: call('plugin:settings'),
@@ -159,6 +192,15 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     setMenuSpaces: call('app:menuSpaces'),
     setPluginBlocks: call('app:pluginBlocks'),
     setCurrentView: call('app:currentView'),
+    exportFolder: call('notes:exportFolder'),
+    importIntoFolder: call('notes:importIntoFolder'),
+    importFileInto: async (file: Blob, name: string, into: string): Promise<ImportedIntoFolder> => {
+      const base = (await call('app:mediaBase')()) as string
+      const query = new URLSearchParams({ name, into }).toString()
+      const response = await fetch(`${base}/import-upload?${query}`, { method: 'POST', body: file })
+      if (!response.ok) throw new Error((await response.text()) || 'Could not import the file')
+      return (await response.json()) as ImportedIntoFolder
+    },
     onMenu: on<MenuCommand>('menu'),
     onDataChanged: on<void>('data:changed'),
     onExternalChange: on<ExternalChange>('mcp:changed'),

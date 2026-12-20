@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
@@ -28,7 +29,10 @@ beforeEach(() => {
   reported = []
   trashed = []
   registerSpaceTools(
-    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (tools[name] = handler)) as never },
+    {
+      registerTool: ((name: string, config: { inputSchema?: z.ZodRawShape }, handler: Handler) =>
+        void (tools[name] = (args) => handler(config.inputSchema ? z.object(config.inputSchema).parse(args) : args))) as never
+    },
     service,
     { notes: () => notes, trash: (path) => !!trashed.push(path) },
     (change) => reported.push(change)
@@ -71,9 +75,11 @@ it('builds groups and modules: add, change, move and remove', () => {
   notes.createFolder('', 'Math')
   notes.createNote('Math', 'Intro')
   call('create_space', { path: 'Math', empty: true })
-  call('add_space_group', { path: 'Math', title: 'Reading' })
+  const { group_id } = call('add_space_group', { path: 'Math', title: 'Reading' })
   const group = groupsOf('Math')[0]
-  call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'note', path: 'Math/Intro.md' } })
+  expect(group_id).toBe(group.id)
+  const { module_id } = call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'note', path: 'Math/Intro' } })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ id: module_id, path: 'Math/Intro.md' })
   call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'todo', title: 'Do', items: [{ text: 'a' }] }, width: 3 })
   call('add_space_module', { path: 'Math', group_title: 'Thoughts', module: { kind: 'text', html: '<p>hi</p>' } })
   expect(groupsOf('Math').map((g) => g.modules.length)).toEqual([2, 1])
@@ -132,6 +138,18 @@ it('reads, writes and creates notes', () => {
   expect(JSON.stringify(call('list_notes'))).toContain('Intro')
 })
 
+it('finds a note by its path without ".md", and says when nothing is there', () => {
+  call('create_note', { folder: '', name: 'Intro', text: '# Hi' })
+  expect(call('read_note', { path: 'Intro' })).toEqual({ path: 'Intro.md', text: '# Hi' })
+  expect(call('write_note', { path: 'Intro', text: '# Hello' })).toEqual({ path: 'Intro.md', written: true })
+  expect(call('rename_item', { path: 'Intro', name: 'Start' })).toEqual({ path: 'Start.md' })
+  call('create_folder', { parent: '', name: 'Math' })
+  expect(call('move_item', { path: 'Start', folder: 'Math' })).toEqual({ path: 'Math/Start.md' })
+  call('delete_item', { path: 'Math/Start' })
+  expect(trashed).toEqual([notes.absolute('Math/Start.md')])
+  expect(() => call('read_note', { path: 'Nope' })).toThrow('no note, file or folder "Nope"')
+})
+
 it('copies files from this computer into a folder and shows them in its space', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
@@ -173,8 +191,8 @@ it('lists the files of a folder and whether its space shows them', () => {
 it('puts the parts of the statistics and the study and forget buttons in a space', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
-  for (const kind of ['tiles', 'counts', 'progress', 'study', 'forget']) call('add_space_module', { path: 'Math', group_title: 'Numbers', module: { kind } })
-  expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget'])
+  for (const kind of ['tiles', 'counts', 'progress', 'study', 'forget', 'bookmarks']) call('add_space_module', { path: 'Math', group_title: 'Numbers', module: { kind } })
+  expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget', 'bookmarks'])
 })
 
 it('creates many folders and notes at once, with their texts, and shows them in a space', () => {

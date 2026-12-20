@@ -1,4 +1,4 @@
-import { cpSync, existsSync, statSync } from 'node:fs'
+import { cpSync, existsSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
@@ -10,7 +10,12 @@ import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
 import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
-import { chooseSavePath, type Handlers } from './handlers'
+import { appVersion, chooseFile, chooseSavePath, safeFileName, type Handlers } from './handlers'
+import { importIntoFolder } from './importInto'
+import type { MediaStore } from './media'
+import { packFolder } from './spaceFile'
+import { IMPORT_EXTENSIONS, SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
+import type { ImportResult } from '../shared/api'
 import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
@@ -28,7 +33,12 @@ export const currentNotes = (service: Service, defaultFolder: string): Notes => 
   return new Notes(typeof chosen === 'string' && chosen ? chosen : defaultFolder)
 }
 
-export function notesHandlers(service: Service, defaultFolder: string): Handlers {
+export function notesHandlers(
+  service: Service,
+  defaultFolder: string,
+  /** What exporting and importing a folder or a space need besides the notes. */
+  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult> }
+): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
@@ -48,6 +58,21 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       return folder
     },
     'notes:tree': () => notes().tree(),
+    // a folder or a space with its decks, notes, files and page, as a .bsspace file the user names
+    'notes:exportFolder': async (path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null> => {
+      const name = path.split('/').at(-1) ?? 'space'
+      const target = await chooseSavePath(`${safeFileName(name)}.${SPACE_EXTENSION}`)
+      if (!target) return null
+      const { bytes, manifest } = packFolder({ service, media: data.media, notes: notes(), root: path, app: await appVersion() })
+      writeFileSync(target, bytes)
+      Utils.showItemInFolder(target)
+      return { path: target, decks: manifest.decks, notes: manifest.notes, files: manifest.files }
+    },
+    // the user picks a deck file, a space file or an Anki package, and it is imported into a folder ('' is the top level)
+    'notes:importIntoFolder': async (into: string): Promise<ImportedIntoFolder | null> => {
+      const file = await chooseFile([...IMPORT_EXTENSIONS])
+      return file ? importIntoFolder({ path: file, into, service, media: data.media, notes: notes(), importAnki: data.importAnki }) : null
+    },
     'notes:read': (path: string) => notes().read(path),
     'notes:dates': (path: string) => notes().dates(path),
     'notes:write': (path: string, text: string) => notes().write(path, text),

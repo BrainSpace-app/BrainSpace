@@ -125,7 +125,7 @@ describe('sync in the mobile app', () => {
     // an image the window saved after the sync started
     p.media.set('phone.png', new Uint8Array([4, 5]))
     p.service.addCard({ deckId: p.service.decks()[0].id, front: '<img src="phone.png">', back: 'y', tags: '' })
-    expect((await p.sync.now()).error).toBeNull()
+    expect((await p.sync.now()).cloud.error).toBeNull()
     await pc.sync.now()
     expect(fronts(pc.service)).toEqual(['<img src="phone.png">', '<img src="pic.png">'])
     expect(new Uint8Array(pc.media.read('phone.png')!)).toEqual(new Uint8Array([4, 5]))

@@ -1,3 +1,5 @@
+import { importDropped, splitImportable } from './importFiles'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
 import { notesChanged } from './noteSession'
 import { removeCopies } from './undoFiles'
@@ -25,8 +27,15 @@ export async function copyDroppedFiles(
     notify: Notify
     onDone?: (made: string[]) => Promise<void> | void
     onRemoved?: (removed: string[]) => void
+    /** Deck files, space files and Anki packages are imported into the folder, not copied; this says what they made. */
+    onImported?: (result: ImportedIntoFolder) => void
   }
 ): Promise<string[]> {
+  const { imports, rest } = splitImportable(dropped)
+  if (imports.length) {
+    await importDropped(imports, targetFolder, opts.onImported ?? (() => {}), opts.notify)
+    dropped = rest
+  }
   let items: Dropped[]
   try {
     items = await readDropped(dropped)

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roadmap – BrainSpace</title>
 <meta name="description" content="What the BrainSpace team has shipped, what we are working on next, and the ideas we have for later.">
-<meta name="theme-color" content="#111729">
+<meta name="theme-color" content="#080c18">
 <link rel="icon" href="../logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="alternate" hreflang="de" href="https://brainspace-app.github.io/BrainSpace/roadmap.html">
@@ -22,8 +22,7 @@
   <a class="brand" href="./"><img src="../logo.svg" alt="" width="36" height="36">BrainSpace</a>
   <nav class="nav">
     <a href="./#tour">Tour</a>
-    <a href="./#ki">AI</a>
-    <a href="./#funktionen">Features</a>
+    <a href="./#funktionen">FAQ</a>
     <a href="./#ueber">About</a>
     <a href="roadmap.html" aria-current="page">Roadmap</a>
     <a href="../roadmap.html" lang="de" hreflang="de">DE</a>
@@ -49,9 +48,10 @@
     <p>What we are working on now and want to finish soon.</p>
     <div class="grid small">
       <div><h3>Windows and Linux on par with macOS</h3><p>Test every part of the app on Windows and Linux and fix what behaves differently there.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/10">#10</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/12">#12</a></div></div>
-      <div><h3>The new look inside the app</h3><p>Bring the full brand into the app: more distinctive color themes, consistent icons, and a mascot.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/46">#46</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/15">#15</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/38">#38</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/39">#39</a></div></div>
-      <div><h3>Sort and bookmark cards</h3><p>Sort the card list by any column, and bookmark cards to find them again later.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/28">#28</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/18">#18</a></div></div>
-      <div><h3>More AI providers</h3><p>Use AI plug-ins flexibly with additional providers, beyond individual model setups.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/52">#52</a></div></div>
+      <div><h3>Mobile app</h3><p>Study on your phone on the way to university, with an app for Android and iOS.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/21">#21</a><a href="https://github.com/BrainSpace-app/BrainSpace/pull/72">#72</a></div></div>
+      <div><h3>Sync notes, PDFs and Spaces</h3><p>Sync more than decks and progress: your notes, PDFs and Spaces too, so every device has everything.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/244">#244</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/245">#245</a></div></div>
+      <div><h3>Exam dates in your Space</h3><p>A calendar in your Space for exam dates and the study blocks before them.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/265">#265</a></div></div>
+      <div><h3>A plug-in store</h3><p>Find and install plug-ins from a registry you can trust, with an SDK and a template for plug-in authors.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/115">#115</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/123">#123</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/120">#120</a></div></div>
     </div>
   </div>
 </section>
@@ -62,7 +62,9 @@
     <p>Bigger ideas we want to explore. Some need research first, and the order may change.</p>
     <div class="grid small">
       <div><h3>Exam mode</h3><p>Set an exam date, and BrainSpace plans your studying so that you know everything on the day, based on learning research.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/17">#17</a></div></div>
-      <div><h3>Mobile app</h3><p>Study on your phone on the way to university.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/21">#21</a></div></div>
+      <div><h3>Study in the browser</h3><p>A web app for your sync server, to study on any computer without installing anything.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/164">#164</a></div></div>
+      <div><h3>Task boards</h3><p>Plan your studies on boards next to your notes and cards.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/79">#79</a></div></div>
+      <div><h3>A mascot and our own icons</h3><p>A mascot that appears throughout the app, and a consistent icon set of our own.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/15">#15</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/39">#39</a></div></div>
       <div><h3>Gamification that fits you</h3><p>Motivation that adapts to how you like to learn, based on research and tested with real students first.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/16">#16</a></div></div>
       <div><h3>More from Anki’s scheduler</h3><p>Filtered decks, a preview mode, and the load balancer.</p><div class="tags"><span>Scheduler</span></div></div>
     </div>
@@ -74,16 +76,20 @@
     <div class="stage-head"><span class="dot done"></span><h2>Shipped</h2></div>
     <p>Already available in BrainSpace.</p>
     <div class="grid small">
-      <div><h3>Spaces for every subject</h3><p>Turn any folder into a modular subject page with decks, Markdown notes, PDFs, files, to-do lists, and statistics – with its own icon, background, and undo.</p><div class="tags"><span>Spaces</span></div></div>
+      <div><h3>A new look</h3><p>A calmer design, a Home page with what is due today, a summary after every study session, and pages you arrange in place.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/269">#269</a></div></div>
+      <div><h3>Bookmarks</h3><p>Press M while studying to bookmark a card. Find it again in your Space or search for <code>is:bookmarked</code>.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/18">#18</a><a href="https://github.com/BrainSpace-app/BrainSpace/pull/248">#248</a></div></div>
+      <div><h3>Your own sync server</h3><p>Run a BrainSpace server for sync, and share decks with others through it.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/6">#6</a><a href="https://github.com/BrainSpace-app/BrainSpace/pull/96">#96</a></div></div>
+      <div><h3>More AI providers</h3><p>Use AI plug-ins with other providers, not only with one model.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/52">#52</a></div></div>
+      <div><h3>Spaces for every subject</h3><p>Turn any folder into a modular subject page with decks, Markdown notes, PDFs, files, to-do lists, and statistics – with its own icon, background, and undo.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/142">#142</a></div></div>
       <div><h3>Markdown notes &amp; PDF viewer</h3><p>Local <code>.md</code> notes with <code>[[wikilinks]]</code> and backlinks, plus a built-in PDF viewer with highlights, region crops, split notes, and flashcards linked back to the page.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/41">#41</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/53">#53</a></div></div>
       <div><h3>Seven card types</h3><p>Multiple choice, true/false, matching, cloze, ordering, typed answer, and reversed – all sharing one schedule, with optional AI suggestions and printable PDF quizzes.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/4">#4</a></div></div>
       <div><h3>Card graph</h3><p>Explore related cards as a Brain glowing by memory strength or as a topic Map – compared offline by words, or by meaning via the Meaning plug-in.</p><div class="tags"><span>Graph</span></div></div>
-      <div><h3>Sync between devices</h3><p>Optional sync via a cloud folder (iCloud, Dropbox, OneDrive, Syncthing, Nextcloud) or WebDAV – end-to-end encrypted with AES-256-GCM and a recovery key if you set a password.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/6">#6</a></div></div>
+      <div><h3>Sync between devices</h3><p>Optional sync via a cloud folder (iCloud, Dropbox, OneDrive, Syncthing, Nextcloud) or WebDAV – end-to-end encrypted with AES-256-GCM and a recovery key if you set a password.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/84">#84</a></div></div>
       <div><h3>Help inside the app</h3><p>Built-in help pages covering getting started, spaced repetition, Spaces, notes, PDFs, card types, shortcuts, and troubleshooting.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/13">#13</a></div></div>
       <div><h3>Intervals that fit you</h3><p>FSRS-6 learns from your answers how fast you forget and schedules accordingly. In Settings you can inspect the fit and reset to defaults any time.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/77">#77</a></div></div>
       <div><h3>Plug-ins &amp; MCP</h3><p>Extend the app through a plug-in manager with checks on every load – including <em>Dialog mode</em> (voice quizzes), <em>Meaning</em> (card graph), and the optional MCP server.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/9">#9</a></div></div>
       <div><h3>Cards in orbit</h3><p>A new app icon and a brand style guide: flashcards in space, with an orbit and an amber moon.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/pull/56">#56</a></div></div>
-      <div><h3>Deck files</h3><p>Share decks as <code>.bsdeck</code> files. Updates keep what the receiver has learned.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/14">#14</a></div></div>
+      <div><h3>Deck and Space files</h3><p>Share decks as <code>.bsdeck</code> files, and whole folders and Spaces as <code>.bsspace</code> files. Updates keep what the receiver has learned.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/14">#14</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/174">#174</a></div></div>
       <div><h3>A lighter app</h3><p>Moved from Electron to Electrobun, with the system’s own web view, for a smaller and faster app.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/7">#7</a></div></div>
       <div><h3>Packages for every system</h3><p>Builds and tests on macOS, Windows and Linux for every change, and release packages for all three.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/11">#11</a></div></div>
       <div><h3>Linux that feels native</h3><p>Smooth scrolling, working shortcuts, a title bar inside the window, and file dialogs that show your files.</p><div class="tags"><a href="https://github.com/BrainSpace-app/BrainSpace/issues/24">#24</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/47">#47</a><a href="https://github.com/BrainSpace-app/BrainSpace/issues/34">#34</a></div></div>

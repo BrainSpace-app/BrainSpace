@@ -40,8 +40,13 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
   cards as the app has.
 - **A plug-in can change files**, including its own and other plug-ins'.
-- **Settings of a plug-in, such as an API key, are stored as plain text** in the plug-in's folder
-  (`plugin-data` next to your database). Anyone who can read your files can read them.
+- **Settings of a plug-in are stored in the plug-in's folder** (`plugin-data` next to your database), unencrypted; on
+  macOS and Linux only your user account can read them (on Windows your profile folder's permissions apply). Secrets
+  such as an API key are kept in your system's keychain instead. If the keychain cannot keep one (it is locked, or
+  your system has none), BrainSpace shows an error and does not save it; it is never written to the folder instead.
+  The keychain protects copies of the folder and backups, but not against a plug-in or any other program running as
+  you: the plug-in gets its own secrets when it asks. Uninstalling a plug-in with **Also delete its data** removes its
+  secrets too, in the background; if the keychain does not answer, they may stay there.
 - BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
 
 If you are unsure about a plug-in, do not install it.
@@ -128,6 +133,7 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
 
 ## Themes, sync targets, graph views, statistics and card types
 
+- **Icon:** a plug-in can bring a picture of its own, which the plug-in manager shows beside its name. Without one it shows a puzzle piece.
 - **Themes:** a plug-in can offer color themes. Choose one with **Plug-in theme** in **Settings › Appearance**. A theme may
   style only the light or only the dark mode; the other mode stays as it is. When the plug-in is off or removed,
   BrainSpace looks as usual again.
@@ -137,7 +143,10 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
 - **Graph views:** with a plug-in that offers views of the card graph, the graph page gets a switch between **Graph** and
   the plug-in's views, also on the card graph of a folder or a space. If a view fails, **Graph** shows the usual graph again.
 - **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** section of the start page, in the
-  **Statistics** module of a space and below the statistics of a folder. In a space they show the numbers of its decks.
+  **Statistics** widget of a space and below the statistics of a folder. In a space they show the numbers of its decks.
+- **Blocks in a space:** a plug-in can also offer a block that you add to a group of a space with **Add widget**, under
+  **Plug-ins**.
+  It knows which decks are in the space and in its group, so it can show something about them, such as the time spent on them.
 - **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and
   a card's editor can show them when the plug-in has a form for them. Switch them on or off with **Plug-in types** in **Settings › Card types**.
   When the plug-in is off, the cards are studied as front and back and keep their plug-in types for later.

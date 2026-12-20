@@ -1,0 +1,1 @@
+{ "id": "smoke-plugin", "name": "Smoke plug-in", "version": "1.0.0", "ui": "ui.js", "styles": "ui.css", "extends": ["nav"] }

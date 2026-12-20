@@ -6,7 +6,7 @@ import { hashedName, imageName, safeMediaName } from '../shared/mediaNames'
 
 export { escapeAttr, renameMediaRefs } from '../shared/cardHtml'
 
-export { IMAGE_EXTENSIONS, safeMediaName } from '../shared/mediaNames'
+export { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, safeMediaName } from '../shared/mediaNames'
 
 // Card fields reference images like Anki does: <img src="file name.png"> (see IMG_SRC in cardHtml.ts)
 

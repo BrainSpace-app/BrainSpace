@@ -55,6 +55,7 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   version: '1.0.0',
   author: '',
   description: '',
+  icon: null,
   extends: extendsPoints,
   permissions: [],
   enabled: true,
@@ -137,6 +138,7 @@ const dashboard = (
     onForgetDeck={vi.fn()}
     onPrintDeck={vi.fn()}
     onShareDeck={vi.fn()}
+    onExportDeck={vi.fn()}
     reload={() => Promise.resolve()}
     notify={vi.fn()}
   />

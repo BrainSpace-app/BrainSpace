@@ -9,7 +9,9 @@ import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, D
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { DeckFileSession } from './deckFileSession'
 import { importApkgFile } from './importApkg'
+import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import { dialogFileTypes } from './fileDialog'
 import { topicResolution } from './cardGraph'
 import { WORDS, type GraphMethods } from './graphMethods'
@@ -26,7 +28,7 @@ import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
-import type { SyncConnect, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
 
@@ -73,7 +75,7 @@ const run = (file: string, args: string[]): Promise<void> =>
     )
   })
 
-const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
+export const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
 /** The folder exports were last saved in, offered first the next time. */
 let lastFolder: string | null = null
@@ -95,7 +97,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
 }
 
 /** The app's version, written into deck files. */
-async function appVersion(): Promise<string> {
+export async function appVersion(): Promise<string> {
   try {
     return (await Updater.getLocalInfo()).version
   } catch {
@@ -115,7 +117,7 @@ function devCommit(): Promise<string | null> {
 }
 
 /** One file with one of these extensions, or null when cancelled. */
-async function chooseFile(extensions: string[]): Promise<string | null> {
+export async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
     allowedFileTypes: dialogFileTypes(extensions),
@@ -151,7 +153,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -167,6 +169,8 @@ export function createHandlers(
     takeOpenedFile: () => string | null
     /** Imports an Anki package, one at a time (see `ankiImporter`). */
     importAnki: (file: string) => Promise<ImportResult>
+    /** Imports a file into a folder: a deck file, a space file or an Anki package. */
+    importInto: (path: string, into: string) => Promise<ImportedIntoFolder>
   },
   emit: Emit
 ): Handlers {
@@ -234,13 +238,44 @@ export function createHandlers(
   handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
-  handle('sync:changePassword', (password: string) => sync.changePassword(password))
-  handle('sync:unlock', (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input))
-  handle('sync:disconnect', () => sync.disconnect())
+  handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
+  handle('sync:unlock', (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input))
+  handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
+  handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
+  handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))
+  handle('sync:stopSignIn', () => sync.stopSignIn())
+  handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
+  handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
+  handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite))
+  handle('sync:verifyMember', (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown))
+  handle('sync:cardVersions', (cardId: number) => sync.cardVersions(cardId))
+  handle('sync:cardConflict', (cardId: number) => sync.cardConflict(cardId))
+  handle('sync:restoreCardVersion', (cardId: number, version: SyncCardVersion) => sync.restoreCardVersion(cardId, version))
+  handle('sync:presence', (cardId: number) => sync.sendPresence(cardId))
+  handle('sync:deleteUpdate', (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq))
+  handle('sync:offerOwnership', (deckId: number, name: string) => sync.offerOwnership(deckId, name))
+  handle('sync:invitations', () => sync.serverInvitations())
+  handle('sync:acceptInvitation', (owner: string, doc: string) => sync.acceptServerInvitation(owner, doc))
+  handle('sync:declineInvitation', (owner: string, doc: string) => sync.declineServerInvitation(owner, doc))
+  handle('sync:blockUser', (name: string) => sync.blockServerUser(name))
+  handle('sync:unblockUser', (name: string) => sync.unblockServerUser(name))
+  handle('sync:blocked', () => sync.serverBlocked())
+  handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
+  handle('sync:retryRekey', (deckId: number) => sync.retryRekey(deckId))
+  handle('sync:sessions', () => sync.serverSessions())
+  handle('sync:endSession', (id: string) => sync.endServerSession(id))
+  handle('sync:signOutEverywhere', () => sync.signOutEverywhere())
+  handle('sync:identities', () => sync.serverIdentities())
+  handle('sync:linkIdentity', (provider: string) => sync.serverLinkIdentity(provider))
+  handle('sync:unlinkIdentity', (id: string) => sync.serverUnlinkIdentity(id))
+  handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
+  handle('sync:passwordLink', () => sync.serverPasswordLink())
+  handle('sync:storage', () => sync.serverStorage())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
   handle('plugin:uiSources', () => plugins.uiSources())
+  handle('plugin:uiFile', (id: string, file: string) => plugins.readUiFile(id, file))
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
   handle('plugin:settings', (id: string) => plugins.pluginSettings(id))
@@ -316,8 +351,7 @@ export function createHandlers(
   })
 
   // deck files (.bsdeck): opening one shows what importing it would do; the import then takes it from here
-  let opened: { token: number; file: DeckFile } | null = null
-  let lastToken = 0
+  const deckFile = new DeckFileSession<DeckFile>()
   const pack = async (deckId: number, options: DeckFileOptions): Promise<{ file: DeckFile; bytes: Uint8Array }> => {
     const file = service.packDeck(media, deckId, options, await appVersion())
     return { file, bytes: writeDeckFile(file) }
@@ -340,21 +374,20 @@ export function createHandlers(
     return { count: file.cards.length, path }
   })
 
-  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null> => {
     // the import buttons take Anki packages too, so they are found where people look for them (#75)
-    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, ...ANKI_EXTENSIONS])
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, SPACE_EXTENSION, ...ANKI_EXTENSIONS])
     if (!path) return null
+    // a space file makes a folder, and a space, at the top level
+    if (path.toLowerCase().endsWith(`.${SPACE_EXTENSION}`)) return { space: await importInto(path, '') }
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
-    opened = { token: ++lastToken, file }
-    return deckFilePreview(opened.token, basename(path), file, skipped, planImport(store, media, file))
+    const token = deckFile.open(file)
+    return deckFilePreview(token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {
-    if (!opened || opened.token !== token) throw new Error('Open the deck file again to import it')
-    const result = await service.importDeckFile(media, opened.file, choices, (progress) => emit('deckFile:progress', progress))
-    if (opened?.token === token) opened = null
-    return result
+    return deckFile.import(token, (file) => service.importDeckFile(media, file, choices, (progress) => emit('deckFile:progress', progress)))
   })
 
   handle('data:printTarget', async (name: string): Promise<PrintTarget | null> => {

@@ -7,6 +7,7 @@ import { CountChips } from '../components/CountChips'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { RowMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
+import { Button } from '../components/shadcn/button'
 import { exportCsv, importCsv } from '../data'
 import { dueOf } from '../decks'
 import { useRun } from '../hooks'
@@ -30,6 +31,7 @@ export function DeckPage({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
   reload,
   notify
 }: {
@@ -43,7 +45,10 @@ export function DeckPage({
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
+  /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save the deck as a deck file, to share it. */
+  onExportDeck: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -67,6 +72,7 @@ export function DeckPage({
       ...pluginFormats.exports,
       ...pluginDeckMenu(deck),
       ['Card graph', () => onGraph(deck.id)],
+      ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
       ['Print as PDF…', () => onPrintDeck(deck)]
     ]),
     ['Forget & relearn…', () => onForgetDeck(deck)],
@@ -86,12 +92,12 @@ export function DeckPage({
           <span className="muted">{plural(deck.total, 'card')}</span>
         </div>
         <div className="row-actions dash-actions">
-          <button className="primary with-icon" disabled={due === 0} onClick={() => onStudy(deck.id)}>
-            <GraduationCapIcon size={18} /> Study{due > 0 ? ` (${due})` : ''}
-          </button>
-          <button className="with-icon" onClick={() => onAdd(deck.id)}>
-            <PlusIcon size={18} /> Add cards
-          </button>
+          <Button disabled={due === 0} title={due === 0 ? (deck.total === 0 ? 'Add cards to study them' : 'Nothing is due right now') : undefined} onClick={() => onStudy(deck.id)}>
+            <GraduationCapIcon /> {due > 0 ? `Study ${plural(due, 'card')}` : 'Study'}
+          </Button>
+          <Button variant="outline" onClick={() => onAdd(deck.id)}>
+            <PlusIcon /> Add cards
+          </Button>
           <PluginDeckActions deck={deck} notify={notify} />
           {/* the card graph compares cards in the main process's workers and plug-ins */}
           {deck.total > 1 && !isMobile && (
@@ -99,7 +105,7 @@ export function DeckPage({
               <NetworkIcon size={15} /> Graph
             </button>
           )}
-          <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+          <button className="with-icon" onClick={() => onShareDeck(deck)} title="Share the deck with other people through a BrainSpace sync server: they get every change">
             <ShareIcon size={18} /> Share
           </button>
           <RowMenu items={menu} />
@@ -114,13 +120,23 @@ export function DeckPage({
           <div className="section-extra">
             <span className="muted">{query ? `${count.count.toLocaleString()}${count.more ? '+' : ''}` : deck.total.toLocaleString()}</span>
             <BookmarkFilter query={query} onChange={setQuery} />
-            <input type="search" placeholder="Filter front, back or tags" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" placeholder="Filter front, back or tags" aria-label="Filter cards" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
         </div>
         <div className="section-body">
           <CardList
             decks={decks}
             deckId={deck.id}
+            empty={
+              query ? undefined : (
+                <span className="empty-cta">
+                  No cards yet.
+                  <Button size="sm" onClick={() => onAdd(deck.id)}>
+                    <PlusIcon /> Add the first card
+                  </Button>
+                </span>
+              )
+            }
             query={query}
             version={version}
             onCount={(n, more) => setCount({ count: n, more })}

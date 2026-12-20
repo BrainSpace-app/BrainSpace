@@ -265,3 +265,15 @@ it('finds callouts inside lists and quotes, and hides all spaces before the type
   expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'good', 'again'])
   expect(shown()[4]).toBe('Spaced')
 })
+
+it('keeps a keystroke that comes before the window has taken the one before it', () => {
+  const editorOf = (text: string) => <MarkdownEditor text={text} onChange={changed} onBlur={blurred} />
+  act(() => root.render(editorOf('a')))
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  view.dispatch({ changes: { from: 1, insert: 'b' } })
+  view.dispatch({ changes: { from: 2, insert: 'c' } })
+  act(() => root.render(editorOf('ab')))
+  expect(view.state.doc.toString()).toBe('abc')
+  act(() => root.render(editorOf('read again')))
+  expect(view.state.doc.toString()).toBe('read again')
+})

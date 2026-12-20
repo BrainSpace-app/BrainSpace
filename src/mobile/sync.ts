@@ -1,7 +1,7 @@
 import type { Store } from '../main/db'
 import type { Service } from '../main/service'
 import type { Handlers } from '../main/serviceHandlers'
-import type { SyncConnect, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../sync/controller'
 import { FileExists, type Files } from '../sync/files'
 import type { SyncMedia } from '../sync/transport'
@@ -70,7 +70,8 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     service,
     platform: mobilePlatform(host, media),
     emit: (status) => host.emit('sync:status', status),
-    changed: () => host.emit('data:changed', undefined)
+    changed: () => host.emit('data:changed', undefined),
+    onPresence: (presence) => host.emit('sync:presence', presence)
   })
 }
 
@@ -84,9 +85,39 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:inspect': (target: SyncTarget) => sync.inspect(target),
     'sync:connect': (input: SyncConnect) => sync.connect(input),
     'sync:now': () => sync.now(),
-    'sync:changePassword': (password: string) => sync.changePassword(password),
-    'sync:unlock': (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input),
-    'sync:disconnect': () => sync.disconnect(),
+    'sync:changePassword': (place: SyncPlace, password: string) => sync.changePassword(place, password),
+    'sync:unlock': (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input),
+    'sync:disconnect': (place: SyncPlace) => sync.disconnect(place),
+    'sync:serverInfo': (address: string) => sync.serverInfo(address),
+    'sync:signIn': (address: string, how: 'window' | 'browser') => sync.signIn(address, how),
+    'sync:stopSignIn': () => sync.stopSignIn(),
+    'sync:shareInfo': (deckId: number) => sync.shareInfo(deckId),
+    'sync:sharePerson': (name: string) => sync.sharePerson(name),
+    'sync:share': (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite),
+    'sync:verifyMember': (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown),
+    'sync:cardVersions': (cardId: number) => sync.cardVersions(cardId),
+    'sync:cardConflict': (cardId: number) => sync.cardConflict(cardId),
+    'sync:restoreCardVersion': (cardId: number, version: SyncCardVersion) => sync.restoreCardVersion(cardId, version),
+    'sync:presence': (cardId: number) => sync.sendPresence(cardId),
+    'sync:deleteUpdate': (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq),
+    'sync:offerOwnership': (deckId: number, name: string) => sync.offerOwnership(deckId, name),
+    'sync:invitations': () => sync.serverInvitations(),
+    'sync:acceptInvitation': (owner: string, doc: string) => sync.acceptServerInvitation(owner, doc),
+    'sync:declineInvitation': (owner: string, doc: string) => sync.declineServerInvitation(owner, doc),
+    'sync:blockUser': (name: string) => sync.blockServerUser(name),
+    'sync:unblockUser': (name: string) => sync.unblockServerUser(name),
+    'sync:blocked': () => sync.serverBlocked(),
+    'sync:unshare': (deckId: number, name: string) => sync.unshare(deckId, name),
+    'sync:retryRekey': (deckId: number) => sync.retryRekey(deckId),
+    'sync:sessions': () => sync.serverSessions(),
+    'sync:endSession': (id: string) => sync.endServerSession(id),
+    'sync:signOutEverywhere': () => sync.signOutEverywhere(),
+    'sync:identities': () => sync.serverIdentities(),
+    'sync:linkIdentity': (provider: string) => sync.serverLinkIdentity(provider),
+    'sync:unlinkIdentity': (id: string) => sync.serverUnlinkIdentity(id),
+    'sync:changeAccountPassword': (current: string, password: string) => sync.serverChangePassword(current, password),
+    'sync:passwordLink': () => sync.serverPasswordLink(),
+    'sync:storage': () => sync.serverStorage(),
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]

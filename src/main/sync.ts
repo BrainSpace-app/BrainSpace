@@ -1,20 +1,23 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import type { SyncStatus } from '../shared/sync'
-import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../sync/controller'
+import type { SyncPresence, SyncStatus } from '../shared/sync'
+import { SYNC_SETTING, SyncCore, type SignInListener, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles } from '../sync/webdav'
 import type { Store } from './db'
+import { MCP_SETTING } from '../shared/mcpTools'
 import type { MediaStore } from './media'
-import type { Service } from './service'
 import type { PluginSyncHost } from './pluginSync'
 import type { SecretStore } from './secrets'
+import type { Service } from './service'
 import { openDatabase } from './sqlite'
 
-// The sync on the desktop: the controller (sync/controller.ts) with Node's file system, the media folder and the
-// system's keychain.
+// The sync on the desktop: the controller (sync/controller.ts) with Node's file system, the media folder, the
+// system's keychain and a loopback address for a sync server's sign-in page to send the browser back to.
 
 export { SYNC_SETTING }
 
@@ -35,15 +38,40 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 
 /**
  * Takes the sync out of a copy of the database: its secrets, and its state, which belongs to this installation
- * (a copy restored elsewhere must not write to the target as this device).
+ * (a copy restored elsewhere must not write to the target as this device). Takes out the MCP server's token too.
  */
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0, applying = 0`)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(SYNC_SETTING, MCP_SETTING)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()
+  }
+}
+
+const SIGNED_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>BrainSpace</title>
+<body style="font: 16px system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh; color-scheme: light dark">
+<p>Signed in. You can close this window and go back to BrainSpace.</p>`
+
+async function listenOnLoopback(): Promise<SignInListener> {
+  let accept: (answer: URLSearchParams) => boolean = () => false
+  const server = createServer((request, response) => {
+    const at = new URL(request.url ?? '/', 'http://127.0.0.1')
+    if (at.pathname !== '/callback' || !accept(at.searchParams)) {
+      response.writeHead(400).end('This is not the answer BrainSpace is waiting for.')
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(SIGNED_IN_PAGE)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  return {
+    redirect: `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`,
+    onAnswer: (handle) => void (accept = handle),
+    close: () => void server.close()
   }
 }
 
@@ -57,7 +85,18 @@ export interface SyncDeps {
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
   changed: () => void
-  /** The system's keychain for the vault key and a WebDAV password; without one they stay in the settings. */
+  /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
+  onPresence?: (presence: SyncPresence) => void
+  /**
+   * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
+   * Returns how to close it.
+   */
+  openLogin?: (url: string, onClosed: () => void) => () => void
+  /** Opens an address in the system's browser, to sign in there instead. */
+  openExternal?: (url: string) => void
+  /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
+  deviceName?: () => string
+  /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
   /** The sync targets of plug-ins. */
@@ -87,12 +126,14 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)
       await deps.store.backup(copy)
       scrubBackup(copy)
-    }
+    },
+    listenForSignIn: listenOnLoopback
   }
 }
 
 export class SyncController extends SyncCore {
   constructor(deps: SyncDeps) {
-    super({ store: deps.store, service: deps.service, platform: desktopPlatform(deps), emit: deps.emit, changed: deps.changed, clock: deps.clock })
+    const { store, service, emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch } = deps
+    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch })
   }
 }

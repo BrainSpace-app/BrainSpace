@@ -88,6 +88,16 @@ const CheckButton = ({ onClick, disabled }: { onClick: () => void; disabled?: bo
   </button>
 )
 
+/** Checks what was written; while nothing is, gives up on the question instead. */
+const CheckOrGiveUp = ({ answered, onCheck, onGiveUp }: { answered: boolean; onCheck: () => void; onGiveUp: () => void }) =>
+  answered ? (
+    <CheckButton onClick={onCheck} />
+  ) : (
+    <button type="button" className="big" onClick={onGiveUp}>
+      Don’t know
+    </button>
+  )
+
 function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'choice'> & { seed: string; question: React.ReactNode }) {
   const order = useMemo(() => shuffled(shown.options.map((_, i) => i), seed), [shown, seed])
   const [chosen, setChosen] = useState<Set<number>>(new Set())
@@ -336,7 +346,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
           </span>
         ))}
       </p>
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'cloze', gaps: given })} />}
     </>
   )
 }
@@ -431,7 +441,7 @@ function Typed({
           <span className="spinner" /> Checking your answer…
         </p>
       ) : (
-        !checked && <CheckButton onClick={check} disabled={!answered} />
+        !checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'typed', text: '' })} />
       )}
     </>
   )

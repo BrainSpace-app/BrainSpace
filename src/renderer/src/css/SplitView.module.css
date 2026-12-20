@@ -66,6 +66,10 @@
   outline: none;
 }
 
+.divider:focus-visible .grip {
+  background: var(--accent);
+}
+
 .grip {
   width: 4px;
   height: 2.25rem;
@@ -174,6 +178,14 @@
   color: var(--accent-text);
   font-size: 0.82rem;
   font-weight: 600;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dropZone::before {
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* WebKitGTK redraws a blur on every frame (styles.css) */

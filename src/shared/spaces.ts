@@ -36,6 +36,8 @@ export type SpaceModuleKind =
   | { kind: 'study' }
   | { kind: 'forget' }
   | { kind: 'heatmap' }
+  /** The bookmarked cards of the decks in the space. */
+  | { kind: 'bookmarks' }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -83,6 +85,7 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   study: 1,
   forget: 1,
   heatmap: 4,
+  bookmarks: 4,
   plugin: 2
 }
 
@@ -90,6 +93,13 @@ export const newId = (): string => Math.random().toString(36).slice(2, 10)
 
 /** A new module of a kind, at its usual width. */
 export const newModule = (kind: SpaceModuleKind): SpaceModule => ({ ...kind, id: newId(), w: WIDTHS[kind.kind], collapsed: false })
+
+/** The id of the group a new space starts with, its statistics: an empty space shows its starter in its place. */
+export const STARTER_GROUP_ID = 'overview'
+
+/** Whether the space still has only what it started with. */
+export const onlyStarterGroup = (groups: readonly SpaceGroup[]): boolean =>
+  groups.length === 1 && groups[0].id === STARTER_GROUP_ID && groups[0].modules.length === 1 && groups[0].modules[0].kind === 'stats'
 
 export const newGroup = (title: string, modules: SpaceModule[] = []): SpaceGroup => ({ id: newId(), title, collapsed: false, modules })
 
@@ -137,6 +147,7 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'study':
     case 'forget':
     case 'heatmap':
+    case 'bookmarks':
       return { kind: r.kind }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
@@ -225,7 +236,7 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
           ]
     )
   const groups = [
-    newGroup('Overview', [newModule({ kind: 'stats' })]),
+    { ...newGroup('Overview', [newModule({ kind: 'stats' })]), id: STARTER_GROUP_ID },
     newGroup('Decks', of('deck')),
     newGroup('Folders', of('folder')),
     newGroup('Notes', of('note')),

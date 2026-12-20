@@ -1,5 +1,6 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ChevronRight, FileText, Folder, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
@@ -25,9 +26,8 @@ import { useRequest, useRun } from '../hooks'
 import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
-import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { FileIcon } from './FileIcon'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import { Button } from './shadcn/button'
@@ -92,10 +92,12 @@ export function ContentTree({
   onOpenBeside,
   onOpenFolder,
   onNoteMoved,
+  onImported,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
   reload,
   notify,
   newDeckRequest,
@@ -131,19 +133,20 @@ export function ContentTree({
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
   onNoteMoved: (from: string, to: string | null) => void
+  /** A file imported by dropping it or by the Import menu item made this: the app says it and offers the undo. */
+  onImported?: (result: ImportedIntoFolder) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
   onShareDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save the deck as a deck file, to share it. */
+  onExportDeck?: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
   /** Bumped by the menu's New Deck… */
   newDeckRequest: number
-  /** Bumped by the sidebar's New note button. */
   newNoteRequest?: number
-  /** Bumped by the sidebar's New folder button. */
   newFolderRequest?: number
-  /** Bumped by the sidebar's New space button. */
   newSpaceRequest?: number
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
@@ -173,12 +176,13 @@ export function ContentTree({
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
     const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
-    if (!due || !study) return null
+    if (!due && node.kind === 'folder') return null
+    if (!due || !study) return <span className={styles.due}>{due}</span>
     const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
     return (
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="xs"
         className={styles.study}
         aria-label={label}
         title={label}
@@ -187,7 +191,7 @@ export function ContentTree({
           study()
         }}
       >
-        <GraduationCap />
+        {due}
       </Button>
     )
   }
@@ -352,6 +356,20 @@ export function ContentTree({
       notify(`Moved “${entry.name}” to the Trash`)
     })
 
+  const exportFolder = (folder: string, what: 'folder' | 'space'): void =>
+    void run(async () => {
+      const done = await window.api.exportFolder(folder)
+      if (done) notify(`Exported the ${what} “${folder.split('/').at(-1)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`)
+    })
+
+  const importInto = (folder: string): void =>
+    void run(async () => {
+      const result = await window.api.importIntoFolder(folder)
+      if (!result) return
+      if (folder) toggleFolders([folder], true)
+      onImported?.(result)
+    })
+
   const importPdfs = (folder: string): void =>
     void run(async () => {
       const added = await window.api.importPdfs(folder)
@@ -373,7 +391,7 @@ export function ContentTree({
   }
   collectFolders(nodes)
 
-  const moveItems = (node: ContentNode): MenuItem[] =>
+  const moveTargets = (node: ContentNode): MenuItem[] =>
     folderPaths
       .filter((folder) =>
         node.kind === 'deck'
@@ -381,7 +399,7 @@ export function ContentTree({
           : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path))
       )
       .map((folder) => [
-        `Move to ${folder === '' ? 'Contents' : folder}`,
+        folder === '' ? 'Contents' : folder,
         () =>
           void run(async () => {
             if (node.kind === 'deck') {
@@ -394,17 +412,23 @@ export function ContentTree({
           })
       ])
 
+  const moveItem = (node: ContentNode, e: MouseEvent): MenuItem[] => {
+    const targets = moveTargets(node)
+    return targets.length ? [['Move to…', () => context.show(e, targets)]] : []
+  }
+
   const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
     onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
 
-  const menu = (node: ContentNode): MenuItem[] => {
+  const menu = (node: ContentNode, e: MouseEvent): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
       return [
         ['Open', () => onOpenDeck(deck.id)],
-        ...moveItems(node),
-        // PDFs: not in the mobile app
+        ...moveItem(node, e),
         ['Share…', () => onShareDeck(deck)],
+        ...(onExportDeck ? [['Export deck file (.bsdeck)…', () => onExportDeck(deck)] satisfies MenuItem] : []),
+        // PDFs: not in the mobile app
         ...(isMobile ? [] : ([['Print as PDF…', () => onPrintDeck(deck)]] as MenuItem[])),
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete…', () => onDeleteDeck(deck), true]
@@ -415,6 +439,9 @@ export function ContentTree({
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
+        ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
+        ['Import into this space…', () => importInto(entry.path)],
+        ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]
@@ -425,6 +452,8 @@ export function ContentTree({
             ['New deck', () => startDeck(null, entry.path)] satisfies MenuItem,
             ['New note', () => startNote('note', entry.path)] satisfies MenuItem,
             ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
+            ['Import deck file, space or Anki package…', () => importInto(entry.path)] satisfies MenuItem,
+            ['Export folder (.bsspace)…', () => exportFolder(entry.path, 'folder')] satisfies MenuItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
@@ -432,7 +461,7 @@ export function ContentTree({
           : entry.kind === 'file'
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
             : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
-      ...moveItems(node),
+      ...moveItem(node, e),
       ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
@@ -560,6 +589,7 @@ export function ContentTree({
       void copyDroppedFiles(dropped, folder, {
         copy: { start: startCopy },
         notify,
+        onImported,
         onRemoved: (removed) => {
           for (const path of removed) onNoteMoved(path, null)
         },
@@ -706,9 +736,7 @@ export function ContentTree({
     >
       <div className={`${styles.label} ${dropFolder === '' ? styles.dropTop : ''}`} {...dropProps('top', true)}>
         <span>Contents</span>
-        <span className={styles.labelActions}>
-          <QueueCountsHeader />
-        </span>
+        <span>Due</span>
       </div>
       {copying && (
         <div className={styles.copyWrap}>
@@ -773,7 +801,7 @@ export function ContentTree({
                 }}
                 {...dropProps(node, true)}
                 onClick={() => !renaming && activate(node)}
-                onContextMenu={(e) => context.show(e, menu(node))}
+                onContextMenu={(e) => context.show(e, menu(node, e))}
                 onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
               >
                 {hasChildren ? (
@@ -860,14 +888,13 @@ export function ContentTree({
                     aria-label={`Organize ${name}`}
                     onClick={(e) => {
                       e.stopPropagation()
-                      context.show(e, menu(node))
+                      context.show(e, menu(node, e))
                     }}
                   >
                     <MoreHorizontal />
                   </button>
                 )}
                 {studyButton(node)}
-                {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
               {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}

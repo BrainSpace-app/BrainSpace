@@ -28,7 +28,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   const cards = [card(1, 'hola'), card(2, 'adiós')]
   ;(window as unknown as { api: object }).api = new Proxy(
-    { searchCards: () => Promise.resolve(cards) },
+    { searchCards: () => Promise.resolve(cards), onSyncPresence: () => () => {} },
     { get: (api, name) => (api as Record<string | symbol, unknown>)[name] ?? (() => Promise.resolve(null)) }
   )
   host = document.createElement('div')

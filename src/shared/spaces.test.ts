@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -135,6 +135,12 @@ describe('the new modules', () => {
     expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['tiles', 4], ['counts', 2], ['progress', 4], ['study', 1], ['forget', 1]])
   })
 
+  it('reads the bookmarked cards module back, at the width of the space', () => {
+    const made = [newModule({ kind: 'bookmarks' })]
+    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: made }] } }).A
+    expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['bookmarks', 4]])
+  })
+
   it('finds the decks of a group: its deck modules and what is below its folder modules, each once', () => {
     const decks = [deck(1, 'A', 'Spanish'), deck(2, 'B', 'Spanish/Week 1'), deck(3, 'C', null)]
     const nodes = contentTree(decks, notes)
@@ -142,4 +148,12 @@ describe('the new modules', () => {
     expect(decksOfGroup(group, nodes, decks).map((d) => d.id).sort()).toEqual([1, 2, 3])
     expect(decksOfGroup(newGroup('Empty'), nodes, decks)).toEqual([])
   })
+})
+
+it('marks the statistics a new space starts with, and nothing the learner added', () => {
+  const fresh = generateSpace([], DEFAULT_SPACE_DEFAULTS)
+  expect(onlyStarterGroup(fresh.groups)).toBe(true)
+  expect(onlyStarterGroup([{ ...fresh.groups[0], id: 'own' }])).toBe(false)
+  expect(onlyStarterGroup([...fresh.groups, newGroup('Plan')])).toBe(false)
+  expect(onlyStarterGroup([{ ...fresh.groups[0], modules: [...fresh.groups[0].modules, newModule({ kind: 'stats' })] }])).toBe(false)
 })

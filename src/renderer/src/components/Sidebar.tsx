@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
+import { SyncIndicator } from './SyncIndicator'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
+import { isWithin, noteName, parentPath, foldersIn, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
 import type { OpenPane } from '../splitView'
 import { displayPath, totals } from '../decks'
@@ -26,7 +28,8 @@ import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
-import { QueueCounts } from './CountChips'
+import { useFolderRooms } from '../folderRooms'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
@@ -37,9 +40,6 @@ const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
 const PDF_RESULTS = 8
 
-const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
-  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
-
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
 export function Sidebar({
   decks,
@@ -49,11 +49,14 @@ export function Sidebar({
   onGraph,
   graphOpen,
   onSettings,
+  onSyncSettings,
   onHelp,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
+
   activeNote,
   onOpenNote,
   activePdf = null,
@@ -74,6 +77,7 @@ export function Sidebar({
   spacesOpen = false,
   onSpaces = () => {},
   onNoteMoved,
+  onImported,
   settingsOpen,
   activePluginPage,
   onOpenPluginPage,
@@ -92,6 +96,7 @@ export function Sidebar({
   onGraph: () => void
   graphOpen: boolean
   onSettings: () => void
+  onSyncSettings: () => void
   onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
@@ -99,8 +104,11 @@ export function Sidebar({
   onForgetDeck: (deck: DeckInfo) => void
   /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
-  /** Opens the dialog to save a deck as a deck file, to share it. */
+  /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save a deck as a deck file, to share it. */
+  onExportDeck: (deck: DeckInfo) => void
+
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
   activePdf?: string | null
@@ -130,6 +138,8 @@ export function Sidebar({
   onSpaces?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
+  /** Something was imported into a folder (dropped on a row, or from its menu). */
+  onImported?: (result: ImportedIntoFolder) => void
   settingsOpen: boolean
   /** The plug-in page that is open, to mark its entry. */
   activePluginPage: { pluginId: string; pageId: string } | null
@@ -267,6 +277,7 @@ export function Sidebar({
       void copyDroppedFiles(dropped, targetPath, {
         copy: { start: startCopy },
         notify,
+        onImported,
         onRemoved: (removed) => {
           for (const path of removed) onNoteMoved(path, null)
         }
@@ -308,9 +319,10 @@ export function Sidebar({
   const spaceResults = matching.filter((f) => spaceFolders?.has(f.path))
   const folderResults = matching.filter((f) => !spaceFolders?.has(f.path))
   const all = totals(decks)
+  const rooms = useFolderRooms()
 
   return (
-    <aside className="app-sidebar">
+    <aside className={`app-sidebar ${styles.sidebar}`}>
       {resizer}
       <div className="brand">
         <Logo />
@@ -322,7 +334,8 @@ export function Sidebar({
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks, spaces, folders, cards & notes"
+          aria-label="Search decks, spaces, folders, cards & notes"
+          placeholder="Search…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -496,30 +509,30 @@ export function Sidebar({
             }}
           >
             <span className="tree-icon">
-              <HouseIcon size={18} />
+              <House size={17} />
             </span>
-            <span className="tree-name">All decks</span>
-            <QueueCounts counts={all.counts} />
+            <span className="tree-name">Home</span>
+            <span className={styles.count}>{all.due}</span>
           </button>
           {/* the card graph needs the desktop's workers, and spaces are folders on the computer */}
           {!isMobile && (
             <>
+              <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+                <span className="tree-icon">
+                  <LayoutGrid size={16} />
+                </span>
+                <span className="tree-name">All spaces</span>
+              </button>
               <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
                 <span className="tree-icon">
                   <NetworkIcon size={16} />
                 </span>
                 <span className="tree-name">Card graph</span>
               </button>
-              <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-                <span className="tree-icon">
-                  <SquareDashedMousePointer size={16} />
-                </span>
-                <span className="tree-name">Spaces</span>
-              </button>
             </>
           )}
           {favoriteSpaces.length > 0 && (
-            <div role="group" aria-label="Favorites">
+            <div role="group" aria-label="Starred spaces" className={styles.starred}>
               <div
                 className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
                 onDragOver={(e) => {
@@ -546,13 +559,15 @@ export function Sidebar({
                     e.preventDefault()
                     e.stopPropagation()
                     onFavoriteSpace(carried.path, true)
-                    notify(`Pinned “${noteName(carried.path.split('/').at(-1)!)}” to Favorites`)
+                    notify(`Starred “${noteName(carried.path.split('/').at(-1)!)}”`)
                   }
                 }}
               >
-                <Star size={12} /> Favorites
+                Starred spaces
               </div>
               {favoriteSpaces.map((path) => {
+                const inside = decks.filter((d) => d.parentId === null && d.folderPath && isWithin(d.folderPath, path))
+                const due = dueIn(cappedCounts(inside, rooms))
                 const dropState = favDrop?.path === path ? favDrop.kind : null
                 return (
                   <button
@@ -609,6 +624,7 @@ export function Sidebar({
                       <SpaceIcon path={path} size={16} />
                     </span>
                     <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                    {due > 0 && <span className={styles.count}>{due}</span>}
                   </button>
                 )
               })}
@@ -638,10 +654,12 @@ export function Sidebar({
             onStudyFolder={onStudyFolder}
             onGraphFolder={onGraphFolder}
             onNoteMoved={onNoteMoved}
+            onImported={onImported}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}
             onPrintDeck={onPrintDeck}
             onShareDeck={onShareDeck}
+            onExportDeck={onExportDeck}
             reload={reload}
             notify={notify}
             newDeckRequest={newDeckRequest + deckClicks}
@@ -664,7 +682,7 @@ export function Sidebar({
         />
       )}
 
-      <div className="sidebar-foot">
+      <div className={styles.footer}>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <SettingsIcon size={18} />
@@ -677,6 +695,7 @@ export function Sidebar({
           </span>
           <span className="tree-name">Help</span>
         </button>
+        <SyncIndicator onOpen={onSyncSettings} />
       </div>
     </aside>
   )
