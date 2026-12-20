@@ -51,7 +51,7 @@ The whole subject in one place. A Space holds a course's decks, notes, lecture P
 
 ## Evidence on Hand
 
-- Marketing and help screenshots: `site/screenshots/`, `docs/help/screenshots/` (out of date as of 2026-12-16).
+- Marketing and help screenshots: `site/screenshots/`, `docs/help/screenshots/` (active screenshots refreshed 2026-12-20).
 - In-app help: `docs/help/*.md`. Usage guide: `docs/usage.md`.
 - Redesign explorations (not approved): `stitch_design_enhancement_redesign/`.
 - No user testimonials, usage numbers or research on hand; do not invent them.
