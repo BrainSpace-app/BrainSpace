@@ -46,7 +46,7 @@ describe('Onboarding', () => {
     expect(title()).toBe(SCENES[1].title)
     for (let i = 0; i < SCENES.length; i++) act(() => void vi.advanceTimersByTime(SCENE_MS))
     expect(title()).toBe(SCENES[SCENES.length - 1].title)
-    expect(button('Get started')).toBeDefined()
+    expect(button('Show me around')).toBeDefined()
   })
 
   it('steps with the arrow keys and the progress bar, and holds while paused', () => {
@@ -64,12 +64,14 @@ describe('Onboarding', () => {
     expect(title()).toBe(SCENES[2].title)
   })
 
-  it('closes from the last scene', () => {
+  it('goes on to the tour from the last scene', () => {
     const onClose = vi.fn()
-    act(() => root.render(<Onboarding onClose={onClose} />))
+    const onFinish = vi.fn()
+    act(() => root.render(<Onboarding onClose={onClose} onFinish={onFinish} />))
     click('Play the introduction')
     click(`Scene ${SCENES.length}: ${SCENES[SCENES.length - 1].title}`)
-    click('Get started')
-    expect(onClose).toHaveBeenCalledOnce()
+    click('Show me around')
+    expect(onFinish).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

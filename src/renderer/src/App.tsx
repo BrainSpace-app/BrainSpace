@@ -67,6 +67,7 @@ const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m
 const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
 const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
+const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.Tour })))
 const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
@@ -217,6 +218,7 @@ export function App() {
   const [helpAt, setHelpAt] = useState<string | null>(null)
   const [onboardingSeen, setOnboardingSeen] = useSetting(ONBOARDING_SETTING, readOnboardingSeen)
   const [replayingIntroduction, setReplayingIntroduction] = useState(false)
+  const [touring, setTouring] = useState(false)
   const introductionOpen = replayingIntroduction || showsOnboarding(onboardingSeen, decks)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
@@ -1033,7 +1035,19 @@ export function App() {
                 setOnboardingSeen(true)
                 setReplayingIntroduction(false)
               }}
+              onFinish={() => {
+                setOnboardingSeen(true)
+                setReplayingIntroduction(false)
+                open(null)
+                setTouring(true)
+              }}
             />
+          </Suspense>
+        )}
+
+        {touring && (
+          <Suspense fallback={null}>
+            <Tour onClose={() => setTouring(false)} />
           </Suspense>
         )}
 

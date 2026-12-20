@@ -109,7 +109,8 @@ const PICTURES: Record<SceneKind, ComponentType> = { hello: Hello, study: Study,
  * The introduction over the app the first time it opens: a short film of scenes with a soundtrack. It starts with
  * a click, as a browser plays sound only after one, and can be skipped at any time.
  */
-export function Onboarding({ onClose }: { onClose: () => void }) {
+/** `onFinish`: watched to the end, and on to the tour; `onClose`: skipped. */
+export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => void; onFinish?: () => void }) {
   const [started, setStarted] = useState(false)
   const [at, setAt] = useState(0)
   const [muted, setMuted] = useState(false)
@@ -207,8 +208,8 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                 <ChevronLeftIcon />
               </Button>
               {last ? (
-                <Button onClick={onClose} autoFocus>
-                  Get started
+                <Button onClick={onFinish} autoFocus>
+                  Show me around
                 </Button>
               ) : (
                 <>
