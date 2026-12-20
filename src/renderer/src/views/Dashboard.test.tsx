@@ -215,6 +215,11 @@ describe('the start page of a new library', () => {
     expect(sectionTitles()).toEqual(expect.arrayContaining(['Today', 'Recently studied', 'Decks']))
   })
 
+  it('does not welcome while the decks are still loading', async () => {
+    await showDecks([])
+    expect(welcome()).toBeNull()
+  })
+
   it('starts each of the three ways to begin', async () => {
     const importApkg = vi.fn(() => Promise.resolve(null))
     ;(window.api as unknown as { importApkg: typeof importApkg }).importApkg = importApkg

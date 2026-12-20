@@ -375,7 +375,8 @@ export function Dashboard({
             <h1>Home</h1>
             {!welcome && (
               <span className="muted">
-                {plural(children.length, 'deck')} · {plural(total, 'card')} · {due} due today
+                {children.length > 0 && `${plural(children.length, 'deck')} · `}
+                {plural(total, 'card')} · {due} due today
               </span>
             )}
           </div>
