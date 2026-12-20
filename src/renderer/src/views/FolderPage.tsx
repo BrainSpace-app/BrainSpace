@@ -1,10 +1,9 @@
 import { Folder, GraduationCapIcon, Import, SlidersHorizontal, Sparkles, Upload } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
-import { noteName, type NoteEntry } from '../../../shared/notes'
-import type { PdfFile } from '../../../shared/pdfs'
+import { noteName } from '../../../shared/notes'
 import { DeckCards } from '../components/DeckCards'
 import { countLabels, FolderContents } from '../components/FolderContents'
 import { FolderStats } from '../components/FolderStats'
@@ -15,10 +14,9 @@ import { SpaceView } from '../components/SpaceView'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
-import { isAttachmentPath } from '../dragItem'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
-import { onNotesMaybeChanged, unlessSame } from '../noteSession'
+import { useNoteContents } from '../noteContents'
 import styles from '../css/FolderPage.module.css'
 import dashboard from '../css/Dashboard.module.css'
 
@@ -104,28 +102,7 @@ export function FolderPage({
   /** The folders that have a space. */
   spaceFolders?: ReadonlySet<string>
 }) {
-  const [notes, setNotes] = useState<NoteEntry[] | null>(null)
-  const [pdfs, setPdfs] = useState<PdfFile[]>([])
-  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string; bytes: number }[]>([])
-  const reload = useCallback(() => {
-    void window.api.noteTree().then(
-      (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
-      () => setNotes([])
-    )
-    void window.api.pdfList('').then(
-      (list) => setPdfs(unlessSame<PdfFile[]>(list)),
-      () => setPdfs([])
-    )
-    void window.api.noteFiles?.('').then(
-      (list) => setOtherFiles(unlessSame(list.filter((f) => !isAttachmentPath(f.path)))),
-      () => setOtherFiles([])
-    )
-  }, [])
-  useEffect(() => {
-    reload()
-    return onNotesMaybeChanged(reload)
-  }, [reload])
-
+  const contents = useNoteContents({ poll: true })
   const rooms = useFolderRooms()
   const [limits, setLimits] = useState<FolderOptions | null>(null)
   const [editingLimits, setEditingLimits] = useState(false)
@@ -134,7 +111,10 @@ export function FolderPage({
   }, [path])
   useEffect(loadLimits, [loadLimits])
 
-  const folder = notes && findFolderNode(contentTree(decks, notes, pdfs, otherFiles), path)
+  const folder = useMemo(
+    () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
+    [contents, decks, path]
+  )
   const name = noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
@@ -144,7 +124,7 @@ export function FolderPage({
             <h1>
               <Folder size={28} /> {name}
             </h1>
-            {notes && <p className="muted">This folder does not exist any more.</p>}
+            {contents && <p className="muted">This folder does not exist any more.</p>}
           </div>
         </header>
       </div>

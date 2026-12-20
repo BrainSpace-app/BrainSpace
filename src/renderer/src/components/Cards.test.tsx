@@ -89,7 +89,7 @@ it('offers bookmarking in the right-click menu', async () => {
   act(() => {
     host.querySelectorAll('tbody tr')[1].querySelector('td')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
   })
-  const items = [...document.querySelectorAll('.context-menu button')].map((b) => b.textContent)
+  const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent)
   expect(items).toContain('Bookmark')
   expect(items).not.toContain('Remove bookmark')
 })

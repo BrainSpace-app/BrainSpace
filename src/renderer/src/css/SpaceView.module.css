@@ -289,15 +289,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .groupHead svg {
-    transition: none;
-  }
-  .playful .fresh {
-    animation: none;
-  }
-}
-
 
 
 .file {
@@ -597,7 +588,7 @@
 
 .groupHead:hover .groupTools,
 .groupHead:focus-within .groupTools,
-.groupTools:has([data-state='open']) {
+.groupTools:has(> [data-state='open']) {
   opacity: 1;
 }
 

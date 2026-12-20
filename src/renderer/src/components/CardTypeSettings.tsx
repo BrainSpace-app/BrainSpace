@@ -5,6 +5,7 @@ import styles from '../css/CardTypes.module.css'
 import { SettingRow } from './ui'
 import { HelpLink } from './HelpLink'
 import { CardTypeIcon } from './CardTypeIcon'
+import { Switch } from './shadcn/switch'
 
 /** The learner's card types settings, shared by Settings, the card editor and studying. */
 export const useCardTypeSettings = (): [Settings, (change: Partial<Settings>) => void] => {
@@ -28,8 +29,7 @@ export function CardTypeSettings() {
       </h2>
       <SettingRow label="Card types">
         <label className="switch">
-          <input type="checkbox" checked={settings.on} onChange={(e) => change({ on: e.target.checked })} />
-          <span className="switch-track" />
+          <Switch checked={settings.on} onCheckedChange={(on) => change({ on })} />
           {settings.on ? 'On' : 'Off · every card is studied as front and back'}
         </label>
       </SettingRow>
@@ -54,8 +54,7 @@ export function CardTypeSettings() {
           {offersTypes && (
             <SettingRow label="Plug-in types">
               <label className="switch">
-                <input type="checkbox" checked={settings.pluginTypes} onChange={(e) => change({ pluginTypes: e.target.checked })} />
-                <span className="switch-track" />
+                <Switch checked={settings.pluginTypes} onCheckedChange={(pluginTypes) => change({ pluginTypes })} />
                 Also ask the card types that plug-ins add
               </label>
             </SettingRow>
@@ -63,29 +62,25 @@ export function CardTypeSettings() {
           {suggests && (
             <SettingRow label="New cards">
               <label className="switch">
-                <input type="checkbox" checked={settings.autoAi} onChange={(e) => change({ autoAi: e.target.checked })} />
-                <span className="switch-track" />
+                <Switch checked={settings.autoAi} onCheckedChange={(autoAi) => change({ autoAi })} />
                 Automatically add other card types to every card you add
               </label>
             </SettingRow>
           )}
           <SettingRow label="Typed answers">
             <label className="switch">
-              <input
-                type="checkbox"
+              <Switch
                 checked={settings.typeAnyCard}
                 disabled={!settings.enabled.includes('typed')}
-                onChange={(e) => change({ typeAnyCard: e.target.checked })}
+                onCheckedChange={(typeAnyCard) => change({ typeAnyCard })}
               />
-              <span className="switch-track" />
               Also on cards without a typed answer type
             </label>
           </SettingRow>
           {judges && (
             <SettingRow label="Checking">
               <label className="switch">
-                <input type="checkbox" checked={settings.claudeChecks} onChange={(e) => change({ claudeChecks: e.target.checked })} />
-                <span className="switch-track" />
+                <Switch checked={settings.claudeChecks} onCheckedChange={(claudeChecks) => change({ claudeChecks })} />
                 AI checks typed answers
               </label>
             </SettingRow>

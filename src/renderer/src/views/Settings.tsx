@@ -20,7 +20,7 @@ import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
-import { notesChanged } from '../noteSession'
+import { notesFolderChanged } from '../noteContents'
 import { usePluginFormats } from '../plugins/info'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
@@ -246,6 +246,16 @@ export function Settings({
                       onChange={(density) => onChange({ density })}
                     />
                   </Row>
+                  <Row label="Animations" description="Turn off animations and transitions, or follow the system’s Reduce motion.">
+                    <SettingsSelect
+                      value={appearance.motion}
+                      options={[
+                        ['system', 'Like the system'],
+                        ['reduce', 'Off']
+                      ]}
+                      onChange={(motion) => onChange({ motion })}
+                    />
+                  </Row>
                 </SettingsSection>
               </>
             )}
@@ -400,7 +410,7 @@ function NotesSettings({ notify }: { notify: Notify }) {
               const chosen = await window.api.chooseNotesFolder()
               if (!chosen) return
               setFolder(chosen)
-              notesChanged()
+              notesFolderChanged()
             })
           }
         >
