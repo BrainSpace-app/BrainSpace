@@ -326,7 +326,7 @@ export function Sidebar({
         BrainSpace
       </div>
 
-      <label className="search">
+      <label className="search" data-tour="search">
         <SearchIcon size={18} />
         <input
           ref={searchInput}
@@ -468,6 +468,7 @@ export function Sidebar({
         <nav className="tree">
           <button
             className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
+            data-tour="home"
             onClick={() => onOpen(null)}
             onDragOver={(e) => {
               const active = getActiveCarried()
@@ -511,7 +512,7 @@ export function Sidebar({
             <span className="tree-name">Home</span>
             <span className={styles.count}>{all.due}</span>
           </button>
-          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} data-tour="spaces" onClick={onSpaces}>
             <span className="tree-icon">
               <LayoutGrid size={16} />
             </span>
@@ -675,13 +676,13 @@ export function Sidebar({
       )}
 
       <div className={styles.footer}>
-        <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
+        <button className={`tree-row ${settingsOpen ? 'active' : ''}`} data-tour="settings" onClick={onSettings}>
           <span className="tree-icon">
             <SettingsIcon size={18} />
           </span>
           <span className="tree-name">Settings</span>
         </button>
-        <button className={`tree-row ${helpOpen ? 'active' : ''}`} onClick={onHelp}>
+        <button className={`tree-row ${helpOpen ? 'active' : ''}`} data-tour="help" onClick={onHelp}>
           <span className="tree-icon">
             <CircleHelpIcon size={16} />
           </span>

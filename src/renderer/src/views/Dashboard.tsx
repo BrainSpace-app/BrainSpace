@@ -392,6 +392,7 @@ export function Dashboard({
             <Button
               variant="outline"
               className={styles.action}
+              data-tour="add-cards"
               onClick={() => onAdd(null)}
               disabled={!decks.length}
               title={decks.length ? undefined : 'Create a deck first'}
