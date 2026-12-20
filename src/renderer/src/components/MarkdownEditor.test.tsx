@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { CompletionContext } from '@codemirror/autocomplete'
 import { MarkdownEditor, slashCommands } from './MarkdownEditor'
+import styles from '../css/MarkdownEditor.module.css'
 
 ignoreSelectionChange()
 
@@ -66,6 +67,16 @@ it('reads formatted and shows the Markdown only around the caret', async () => {
   expect(shown()).toEqual(['# Heading', 'Some bold and it', '• item'])
   await caret(view, 'Heading\nSome **b'.length + 2)
   expect(shown()).toEqual(['Heading', 'Some **bold** and it', '• item'])
+})
+
+it('styles inline marks and code blocks in a note with a heading', async () => {
+  show('# Cells\n**bold** *italic* `code`\n```js\nconst a = 1\n```')
+  const styled = (name: string): string[] => [...host.querySelectorAll(`.tok-${name}`)].map((part) => part.textContent ?? '')
+  expect(styled('heading')).toContain('Cells')
+  expect(styled('strong')).toEqual(['bold'])
+  expect(styled('emphasis')).toEqual(['italic'])
+  expect(host.querySelector(`.${styles.inlineCode}`)?.textContent).toBe('code')
+  await vi.waitFor(() => expect(styled('keyword')).toEqual(['const']))
 })
 
 it('keeps the whole note as one text and reports each change', async () => {
