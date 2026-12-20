@@ -6,13 +6,16 @@ import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, keymap, placeholder, type Command } from '@codemirror/view'
-import { classHighlighter } from '@lezer/highlight'
+import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
 import { pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { highlightSyntax, livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
+
+// classHighlighter has no class for strikethrough
+const strikethroughHighlighter = tagHighlighter([{ tag: tags.strikethrough, class: 'tok-strikethrough' }])
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
   view.dispatch(view.state.changeByRange((range) => {
@@ -225,6 +228,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           indentUnit.of('\t'),
           markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
+          syntaxHighlighting(strikethroughHighlighter),
           closeBrackets(),
           plainFenceBacktick,
           markdownLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '`'] } }),

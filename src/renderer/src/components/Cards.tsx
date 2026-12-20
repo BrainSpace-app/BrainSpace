@@ -15,11 +15,11 @@ import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
-import type { VariantsEditor as Editor } from './VariantsEditor'
+import type { VariantsEditor as Editor, VariantsEditorHandle } from './VariantsEditor'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon, PencilIcon, PlayIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon, PencilIcon, PlayIcon, RotateCcwIcon, Trash2Icon, X } from 'lucide-react'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
@@ -457,21 +457,16 @@ export function CardViewer({
   }
 
   // ← → step through the cards, E edits, M bookmarks; not while editing or typing
-  useEffect(() => {
-    if (editing) return
-    const onKey = (e: KeyboardEvent): void => {
-      const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')
-      if (e.metaKey || e.ctrlKey || e.altKey || typing) return
-      if (e.key === 'ArrowLeft') go(-1)
-      else if (e.key === 'ArrowRight') go(1)
-      else if (e.key.toLowerCase() === 'e') setEditing(true)
-      else if (e.key.toLowerCase() === 'm') toggleBookmark()
-      else return
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  const onKey = (e: KeyboardEvent): void => {
+    const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')
+    if (editing || e.metaKey || e.ctrlKey || e.altKey || typing) return
+    if (e.key === 'ArrowLeft') go(-1)
+    else if (e.key === 'ArrowRight') go(1)
+    else if (e.key.toLowerCase() === 'e') setEditing(true)
+    else if (e.key.toLowerCase() === 'm') toggleBookmark()
+    else return
+    e.preventDefault()
+  }
 
   useEffect(() => {
     if (!card) onClose()
@@ -538,6 +533,7 @@ export function CardViewer({
       wide
       className={editOnly ? '' : 'viewer'}
       onClose={() => close()}
+      onKeyDown={onKey}
       keepOpen={unsaved}
       notice={question}
       actions={
@@ -563,9 +559,12 @@ export function CardViewer({
                 ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
               ]}
             />
-            <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
+            <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E)">
               <PencilIcon size={18} /> Edit
             </button>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" title="Close (Esc)" onClick={() => close()}>
+              <X size={18} />
+            </Button>
           </>
         )
       }
@@ -680,6 +679,7 @@ function CardForm({
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
   const [variants, setVariants] = useState(card.variants)
+  const typesRef = useRef<VariantsEditorHandle>(null)
   const [bookmarked, setBookmarked] = useState(card.bookmarked)
   useEffect(() => setBookmarked(card.bookmarked), [card.bookmarked])
   const [cardTypes] = useCardTypeSettings()
@@ -690,15 +690,18 @@ function CardForm({
     front !== start.front || back !== start.back || tags !== start.tags || deckId !== start.deckId || JSON.stringify(variants) !== start.variants
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
-  const save = (): Promise<void> =>
-    run(async () => {
-      await window.api.updateCard(card.id, { deckId, front, back, tags, variants })
+  const save = (): void => {
+    const all = typesRef.current ? typesRef.current.finish() : variants
+    if (!all) return
+    void run(async () => {
+      await window.api.updateCard(card.id, { deckId, front, back, tags, variants: all })
       await onSaved()
     })
+  }
 
   return (
     <div className="form-grid">
-      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
+      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
@@ -708,7 +711,7 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
-      {cardTypes.on && <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
+      {cardTypes.on && <CardTypesSection ref={typesRef} front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>

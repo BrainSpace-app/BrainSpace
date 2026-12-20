@@ -20,7 +20,6 @@ import {
 } from '@lexical/table'
 import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
-  SKIP_DOM_SELECTION_TAG,
   $createParagraphNode,
   $createTextNode,
   $getNearestNodeFromDOMNode,
@@ -49,6 +48,7 @@ import {
   type LexicalEditor,
   type NodeKey,
   PASTE_COMMAND,
+  SKIP_DOM_SELECTION_TAG,
   type TextFormatType
 } from 'lexical'
 import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
@@ -162,10 +162,7 @@ function ValuePlugin({ value, onChange }: { value: string; onChange: (value: str
   useEffect(() => {
     if (value === last.current) return
     last.current = value
-    // a field that is not being typed in does not take the focus: else loading or clearing the back after the front
-    // put the cursor into the back (Add cards opened, and after each card added)
-    const typing = !!editor.getRootElement()?.contains(document.activeElement)
-    editor.update(() => $importField(editor, value), { tag: typing ? IMPORT_TAG : [IMPORT_TAG, SKIP_DOM_SELECTION_TAG], discrete: true })
+    editor.update(() => $importField(editor, value), { tag: [IMPORT_TAG, SKIP_DOM_SELECTION_TAG], discrete: true })
     editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
   }, [editor, value])
 
@@ -420,12 +417,21 @@ function ToolMenu({
     const onDown = (e: MouseEvent): void => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
+    // in the capture phase: the focus stays in the editor, and the dialog around it must not close with the panel
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+    }
     window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
     // a placed panel (mobile) would stay behind when the toolbar or the page scrolls
     const onScroll = (): void => setOpen(false)
     if (isMobile) window.addEventListener('scroll', onScroll, true)
     return () => {
       window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
     }
   }, [open])
@@ -892,10 +898,12 @@ export function FieldInput({
             </>
           )}
         </div>
-        <ValuePlugin value={value} onChange={onChange} />
         <InputPlugin onImages={addImages} />
         <CaretPlugin />
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
+        {/* after MathPlugin: its transform, registered later, would update the imported text and take the focus */}
+        <ValuePlugin value={value} onChange={onChange} />
+        {autoFocus && <AutoFocusPlugin />}
         <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
         {autoFocus && <AutoFocusPlugin defaultSelection="rootStart" />}

@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BrainSpaceApi, Heatmap, Stats } from '../../../shared/api'
+import type { BrainSpaceApi, DeckInfo, Heatmap, Stats } from '../../../shared/api'
 import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { PluginStatsBlocks } from '../plugins/slots'
@@ -161,5 +161,77 @@ describe('arranging the layout without an edit mode', () => {
     expect(done()).toBeDefined()
     act(() => done()!.click())
     expect(done()).toBeUndefined()
+  })
+})
+
+describe('the start page of a new library', () => {
+  const deck = (patch: Partial<DeckInfo> = {}): DeckInfo => ({
+    id: 1,
+    name: 'Default',
+    parentId: null,
+    folderPath: null,
+    path: 'Default',
+    depth: 0,
+    showQuestionWithAnswer: true,
+    icon: null,
+    cover: null,
+    description: '',
+    dashboard: null,
+    progress: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 },
+    counts: { new: 0, learning: 0, review: 0 },
+    total: 0,
+    ...patch
+  })
+  const onImportDeckFile = vi.fn()
+  const showDecks = async (decks: DeckInfo[]): Promise<void> => {
+    await loadSettings()
+    act(() =>
+      root.render(
+        <Dashboard decks={decks} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onStudySpace={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={onImportDeckFile} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+      )
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+  const welcome = (): HTMLElement | null => host.querySelector('[aria-labelledby="welcome-title"]')
+  const button = (text: string): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
+  const sectionTitles = (): string[] => [...host.querySelectorAll('.section-toggle')].map((b) => b.textContent ?? '')
+
+  it('welcomes while there is only the untouched Default deck, without the sections that have nothing to show', async () => {
+    await showDecks([deck()])
+    expect(welcome()).not.toBeNull()
+    expect(button('Study 0 cards')).toBeUndefined()
+    expect(sectionTitles()).toEqual(['Statistics'])
+  })
+
+  it.each([
+    ['a card in the Default deck', [deck({ total: 1 })]],
+    ['a deck of their own', [deck(), deck({ id: 2, name: 'Biology', path: 'Biology' })]],
+    ['renamed the Default deck', [deck({ name: 'Biology', path: 'Biology' })]],
+    ['given the Default deck an icon', [deck({ icon: '🧬' })]],
+    ['filed the Default deck in a folder', [deck({ folderPath: 'Uni' })]]
+  ])('shows the usual page once the user has %s', async (_, decks) => {
+    await showDecks(decks)
+    expect(welcome()).toBeNull()
+    expect(sectionTitles()).toEqual(expect.arrayContaining(['Today', 'Recently studied', 'Decks']))
+  })
+
+  it('does not welcome while the decks are still loading', async () => {
+    await showDecks([])
+    expect(welcome()).toBeNull()
+  })
+
+  it('starts each of the three ways to begin', async () => {
+    const importApkg = vi.fn(() => Promise.resolve(null))
+    ;(window.api as unknown as { importApkg: typeof importApkg }).importApkg = importApkg
+    await showDecks([deck()])
+
+    act(() => button('Open a deck file')!.click())
+    expect(onImportDeckFile).toHaveBeenCalledOnce()
+
+    act(() => button('New deck')!.click())
+    expect(host.querySelector('input[placeholder="New deck name"]')).not.toBeNull()
+
+    act(() => button('Import from Anki')!.click())
+    expect(importApkg).toHaveBeenCalledOnce()
   })
 })

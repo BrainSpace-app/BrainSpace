@@ -329,6 +329,8 @@ export function Study({
       // a dialog over the study keeps its keys
       if (document.querySelector('.backdrop')) return
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
+      // a key still held from closing a dialog does not end the session too
+      if (e.key === 'Escape' && e.repeat) return
       if (e.key === 'Escape') return ended ? onDone() : end()
       if (ended) return
       if (e.key === 'z' || e.key === 'u') return undo()

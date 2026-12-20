@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
@@ -61,6 +62,15 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   if (!status) return null
   return (
     <>
+      <Alert role="note">
+        <Info aria-hidden />
+        <AlertDescription>
+          <p className={styles.note}>
+            <b>Not synced yet:</b> folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the top
+            level. Settings and assistant conversations are not synced either.
+          </p>
+        </AlertDescription>
+      </Alert>
       <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
       <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />
     </>
@@ -420,7 +430,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
               both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
             }`
-          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it. Settings and assistant conversations are not synced.'}
+          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it.'}
       </p>
       {place === 'cloud' && (
         <SettingRow label="Sync through">
