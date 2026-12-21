@@ -1,5 +1,6 @@
 import {
   Ellipsis,
+  Link2,
   LayoutGrid,
   Play,
   SlidersHorizontal,
@@ -84,7 +85,8 @@ import { FieldInput } from './FieldInput.lazy'
 import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
-import { LinkBlock } from './LinkBlock'
+import { LinkBlock, LinkFileBlock, openLinkFile } from './LinkBlock'
+import { isLinkFile } from '../../../shared/links'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
@@ -1206,10 +1208,11 @@ export function SpaceView({
                         size="sm"
                         className={styles.folderDeck}
                         title={isPdfPath(path) && onOpenPdf ? `${nameOf(path)}: click to open PDF` : `${nameOf(path)}: double-click to open`}
-                        onClick={() => (isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
-                        onDoubleClick={() => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
+                        onClick={() => (isLinkFile(path) ? openLinkFile(path) : isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
+                        onDoubleClick={() => (isLinkFile(path) ? undefined : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
                       >
-                        <FileIcon path={path} className={styles.rowFileIcon} /> <span>{path.split('/').at(-1)}</span>
+                        {isLinkFile(path) ? <Link2 className={styles.rowFileIcon} /> : <FileIcon path={path} className={styles.rowFileIcon} />}{' '}
+                        <span>{isLinkFile(path) ? nameOf(path).replace(/\.url$/i, '') : path.split('/').at(-1)}</span>
                       </Button>
                     </div>
                   </li>
@@ -1267,7 +1270,7 @@ export function SpaceView({
       (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
-  const openFile = (path: string): void => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
+  const openFile = (path: string): void => (isLinkFile(path) ? openLinkFile(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
   const fileMenu = (path: string): MenuItem[] => [
     ['Open', () => openFile(path)],
     openWithItem(path, false),
@@ -1413,6 +1416,7 @@ export function SpaceView({
         )
       }
       case 'file':
+        if (isLinkFile(m.path) && files.includes(m.path)) return <LinkFileBlock path={m.path} title={nameOf(m.path).replace(/\.url$/i, '')} />
         return files.includes(m.path) ? (
           <div
             className={styles.file}
