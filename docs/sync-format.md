@@ -85,10 +85,8 @@ inside it (see below); a plain Yjs update is one from format version 1, and is r
 Yjs updates.
 
 - `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
-  or reviews — those are only in the `user` document. Folders and spaces are in no document: which folder or space a
-  deck is in (the `deckFolders` setting, by local deck id), notes, PDFs and space pages stay on each device, so a deck
-  arrives at the top level on another device and is shared without its folder or space. Syncing them is tracked in
-  [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244) and [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
+  or reviews — those are only in the `user` document. The folder or space a
+  deck is in is in the `user` document, so a shared deck arrives without it.
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
   - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
@@ -112,6 +110,29 @@ Yjs updates.
     `resetAfter` is the uid of the last review before the reset (null: it had none). Entries from versions without
     `resetAt` count from the time of the `resetAfter` review. Entries from versions without `bookmarked` leave the
     card's bookmark as it is.
+
+  - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
+    (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
+    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+  - `aliases`: map of uid → uid. When two devices made the same folder, or a file with the same content, at the same
+    place, the one with the uid that sorts first stays; the other is removed and points to it here.
+  - `values`: map of key → JSON text. `place/<deck uid>`: the reference of the deck's folder. `limit/<folder>`,
+    `favorite/<folder>`: the folder's daily limits, and that it is a favorite. `space/<folder>`: the page's `color`,
+    `pattern`, `icon` and `groups` (`id`, `title`, `collapsed`, `modules`: the ids in order).
+    `block/<folder>/<module id>`: one module, a deck as `deck` (its uid) and a path as `ref`. A module that no group
+    lists goes at the end of the last group. `event/<id>`: a calendar event, its `space` a reference. `defaults`: the
+    look of new spaces. `mark/<file>/<id>`: a highlight in a PDF.
+  - `media`: map of image file name → SHA-256, for the images on the pages of spaces.
+
+A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
+folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
+
+**Rules for the notes folder.** A client compares what it has with what it had after its last sync, and writes only
+what changed here. It first reads the documents, then takes in its own changes, then sends. After reading, it repairs
+what two devices can do together, always in the order of the uids so that every device does the same: a parent that is
+missing or not a folder becomes the top, a circle of folders is cut, and two entries with one name (capitals do not
+matter) become one or get a number. A name with `/` or `\`, or that starts with a dot, is ignored. A change beats a
+deletion, and what another device deleted goes to the Trash. A file's bytes are sent before the entry that names them.
 
 Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
 the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in

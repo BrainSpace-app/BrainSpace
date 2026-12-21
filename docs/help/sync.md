@@ -1,6 +1,7 @@
 # Sync and sharing
 
-Sync keeps your decks, cards, images, learning progress, bookmarks and review history the same on all your devices.
+Sync keeps your decks, cards, learning progress, review history, folders, spaces, calendar, notes, PDFs with their
+highlights and other files the same on all your devices. Appearance settings and assistant chats are not synced.
 It is off until you set it up in **Settings › Sync**. BrainSpace works as before while a sync target cannot be
 reached; changes wait and are sent later.
 
@@ -13,8 +14,19 @@ reached; changes wait and are sent later.
 
 You can use both at once. A device with both passes on what one brings to the other.
 
-**Not synced yet:** folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the
-top level, outside its folder or space, and you can file it there again.
+## Notes and files
+
+Notes and files are synced from your notes folder, also when you change, rename or move them in Finder or another
+editor. **Settings › Sync › Sync notes and files** turns this off on a device. Folders and spaces are synced either way.
+
+- **iCloud Drive, Dropbox and the like**: when your notes folder is in one, the switch starts off, because that app
+  already brings the files to your other computers. Turn it on to have them on devices without that app.
+- **The same note changed on two devices**: changes in different places are merged. When both changed the same place,
+  the note keeps one version and the other is a note beside it, named "… (conflict 2026-12-21)".
+- **Deleting**: what you delete on one device goes to the Trash on the others. If the notes folder is missing or
+  suddenly empty, nothing is deleted anywhere.
+- **Size**: files over 50 MB and notes over 2 MB stay on their device. The settings list them.
+- **Storage**: when a file changes, its old version still counts towards your storage on a sync server.
 
 ## Signed out of the server
 
