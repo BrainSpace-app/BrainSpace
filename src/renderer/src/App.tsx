@@ -35,6 +35,7 @@ import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
+import { TabBar, type Tab } from './components/TabBar'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
@@ -365,8 +366,8 @@ export function App() {
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
   const openHelp = (to: string): void => setHelpAt(to)
-  // on a phone (and a tablet held upright) the sidebar slides over the page and starts closed, without changing the
-  // desktop's setting; on a wide tablet it stays beside the page, as on the desktop
+  // on a phone (and a tablet held upright) a tab bar takes the sidebar's place: its Decks tab shows the sidebar as a
+  // page, without changing the desktop's setting; on a wide tablet the sidebar stays beside the page, as on the desktop
   const docked = useDocked()
   const drawer = isMobile && !docked
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -374,6 +375,13 @@ export function App() {
   const toggleSidebar = (): void => (drawer ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
   // and closes when it took the user somewhere, or docked beside the page
   useEffect(() => setDrawerOpen(false), [route, docked])
+  const home = route.page === 'deck' && route.id === null
+  const activeTab: Tab = drawerOpen ? 'decks' : route.page === 'calendar' ? 'calendar' : home ? 'home' : 'decks'
+  // a tab starts its own history, so its first page has no way back to another tab's pages
+  const selectTab = (tab: Tab): void => {
+    setDrawerOpen(tab === 'decks')
+    if (tab !== 'decks') setHistory({ stack: [tab === 'home' ? { page: 'deck', id: null } : { page: 'calendar' }], at: 0 })
+  }
 
   // Android's back button and gesture (the mobile app): close the topmost thing that is open, else go back a page;
   // on the first page, leave the app
@@ -903,8 +911,7 @@ export function App() {
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
-      <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''}`}>
-        {drawer && drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
+      <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''} ${drawer && !studying ? 'tabbed' : ''}`}>
         <Sidebar
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
@@ -964,7 +971,7 @@ export function App() {
               canForward={history.at < history.stack.length - 1}
               onBack={() => step(-1)}
               onForward={() => step(1)}
-              onToggleSidebar={studying ? undefined : toggleSidebar}
+              onToggleSidebar={studying || drawer ? undefined : toggleSidebar}
               sidebarHidden={sidebarHidden}
               showWindowControls={!panel}
               actions={
@@ -1112,6 +1119,8 @@ export function App() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {drawer && !studying && <TabBar active={activeTab} onSelect={selectTab} />}
 
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />

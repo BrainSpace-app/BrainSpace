@@ -15,7 +15,7 @@ window.api = api
 if (isMac) document.documentElement.dataset.mac = ''
 // Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
 else if (isLinux) document.documentElement.dataset.linux = ''
-// the mobile app: phone layout and touch (see styles.css)
+// the mobile app: phone layout and touch (see mobile/src/mobile.css)
 else if (isMobile) {
   document.documentElement.dataset.mobile = ''
   // the on-screen keyboard's height, which the page does not shrink by on iOS: dialogs keep their buttons above it

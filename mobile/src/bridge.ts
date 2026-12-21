@@ -5,6 +5,7 @@ import { unavailable, workerCall } from './dispatch'
 import { fileChannels } from './files'
 import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
 import { pickSyncFolder, syncHost } from './syncHost'
+import './mobile.css'
 
 // `window.api` in the mobile app, in place of the desktop's bridge.ts (mobile/vite.config.ts swaps them). Decks,
 // cards, studying and settings go to the database worker (worker.ts); images, links, picking and sharing files are
