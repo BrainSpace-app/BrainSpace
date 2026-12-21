@@ -408,6 +408,9 @@ it('closes an open menu or tooltip in it first, and gives a menu its keys', () =
 
   vi.useFakeTimers()
   act(() => {
+    document.querySelector('[aria-label="Bookmark"]')!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  })
+  act(() => {
     document.querySelector('[aria-label="Bookmark"]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }))
   })
   act(() => void vi.advanceTimersByTime(300))

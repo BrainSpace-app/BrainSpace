@@ -173,6 +173,17 @@
   cursor: pointer;
 }
 
+.mixedTopic {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0.1rem;
+}
+
+.mixedTopic .topicCount {
+  grid-column: 2;
+  font-size: 0.75rem;
+}
+
 .topic:hover {
   background: var(--accent-soft);
 }

@@ -1,6 +1,6 @@
 import { ChevronRight, FileText, Folder, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
@@ -15,7 +15,6 @@ import {
   hasCarried,
   hasExternalFiles,
   hasFavoriteDrag,
-  isAttachmentPath,
   isDragOutside,
   readCarried,
   setActiveCarried,
@@ -23,7 +22,8 @@ import {
   type CarriedItem
 } from '../dragItem'
 import { useRequest, useRun } from '../hooks'
-import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { reloadNoteContents, useNoteContents } from '../noteContents'
 import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
 import { plural, type Notify } from '../util'
@@ -31,7 +31,8 @@ import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { FileIcon } from './FileIcon'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import { Button } from './shadcn/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
+import { DropdownMenuItem } from './shadcn/dropdown-menu'
+import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
@@ -150,9 +151,7 @@ export function ContentTree({
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
 }) {
-  const [notes, setNotes] = useState<NoteEntry[]>([])
-  const [pdfs, setPdfs] = useState<PdfFile[]>([])
-  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string }[]>([])
+  const contents = useNoteContents()
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
   const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
@@ -166,58 +165,11 @@ export function ContentTree({
   const tree = useRef<HTMLDivElement>(null)
   const context = useContextMenu()
   const run = useRun(notify)
-  const rooms = useFolderRooms()
   const picked = useRef<(() => void) | null>(null)
-
-  /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
-  const studyButton = (node: ContentNode): ReactNode => {
-    if (node.kind !== 'deck' && node.kind !== 'folder') return null
-    const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
-    const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
-    const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
-    if (!due && node.kind === 'folder') return null
-    if (!due || !study) return <span className={styles.due}>{due}</span>
-    const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
-    return (
-      <Button
-        variant="ghost"
-        size="xs"
-        className={styles.study}
-        aria-label={label}
-        title={label}
-        onClick={(e) => {
-          e.stopPropagation()
-          study()
-        }}
-      >
-        {due}
-      </Button>
-    )
-  }
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
-  const reloadNotes = useCallback(async () => {
-    const [tree, pdfFiles, files] = await Promise.all([
-      window.api.noteTree(),
-      window.api.pdfList('').catch(() => []),
-      window.api.noteFiles ? window.api.noteFiles('').catch(() => []) : Promise.resolve([])
-    ])
-    setNotes(tree)
-    setPdfs(pdfFiles)
-    setOtherFiles(files.filter((f) => !isAttachmentPath(f.path)))
-  }, [])
-
-  useEffect(() => {
-    reloadNotes().catch(() => setNotes([]))
-    const onFocus = (): void => void reloadNotes().catch(() => {})
-    window.addEventListener('focus', onFocus)
-    const stop = onNotesChanged(onFocus)
-    return () => {
-      stop()
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [reloadNotes])
+  const reloadNotes = reloadNoteContents
 
   const openTopDeckForm = useCallback(() => setEditing({ kind: 'deck', parentId: null }), [])
   useRequest(newDeckRequest, openTopDeckForm)
@@ -285,7 +237,7 @@ export function ContentTree({
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
 
-  const nodes = contentTree(decks, notes, pdfs, otherFiles)
+  const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
@@ -718,7 +670,42 @@ export function ContentTree({
 
   const draggingKey = dragged ? carriedKey(dragged) : null
 
+  const latest = useRef<RowActions>(null!)
+  latest.current = {
+    activate,
+    setOpen,
+    contextMenu: (node, e) => context.show(e, menu(node, e)),
+    rowKey: (e, key) => {
+      const index = rows.findIndex((row) => keyOf(row.node) === key)
+      if (index >= 0) onRowKey(e, rows[index], index)
+    },
+    dragStart: (node, e, name) => {
+      const carried = carriedOf(node)
+      e.dataTransfer.effectAllowed = 'copyMove'
+      writeCarried(e.dataTransfer, carried, name, 'sidebar')
+      setDragged(carried)
+    },
+    dragOver: (node, e) => dropProps(node, true).onDragOver(e),
+    drop: (node, e) => dropProps(node, true).onDrop(e),
+    rename: (path, name) => rename(path, name),
+    stopEditing: () => setEditing(null),
+    studyDeck: (id) => onStudyDeck?.(id),
+    studyFolder: (path, ids) => onStudyFolder?.(path, ids),
+    graph: (path, ids) => onGraphFolder?.(path, ids),
+    pick: (what) => (picked.current = what),
+    runPicked: () => {
+      const what = picked.current
+      picked.current = null
+      what?.()
+      return !!what
+    },
+    startDeck,
+    startNote
+  }
+  const actions = useMemo(() => forwardActions(latest), [])
+
   return (
+    <SharedMenuProvider>
     <div
       data-tour="contents"
       className={`${styles.contents} ${dropFolder === '' ? styles.dropRoot : ''}`}
@@ -747,25 +734,26 @@ export function ContentTree({
 
       <div ref={tree} role="tree" aria-label="Contents" className={styles.tree}>
         {rows.map((row, index) => {
-          const { node, depth } = row
+          const { node } = row
           const key = keyOf(node)
           const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
           const open = hasChildren && isOpen(node)
-          const active =
-            (node.kind === 'deck' && activeDeckId === node.deck.id) ||
-            (node.kind === 'note' && activeNote === node.entry.path) ||
-            (node.kind === 'pdf' && activePdf === node.entry.path) ||
-            (node.kind === 'folder' && activeFolder === node.entry.path)
-          const renaming = node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path
-          const name = node.kind === 'deck' ? node.deck.name : node.entry.name
-          const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
-          const isDropTarget = node.kind === 'folder' && dropFolder === node.entry.path
-
           return (
-            <div
+            <TreeRow
               key={key}
-              role="none"
-              className={
+              node={node}
+              depth={row.depth}
+              open={open}
+              active={
+                (node.kind === 'deck' && activeDeckId === node.deck.id) ||
+                (node.kind === 'note' && activeNote === node.entry.path) ||
+                (node.kind === 'pdf' && activePdf === node.entry.path) ||
+                (node.kind === 'folder' && activeFolder === node.entry.path)
+              }
+              renaming={node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path}
+              dropInto={node.kind === 'folder' && dropFolder === node.entry.path}
+              dragging={draggingKey === key}
+              frame={
                 row.space === null
                   ? ''
                   : [
@@ -774,141 +762,19 @@ export function ContentTree({
                       rows[index + 1]?.space !== row.space ? styles.spaceEnd : ''
                     ].join(' ')
               }
-            >
-              <div
-                role="treeitem"
-                tabIndex={0}
-                aria-level={depth + 1}
-                aria-selected={active}
-                aria-expanded={hasChildren ? open : undefined}
-                data-key={key}
-                className={[
-                  styles.row,
-                  node.kind === 'folder' ? styles.folderRow : '',
-                  active ? styles.active : '',
-                  draggingKey === key ? styles.dragging : '',
-                  isDropTarget ? styles.dropInto : ''
-                ].join(' ')}
-                style={{ paddingLeft: indent(depth) }}
-                title={title}
-                draggable={!renaming}
-                onDragStart={(e) => {
-                  const carried = carriedOf(node)
-                  e.dataTransfer.effectAllowed = 'copyMove'
-                  writeCarried(e.dataTransfer, carried, name, 'sidebar')
-                  setDragged(carried)
-                }}
-                {...dropProps(node, true)}
-                onClick={() => !renaming && activate(node)}
-                onContextMenu={(e) => context.show(e, menu(node, e))}
-                onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
-              >
-                {hasChildren ? (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    className={`${styles.chevron} ${open ? styles.open : ''}`}
-                    aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setOpen(node, !open)
-                    }}
-                  >
-                    <ChevronRight />
-                  </button>
-                ) : (
-                  <span className={styles.chevron} />
-                )}
-                {node.kind === 'deck' ? (
-                  <DeckIcon deck={node.deck} className={styles.icon} />
-                ) : (
-                  <span className={styles.icon}>
-                    {node.kind === 'note' ? (
-                      <FileText />
-                    ) : node.kind === 'pdf' ? (
-                      <Presentation />
-                    ) : node.kind === 'file' ? (
-                      <FileIcon path={node.entry.path} />
-                    ) : spaceFolders?.has(node.entry.path) ? (
-                      <SpaceIcon path={node.entry.path} aria-label="Has a space" />
-                    ) : (
-                      <Folder />
-                    )}
-                  </span>
-                )}
-                {renaming ? (
-                  <RenameField
-                    name={name}
-                    onSubmit={(next) => (next === name ? setEditing(null) : rename(node.entry.path, next))}
-                    onCancel={() => setEditing(null)}
-                  />
-                ) : (
-                  <span className={styles.name}>{name}</span>
-                )}
-                {node.kind === 'folder' && !renaming && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className={styles.rowAdd}
-                        title={`Add to “${name}”`}
-                        aria-label={`Add to “${name}”`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Plus />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      onClick={(e) => e.stopPropagation()}
-                      onCloseAutoFocus={(e) => {
-                        if (!picked.current) return
-                        e.preventDefault()
-                        picked.current()
-                        picked.current = null
-                      }}
-                    >
-                      <DropdownMenuItem onSelect={() => (picked.current = () => startDeck(null, node.entry.path))}>
-                        New deck
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => (picked.current = () => startNote('note', node.entry.path))}>
-                        New note
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => (picked.current = () => startNote('folder', node.entry.path))}>
-                        New folder
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                {!renaming && (
-                  <button
-                    type="button"
-                    className={styles.more}
-                    aria-label={`Organize ${name}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      context.show(e, menu(node, e))
-                    }}
-                  >
-                    <MoreHorizontal />
-                  </button>
-                )}
-                {studyButton(node)}
-              </div>
-              {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
-              {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}
-              {isSpace(node) && open && onGraphFolder && node.kind === 'folder' && decksBelow(node.children).length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={styles.graphRow}
-                  style={{ paddingLeft: indent(depth + 1) + 20 }}
-                  onClick={() => onGraphFolder(node.entry.path, decksBelow(node.children).map((d) => d.id))}
-                >
-                  <Network /> Card graph
-                </Button>
-              )}
-            </div>
+              space={isSpace(node)}
+              canStudyDeck={!!onStudyDeck}
+              canStudyFolder={!!onStudyFolder}
+              canGraph={!!onGraphFolder}
+              actions={actions}
+              form={
+                !open
+                  ? null
+                  : node.kind === 'deck'
+                    ? newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, row.depth + 1)
+                    : newForm((e) => e.folder === node.entry.path, row.depth + 1)
+              }
+            />
           )
         })}
       </div>
@@ -920,8 +786,205 @@ export function ContentTree({
       )}
       {context.menu}
     </div>
+    </SharedMenuProvider>
   )
 }
+
+interface RowActions {
+  activate: (node: ContentNode) => void
+  setOpen: (node: ContentNode, open: boolean) => void
+  contextMenu: (node: ContentNode, e: MouseEvent) => void
+  rowKey: (e: KeyboardEvent, key: string) => void
+  dragStart: (node: ContentNode, e: DragEvent, name: string) => void
+  dragOver: (node: ContentNode, e: DragEvent) => void
+  drop: (node: ContentNode, e: DragEvent) => void
+  rename: (path: string, name: string) => void
+  stopEditing: () => void
+  studyDeck: (id: number) => void
+  studyFolder: (path: string, deckIds: number[]) => void
+  graph: (path: string, deckIds: number[]) => void
+  pick: (what: () => void) => void
+  /** Runs what was picked in a row's menu, once it closed; false when nothing was. */
+  runPicked: () => boolean
+  startDeck: (parentId: number | null, folder?: string) => void
+  startNote: (kind: 'note' | 'folder', folder: string) => void
+}
+
+/** Actions that stay the same object for the rows, so that a row is drawn again only when what it shows changes. */
+const forwardActions = (latest: { current: RowActions }): RowActions =>
+  new Proxy({} as RowActions, { get: (_, name) => latest.current[name as keyof RowActions] })
+
+/** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
+function StudyButton({ node, canStudyDeck, canStudyFolder, actions }: { node: ContentNode; canStudyDeck: boolean; canStudyFolder: boolean; actions: RowActions }) {
+  const rooms = useFolderRooms()
+  if (node.kind !== 'deck' && node.kind !== 'folder') return null
+  const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
+  const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
+  const canStudy = node.kind === 'deck' ? canStudyDeck : canStudyFolder
+  if (!due && node.kind === 'folder') return null
+  if (!due || !canStudy) return <span className={styles.due}>{due}</span>
+  const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className={styles.study}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (node.kind === 'deck') actions.studyDeck(node.deck.id)
+        else actions.studyFolder(node.entry.path, decks.map((d) => d.id))
+      }}
+    >
+      {due}
+    </Button>
+  )
+}
+
+const TreeRow = memo(function TreeRow({
+  node,
+  depth,
+  open,
+  active,
+  renaming,
+  dropInto,
+  dragging,
+  frame,
+  space,
+  canStudyDeck,
+  canStudyFolder,
+  canGraph,
+  actions,
+  form
+}: {
+  node: ContentNode
+  depth: number
+  open: boolean
+  active: boolean
+  renaming: boolean
+  dropInto: boolean
+  dragging: boolean
+  /** The classes that frame an open space and what is in it. */
+  frame: string
+  space: boolean
+  canStudyDeck: boolean
+  canStudyFolder: boolean
+  canGraph: boolean
+  actions: RowActions
+  /** Where a new deck, note or folder in it is named. */
+  form: ReactNode
+}) {
+  const key = keyOf(node)
+  const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
+  const name = node.kind === 'deck' ? node.deck.name : node.entry.name
+  const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
+  const graphDecks = space && open && canGraph && node.kind === 'folder' ? decksBelow(node.children) : []
+  return (
+    <div role="none" className={frame}>
+      <div
+        role="treeitem"
+        tabIndex={0}
+        aria-level={depth + 1}
+        aria-selected={active}
+        aria-expanded={hasChildren ? open : undefined}
+        data-key={key}
+        className={[styles.row, node.kind === 'folder' ? styles.folderRow : '', active ? styles.active : '', dragging ? styles.dragging : '', dropInto ? styles.dropInto : ''].join(' ')}
+        style={{ paddingLeft: indent(depth) }}
+        title={title}
+        draggable={!renaming}
+        onDragStart={(e) => actions.dragStart(node, e, name)}
+        onDragOver={(e) => actions.dragOver(node, e)}
+        onDrop={(e) => actions.drop(node, e)}
+        onClick={() => !renaming && actions.activate(node)}
+        onContextMenu={(e) => actions.contextMenu(node, e)}
+        onKeyDown={(e) => !renaming && actions.rowKey(e, key)}
+      >
+        {hasChildren ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            className={`${styles.chevron} ${open ? styles.open : ''}`}
+            aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.setOpen(node, !open)
+            }}
+          >
+            <ChevronRight />
+          </button>
+        ) : (
+          <span className={styles.chevron} />
+        )}
+        {node.kind === 'deck' ? (
+          <DeckIcon deck={node.deck} className={styles.icon} />
+        ) : (
+          <span className={styles.icon}>
+            {node.kind === 'note' ? (
+              <FileText />
+            ) : node.kind === 'pdf' ? (
+              <Presentation />
+            ) : node.kind === 'file' ? (
+              <FileIcon path={node.entry.path} />
+            ) : space ? (
+              <SpaceIcon path={node.entry.path} aria-label="Has a space" />
+            ) : (
+              <Folder />
+            )}
+          </span>
+        )}
+        {renaming && node.kind !== 'deck' ? (
+          <RenameField name={name} onSubmit={(next) => (next === name ? actions.stopEditing() : actions.rename(node.entry.path, next))} onCancel={actions.stopEditing} />
+        ) : (
+          <span className={styles.name}>{name}</span>
+        )}
+        {node.kind === 'folder' && !renaming && (
+          <MenuButton
+            align="end"
+            trigger={
+              <button type="button" className={styles.rowAdd} title={`Add to “${name}”`} aria-label={`Add to “${name}”`} onClick={(e) => e.stopPropagation()}>
+                <Plus />
+              </button>
+            }
+            onCloseAutoFocus={(e) => {
+              if (actions.runPicked()) e.preventDefault()
+            }}
+          >
+            <DropdownMenuItem onSelect={() => actions.pick(() => actions.startDeck(null, node.entry.path))}>New deck</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => actions.pick(() => actions.startNote('note', node.entry.path))}>New note</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => actions.pick(() => actions.startNote('folder', node.entry.path))}>New folder</DropdownMenuItem>
+          </MenuButton>
+        )}
+        {!renaming && (
+          <button
+            type="button"
+            className={styles.more}
+            aria-label={`Organize ${name}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.contextMenu(node, e)
+            }}
+          >
+            <MoreHorizontal />
+          </button>
+        )}
+        <StudyButton node={node} canStudyDeck={canStudyDeck} canStudyFolder={canStudyFolder} actions={actions} />
+      </div>
+      {form}
+      {graphDecks.length > 0 && node.kind === 'folder' && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={styles.graphRow}
+          style={{ paddingLeft: indent(depth + 1) + 20 }}
+          onClick={() => actions.graph(node.entry.path, graphDecks.map((d) => d.id))}
+        >
+          <Network /> Card graph
+        </Button>
+      )}
+    </div>
+  )
+})
 
 function RenameField({ name, onSubmit, onCancel }: { name: string; onSubmit: (name: string) => void; onCancel: () => void }) {
   const [value, setValue] = useState(name)

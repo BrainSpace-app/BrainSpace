@@ -98,11 +98,11 @@ const components: Components = {
 const remarkPlugins = [remarkGfm, remarkMath, remarkDisplayMath, remarkBreaks]
 
 /** `document` keeps headings at full size, as in a note. */
-export function Markdown({ text, document }: { text: string; document?: boolean }) {
+export const Markdown = memo(function Markdown({ text, document }: { text: string; document?: boolean }) {
   const source = useMemo(() => prepareMarkdown(text), [text])
   return (
     <ReactMarkdown remarkPlugins={remarkPlugins} components={document ? documentComponents : components} urlTransform={safeHref}>
       {source}
     </ReactMarkdown>
   )
-}
+})

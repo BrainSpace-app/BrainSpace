@@ -28,7 +28,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
@@ -48,6 +48,7 @@ import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
+import { SpaceCalendar } from './SpaceCalendar'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
@@ -87,6 +88,7 @@ import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
+import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -166,7 +168,7 @@ export function SpaceLookFields({
   )
 }
 
-function NotePreview({ path }: { path: string }) {
+const NotePreview = memo(function NotePreview({ path }: { path: string }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -180,7 +182,7 @@ function NotePreview({ path }: { path: string }) {
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
   return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
-}
+})
 
 /** A to-do list: tick items off, add them with Enter, take them out. */
 function TodoList({
@@ -373,8 +375,8 @@ export function SpaceView({
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   const openDecks = useOpenDecks()
   const rooms = useFolderRooms()
-  const allDecks = decksBelow(nodes)
-  const counts = cappedCounts(allDecks, rooms)
+  const allDecks = useMemo(() => decksBelow(nodes), [nodes])
+  const counts = useMemo(() => cappedCounts(allDecks, rooms), [allDecks, rooms])
   const due = dueIn(counts)
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -1315,6 +1317,8 @@ export function SpaceView({
         return 'Activity'
       case 'bookmarks':
         return 'Bookmarked cards'
+      case 'calendar':
+        return 'Calendar'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
     }
@@ -1368,25 +1372,26 @@ export function SpaceView({
                 </button>
                 <span className={styles.folderActions}>
                   {studyButton(inner, 'icon-sm')}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                  <MenuButton
+                    align="end"
+                    trigger={
                       <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
                         <Plus />
                       </Button>
-                    </DropdownMenuTrigger>
-                    {/* the name is asked for in a popover, which keeps the focus */}
-                    <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
-                        <Layers /> New deck
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
-                        <Folder /> New folder
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
-                        <FileText /> New note
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    }
+                    // the name is asked for in a popover, which keeps the focus
+                    onCloseAutoFocus={(e) => e.preventDefault()}
+                  >
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
+                      <Layers /> New deck
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
+                      <Folder /> New folder
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
+                      <FileText /> New note
+                    </DropdownMenuItem>
+                  </MenuButton>
                   <OpenWithMenu path={here} folder opener={opener}>
                     <Button
                       variant="ghost"
@@ -1476,6 +1481,8 @@ export function SpaceView({
           </Button>
         )
       }
+      case 'calendar':
+        return <SpaceCalendar space={folder} notify={notify} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
@@ -1545,6 +1552,7 @@ export function SpaceView({
   )
 
   return (
+    <SharedMenuProvider>
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
       data-takes-drops
@@ -1686,30 +1694,28 @@ export function SpaceView({
                   <Button variant="ghost" size="icon-sm" title="Add widget to this group" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
                     <Plus />
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                  <MenuButton
+                    align="end"
+                    trigger={
                       <Button variant="ghost" size="icon-sm" aria-label={`Options for the group ${group.title}`}>
                         <Ellipsis />
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      onCloseAutoFocus={(e) => {
-                        if (renameAfterMenu.current !== group.id) return
-                        e.preventDefault()
-                        renameAfterMenu.current = null
-                        setRenaming(group.id)
-                      }}
-                    >
-                      <DropdownMenuItem onSelect={() => (renameAfterMenu.current = group.id)}><Pencil /> Rename</DropdownMenuItem>
-                      <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
-                      <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
-                        <Trash2 /> Delete group
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    }
+                    onCloseAutoFocus={(e) => {
+                      if (renameAfterMenu.current !== group.id) return
+                      e.preventDefault()
+                      renameAfterMenu.current = null
+                      setRenaming(group.id)
+                    }}
+                  >
+                    <DropdownMenuItem onSelect={() => (renameAfterMenu.current = group.id)}><Pencil /> Rename</DropdownMenuItem>
+                    <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
+                    <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
+                      <Trash2 /> Delete group
+                    </DropdownMenuItem>
+                  </MenuButton>
                 </span>
               )}
             </div>
@@ -1719,21 +1725,21 @@ export function SpaceView({
                 {modules.map((m) => {
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: false, hidden: false }
                   const sortInto = !stored && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                    <MenuButton
+                      align="end"
+                      trigger={
                         <Button variant="outline" size="xs" draggable={false}>
                           Sort into…
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {space.groups.map((g) => (
-                          <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
-                            {g.title || 'Untitled group'}
-                          </DropdownMenuItem>
-                        ))}
-                        <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      }
+                    >
+                      {space.groups.map((g) => (
+                        <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                          {g.title || 'Untitled group'}
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                    </MenuButton>
                   )
                   return (
                     <div
@@ -1955,5 +1961,6 @@ export function SpaceView({
         onClose={() => setSettings(false)}
       />
     </div>
+    </SharedMenuProvider>
   )
 }

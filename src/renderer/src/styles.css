@@ -241,13 +241,6 @@ kbd {
 @container sidebar (max-width: 250px) { .queue-counts { gap: 0.2rem; } .queue-counts > span { width: 2rem; } }
 
 /* dashboard */
-.dashboard { position: relative; min-height: 100%; }
-.cover { position: absolute; inset: 0 0 auto; height: 20rem; background-size: cover; background-position: center; opacity: 0; transition: opacity 0.35s ease-out; }
-.cover.ready { opacity: 1; }
-.cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 10%, transparent) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, var(--bg) 100%); }
-.dashboard .page { position: relative; }
-.has-cover .page { padding-top: 8.6667rem; }
-.has-cover .dash-header { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(0.9333rem); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.0667rem 1.2rem; box-shadow: var(--shadow); }
 .dash-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.0667rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
 .dash-title { display: grid; gap: 0.4rem; min-width: 0; }
 .dash-title h1 { display: flex; align-items: center; gap: 0.6667rem; font-size: 1.9rem; overflow-wrap: anywhere; }
@@ -341,7 +334,7 @@ h2.section-title { padding-inline: 0.4rem; }
 .deck-tiles.list { grid-template-columns: 1fr; gap: 0.5333rem; }
 .deck-tile {
   display: grid; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--shadow); overflow: hidden; cursor: pointer; transition: border-color 0.12s, transform 0.12s;
+  box-shadow: var(--shadow); overflow: hidden; cursor: pointer; transition: border-color 0.12s, transform 0.12s; contain: layout paint;
 }
 .deck-tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); transform: translateY(-1px); }
 .deck-tile:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
@@ -361,19 +354,6 @@ h2.section-title { padding-inline: 0.4rem; }
 
 /* menus */
 .row-menu { position: relative; }
-.menu {
-  position: absolute; right: 0; top: calc(100% + 0.2667rem); z-index: 10; min-width: 13.3333rem; display: grid; padding: 0.3333rem;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 0.6667rem; box-shadow: var(--shadow), 0 0.5333rem 1.6rem #0002;
-}
-.menu button { border: 0; background: none; text-align: left; padding: 0.4667rem 0.6667rem; border-radius: 0.4rem; font-weight: 500; }
-.menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.menu button.danger-item { color: var(--again); }
-.menu button.danger-item:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 12%, transparent); color: var(--again); }
-.context-menu {
-  position: fixed; right: auto; left: 0; top: 0; z-index: 30; animation: fade-in 0.08s ease-out;
-  max-width: min(26rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain;
-}
-.context-menu button { overflow-wrap: anywhere; }
 button.danger-solid { background: var(--again); border-color: var(--again); color: var(--on-rating); font-weight: 600; }
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
@@ -638,8 +618,7 @@ table.cards tbody tr.selected:hover { background: transparent; }
 /* top bar: back / forward, sidebar toggle, where you are; also the window's drag area */
 .topbar {
   display: flex; align-items: center; gap: 0.8rem; height: 3.4667rem; flex-shrink: 0; padding: 0 1.3333rem 0 0.9333rem;
-  border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 85%, transparent);
-  backdrop-filter: blur(0.8rem); -webkit-app-region: drag;
+  border-bottom: 1px solid var(--border); background: var(--bg); -webkit-app-region: drag;
 }
 .topbar button { -webkit-app-region: no-drag; }
 /* the macOS window buttons sit top left: make room when the sidebar is not there */
@@ -695,12 +674,11 @@ table.cards tbody tr.selected:hover { background: transparent; }
   .charts { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .topbar { backdrop-filter: none; background: var(--bg); }
-  .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
-}
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] ::before,
+:root[data-motion='reduce'] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
 .form-grid input { min-width: 0; width: 100%; }
 .counts { flex-shrink: 0; }
@@ -814,7 +792,7 @@ table.cards thead th { position: sticky; top: 0; z-index: 1; }
 .mcp-tools ul { list-style: none; margin: 0.6667rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
 .mcp-tools li { display: grid; grid-template-columns: 8.6667rem 1fr; gap: 0.6667rem; font-size: 0.85rem; }
 .mcp-tools code { font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
-/* an on/off switch drawn over a checkbox */
+/* an on/off switch drawn over a checkbox, for plug-ins (plugins/dialog); the app uses shadcn/switch */
 .switch { display: inline-flex; align-items: center; gap: 0.5333rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .switch-track { width: 2.4rem; height: 1.3333rem; border-radius: 66.6rem; background: color-mix(in srgb, var(--muted) 45%, var(--border)); position: relative; transition: background 0.15s; }
@@ -948,7 +926,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 .dash-section:hover > .block-controls, .dash-section:hover > .section-head > .block-options,
 .dash-section:focus-within > .block-controls, .dash-section:focus-within > .section-head > .block-options,
-.block-options:has([data-state='open']), .block-controls:has([data-state='open']) { opacity: 1; }
+.block-options:has(> [data-state='open']), .block-controls:has(> [data-state='open']) { opacity: 1; }
 .block-done { justify-self: start; }
 @media (hover: none) { .block-options, .block-controls { opacity: 1; } .block-grip { display: none; } }
 .add-block {
@@ -1025,20 +1003,16 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 
 /* Linux: WebKitGTK redraws blurred backgrounds and large soft shadows on every scrolled frame, often without the
-   GPU, and scrolling stutters. There the bars are opaque and the shadows small. */
+   GPU, and scrolling stutters. There the shadows are small. */
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
-:root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
-:root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
 /* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
    backdrop) that repaint everything under them on every frame. */
 :root[data-linux] .modal,
-:root[data-linux] .menu,
 :root[data-linux] .tool-panel,
 :root[data-linux] .toast { box-shadow: var(--shadow); }
 :root[data-linux] .modal-body { will-change: auto; }
 :root[data-linux] .page,
-:root[data-linux] .backdrop,
-:root[data-linux] .context-menu { animation: none; }
+:root[data-linux] .backdrop { animation: none; }
 @media (max-width: 1000px) {
   :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }
 }

@@ -8,6 +8,7 @@ import { Store } from '../db'
 import { Notes } from '../notes'
 import type { GraphMemory } from '../graphMemory'
 import { Service } from '../service'
+import { dayStart } from '../study'
 
 const MIN = 60_000
 const DAY = 86_400_000
@@ -1014,6 +1015,54 @@ describe('daily limits and order, as in Anki v3', () => {
     expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
   })
 
+  it('charges only the first answer to the new limit when a card graduates today', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2 })
+    const card = add('learn')
+    service.answer(card.id, 1)
+    now += 10 * MIN
+    service.answer(card.id, 4)
+    add('next')
+    expect(service.decks()[0].counts.new).toBe(1)
+    expect(service.study(1).counts.new).toBe(1)
+  })
+
+  it('counts shared leaf queues the same as studying a deck on its own', () => {
+    const other = service.createDeck('Other')
+    reviews(3)
+    service.answer(service.study(1).item!.card.id, 4)
+    service.answer(add('answered today').id, 1)
+    add('available new')
+    add('available new 2')
+    add('in the other deck', 'x', other.id)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 4, newPerDay: 2 })
+
+    const tree = store.deckTree()
+    const since = dayStart(now, tree.config(1).rolloverHour)
+    const data = store.queueData(null, now, since)
+    for (const allow of [{ review: true, new: true }, { review: false, new: true }, { review: true, new: false }]) {
+      const single = store.studyQueue(1, now, since, tree, undefined, allow)
+      const shared = store.studyQueue(1, now, since, tree, data, allow)
+      expect(shared).toEqual({ counts: single.counts, card: null })
+    }
+    expect(store.studyQueue(1, now, since, tree, data).counts).toEqual({ new: 0, review: 2, learning: 1 })
+  })
+
+  it('matches study counts at every level with nested limits and answers today', () => {
+    const child = service.createDeck('Child', 1)
+    const leaf = service.createDeck('Leaf', child.id)
+    reviews(4, leaf.id)
+    reviews(2, 1)
+    service.answer(service.study(leaf.id).item!.card.id, 4)
+    service.answer(add('learning', 'x', leaf.id).id, 1)
+    for (const id of [1, child.id, leaf.id]) add('new', 'x', id)
+    service.setDeckOptions(leaf.id, { ...service.getDeckOptions(leaf.id), reviewsPerDay: 3 })
+    service.setDeckOptions(child.id, { ...service.getDeckOptions(child.id), newPerDay: 2 })
+    for (const reviewsPerDay of [4, 6, 10]) {
+      service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay })
+      for (const deck of service.decks()) expect(deck.counts).toEqual(service.study(deck.id).counts)
+    }
+  })
+
   it("applies each subdeck's limits when studying its parent", () => {
     const parent = service.createDeck('Parent')
     const a = service.createDeck('A', parent.id)
@@ -1229,11 +1278,27 @@ describe('card graph', () => {
     const other = add('Capital of France?', 'Paris')
 
     const deck = service.cardGraph(gpu.id)
-    expect(deck.nodes.map((n) => n.id)).toEqual([a.id, b.id])
-    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[a.id, b.id]])
+    expect(deck.nodes.map((n) => n.kind === 'card' && n.id)).toEqual([a.id, b.id])
+    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[`card:${a.id}`, `card:${b.id}`]])
     expect(deck.topics).toHaveLength(1)
 
-    expect(service.cardGraph(null).nodes.map((n) => n.id)).toEqual([a.id, b.id, other.id])
+    expect(service.cardGraph(null).nodes.map((n) => n.kind === 'card' && n.id)).toEqual([a.id, b.id, other.id])
+  })
+
+  it('starts with the card positions and keeps changes with notes separate', () => {
+    add('CUDA threads', 'CUDA blocks')
+    add('CUDA blocks', 'CUDA threads')
+    const cards = { ...service.cardGraph(null), method: 'tfidf', notice: null }
+    service.rememberGraph(null, cards)
+    service.saveGraphPositions(null, 'tfidf', 'map', { 0: [1, 2] })
+    const note = { kind: 'note' as const, key: 'note:a.md', name: 'a', path: 'a.md', hash: 'a', topic: null, label: 'a' }
+    const mixed = { ...cards, nodes: [...cards.nodes, note] }
+    const first = service.rememberGraph(null, mixed, '')
+    expect(first.positions.map[0]).toEqual([1, 2])
+    service.saveGraphPositions(null, 'tfidf', 'map', { 0: [3, 4] }, first.noteScope)
+    expect(service.rememberGraph(null, mixed, '').positions.map[0]).toEqual([3, 4])
+    expect(service.rememberGraph(null, cards, '').positions.map[0]).toEqual([1, 2])
+    expect(service.rememberGraph(null, cards).positions.map[0]).toEqual([1, 2])
   })
 
   it('remembers the topics and their places in each view between openings', () => {
@@ -1242,12 +1307,12 @@ describe('card graph', () => {
     const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
     const first = service.rememberGraph(null, made)
     expect(first.positions).toEqual({})
-    const topic = first.nodes.find((n) => n.id === a.id)!.topic!
+    const topic = first.nodes.find((n) => n.kind === 'card' && n.id === a.id)!.topic!
     service.saveGraphPositions(null, 'tfidf', 'map', { [topic]: [12, 34] })
 
     // the same cards in another order of topics: the same ids, and the place
     const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
-    expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
+    expect(again.nodes.find((n) => n.kind === 'card' && n.id === b.id)!.topic).toBe(topic)
     expect(again.positions).toEqual({ map: { [topic]: [12, 34] } })
     service.saveGraphPositions(null, 'tfidf', 'brain', { [topic]: [0.25, 0.5] })
     expect(service.rememberGraph(null, made).positions).toEqual({ map: { [topic]: [12, 34] }, brain: { [topic]: [0.25, 0.5] } })
@@ -1262,7 +1327,7 @@ describe('card graph', () => {
     const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
     add('What do CUDA threads in a block share?', 'Shared memory of the block')
     const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
-    const topic = service.rememberGraph(null, made).nodes.find((n) => n.id === a.id)!.topic!
+    const topic = service.rememberGraph(null, made).nodes.find((n) => n.kind === 'card' && n.id === a.id)!.topic!
     // as stored before each view had its own places: topic id → place
     const earlier = { ...store.graphMemory('all:tfidf')!, positions: { [topic]: [7, 8] } }
     store.setGraphMemory('all:tfidf', earlier as unknown as GraphMemory)
