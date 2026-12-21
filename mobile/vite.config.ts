@@ -2,8 +2,9 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
-// The mobile app's window (Capacitor, see capacitor.config.ts and docs/mobile.md): the same window as the desktop's
-// (vite.config.ts at the top), built into out/mobile, with the mobile bridge in place of the Electrobun one.
+// The mobile app's window (Capacitor, see capacitor.config.ts and docs/mobile.md): its own screens for studying
+// (mobile/src/ui, page mobile/index.html), built into out/mobile. The desktop window's modules it shows, such as a
+// card's content, get the mobile bridge in place of the Electrobun one.
 
 const path = (p: string): string => fileURLToPath(new URL(p, import.meta.url))
 const desktopBridge = path('../src/renderer/src/bridge.ts')
@@ -20,27 +21,12 @@ const mobileBridgePlugin = (): Plugin => ({
   }
 })
 
-/**
- * The page for a phone: a viewport that fills the screen, and a content security policy that lets SQLite's
- * WebAssembly compile. Images come from the app's own origin (Capacitor's file URLs), not the desktop's local server.
- */
-const mobileHtmlPlugin = (): Plugin => ({
-  name: 'brainspace-mobile-html',
-  transformIndexHtml: (html) =>
-    html
-      .replace(
-        /<meta\s+http-equiv="Content-Security-Policy"[^>]*>/,
-        `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; media-src blob:" />`
-      )
-      .replace('<meta charset="UTF-8" />', '<meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />')
-})
-
 export default defineConfig({
-  root: path('../src/renderer'),
+  root: path('.'),
   base: './',
   // import.meta.env.MODE: the window knows it is the mobile app (platform.ts)
   mode: 'mobile',
-  plugins: [mobileBridgePlugin(), mobileHtmlPlugin(), react()],
+  plugins: [mobileBridgePlugin(), react()],
   resolve: {
     alias: [
       { find: '@', replacement: path('../src/renderer/src') },
@@ -51,6 +37,6 @@ export default defineConfig({
   worker: { format: 'es' },
   // SQLite-WASM loads its .wasm file next to itself; Vite's dependency optimizer would move it
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
-  build: { outDir: '../../out/mobile', emptyOutDir: true, target: 'es2022' },
+  build: { outDir: '../out/mobile', emptyOutDir: true, target: 'es2022' },
   server: { port: 5174, strictPort: true }
 })

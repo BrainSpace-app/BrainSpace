@@ -1,14 +1,21 @@
 # Mobile app (Android, iOS)
 
-BrainSpace also builds as an app for Android and iOS with [Capacitor](https://capacitorjs.com). It is the same
-window as the desktop app. On the phone you can create decks, add and edit cards (images included), study and see
-statistics, share and import deck files, and import Anki packages. Settings › Sync keeps it the same as the desktop
-app, through a folder on the phone (one that Syncthing or a cloud app keeps in sync, chosen in the system's folder
-picker) or a WebDAV server. The sync's keys and the WebDAV password are kept in the Android Keystore or the iOS
-Keychain.
+BrainSpace also builds as an app for Android and iOS with [Capacitor](https://capacitorjs.com). The phone app is for
+studying on the go, with a window of its own and three tabs:
 
-The mobile app has no plug-ins, MCP server, notes, PDFs, folders, spaces, card graph, CSV import or export, or
-backups. Their buttons are hidden.
+- **Learn**: what is due today, with one button to study it all, and the decks to study one at a time. The **+**
+  adds a card (a deck, a front and a back).
+- **Statistics**: the streak, today's answers, how much is remembered, the cards by stage, and the reviews due in the
+  next two weeks.
+- **Settings**: Sync, importing a deck file or an Anki package, and the version.
+
+Settings › Sync keeps it the same as the desktop app, through a folder on the phone (one that Syncthing or a cloud app
+keeps in sync, chosen in the system's folder picker), a WebDAV server or a sync server. The sync's keys and the WebDAV
+password are kept in the Android Keystore or the iOS Keychain.
+
+Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic and
+reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
+the calendar, CSV import or export, printing, and backups.
 
 Folders, spaces and the notes folder are not part of the sync yet, so the phone shows a flat list of decks. A deck
 with subdecks that the desktop turned into a folder arrives as separate decks, plus a "Default (<name>)" deck with
@@ -72,8 +79,12 @@ iPhone and run the app.
 
 ## How it works
 
-- `mobile/vite.config.ts` builds the window from `src/renderer` with `mobile/src/bridge.ts` in place of the
-  desktop's Electrobun bridge. `import.meta.env.MODE` is `mobile`, and `platform.ts` sets `isMobile`.
+- `mobile/vite.config.ts` builds the phone's window from `mobile/index.html` and `mobile/src/ui`. It shows a few of
+  the desktop window's parts (the sync settings, the deck file import, card content) from `src/renderer`, with
+  `mobile/src/bridge.ts` in place of the desktop's Electrobun bridge. `import.meta.env.MODE` is `mobile`, and
+  `platform.ts` sets `isMobile`.
+- `@capacitor/keyboard` shrinks the window above the on-screen keyboard (`resize: 'native'` in
+  `capacitor.config.ts`), so a sheet's fields stay in view.
 - The desktop's `Store` and `Service` (`src/main/db.ts`, `service.ts`) run in a web worker (`mobile/src/worker.ts`)
   on SQLite compiled to WebAssembly (`@sqlite.org/sqlite-wasm`). The database is a file in the origin private file
   system (OPFS), through SQLite's `opfs-sahpool` VFS. `src/main/serviceHandlers.ts` answers the same channels as

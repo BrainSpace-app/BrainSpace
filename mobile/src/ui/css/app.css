@@ -1,0 +1,8 @@
+/* The phone app's page: one screen that does not scroll as a whole (each screen scrolls its own content), the
+   system's text size, and no grey flash on what is tapped. */
+:root { font-size: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--bg); color: var(--text); font: 1.0625rem/1.35 var(--ui-font); -webkit-font-smoothing: antialiased; }
+/* the controls are the app's, not text to select; fields and cards stay selectable */
+#root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#root input, #root textarea, #root [contenteditable] { -webkit-user-select: text; user-select: text; }
