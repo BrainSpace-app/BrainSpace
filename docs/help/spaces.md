@@ -19,7 +19,7 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
+  widgets such as texts, pictures, links and videos, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -33,6 +33,10 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
   the preview: the card then leaves the widget.
 - **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
   deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
+- **Links and videos:** add a **Link or video** and paste a web address. A YouTube or Vimeo video plays inside the
+  space, starting at the time in its link (`?t=90`); any other page shows inside the space too. Turn off **Show it in
+  the space** to keep it as a link that opens in your browser, for sites that do not allow showing them elsewhere.
+  **Edit link** in the widget's **⋯** menu changes the address or the title.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
