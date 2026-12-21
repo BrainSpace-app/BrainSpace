@@ -314,3 +314,59 @@ What the encryption does not protect against a server that cannot be trusted:
 
 Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
 part of this format version.
+
+## Writing a client
+
+What another app, such as the mobile app, has to do to sync with a BrainSpace sync server alongside the desktop app.
+The sections above give the bytes; this one gives the order and the rules. `src/sync/` is the reference: it uses
+only `fetch`, WebCrypto, Yjs and `hash-wasm`.
+
+### Steps
+
+1. **Info.** `GET /api/v1/info` must answer `name: "brainspace-sync"` and `api: 1`. Refuse a server that lacks a
+   feature the client needs (the desktop app's list is `REQUIRED_FEATURES` in `src/sync/server.ts`).
+2. **Sign in.** OAuth 2.0 authorization code with PKCE (`S256`) at `/authorize`, client id `brainspace`, redirecting
+   to `http://127.0.0.1:<port>/callback` or to the app's own scheme. Send `login_hint` when signing in to a known
+   account. Exchange the code at `POST /token` (form-encoded, with `device_name`). The access token lasts an hour.
+3. **Keys.** `GET /api/v1/keys` gives `keys.json` with the key pair. Open the vault key with the sync password or the
+   recovery key. On the account's first device, create it and `PUT` it with `If-Match` (412: another device was
+   faster, read again). `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`).
+4. **List.** `GET /docs` gives each document with this user's `role` (`owner`, `write`, `read`).
+5. **Pull.** For each listed document, and for `user`, read `GET /docs/{doc}/updates?after=<cursor>` until
+   `X-More` is gone. Open each blob, unwrap a `BSU1` envelope, and apply the Yjs update. Stop at a blob that does not
+   open, so the cursor stays before it and it is tried again. A 404 for a document read before means it is no longer
+   shared with this user, and the copy here becomes their own.
+6. **Check the format.** If a document's `meta.compatible` is above the format the client knows, stop before writing
+   anything to the database, moving a cursor or pushing (see "Documents").
+7. **Apply.** Write what changed into the local database, then repair the tree (name clashes, cycles, cards without
+   a deck) as described under "Documents". The repairs are changes like any other.
+8. **Write.** Put local changes into the documents, then save the database rows, the documents and the cursors in one
+   transaction.
+9. **Push.** `POST /docs/{doc}/updates` with each update sealed (kind `update`) in a `BSU1` envelope. Keep an update
+   pending until the server answered 200. Before the first write to a document in a sync, read its key list again
+   and write with its first key.
+10. **Snapshot.** The owner replaces a document's updates once the server holds 100 (`X-Update-Count`):
+    `PUT /docs/{doc}/snapshot?upto=n` with `X-Seq: n`. On a 409, read everything, then try again.
+11. **Images.** `POST /docs/{doc}/media/query` with the ids, then `PUT` or `GET /docs/{doc}/media/{id}`. Check the
+    SHA-256 after decrypting.
+12. **Events.** `POST /events/ticket`, then `GET /events?ticket=…` without the Authorization header. Sync on `doc`
+    and whenever a stream opens. Open a new stream with a new ticket when it breaks, or when 60 seconds pass without
+    data (the server pings every 25 seconds). Poll every few minutes as well.
+
+### Rules
+
+- Fields of decks and cards are plain values in `Y.Map`s, set one field at a time. Never replace a whole entry, so
+  fields this client does not know stay as they are. Never use `Y.Text` for them.
+- Progress goes only under `<card uid>/<this device>`, with `at` set to `max(now, newest at of the card + 1)`, and
+  written within seconds of the change, also offline. The device id is random per installation.
+- Reviews are only added, or removed when an answer is undone. Progress and reviews never go into a deck document.
+- When a card's content changes, append a version to `history/<card uid>` (at most 50), and remove the card from
+  `conflicts`.
+- Do not write to a document whose role is `read`, or to one whose rekey after a removal has not finished. Keep its
+  local changes pending.
+- A 429 is waited out per document (`Retry-After`). What waits stays pending.
+- On a 401, renew the tokens once and repeat the request. A refresh token works once, and once more within 30 seconds
+  for an answer that got lost. Share one renewal among requests made at the same time. A 400 from `/token` means the
+  device is signed out: sign in again and replace only the tokens, keeping the vault key, the cursors and the pending
+  changes.
+- Follow no redirects (`redirect: "error"`), so tokens and passwords go only to the configured address.
