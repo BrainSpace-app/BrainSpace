@@ -89,13 +89,13 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
           <AlertDescription>
             <p className={styles.note}>
               Your notes folder cannot be found, so folders, spaces, notes and files are not synced. Nothing is deleted on your other devices. Connect the
-              disk it is on, or choose the folder again in the sidebar.
+              disk it is on, or choose the folder again in the settings.
             </p>
           </AlertDescription>
         </Alert>
       )}
       {left.length > 0 && (
-        <details className={`muted small ${styles.note}`}>
+        <details className={`muted small ${styles.left}`}>
           <summary>
             {left.length} {left.length === 1 ? 'item is' : 'items are'} not synced. The rest is.
           </summary>
@@ -505,10 +505,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     <SettingsSection title={title}>
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
-          ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
+          ? `A BrainSpace sync server keeps your decks, cards, learning progress, spaces and notes the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
               both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
             }`
-          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it.'}
+          : 'Keeps your decks, cards, learning progress, spaces and notes the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it.'}
       </p>
       {place === 'cloud' && (
         <SettingRow label="Sync through">
