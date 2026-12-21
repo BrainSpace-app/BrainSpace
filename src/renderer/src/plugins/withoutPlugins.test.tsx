@@ -170,8 +170,8 @@ describe('without plug-ins', () => {
     act(() => {
       host.querySelector('tr td')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     })
-    expect(document.querySelector('.context-menu')?.textContent).toContain('Edit')
-    expect(document.querySelector('.context-menu')?.textContent).not.toMatch(AI_WORDS)
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Edit')
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(AI_WORDS)
   })
 
   it('the settings have no voice, assistant, Claude or AI-check settings', async () => {
@@ -227,6 +227,6 @@ describe('with plug-ins', () => {
     act(() => {
       host.querySelector('tr td')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     })
-    expect(document.querySelector('.context-menu')?.textContent).toContain('Explain card')
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Explain card')
   })
 })

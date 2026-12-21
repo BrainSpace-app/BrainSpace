@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import type { SyncPresence, SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SignInListener, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
@@ -43,7 +44,7 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(SYNC_SETTING, MCP_SETTING)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING)
     db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()

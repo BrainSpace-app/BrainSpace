@@ -29,6 +29,7 @@ import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import type { MenuSpace } from '../shared/menuSpaces'
+import { appleCalendarHandlers } from './appleCalendarHandlers'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
@@ -39,6 +40,7 @@ import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
+import { remindIfDue } from './reminders'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
 // connects the window to the service through RPC.
@@ -111,7 +113,7 @@ const mediaServer = await startMediaServer(
   (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki })
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
@@ -238,6 +240,7 @@ const runMigration = async (): Promise<void> => {
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...appleCalendarHandlers(service),
   ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
@@ -339,6 +342,24 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+const remind = (): void => {
+  try {
+    remindIfDue({
+      settings: () => service.settings(),
+      setSetting: (key, value) => service.setSetting(key, value),
+      decks: () => service.decks(),
+      notify: (text) => void Utils.showNotification(text)
+    })
+  } catch (error) {
+    console.error('study reminder failed', error)
+  }
+}
+if (!smokeTest) {
+  remind()
+  setInterval(remind, 60_000)
+}
+Utils.onNotificationClick(() => win?.activate())
 
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()

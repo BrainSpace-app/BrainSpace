@@ -52,11 +52,15 @@ export function contentTree(
   pdfs: readonly PdfFile[] = [],
   files: readonly { path: string; name: string }[] = []
 ): ContentNode[] {
-  const childrenOf = (parentId: number): ContentNode[] =>
-    decks.filter((d) => d.parentId === parentId).map((deck) => ({ kind: 'deck', deck, children: childrenOf(deck.id) }))
-  const top: ContentNode[] = decks
-    .filter((d) => d.parentId === null)
-    .map((deck) => ({ kind: 'deck', deck, children: childrenOf(deck.id) }))
+  const byParent = new Map<number | null, DeckInfo[]>()
+  for (const deck of decks) {
+    const siblings = byParent.get(deck.parentId)
+    if (siblings) siblings.push(deck)
+    else byParent.set(deck.parentId, [deck])
+  }
+  const childrenOf = (parentId: number | null): ContentNode[] =>
+    (byParent.get(parentId) ?? []).map((deck) => ({ kind: 'deck', deck, children: childrenOf(deck.id) }))
+  const top = childrenOf(null)
   const folders = noteNodes(notes)
   const byPath = new Map<string, Extract<ContentNode, { kind: 'folder' }>>()
   const index = (nodes: ContentNode[]): void => {

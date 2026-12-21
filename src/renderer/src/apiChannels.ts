@@ -16,6 +16,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     copyText: call('app:copyText'),
     openExternal: call('app:openExternal'),
     checkForUpdate: call('app:checkForUpdate'),
+    testReminder: call('reminders:test'),
+    confirmReminder: call('reminders:confirm'),
     appEvent: call('app:event'),
     appInfo: call('app:info'),
 
@@ -63,6 +65,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     cardStrengths: call('cards:strengths'),
     recentAnswers: call('cards:recent'),
     settings: call('settings:get'),
+    appleCalendar: call('appleCalendar:request'),
     setSetting: call('settings:set'),
 
     importApkg: call('data:importApkg'),

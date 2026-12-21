@@ -17,4 +17,3 @@
 .locked, .partial { color: var(--hard); font-weight: 600; }
 .syncing svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .syncing svg { animation: none; } }

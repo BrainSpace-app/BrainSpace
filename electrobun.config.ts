@@ -44,8 +44,9 @@ export default {
     },
     copy: {
       'out/renderer': 'views/mainview',
-      // the native helper (macOS) that prints PDFs; see native/build.mjs
-      'build/pdf': 'pdf'
+      // the native macOS helpers; see native/build.mjs
+      'build/pdf': 'pdf',
+      'build/calendar': 'calendar'
     },
     buildFolder: 'out/app',
     artifactFolder: 'dist',
@@ -58,7 +59,7 @@ export default {
   },
   scripts: {
     preBuild: 'scripts/pre-build.ts',
-    postBuild: 'scripts/info-plist.ts',
-    postWrap: 'scripts/info-plist.ts'
+    postBuild: 'scripts/mac-bundle.ts',
+    postWrap: 'scripts/mac-bundle.ts'
   }
 } satisfies ElectrobunConfig

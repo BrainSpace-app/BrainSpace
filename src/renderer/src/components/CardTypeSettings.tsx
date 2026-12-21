@@ -54,11 +54,10 @@ export function CardTypeSettings() {
           </SettingRow>
           {offersTypes && (
             <SettingRow label="Plug-in types">
-              <label className="switch">
-                <input type="checkbox" checked={settings.pluginTypes} onChange={(e) => change({ pluginTypes: e.target.checked })} />
-                <span className="switch-track" />
+              <Label>
+                <Switch checked={settings.pluginTypes} onCheckedChange={(pluginTypes) => change({ pluginTypes })} />
                 Also ask the card types that plug-ins add
-              </label>
+              </Label>
             </SettingRow>
           )}
           {suggests && (

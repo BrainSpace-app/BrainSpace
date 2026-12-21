@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronRightIcon, Ellipsis, GripVertical, Trash2 } from 'lucide-react'
 import { Button } from './shadcn/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
+import { MenuButton } from './SharedMenu'
 import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
 import { isMobile } from '../platform'
@@ -8,7 +9,7 @@ import { isMobile } from '../platform'
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
 /** The built-in sections of the start page. */
-export type SectionId = 'favorites' | 'recent' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
+export type SectionId = 'favorites' | 'recent' | 'calendar' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
 
 export type BlockKind = SectionId | 'text' | 'image'
 
@@ -39,6 +40,7 @@ export const DEFAULT_LAYOUT: Block[] = [
   section('today', 4),
   section('favorites', 4),
   section('recent', 4),
+  section('calendar', 4),
   section('subdecks', 4),
   section('progress', 4, { hidden: true }),
   section('notes', 4, { hidden: true }),
@@ -50,6 +52,7 @@ export const DEFAULT_LAYOUT: Block[] = [
 const TITLES: Record<SectionId, string> = {
   favorites: 'Starred spaces',
   recent: 'Recently studied',
+  calendar: 'Calendar',
   today: 'Today',
   progress: 'Progress',
   subdecks: 'Subdecks',
@@ -175,41 +178,41 @@ export function DashboardBlock({
       </span>
   )
   const options = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <MenuButton
+      align="end"
+      trigger={
         <Button variant="ghost" size="icon-sm" aria-label={`Options for ${title}`} draggable={false}>
           <Ellipsis />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {menu ?? (
-          <>
-            <DropdownMenuLabel>Width</DropdownMenuLabel>
-            {WIDTHS.map(([w, label]) => (
-              <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
-                {label} {block.w === w && <Check />}
+      }
+    >
+      {menu ?? (
+        <>
+          <DropdownMenuLabel>Width</DropdownMenuLabel>
+          {WIDTHS.map(([w, label]) => (
+            <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
+              {label} {block.w === w && <Check />}
+            </DropdownMenuItem>
+          ))}
+          {onMove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
+            </>
+          )}
+          {items && <><DropdownMenuSeparator />{items}</>}
+          {onRemove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
               </DropdownMenuItem>
-            ))}
-            {onMove && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
-              </>
-            )}
-            {items && <><DropdownMenuSeparator />{items}</>}
-            {onRemove && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-                  <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
-                </DropdownMenuItem>
-              </>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </>
+          )}
+        </>
+      )}
+    </MenuButton>
   )
   return (
     <section

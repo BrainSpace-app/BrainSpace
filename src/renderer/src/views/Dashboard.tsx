@@ -21,6 +21,7 @@ import {
 import { FieldInput } from '../components/FieldInput.lazy'
 import { ImageBlock } from '../components/ImageBlock'
 import { DashboardNotes } from '../components/DashboardNotes'
+import { CalendarToday } from '../components/CalendarToday'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
@@ -38,7 +39,7 @@ import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 
 /** Sections that only repeat what Welcome says while there are no cards. */
-const AFTER_WELCOME: readonly Block['kind'][] = ['today', 'recent', 'subdecks']
+const AFTER_WELCOME: readonly Block['kind'][] = ['today', 'recent', 'calendar', 'subdecks']
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
 export function Dashboard({
@@ -57,6 +58,7 @@ export function Dashboard({
   onOpenSpace = () => {},
   onStudySpace,
   onFavorite = () => {},
+  onOpenCalendar = () => {},
   reload,
   notify
 }: {
@@ -79,6 +81,7 @@ export function Dashboard({
   onStudySpace: (path: string, ids: number[]) => void
   onOpenSpace?: (path: string) => void
   onFavorite?: (path: string, favorite: boolean) => void
+  onOpenCalendar?: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -227,6 +230,7 @@ export function Dashboard({
           </div>
         )
     },
+    calendar: { body: <CalendarToday notify={notify} onOpen={onOpenCalendar} /> },
     today: {
       extra: stats && (
         <span className={styles.retention}>
@@ -376,7 +380,7 @@ export function Dashboard({
 
   return (
     <div className="dashboard">
-      <div className={`page ${styles.overview}`}>
+      <div className={`page ${styles.overview} ${styles.home}`}>
         <header className={styles.header}>
           <div className={styles.title}>
             <h1>Home</h1>

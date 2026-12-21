@@ -9,6 +9,17 @@ the same subject. It has two views, the **Brain** and the **Map**.
 Click **Card graph** in the sidebar for all your cards, or **Graph** on a deck's dashboard for that deck with its
 subdecks. It is also in a deck's ⋯ menu. While the cards are compared, a brain draws itself.
 
+## Notes in the graph
+
+**Show notes** is on by default. The graph for all decks includes every Markdown note. A folder or space
+includes notes in its subfolders too. A single deck shows cards only. Turn off **Show notes** in the side
+panel to return to the cards alone.
+
+Notes join topics by words or by meaning, just like cards. A `[[link]]` also connects two visible notes,
+even when they share no words. Look for squares in the **Map** or the distinct note color in the **Brain**.
+Hover over a note to see its name. Click it to open it in either **Explore** or **Practice**.
+When you study a topic, you only answer its cards.
+
 ## The brain
 
 The brain is the first view. Switch between **Brain** and **Map** at the top left of the graph; each view keeps its
@@ -28,7 +39,7 @@ own places.
 
 ## The map
 
-![The card graph of all decks: colored topics made of dots for cards, lines between alike cards, the topic names on the map, and at the right the options and the list of topics with their number of cards.](screenshots/card-graph.webp)
+![The card graph in Map view groups cards into colored topics. The panel on the right lists topics and card counts.](screenshots/card-graph.webp)
 
 The map shows the topics as discs and the groups as areas around them. A line between cards means they are alike;
 **Bundle links** draws the links between two topics together as one strand.

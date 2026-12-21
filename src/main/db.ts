@@ -53,6 +53,44 @@ export interface QueueData {
   /** Learning cards due within the learn ahead limit, by deck. */
   learning: Map<number, number>
   answered: { deckId: number; kind: CardKind; n: number }[]
+  countLeaf: (id: number, config: DeckConfig, allow: { review: boolean; new: boolean }) => Counts
+}
+
+export function limitCounts(due: Counts, config: DeckConfig, studiedNew: number, studiedReview: number): Counts {
+  const room = Math.max(0, config.reviewsPerDay - studiedNew - studiedReview)
+  const review = Math.min(due.review, room)
+  const fresh = Math.max(0, Math.min(due.new, config.newPerDay - studiedNew, room - review))
+  return { new: fresh, review, learning: due.learning }
+}
+
+function leafCounter(reviews: QueueRow[], fresh: QueueRow[], learning: Map<number, number>, answered: QueueData['answered']): QueueData['countLeaf'] {
+  const totals = (rows: QueueRow[]): Map<number, number> => {
+    const counts = new Map<number, number>()
+    for (const { deckId } of rows) counts.set(deckId, (counts.get(deckId) ?? 0) + 1)
+    return counts
+  }
+  let reviewDue: Map<number, number> | undefined
+  let newDue: Map<number, number> | undefined
+  let reviewDone: Map<number, number> | undefined
+  let newDone: Map<number, number> | undefined
+  return (id, config, allow) => {
+    reviewDue ??= totals(reviews)
+    newDue ??= totals(fresh)
+    if (!reviewDone || !newDone) {
+      reviewDone = new Map()
+      newDone = new Map()
+      for (const { deckId, kind, n } of answered) {
+        if (kind === 'review') reviewDone.set(deckId, n)
+        if (kind === 'new') newDone.set(deckId, n)
+      }
+    }
+    const due = {
+      review: allow.review ? (reviewDue.get(id) ?? 0) : 0,
+      new: allow.new ? (newDue.get(id) ?? 0) : 0,
+      learning: learning.get(id) ?? 0
+    }
+    return limitCounts(due, config, newDone.get(id) ?? 0, reviewDone.get(id) ?? 0)
+  }
 }
 
 export interface DeckRow {
@@ -728,9 +766,12 @@ export class Store {
     this.db.prepare(`UPDATE decks SET icon = ?, cover = ?, description = ? WHERE id = ?`).run(icon, cover, description, id)
   }
 
-  /** Cards of the deck and its subdecks by how well they are known. */
-  /** What each deck holds itself (not its subdecks) by progress and in all, from one pass over the cards. */
-  progressByDeck(): Map<number, CardProgress & { total: number }> {
+  configuredDecks(): (DeckRow & { config: DeckConfig })[] {
+    const rows = this.db.prepare(`SELECT ${DECK_COLUMNS}, config FROM decks`).all() as (DeckRow & { config: string })[]
+    return rows.map((row) => ({ ...row, config: { ...DEFAULT_CONFIG, ...(JSON.parse(row.config) as Partial<DeckConfig>) } }))
+  }
+
+  progressByDeck(now: number): Map<number, { total: number; progress: CardProgress; due: Counts }> {
     const rows = this.db
       .prepare(
         `SELECT deck_id AS id, COUNT(*) AS total,
@@ -738,11 +779,15 @@ export class Store {
            IFNULL(SUM(suspended = 0 AND kind IN ${LEARNING}), 0) AS learning,
            IFNULL(SUM(suspended = 0 AND kind = 'review' AND IFNULL(json_extract(state, '$.scheduledDays'), 0) < ${MATURE_DAYS}), 0) AS young,
            IFNULL(SUM(suspended = 0 AND kind = 'review' AND json_extract(state, '$.scheduledDays') >= ${MATURE_DAYS}), 0) AS mature,
-           IFNULL(SUM(suspended), 0) AS suspended
+           IFNULL(SUM(suspended), 0) AS suspended,
+           SUM(suspended = 0 AND kind = 'review' AND due <= ?) AS reviewDue,
+           SUM(suspended = 0 AND kind IN ${LEARNING} AND due <= ?) AS learningDue
          FROM cards GROUP BY deck_id`
       )
-      .all() as (CardProgress & { id: number; total: number })[]
-    return new Map(rows.map(({ id, ...rest }) => [id, rest]))
+      .all(now, now + LEARN_AHEAD_MS) as (CardProgress & { id: number; total: number; reviewDue: number; learningDue: number })[]
+    return new Map(rows.map(({ id, total, reviewDue, learningDue, ...progress }) => [
+      id, { total, progress, due: { new: progress.new, review: reviewDue, learning: learningDue } }
+    ]))
   }
 
   deckProgress(deckId: number): CardProgress {
@@ -1201,7 +1246,9 @@ export class Store {
     const learning = this.db
       .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
       .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
-    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered: this.answeredToday(scope, todayStart) }
+    const learningByDeck = new Map(learning.map((row) => [row.deckId, row.n]))
+    const answered = this.answeredToday(scope, todayStart)
+    return { reviews, fresh, learning: learningByDeck, answered, countLeaf: leafCounter(reviews, fresh, learningByDeck, answered) }
   }
 
   /** What was answered since `todayStart` in the decks of `scope` (a JSON list of deck ids) or all decks, per deck and card kind. */
@@ -1212,7 +1259,7 @@ export class Store {
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
            AND ${SINCE_RESET}
-         GROUP BY c.deck_id, kind`
+         GROUP BY c.deck_id, json_extract(r.state_before, '$.kind')`
       )
       .all(scope, scope, todayStart) as QueueData['answered']
   }
@@ -1234,6 +1281,7 @@ export class Store {
     allow = { review: true, new: true }
   ): { counts: Counts; card: StoredCard | null } {
     const ids = tree.subtree(deckId)
+    if (data && ids.length === 1) return { counts: data.countLeaf(deckId, tree.config(deckId), allow), card: null }
     const inScope = new Set(ids)
     const own = data === undefined
     data ??= this.queueData(JSON.stringify(ids), now, todayStart)

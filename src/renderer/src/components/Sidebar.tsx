@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
+import { CalendarDays, CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
 import { SyncIndicator } from './SyncIndicator'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
@@ -76,6 +76,8 @@ export function Sidebar({
   onCreateSpace,
   spacesOpen = false,
   onSpaces = () => {},
+  calendarOpen = false,
+  onCalendar = () => {},
   onNoteMoved,
   onImported,
   settingsOpen,
@@ -136,6 +138,9 @@ export function Sidebar({
   /** Whether the page of all spaces is open. */
   spacesOpen?: boolean
   onSpaces?: () => void
+  /** Whether the calendar is open. */
+  calendarOpen?: boolean
+  onCalendar?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   /** Something was imported into a folder (dropped on a row, or from its menu). */
@@ -531,6 +536,12 @@ export function Sidebar({
               </button>
             </>
           )}
+          <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
+            <span className="tree-icon">
+              <CalendarDays size={16} />
+            </span>
+            <span className="tree-name">Calendar</span>
+          </button>
           {favoriteSpaces.length > 0 && (
             <div role="group" aria-label="Starred spaces" className={styles.starred}>
               <div

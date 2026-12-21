@@ -2,11 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
-import { notesChanged, notesMoved } from './noteSession'
+import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
+import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { leaveSpace, relocateCalendar } from '../../shared/calendar'
+import { updateCalendar } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { importedMessage } from './importFiles'
@@ -27,6 +29,7 @@ import { ShareDialog } from './components/ShareDialog'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
+import { CalendarPage } from './views/CalendarPage'
 import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
@@ -85,6 +88,8 @@ type Route =
   | { page: 'folder'; path: string }
   /** All spaces. */
   | { page: 'spaces' }
+  /** The calendar of every subject. */
+  | { page: 'calendar' }
   /** The card graph of a deck, or of all decks. */
   | { page: 'graph'; id: number | null }
 
@@ -173,6 +178,7 @@ export function App() {
       return next
     })
     setFavorites((now) => now.filter((p) => p !== path))
+    updateCalendar((now) => leaveSpace(now, path))
     notify(`“${noteName(path.split('/').at(-1)!)}” is a folder again`)
   }
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
@@ -216,9 +222,9 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
-  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
+  const folderRooms = useLoadedFolderRooms(version)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
@@ -269,14 +275,16 @@ export function App() {
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
   }
 
+  const loadDecks = useCallback(async () => setDecks(unlessSame(await window.api.decks())), [])
   const reload = useCallback(async () => {
-    setDecks(await window.api.decks())
+    await loadDecks()
     setVersion((v) => v + 1)
-  }, [])
+  }, [loadDecks])
 
+  // without a new version: the pages load their own data when they mount, and would load it all again
   useEffect(() => {
-    reload().catch((e) => notify(errorMessage(e), 'error'))
-  }, [reload, notify])
+    loadDecks().catch((e) => notify(errorMessage(e), 'error'))
+  }, [loadDecks, notify])
 
   // plug-ins need the desktop app
   useEffect(() => (isMobile ? undefined : startPluginLoader()), [])
@@ -612,6 +620,7 @@ export function App() {
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
     if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
+    updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     followMove(from, to)
     setSplit((now) => now && splitAfterMove(now, from, to))
@@ -667,6 +676,7 @@ export function App() {
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'All spaces', icon: <LayoutGrid size={16} /> })
+  else if (route.page === 'calendar') crumbs.push({ label: 'Calendar', icon: <CalendarDays size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
     crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
@@ -772,6 +782,7 @@ export function App() {
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
+        onOpenCalendar={() => go({ page: 'calendar' })}
         onStudySpace={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onFavorite={favorite}
         reload={reload}
@@ -784,6 +795,7 @@ export function App() {
         key={route.id ?? 'all'}
         deckId={route.id}
         decks={decks}
+        onOpenNote={openNote}
         onEditCard={setEditingCard}
         onAnswered={() => void reload()}
         notify={notify}
@@ -803,7 +815,7 @@ export function App() {
       />
     )
   } else if (route.page === 'graphFolder') {
-    content = <CardGraph key={route.path} deckId={route.ids} decks={decks} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
+    content = <CardGraph folder={route.path} onOpenNote={openNote} key={route.path} deckId={route.ids} decks={decks} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
   } else if (route.page === 'studyFolder') {
     const { path, ids } = route
     content = (
@@ -818,6 +830,8 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'calendar') {
+    content = <CalendarPage spaces={spaces} notify={notify} onSettings={() => openSettings('calendar')} />
   } else if (route.page === 'spaces') {
     content = (
       <SpacesPage
@@ -925,6 +939,8 @@ export function App() {
           onCreateSpace={createSpace}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
+          calendarOpen={route.page === 'calendar'}
+          onCalendar={() => go({ page: 'calendar' })}
           onNoteMoved={noteMoved}
           onImported={imported}
           settingsOpen={settingsOpen}

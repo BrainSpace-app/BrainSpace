@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.brainspace.calendar</string>
+  <key>CFBundleName</key>
+  <string>BrainSpace</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>BrainSpace reads the calendars you select and keeps your study plan in its own Apple calendar.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>BrainSpace reads the calendars you select and keeps your study plan in its own Apple calendar.</string>
+</dict>
+</plist>

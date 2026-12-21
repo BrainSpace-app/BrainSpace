@@ -11,6 +11,13 @@ import type { Service } from './service'
 export const graphScope = (scope: unknown): GraphScope =>
   Array.isArray(scope) ? scope.filter((id): id is number => typeof id === 'number') : typeof scope === 'number' ? scope : null
 
+export function graphNoteScope(scope: GraphScope, folder: unknown, showNotes = true): string | undefined {
+  if (!showNotes || typeof scope === 'number') return undefined
+  if (scope === null) return ''
+  if (typeof folder !== 'string' || folder.split('/').some((part) => !part || part === '.' || part === '..' || part.includes('\\'))) return undefined
+  return folder
+}
+
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
 export type Handlers = Record<string, (...args: never[]) => unknown>
 
@@ -104,9 +111,10 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:search', (query: string, deckId: GraphScope, limit?: number) => service.searchCards(query, graphScope(deckId), limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
-  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
-    service.saveGraphPositions(graphScope(scope), method, view, positions)
-  )
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string) => {
+    const deckId = graphScope(scope)
+    service.saveGraphPositions(deckId, method, view, positions, graphNoteScope(deckId, noteScope, noteScope !== undefined))
+  })
   handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))
   handle('cards:recent', (scope: GraphScope) => service.recentAnswers(graphScope(scope)))
   handle('cards:setVariants', (id: number, variants: Variant[]) => {
