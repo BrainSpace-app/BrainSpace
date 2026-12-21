@@ -193,16 +193,13 @@ button.chevron:hover {
   height: 0.9333rem;
 }
 
-/* until the row is pointed at or focused, its buttons take no room, so the name gets the width; on a touch screen
-   they stay, as iOS would take the first tap on a row that shows more on hover for that hover alone */
-@media (hover: hover) {
-  .row:not(:hover, :focus-within, :has(> [data-state='open'])) :is(.rowAdd, .more) {
-    width: 0;
-    min-width: 0;
-    margin-left: -0.4rem;
-    overflow: hidden;
-    opacity: 0;
-  }
+/* until the row is pointed at or focused, its buttons take no room, so the name gets the width */
+.row:not(:hover, :focus-within, :has(> [data-state='open'])) :is(.rowAdd, .more) {
+  width: 0;
+  min-width: 0;
+  margin-left: -0.4rem;
+  overflow: hidden;
+  opacity: 0;
 }
 
 .rowAdd:hover,

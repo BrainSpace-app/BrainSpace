@@ -74,9 +74,6 @@ iPhone and run the app.
 
 - `mobile/vite.config.ts` builds the window from `src/renderer` with `mobile/src/bridge.ts` in place of the
   desktop's Electrobun bridge. `import.meta.env.MODE` is `mobile`, and `platform.ts` sets `isMobile`.
-- The window looks like an iOS app on both systems: a tab bar (Home, Decks, Calendar; `TabBar.tsx`) in place of the
-  sidebar, a navigation bar with the back button, and small dialogs as sheets. Its styles are in `mobile/src/mobile.css`,
-  which only the mobile build loads, so the desktop's stay as they are.
 - The desktop's `Store` and `Service` (`src/main/db.ts`, `service.ts`) run in a web worker (`mobile/src/worker.ts`)
   on SQLite compiled to WebAssembly (`@sqlite.org/sqlite-wasm`). The database is a file in the origin private file
   system (OPFS), through SQLite's `opfs-sahpool` VFS. `src/main/serviceHandlers.ts` answers the same channels as

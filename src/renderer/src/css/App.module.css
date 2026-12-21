@@ -10,3 +10,13 @@
 
 /* Settings actions can report success or errors while the dialog is open. */
 .toast { z-index: 50; }
+
+/* Behind the sidebar that slides over the page in the mobile app; a tap on it closes the sidebar. */
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: color-mix(in srgb, var(--bg-base) 55%, transparent);
+  animation: fade 0.2s ease-out;
+}
+@keyframes fade { from { opacity: 0; } }

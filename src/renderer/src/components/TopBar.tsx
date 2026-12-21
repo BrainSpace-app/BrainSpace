@@ -47,7 +47,7 @@ export function TopBar({
       <div className="topbar-nav">
         {onToggleSidebar && <IconButton className={styles.toggle} small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
-        {!isMobile && <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />}
+        <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
       <nav className="topbar-crumbs" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (
