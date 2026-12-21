@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from '../../shared/api'
-import { readOnboardingSeen, SCENES, showsOnboarding } from './onboarding'
+import { readOnboardingSeen, showsOnboarding } from './onboarding'
 import { createSoundtrack } from './onboardingSound'
 
 const deck = (cards: number): DeckInfo => ({ id: 1, name: 'Default', parentId: null, depth: 0, path: 'Default', total: cards }) as unknown as DeckInfo
@@ -19,14 +19,12 @@ describe('onboarding', () => {
     expect(readOnboardingSeen('yes')).toBe(false)
   })
 
-  it('gives every scene a chord', () => {
-    for (const scene of SCENES) expect(scene.chord.length).toBeGreaterThan(0)
-  })
-
   it('stays silent where there is no Web Audio', () => {
     const sound = createSoundtrack(undefined)
     expect(() => {
-      sound.play([220])
+      sound.start()
+      sound.whoosh()
+      sound.finale()
       sound.setMuted(true)
       sound.stop()
     }).not.toThrow()

@@ -148,9 +148,13 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
 
   useEffect(() => () => sound.current?.stop(), [])
 
+  const shownScene = useRef(0)
   useEffect(() => {
-    if (started) sound.current?.play(scene.chord)
-  }, [started, scene])
+    if (!started || shownScene.current === at) return
+    shownScene.current = at
+    sound.current?.whoosh()
+    if (last) sound.current?.finale()
+  }, [started, at, last])
 
   useEffect(() => {
     if (!started || paused || last) return
@@ -160,6 +164,7 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
 
   const start = (): void => {
     sound.current ??= createSoundtrack()
+    sound.current.start()
     setStarted(true)
   }
   const go = (to: number): void => setAt(Math.max(0, Math.min(SCENES.length - 1, to)))
