@@ -29,6 +29,14 @@ import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './trans
 //   (Yjs itself would pick by client id, not by time.)
 
 export const USER_DOC = 'user'
+export const DOC_FORMAT = 1
+
+const needsNewerApp = (doc: Y.Doc): boolean => {
+  const compatible = doc.getMap('meta').get('compatible')
+  return typeof compatible === 'number' && compatible > DOC_FORMAT
+}
+
+const newerFormat = (): Error => new Error('Your synced data was written by a newer BrainSpace. Update BrainSpace on this device to keep syncing.')
 export const deckDocId = (rootUid: string): string => `d-${rootUid}`
 const isDeckDoc = (docId: string): boolean => docId.startsWith('d-')
 
@@ -1142,6 +1150,7 @@ export class SyncEngine {
               this.rows.setCursor(target, p.id, p.cursor)
               this.unreadDocs.delete(p.id)
             }
+            if (needsNewerApp(loaded.doc)) throw newerFormat()
           }
         } finally {
           this.from = null
@@ -1246,6 +1255,7 @@ export class SyncEngine {
         } finally {
           this.from = null
         }
+        if (needsNewerApp(loaded.doc)) throw newerFormat()
         if (applied && all.cursor !== cursor) {
           this.rows.setCursor(target, loaded.id, all.cursor)
           unread.delete(loaded.id)

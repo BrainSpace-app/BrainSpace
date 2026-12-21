@@ -164,6 +164,38 @@ class Conflicting extends MemoryTransport {
   }
 }
 
+describe('the documents\' format', () => {
+  it('stops syncing with a target before changing anything when a document needs a newer format', async () => {
+    const a = device('a')
+    const b = device('b')
+    a.service.addCard({ deckId: 1, front: 'shared', back: 'x', tags: '' })
+    await settle(a, b)
+    const doc = a.engine.deckDoc(1)!
+
+    b.service.updateCard(cardId(b, 'shared'), { deckId: b.service.decks()[0].id, front: 'changed by a newer app', back: 'x', tags: '' })
+    await b.sync()
+    const base = new Y.Doc()
+    Y.applyUpdate(base, b.engine.state(doc)!)
+    const newer = new Y.Doc()
+    Y.applyUpdate(newer, b.engine.state(doc)!)
+    newer.getMap('meta').set('compatible', 2)
+    await target.push(doc, Y.encodeStateAsUpdate(newer, Y.encodeStateVector(base)))
+
+    a.service.addCard({ deckId: 1, front: 'local', back: 'x', tags: '' })
+    const stored = target.docs.get(doc)!.length
+    await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
+    expect(cards(a).map((c) => c.front)).toEqual(['local', 'shared'])
+    expect(target.docs.get(doc)!.length).toBe(stored)
+    await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
+
+    const other = new MemoryTransport()
+    await a.engine.sync(other, 'other')
+    const there = device('there')
+    await there.engine.sync(other)
+    expect(cards(there).map((c) => c.front)).toEqual(['local', 'shared'])
+  })
+})
+
 describe('cards', () => {
   it('sends new, changed and deleted cards', async () => {
     const [a, b] = await pair()

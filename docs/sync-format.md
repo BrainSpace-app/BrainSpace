@@ -113,6 +113,13 @@ Yjs updates.
     `resetAt` count from the time of the `resetAfter` review. Entries from versions without `bookmarked` leave the
     card's bookmark as it is.
 
+Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
+the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in
+a document it read stops syncing with that target before it changes anything, and asks the user to update. A
+writer raises `compatible` only for a change that an app knowing the lower format would damage by writing, such as a
+field whose meaning changes or a value older apps would overwrite with a wrong one. A new field that older apps
+simply leave alone does not raise it. No version of BrainSpace writes `meta` yet.
+
 Times are epoch milliseconds; card states are the JSON the scheduler stores.
 
 Readers check every entry: a review or progress entry whose fields have other types is left out, and a progress `at`

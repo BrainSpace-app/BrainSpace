@@ -69,6 +69,10 @@ member can also **Leave** a deck; it then stays on their device as their own cop
 
 ## Updating BrainSpace on several devices
 
+When your devices sync with a newer BrainSpace (on another computer or the mobile app) that changed how data is
+stored, an older one stops syncing and says to update. It changes nothing until it is updated, so it cannot damage
+what the newer one wrote.
+
 When one device updates to a version that writes a new sync format, stop sync on your older devices first
 (**Settings › Sync › Disconnect**), sync once with the updated device, then connect the older ones again — they refuse
 the target until they are updated too. An older device that stays connected meanwhile misses the changes the updated
