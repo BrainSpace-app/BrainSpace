@@ -23,7 +23,7 @@ The sidebar is hidden while you study. Press [[⌘\]] to end the session and sho
 
 When you save an edited card, it is asked again from the question, with your changes.
 
-![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
+![An Algorithms card with its answer revealed. The counts, progress bar and study controls are above the card, and the four ratings and their intervals are below it.](screenshots/study.webp)
 
 By default the question stays on screen above the answer. If you prefer to see only the answer, turn
 this off in the [deck options](help:studying#deck-options).
