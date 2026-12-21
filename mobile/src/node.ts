@@ -51,6 +51,12 @@ export const createRequire = (_url: string) => unavailable('require')
 // node:os
 export const tmpdir = unavailable('tmpdir')
 export const availableParallelism = unavailable('availableParallelism')
+// node:worker_threads; main/similarity.ts compares cards for the card graph in workers, which is for the desktop
+export class Worker {
+  constructor() {
+    unavailable('Worker')()
+  }
+}
 // node:path
 export const join = unavailable('join')
 export const dirname = unavailable('dirname')
