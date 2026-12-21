@@ -3,7 +3,7 @@
 //   BRAINSPACE_CHROMIUM=/path/to/chrome node scripts/mobile-icons.mjs
 //
 // It needs a Chromium-based browser (Chrome, Chromium or Chrome for Testing's headless shell) to draw the SVG, and
-// writes the PNGs into android/ and ios/. Run it again when the icon changes.
+// writes the PNGs into mobile/android/ and mobile/ios/. Run it again when the icon changes.
 //
 // Android masks the launcher icon to the launcher's own shape (circle, squircle, …). It takes two layers of
 // 108 dp: the dark tile with its halo and stars as the background, the cards and the orbit as the foreground, small
@@ -92,7 +92,7 @@ function sizeOf(file) {
 }
 
 try {
-  const res = join(root, 'android/app/src/main/res')
+  const res = join(root, 'mobile/android/app/src/main/res')
   // dp × density: 48 dp for the old icons, 108 dp for the layers
   const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 }
   for (const [name, d] of Object.entries(densities)) {
@@ -113,7 +113,7 @@ try {
     }
   }
 
-  const assets = join(root, 'ios/App/App/Assets.xcassets')
+  const assets = join(root, 'mobile/ios/App/App/Assets.xcassets')
   render(images.full(1024), 1024, 1024, join(assets, 'AppIcon.appiconset/AppIcon-512@2x.png'))
   for (const file of readdirSync(join(assets, 'Splash.imageset')).filter((f) => f.endsWith('.png')))
     render(images.splash(2732, 2732), 2732, 2732, join(assets, 'Splash.imageset', file))

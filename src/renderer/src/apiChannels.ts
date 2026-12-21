@@ -3,7 +3,7 @@ import type { PluginNotice } from '../../shared/plugins'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 
 // `window.api` by channel: the desktop's bridge (bridge.ts, Electrobun RPC to the main process) and the mobile
-// app's (src/mobile/bridge.ts, a worker) both build it from their own `call` and `on`.
+// app's (mobile/src/bridge.ts, a worker) both build it from their own `call` and `on`.
 
 /** Calls the handler for `channel`; throws its error. */
 export type Call = (channel: string) => (...args: unknown[]) => Promise<never>

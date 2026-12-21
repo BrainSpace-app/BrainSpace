@@ -1019,7 +1019,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
   :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }
 }
 
-/* The mobile app (src/mobile, docs/mobile.md): a phone's screen, used by touch. The sidebar slides over the page
+/* The mobile app (mobile/src, docs/mobile.md): a phone's screen, used by touch. The sidebar slides over the page
    (App.tsx keeps it open or closed), pages take the whole width, and what is tapped is at least 44 px high. The
    page keeps clear of the notch and the system bars (safe areas). */
 :root[data-mobile] { --gap: 1.2rem; --pad: 1.2rem; -webkit-tap-highlight-color: transparent; }

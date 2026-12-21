@@ -1,5 +1,5 @@
 // The rules for card images' file names, shared by the desktop's media folder (main/media.ts) and the mobile app's
-// (src/mobile/media.ts).
+// (mobile/src/media.ts).
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp']
 export const MAX_IMAGE_BYTES = 50 * 1024 * 1024

@@ -14,7 +14,7 @@ export { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, safeMediaName } from '../shared/medi
 export const mediaRefs = imageRefs
 
 /** Image files that cards refer to by name, kept next to the database. */
-/** The image files cards refer to: the desktop's media folder (`MediaStore`) or the mobile app's (src/mobile). */
+/** The image files cards refer to: the desktop's media folder (`MediaStore`) or the mobile app's (mobile/src). */
 export interface MediaFiles {
   /** The file's content, or null when there is none. */
   read(name: string): Uint8Array | null

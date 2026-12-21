@@ -11,7 +11,7 @@
     "native": "node native/build.mjs",
     "plugins:build": "node plugins/build.mjs",
     "build": "electrobun prepare && vite build && node scripts/build.mjs",
-    "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.mobile.json && tsc --noEmit -p tsconfig.plugins.json",
+    "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p mobile/tsconfig.json && tsc --noEmit -p tsconfig.plugins.json",
     "test": "vitest run",
     "test:server": "vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts",
     "dist": "electrobun prepare && vite build && node scripts/build.mjs --env=stable",
@@ -20,10 +20,10 @@
     "check:binaries": "node scripts/check-binaries.mjs",
     "lint": "electrobun prepare && eslint .",
     "licenses": "node scripts/licenses.mjs",
-    "mobile:build": "vite build -c vite.mobile.config.ts && cap sync",
+    "mobile:build": "vite build -c mobile/vite.config.ts && cap sync",
     "mobile:android": "cap open android",
     "mobile:ios": "cap open ios",
-    "mobile:apk": "pnpm mobile:build && cd android && ./gradlew assembleDebug"
+    "mobile:apk": "pnpm mobile:build && cd mobile/android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

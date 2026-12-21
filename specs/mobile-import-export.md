@@ -31,8 +31,8 @@ be imported, as on the desktop. People who used Anki before can bring their deck
 ## Implementation notes
 
 - **No Node in the shared code.** `deckFile.ts`, `apkg.ts` and `importApkg.ts` run in the mobile database worker, so
-  they must not need `node:fs`, `node:path` or `node:crypto` (`src/mobile/node.ts` makes them throw).
-  - The desktop keeps `node:crypto` and `node:path`. In the mobile build `src/mobile/node.ts` (already the alias for
+  they must not need `node:fs`, `node:path` or `node:crypto` (`mobile/src/node.ts` makes them throw).
+  - The desktop keeps `node:crypto` and `node:path`. In the mobile build `mobile/src/node.ts` (already the alias for
     `node:*`) gets a working `createHash('sha256')` on `@noble/hashes` (new dependency; synchronous, because hashes
     are made inside store transactions, where WebCrypto's async digest cannot be awaited) and a working `extname`.
     A test checks that both give the same hashes as Node.
@@ -52,7 +52,7 @@ be imported, as on the desktop. People who used Anki before can bring their deck
   - Saving does not write: `MemoryMedia` picks the name (a name that is taken gets the hash suffix, as
     `MediaStore.save` does when the content differs) and collects the files. The window then writes them to
     `media/` with Capacitor before the result is reported.
-- **Where things run.** The mobile bridge (`src/mobile/bridge.ts`) answers the `data:` channels for deck files and
+- **Where things run.** The mobile bridge (`mobile/src/bridge.ts`) answers the `data:` channels for deck files and
   Anki locally: it picks files (`<input type="file">`), reads and writes `media/`, shares (`@capacitor/share`, new
   dependency, with `Filesystem.writeFile` to `Directory.Cache`) and emits `deckFile:progress` and
   `import:progress` to the window's listeners. The database work runs in the worker on new worker-only channels

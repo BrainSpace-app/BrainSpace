@@ -1,10 +1,13 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
-// The mobile app (Android, iOS): the window built by vite.mobile.config.ts into out/mobile. See docs/mobile.md.
+// The mobile app (Android, iOS), in mobile/: the window built by mobile/vite.config.ts into out/mobile. Capacitor runs
+// from the folder with package.json, so this file stays here. See docs/mobile.md.
 const config: CapacitorConfig = {
   appId: 'io.github.brainspaceapp.brainspace',
   appName: 'BrainSpace',
-  webDir: 'out/mobile'
+  webDir: 'out/mobile',
+  android: { path: 'mobile/android' },
+  ios: { path: 'mobile/ios' }
 }
 
 export default config

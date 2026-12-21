@@ -3,7 +3,7 @@
 export interface Platform {
   mac: boolean
   linux: boolean
-  /** The mobile app (Android, iOS; see src/mobile): no menu bar, no window buttons, touch first. */
+  /** The mobile app (Android, iOS; see mobile/src): no menu bar, no window buttons, touch first. */
   mobile: boolean
 }
 

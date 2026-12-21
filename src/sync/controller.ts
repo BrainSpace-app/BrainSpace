@@ -14,7 +14,7 @@ import { webdavUrl } from './webdav'
 
 // Sync in the app: keeps the targets and their secrets (in the settings, never sent to the window), builds the
 // transports, and runs the engine at start, after changes, when a target changes and every few minutes. What
-// differs between the desktop (main/sync.ts) and the mobile app (src/mobile/sync.ts) comes as a `SyncPlatform`.
+// differs between the desktop (main/sync.ts) and the mobile app (mobile/src/sync.ts) comes as a `SyncPlatform`.
 //
 // There are two places to sync with, and each can be set up on its own: cloud storage (a folder, WebDAV or a plug-in's storage) and a
 // BrainSpace sync server. With both, both get everything; what one brings is passed on to the other.

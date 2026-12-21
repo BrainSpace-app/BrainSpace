@@ -271,7 +271,7 @@ export class Store {
 
   private readonly file: string | null
 
-  /** `source`: the database file, or a database opened another way (the mobile app's, see src/mobile). */
+  /** `source`: the database file, or a database opened another way (the mobile app's, see mobile/src). */
   constructor(source: string | SqliteDatabase) {
     this.file = typeof source === 'string' ? source : null
     this.db = typeof source === 'string' ? openDatabase(source) : source

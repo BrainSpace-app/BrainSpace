@@ -23,9 +23,9 @@ export async function importApkgFile(
   { open, beforeImages, afterImages }: {
     open?: OpenCollection
     /** Called with the names of each batch of images before they are saved, e.g. to load the files of those names
-     * that are there already, to compare them (src/mobile). */
+     * that are there already, to compare them (mobile/src). */
     beforeImages?: (names: string[]) => Promise<void>
-    /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (src/mobile). */
+    /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (mobile/src). */
     afterImages?: () => Promise<void>
   } = {}
 ): Promise<ImportResult> {

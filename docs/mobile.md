@@ -31,8 +31,8 @@ Requirements:
 - For iOS: a Mac with Xcode.
 
 ```sh
-pnpm mobile:build     # builds the window into out/mobile and copies it into android/ and ios/
-pnpm mobile:apk       # the same, then a debug APK: android/app/build/outputs/apk/debug/app-debug.apk
+pnpm mobile:build     # builds the window into out/mobile and copies it into mobile/android/ and mobile/ios/
+pnpm mobile:apk       # the same, then a debug APK: mobile/android/app/build/outputs/apk/debug/app-debug.apk
 pnpm mobile:android   # opens the Android project in Android Studio
 pnpm mobile:ios       # opens the iOS project in Xcode
 ```
@@ -72,13 +72,13 @@ iPhone and run the app.
 
 ## How it works
 
-- `vite.mobile.config.ts` builds the window from `src/renderer` with `src/mobile/bridge.ts` in place of the
+- `mobile/vite.config.ts` builds the window from `src/renderer` with `mobile/src/bridge.ts` in place of the
   desktop's Electrobun bridge. `import.meta.env.MODE` is `mobile`, and `platform.ts` sets `isMobile`.
-- The desktop's `Store` and `Service` (`src/main/db.ts`, `service.ts`) run in a web worker (`src/mobile/worker.ts`)
+- The desktop's `Store` and `Service` (`src/main/db.ts`, `service.ts`) run in a web worker (`mobile/src/worker.ts`)
   on SQLite compiled to WebAssembly (`@sqlite.org/sqlite-wasm`). The database is a file in the origin private file
   system (OPFS), through SQLite's `opfs-sahpool` VFS. `src/main/serviceHandlers.ts` answers the same channels as
   on the desktop.
-- Card images are stored in the app's data folder with `@capacitor/filesystem` (`src/mobile/media.ts`) and shown
+- Card images are stored in the app's data folder with `@capacitor/filesystem` (`mobile/src/media.ts`) and shown
   from its Capacitor URL.
 - Node's modules, which the shared modules also import for desktop-only parts, are replaced by
-  `src/mobile/node.ts` in the mobile bundle.
+  `mobile/src/node.ts` in the mobile bundle.

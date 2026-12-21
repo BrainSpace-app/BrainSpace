@@ -24,7 +24,7 @@ export type Handlers = Record<string, (...args: never[]) => unknown>
 /**
  * The handlers that only need the service: decks, cards, studying, statistics and settings. The app's handlers
  * (handlers.ts) are these and what needs the system (files, windows); the plug-in checks (pluginChecks.ts) serve
- * plug-ins from these too, on a scratch database, and the mobile app's database worker (src/mobile/worker.ts) answers
+ * plug-ins from these too, on a scratch database, and the mobile app's database worker (mobile/src/worker.ts) answers
  * with them. No Electrobun or Node import.
  */
 export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
