@@ -13,6 +13,9 @@ if (process.platform === 'darwin' && bundle) {
   const set = (key: string, value: string): void => {
     execFileSync('plutil', ['-replace', key, '-string', value, plist])
   }
+  const calendarUsage = 'BrainSpace reads the calendars you select and keeps your study plan in its own Apple calendar.'
+  set('NSCalendarsFullAccessUsageDescription', calendarUsage)
+  set('NSCalendarsUsageDescription', calendarUsage)
   set('LSApplicationCategoryType', 'public.app-category.education')
   set('NSHumanReadableCopyright', 'Learn anything, a little every day.')
   copyFileSync(join(import.meta.dirname, '..', 'resources/Credits.html'), join(bundle, 'Contents/Resources/Credits.html'))

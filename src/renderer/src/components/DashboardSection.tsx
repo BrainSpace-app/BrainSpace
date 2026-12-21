@@ -8,7 +8,7 @@ import type { DragEvent, ReactNode } from 'react'
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
 /** The built-in sections of the start page. */
-export type SectionId = 'favorites' | 'recent' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
+export type SectionId = 'favorites' | 'recent' | 'calendar' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
 
 export type BlockKind = SectionId | 'text' | 'image'
 
@@ -39,6 +39,7 @@ export const DEFAULT_LAYOUT: Block[] = [
   section('today', 4),
   section('favorites', 4),
   section('recent', 4),
+  section('calendar', 4),
   section('subdecks', 4),
   section('progress', 4, { hidden: true }),
   section('notes', 4, { hidden: true }),
@@ -50,6 +51,7 @@ export const DEFAULT_LAYOUT: Block[] = [
 const TITLES: Record<SectionId, string> = {
   favorites: 'Starred spaces',
   recent: 'Recently studied',
+  calendar: 'Calendar',
   today: 'Today',
   progress: 'Progress',
   subdecks: 'Subdecks',
