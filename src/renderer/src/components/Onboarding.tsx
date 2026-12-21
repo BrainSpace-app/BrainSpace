@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react'
 import {
-  BrainIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FileTextIcon,
@@ -17,6 +16,7 @@ import styles from '../css/Onboarding.module.css'
 import { SCENE_MS, SCENES, type SceneKind } from '../onboarding'
 import { createSoundtrack, type Soundtrack } from '../onboardingSound'
 import { Button } from './shadcn/button'
+import { Logo } from './Icons'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
 
 const reducedMotion = (): boolean => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -28,7 +28,9 @@ function Hello() {
     <div className={styles.hello}>
       <span className={styles.ring} />
       <span className={`${styles.ring} ${styles.ringLate}`} />
-      <BrainIcon className={styles.brain} strokeWidth={1.4} />
+      <span className={styles.brain}>
+        <Logo />
+      </span>
     </div>
   )
 }
@@ -191,6 +193,9 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
         <div className={styles.glow} aria-hidden="true" />
         {!started ? (
           <div className={styles.intro}>
+            <span className={styles.badge}>
+              <Logo />
+            </span>
             <DialogTitle className={styles.title}>Welcome to BrainSpace</DialogTitle>
             <DialogDescription className={styles.text}>A one-minute introduction, with sound.</DialogDescription>
             <button type="button" className={styles.play} onClick={start} aria-label="Play the introduction" autoFocus>

@@ -153,7 +153,14 @@
 
 /* hello */
 .hello { position: relative; display: grid; place-items: center; width: 12rem; height: 12rem; }
-.brain { width: 6rem; height: 6rem; color: var(--accent); animation: rise 900ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.brain { display: grid; place-items: center; animation: logo-in 900ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.brain svg { width: 7rem; height: 7rem; filter: drop-shadow(0 1.2rem 2.4rem color-mix(in srgb, var(--accent) 45%, transparent)); }
+.badge { display: grid; place-items: center; margin-bottom: 0.4rem; animation: logo-in 900ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.badge svg { width: 5.5rem; height: 5.5rem; filter: drop-shadow(0 0.9rem 2rem color-mix(in srgb, var(--accent) 40%, transparent)); }
+@keyframes logo-in {
+  from { opacity: 0; transform: scale(0.6) rotate(-12deg); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
 .ring {
   position: absolute;
   inset: 0;
