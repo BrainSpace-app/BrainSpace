@@ -205,9 +205,9 @@
 }
 
 .lecture { --event-accent: var(--new); }
-.exam { --event-accent: var(--learning); }
+.exam { --event-accent: var(--again); }
 .deadline { --event-accent: var(--hard); }
-.block { --event-accent: var(--accent); }
+.block { --event-accent: var(--learning); }
 .other { --event-accent: var(--muted); }
 
 .space-sky { --event-bg: var(--space-sky); }

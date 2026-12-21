@@ -232,7 +232,7 @@
   left: 0;
   z-index: 20;
   height: 2px;
-  background: var(--learning);
+  background: var(--again);
   pointer-events: none;
   &::before {
     content: '';
@@ -242,7 +242,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--learning);
+    background: var(--again);
   }
 }
 
@@ -356,9 +356,9 @@
 }
 
 .lecture { --event-accent: var(--new); }
-.exam { --event-accent: var(--learning); }
+.exam { --event-accent: var(--again); }
 .deadline { --event-accent: var(--hard); }
-.blockKind { --event-accent: var(--accent); }
+.blockKind { --event-accent: var(--learning); }
 .other { --event-accent: var(--muted); }
 
 .space-sky { --event-bg: var(--space-sky); }

@@ -34,7 +34,7 @@ label.event { cursor: pointer; }
 .lecture .event svg { color: var(--new); }
 .other .event svg { color: var(--muted); }
 .exam .event {
-  color: var(--learning);
+  color: var(--again);
   font-weight: 600;
 }
 .deadline .time { color: var(--hard); font-weight: 600; }

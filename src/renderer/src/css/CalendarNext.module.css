@@ -12,7 +12,7 @@
   & strong { color: var(--text); }
   & svg { flex-shrink: 0; }
 }
-.exam svg { color: var(--learning); }
+.exam svg { color: var(--again); }
 .deadline svg { color: var(--hard); }
 
 .overdue {

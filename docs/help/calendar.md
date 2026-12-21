@@ -11,7 +11,7 @@ move across periods, and **Today** (`T`) to jump back.
 - **Agenda** lists the month by day. Search by title, event type, room, subject or Apple calendar name.
   The search stays active when you change months. Click a date to open the day or **+** to add an event there.
 - **Month view** shows events directly inside each day cell, with a color stripe per kind (blue for a lecture, red for
-  an exam, orange for a deadline, the accent color for a study block and grey for anything else). Click a day number to
+  an exam, orange for a deadline, purple for a study block and grey for anything else). Click a day number to
   open that day, click empty space in a day to add an event, or drag an event onto another day to move it.
 - **Week and Day views** show a 24-hour time grid with all-day events and deadlines pinned in the strip at the top.
   Click or drag across a time slot to create an event for that exact time, drag an event block to reschedule it, or

@@ -27,10 +27,10 @@
 }
 
 .lecture svg { color: var(--new); }
-.exam { color: var(--learning); font-weight: 600; }
-.exam svg { color: var(--learning); }
+.exam { color: var(--again); font-weight: 600; }
+.exam svg { color: var(--again); }
 .deadline svg { color: var(--hard); }
-.block svg { color: var(--accent); }
+.block svg { color: var(--learning); }
 
 .open { justify-self: start; }
 

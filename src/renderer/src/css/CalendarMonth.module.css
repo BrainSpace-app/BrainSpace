@@ -31,7 +31,7 @@
 button > span.markers { opacity: 1; font-size: inherit; }
 
 .lecture { background: var(--new); }
-.exam { background: var(--learning); }
+.exam { background: var(--again); }
 .deadline { background: var(--hard); }
-.block { background: var(--accent); }
+.block { background: var(--learning); }
 .other { background: var(--muted); }
