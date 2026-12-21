@@ -42,14 +42,45 @@ The gaps this spec closes:
    for it.
 4. **No guide for a second client.** `docs/sync-format.md` describes every byte, but not the order of the steps or
    the rules a client has to keep so that it does not damage what the desktop app wrote.
+5. **Only cards are synced.** Folders, the pages of spaces, notes, PDFs and other files stay on one device
+   (BrainSpace-app/BrainSpace#244, BrainSpace-app/BrainSpace#245). A deck arrives on the other devices at the top
+   level, without its folder or its space.
 
 ## Goal
 
-A device that was signed out of the sync server can sign in again from the settings and go on syncing where it
+After a sync, the sidebar and the spaces look the same on every device: folders, the decks in them, the pages of
+spaces, the calendar, notes, PDFs with their highlights, and other files. A device that was signed out of the sync server can sign in again from the settings and go on syncing where it
 stopped. An app never writes to documents meant for a newer version. Changes from other devices keep arriving
 within seconds after sleep. The mobile app can be built from the documented protocol alone.
 
 ## Acceptance criteria
+
+Folders and spaces:
+
+- [ ] A folder made, renamed, moved or deleted on one device is made, renamed, moved or deleted on the others. A deck
+      in a folder is in that folder everywhere, also after the folder was renamed on another device (test).
+- [ ] The page of a space (color, pattern, icon, groups and modules with their images), favorites, the daily limits of
+      folders, the defaults for new spaces and the calendar are the same on every device. Changes to different modules
+      of one page on two devices are both kept (test).
+- [ ] The first sync of two devices that both have folders, placements and spaces loses none of them: folders with the
+      same path become one, and the rest is added (test).
+
+Notes and files:
+
+- [ ] Notes, PDFs with their highlights, and other files reach every device, also when they were changed, renamed, moved
+      or deleted outside the app, e.g. in Finder or Obsidian (test).
+- [ ] Changes to different passages of a note on two devices are merged. When both changed the same passage, the note
+      keeps one version and the other becomes a note beside it, named "... (conflict <date>)". No typed text is lost,
+      also when a sync changes a note that is open with unsaved typing (test).
+- [ ] What another device deleted goes to the Trash, never away for good. A change beats a deletion. When the notes
+      folder cannot be found, or is suddenly empty, nothing is deleted on other devices (test).
+- [ ] A file is sent only when its content changed. Files over 50 MB and notes over 2 MB stay on their device, and the
+      settings list them.
+- [ ] Settings > Sync has the switch "Sync notes and files", per device. It is on, except when the notes folder is
+      in iCloud Drive, Dropbox or a similar folder: then it starts off, and the settings say why. Folders and spaces are
+      synced either way. Without a duplicate when both sync the same file (test).
+- [ ] A file that cannot be sent or written is named in the settings and does not stop the cards from syncing.
+- [ ] Nothing of this is in a deck's document, so nobody a deck is shared with gets it.
 
 Signing in again:
 
@@ -100,6 +131,15 @@ General:
 
 ## Implementation notes
 
+- Folders, notes, files and the values that hang on them are maps in the `user` document. The server takes only the
+  ids `user` and `d-<hex>`, and never shares `user`; apps from before ignore maps they do not know.
+  `files` has an entry per folder, note and file by a uid, with name and parent, so a rename is one field;
+  `values` has the placements, pages, limits, favorites, events and highlights, which name folders and files by
+  uid and decks by deck uid. A note's text is a `Y.Text`; a file is an attachment of the document, by its hash.
+- `src/sync/library.ts` (no Node modules, for the mobile app) compares three states: what the device has, what it had
+  after the last sync (tables `sync_files` and `sync_values`), and the document. It runs after the pull and before the
+  push. `src/main/library.ts` is its access to the disk and the settings.
+- The notes folder is scanned, not watched: file ids find what was renamed outside the app.
 - Signing in again: `SyncController.signInAgain(how)` in `src/main/sync.ts` reuses `signIn` with the stored address,
   checks the user against `config.server.target.user`, saves only `tokens` (`save('server', { tokens })`, which
   also writes the keychain), clears the place's error and backoff, `close('server')` so that the next `open` builds
@@ -118,7 +158,7 @@ General:
 
 ## What the server must do
 
-Nothing for this spec. The app relies on what the server does today, as of BrainSpace-Server `689939a`:
+Nothing for this spec. A file of up to 50 MB fits its default `MAX_UPLOAD_MB` of 64. The app relies on what the server does today, as of BrainSpace-Server `689939a`:
 
 - `POST /token` with `grant_type=refresh_token` takes a used refresh token once more within 30 seconds and answers
   with new tokens in place of the ones its first use issued. Any later reuse ends the sign-in, and the server answers 400.
@@ -133,7 +173,10 @@ If the server ever changes these, the 60-second idle timeout and the client guid
   (BrainSpace-Server#61). Both are known and documented in `docs/sync-format.md`.
 - An idempotency key for `POST /docs/{doc}/updates`. An update sent twice after a lost answer is stored twice but
   merges as one, and the next snapshot drops it.
-- Syncing folders, spaces, notes and PDFs (#244, #245).
+- Sharing a whole space, or its notes and files, with other people. Assistant chats, appearance settings and installed
+  plug-ins.
+- Removing the old versions of changed files from the server's storage. They count towards the quota, as replaced
+  images do today.
 - The mobile app itself, and anything only it needs (a custom URL scheme for the sign-in redirect is already
   allowed by the server).
 - Keeping pending rekeys through **Disconnect** or **Sign out everywhere**. With signing in again, being signed
