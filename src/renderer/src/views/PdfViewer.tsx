@@ -69,6 +69,7 @@ import { useSetting } from '../settings'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
 import { inActivePane } from '../splitView'
+import { scrollBehavior } from '../motion'
 import styles from '../css/PdfViewer.module.css'
 
 type ToolMode = 'select' | 'region' | 'note'
@@ -248,6 +249,7 @@ export function PdfViewer({
     (patch: Partial<PdfStudyPref>) => setStudyPrefs((prev) => patchStudyPref(prev, path, patch)),
     [path, setStudyPrefs]
   )
+  const selectSplitNote = useCallback((notePath: string | null) => updatePref({ notePath }), [updatePref])
 
   const hostRef = useRef<HTMLDivElement>(null)
   const pdf = usePdfDocumentViewer({
@@ -341,7 +343,7 @@ export function PdfViewer({
     (id: string, pageNumber: number) => {
       showPage(pageNumber)
       requestAnimationFrame(() =>
-        hostRef.current?.querySelector(`[data-ann-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        hostRef.current?.querySelector(`[data-ann-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
       )
     },
     [showPage]
@@ -544,7 +546,7 @@ export function PdfViewer({
 
   useEffect(() => {
     if (!showInspector) return
-    annListRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    annListRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
   }, [page, showInspector])
 
   const quickAnn = useMemo(() => (quickAnnId ? annotations.find((a) => a.id === quickAnnId) ?? null : null), [annotations, quickAnnId])
@@ -983,7 +985,7 @@ export function PdfViewer({
               ref={splitNoteRef}
               pdfPath={path}
               notePath={pref.notePath ?? null}
-              onSelectNote={(notePath) => updatePref({ notePath })}
+              onSelectNote={selectSplitNote}
               onOpenFullNote={onOpenNote}
               onClose={() => setShowSplitNote(false)}
               notify={notify}

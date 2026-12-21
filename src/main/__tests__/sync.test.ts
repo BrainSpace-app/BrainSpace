@@ -169,6 +169,23 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['before', 'from a', 'from b'])
   })
 
+  it('tells the window what a sync pulled before it had to take a new device id', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
+    await a.store.backup(join(dir, 'b.db'))
+    const b = device('b')
+    b.sync.start()
+    b.service.addCard({ deckId: 1, front: 'from b', back: 'x', tags: '' })
+    await b.sync.now()
+
+    a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
+    const before = a.changes
+    expect((await a.sync.now()).cloud.error).toBeNull()
+    expect(fronts(a)).toEqual(['before', 'from a', 'from b'])
+    expect(a.changes).toBeGreaterThan(before)
+  })
+
   it('keeps the vault key in the keychain, not in the database, and syncs with it after a restart', async () => {
     const keychain = new MemorySecrets()
     const a = device('a', keychain)

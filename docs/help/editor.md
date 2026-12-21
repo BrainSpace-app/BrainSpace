@@ -7,11 +7,11 @@ You open it in two places:
 - **Add cards** on a dashboard, or [[⌘N]]. Write the front and the back, then click **Add card** or press [[⌘↵]]. The fields empty again for the next card.
 - An existing card: click it in a deck's card list, then click **Edit** or press E. Make your changes and click **Save**.
 
-Escape closes the dialog. Changes you have not saved or added are lost.
+Escape closes the dialog. With changes you have not saved or added, it asks before discarding them.
 
 Inside a field, Enter starts a new paragraph. [[⌘Z]] undoes your last change in the field, and [[⇧⌘Z]] does it again.
 
-![A card being edited: the front and the back, each with its toolbar, the back with a formula, a list and a word in red, and below them the card's tags and deck.](screenshots/editor.webp)
+![Editing an Algorithms card with a toolbar for each side, a formula and bold text in the answer, the graphs tag and the deck selector.](screenshots/editor.webp)
 
 Below the fields, a card can also get [card types](help:card-types): other ways to ask it while studying, such
 as multiple choice or a cloze.

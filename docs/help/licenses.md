@@ -1,7 +1,7 @@
 # Third-party licenses
 
 BrainSpace is free software under the GNU Affero General Public License 3.0. It is built with the open-source
-parts below, 373 in all, whose code is in the app. Each is listed with its license, and the license texts
+parts below, 372 in all, whose code is in the app. Each is listed with its license, and the license texts
 follow, each one once with the parts that come with it.
 
 <!-- Written by scripts/licenses.mjs (pnpm licenses); do not change it by hand. -->
@@ -58,7 +58,6 @@ follow, each one once with the parts that come with it.
 | @lexical/table | 0.54.0 | MIT |
 | @lexical/text | 0.54.0 | MIT |
 | @lexical/utils | 0.54.0 | MIT |
-| @lezer/common | 1.5.5 | MIT |
 | @lezer/common | 1.5.7 | MIT |
 | @lezer/cpp | 1.1.6 | MIT |
 | @lezer/css | 1.3.9 | MIT |
@@ -567,7 +566,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **@lezer/common**, **@lezer/common**, **@lezer/css**, **@lezer/highlight**, **@lezer/html**, **@lezer/javascript**, **@lezer/lr**, **@lezer/php**, **@lezer/rust**, **@lezer/sass**, **@lezer/xml**:
+For **@lezer/common**, **@lezer/css**, **@lezer/highlight**, **@lezer/html**, **@lezer/javascript**, **@lezer/lr**, **@lezer/php**, **@lezer/rust**, **@lezer/sass**, **@lezer/xml**:
 
 ```text
 MIT License

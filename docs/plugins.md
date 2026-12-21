@@ -315,9 +315,10 @@ of `themes`).
 - **Declare:** `themes: [{ "id": "…", "label": "…", "light": { … }, "dark": { … } }]`: at most 10 themes, `id` as for card
   types, `label` at most 60 characters, at least one of `light` and `dark`, and at most 60 entries in each. This adds
   the point `theme`.
-- **What a theme may set:** the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
-  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`, `--new`,
-  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy` and `--radius`. Colors are hex (`#rgb`, `#rgba`,
+- **What a theme may set:** the 18 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
+  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`,
+  `--accent-hover-mix` (mixed into the accent on hover: black for light text, white for dark), `--new`,
+  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy`, `--on-rating` (the text on the rating colors) and `--radius`. Colors are hex (`#rgb`, `#rgba`,
   `#rrggbb`, `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()`, `hsla()` with plain numbers; `--radius` is `0` or a number
   with `px`, `rem` or `em`. A value has at most 80 characters, so `url(`, `var(` and the like never pass. Anything else
   makes the manifest invalid.
@@ -447,7 +448,7 @@ declares and has been told to trust the source.
   add images. A notes editor tool works on the text of the open note.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
-- A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+- A theme sets only the 18 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
   is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
   its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
   same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network

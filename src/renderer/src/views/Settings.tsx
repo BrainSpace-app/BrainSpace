@@ -7,6 +7,7 @@ import { DeckSelect } from '../components/DeckSelect'
 import { isMac } from '../platform'
 import { AppleCalendarSettings } from '../components/AppleCalendarSettings'
 import { McpSettings } from '../components/McpSettings'
+import { ReminderSettings } from '../components/ReminderSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
@@ -22,7 +23,7 @@ import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
-import { notesChanged } from '../noteSession'
+import { notesFolderChanged } from '../noteContents'
 import { usePluginFormats } from '../plugins/info'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
@@ -251,6 +252,16 @@ export function Settings({
                       onChange={(density) => onChange({ density })}
                     />
                   </Row>
+                  <Row label="Animations" description="Turn off animations and transitions, or follow the system’s Reduce motion.">
+                    <SettingsSelect
+                      value={appearance.motion}
+                      options={[
+                        ['system', 'Like the system'],
+                        ['reduce', 'Off']
+                      ]}
+                      onChange={(motion) => onChange({ motion })}
+                    />
+                  </Row>
                 </SettingsSection>
               </>
             )}
@@ -286,6 +297,7 @@ export function Settings({
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
+                <ReminderSettings notify={notify} />
                 <CardTypeSettings />
               </>
             )}
@@ -407,7 +419,7 @@ function NotesSettings({ notify }: { notify: Notify }) {
               const chosen = await window.api.chooseNotesFolder()
               if (!chosen) return
               setFolder(chosen)
-              notesChanged()
+              notesFolderChanged()
             })
           }
         >

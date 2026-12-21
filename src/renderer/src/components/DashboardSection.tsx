@@ -1,4 +1,8 @@
-import { ChevronRightIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronRightIcon, Ellipsis, GripVertical, Trash2 } from 'lucide-react'
+import { Button } from './shadcn/button'
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
+import { MenuButton } from './SharedMenu'
+import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
 
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
@@ -18,7 +22,7 @@ export interface Block {
   /** Columns it spans, 1 to 4. */
   w: number
   collapsed: boolean
-  /** A built-in section taken off the dashboard; it can be added back in the edit mode. */
+  /** A built-in section taken off the dashboard; it can be added back with “Add a block”. */
   hidden: boolean
   /** A text block's HTML, made with the card editor. */
   html?: string
@@ -28,23 +32,24 @@ export interface Block {
   size?: 'small' | 'medium' | 'large'
 }
 
-const section = (id: SectionId, w: number, collapsed = false): Block => ({ id, kind: id, w, collapsed, hidden: false })
+const section = (id: SectionId, w: number, { collapsed = false, hidden = false } = {}): Block => ({ id, kind: id, w, collapsed, hidden })
 
+// a short start page by default: what to study and where to go; the rest can be added with “Add a block”
 export const DEFAULT_LAYOUT: Block[] = [
+  section('today', 4),
   section('favorites', 4),
   section('recent', 4),
   section('calendar', 4),
-  section('today', 2),
-  section('progress', 2),
   section('subdecks', 4),
-  section('notes', 4),
-  section('heatmap', 4),
-  section('stats', 4, true),
-  section('cards', 4)
+  section('progress', 4, { hidden: true }),
+  section('notes', 4, { hidden: true }),
+  section('heatmap', 4, { hidden: true }),
+  section('stats', 4, { collapsed: true, hidden: true }),
+  section('cards', 4, { hidden: true })
 ]
 
 const TITLES: Record<SectionId, string> = {
-  favorites: 'Favorite spaces',
+  favorites: 'Starred spaces',
   recent: 'Recently studied',
   calendar: 'Calendar',
   today: 'Today',
@@ -94,96 +99,136 @@ export function readLayout(stored: unknown): Block[] {
 }
 
 const WIDTHS: [w: number, label: string][] = [
-  [1, '¼'],
-  [2, '½'],
-  [3, '¾'],
-  [4, 'Full']
+  [1, 'Quarter'],
+  [2, 'Half'],
+  [3, 'Three quarters'],
+  [4, 'Full width']
 ]
 
+export const WIDGET_DRAG = 'application/x-brainspace-widget'
+
 /**
- * A block on the dashboard. Its title folds it. In the edit mode it shows a handle to drag it elsewhere, its
- * width, and a button to take it off.
+ * A block on the dashboard. Its title folds it, unless it is not `foldable`. Hovering it shows a handle to drag
+ * it elsewhere and a menu with its width, `items` of its own and a way to take it off; `menu` replaces that menu.
  */
 export function DashboardBlock({
   block,
   title,
   extra,
-  editing,
   dragging,
   drop,
   onChange,
   onRemove,
+  onMove,
   onDragStart,
   onDragEnd,
   dropProps,
+  items,
+  menu,
   headless,
   bare,
+  foldable = true,
   children
 }: {
   block: Block
   title: string
   extra?: ReactNode
-  editing: boolean
   dragging: boolean
   drop: 'before' | 'after' | null
   onChange: (patch: Partial<Block>) => void
-  onRemove: () => void
-  onDragStart: () => void
-  onDragEnd: () => void
-  dropProps: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent) => void }
-  /** No heading outside the edit mode: a text block (on a card) or, with `bare`, an image (without one). */
+  onRemove?: () => void
+  onMove?: (by: -1 | 1) => void
+  onDragStart?: () => void
+  onDragEnd?: () => void
+  dropProps?: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent) => void }
+  items?: ReactNode
+  menu?: ReactNode
+  /** No heading: a text block (on a card) or, with `bare`, an image (without one). */
   headless?: boolean
-  /** Without the card around it, outside the edit mode. */
+  /** Without the card around it. */
   bare?: boolean
+  foldable?: boolean
   children: ReactNode
 }) {
-  const collapsed = block.collapsed && !editing
+  const collapsed = foldable && block.collapsed
+  const grip = onDragStart && (
+      <span
+        className="block-grip"
+        draggable
+        title="Drag to move"
+        aria-hidden
+        onDragStart={(e) => {
+          e.stopPropagation()
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData(WIDGET_DRAG, block.id)
+          const box = e.currentTarget.closest('section')
+          if (box) e.dataTransfer.setDragImage(box, 20, 20)
+          onDragStart()
+        }}
+        onDragEnd={(e) => {
+          e.stopPropagation()
+          onDragEnd?.()
+        }}
+      >
+        <GripVertical size={16} />
+      </span>
+  )
+  const options = (
+    <MenuButton
+      align="end"
+      trigger={
+        <Button variant="ghost" size="icon-sm" aria-label={`Options for ${title}`} draggable={false}>
+          <Ellipsis />
+        </Button>
+      }
+    >
+      {menu ?? (
+        <>
+          <DropdownMenuLabel>Width</DropdownMenuLabel>
+          {WIDTHS.map(([w, label]) => (
+            <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
+              {label} {block.w === w && <Check />}
+            </DropdownMenuItem>
+          ))}
+          {onMove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
+            </>
+          )}
+          {items && <><DropdownMenuSeparator />{items}</>}
+          {onRemove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
+              </DropdownMenuItem>
+            </>
+          )}
+        </>
+      )}
+    </MenuButton>
+  )
   return (
     <section
       className={[
         'dash-section',
+        block.kind === 'recent' ? styles.recent : '',
         `w${block.w}`,
         bare ? 'bare' : '',
         headless || bare ? 'headless' : '',
-        editing ? 'editing' : '',
         collapsed ? 'collapsed' : '',
         dragging ? 'dragging' : '',
         drop ? `drop-${drop}` : ''
       ].join(' ')}
-      {...(editing ? dropProps : {})}
+      aria-label={headless || bare ? title : undefined}
+      {...dropProps}
     >
-      {editing ? (
-        <div
-          className="block-edit-bar"
-          draggable
-          title="Drag to move"
-          onDragStart={(e) => {
-            e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData('text/plain', title)
-            const box = e.currentTarget.closest('section')
-            if (box) e.dataTransfer.setDragImage(box, 20, 20)
-            onDragStart()
-          }}
-          onDragEnd={onDragEnd}
-        >
-          <span className="drag-handle">⠿</span>
-          <b>{title}</b>
-          <span className="spacer" />
-          <div className="segmented small" role="radiogroup" aria-label="Width">
-            {WIDTHS.map(([w, label]) => (
-              <button key={w} role="radio" aria-checked={block.w === w} className={block.w === w ? 'on' : ''} onClick={() => onChange({ w })}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <button className="block-remove" title={isSection(block.kind) ? 'Take off the dashboard (add it back with “Add”)' : 'Delete this block'} onClick={onRemove}>
-            ×
-          </button>
-        </div>
-      ) : (
-        !headless &&
-        !bare && (
-          <div className="section-head">
+      {(headless || bare) && <div className="block-controls">{grip}{options}</div>}
+      {!headless && !bare && (
+        <div className="section-head">
+          {foldable ? (
             <button
               className="section-toggle"
               aria-expanded={!collapsed}
@@ -193,11 +238,15 @@ export function DashboardBlock({
               <span className={`chevron ${collapsed ? '' : 'open'}`}>
                 <ChevronRightIcon size={18} />
               </span>
+              {block.kind === 'today' && <CalendarDays className={styles.calendar} size={16} />}
               <h2>{title}</h2>
             </button>
-            <div className="section-extra">{!collapsed && extra}</div>
-          </div>
-        )
+          ) : (
+            <h2 className="section-title">{title}</h2>
+          )}
+          <div className="section-extra">{!collapsed && extra}</div>
+          <div className="block-options">{grip}{options}</div>
+        </div>
       )}
       {!collapsed && <div className="section-body">{children}</div>}
     </section>

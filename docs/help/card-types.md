@@ -22,7 +22,9 @@ Plain front and back stays best for explanations and long answers. Give a card o
 
 - **While adding cards:** in **Add cards**, switch to **Advanced**. Under **Card types**, pick a type to fill
   in, or let AI suggest some with the large button at the bottom. Suggestions are shown one by one: keep or
-  discard each.
+  discard each. **Add card** also saves the type you are filling in; one left blank is dropped. If something is
+  missing in it, nothing is saved yet and the form says what. **Save types** and **Save** in the card editor do the
+  same. Suggestions you have not kept are not saved.
 - **Automatically:** with an AI plug-in installed (see [Plug-ins](help:plugins)) and **Automatically add other
   card types** switched on in Add cards (or under **New cards** in Settings › Card types), AI adds types to each
   card you add. The card is saved at once; the
@@ -56,7 +58,7 @@ In a card's view (click a card in the list), its types appear as buttons. Each s
 solution, and **Try it** lets you answer it. The card list shows a card's types as icons in the **Types**
 column.
 
-![A card's view with the buttons True or false, Matching, Cloze, Ordering and Typed answer below its back. Matching is chosen and shows its pairs and the button Try it.](screenshots/card-types-view.webp)
+![A cell biology card with Multiple choice and Matching variants. Matching shows four organelles paired with their functions and a Try it button.](screenshots/card-types-view.webp)
 
 ## Settings for card types
 

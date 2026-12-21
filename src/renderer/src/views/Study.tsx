@@ -1,6 +1,6 @@
 import { CardContent } from '../components/CardContent'
 import { CardEditor } from '../components/Cards'
-import { Bookmark, CheckIcon, ClockIcon } from 'lucide-react'
+import { Bookmark, BookmarkCheck, EyeOff, Pencil, Undo2 } from 'lucide-react'
 import { BookmarkMark } from '../components/Bookmark'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
@@ -8,6 +8,9 @@ import type { CardRecord, DeckInfo, StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
 import { StudyTimer } from '../components/StudyTimer'
+import { SessionSummary } from '../components/SessionSummary'
+import { HintButton } from '../components/HintButton'
+import { Button } from '../components/shadcn/button'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
@@ -19,12 +22,14 @@ import { usePluginProvides } from '../plugins/info'
 import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
-import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { errorMessage, tellPlugins, type Notify } from '../util'
 import { inActivePane } from '../splitView'
 import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
+
+const RATE_AFTER_REVEAL_MS = 400
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -78,19 +83,35 @@ export function Study({
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
+  /** The ratings given in this session, latest last, for the summary at the end. */
+  const ratings = useRef<Rating[]>([])
+  const [startedAt] = useState(Date.now)
+  /** When the session was ended by hand with End or Esc: the summary shows, also while cards are left. */
+  const [endedAt, setEndedAt] = useState<number | null>(null)
+  /** When the session ran out of cards; a learning card that comes due takes it back. */
+  const [emptyAt, setEmptyAt] = useState<number | null>(null)
+  const ended = endedAt !== null
+  const stoppedAt = endedAt ?? emptyAt
+  const end = (): void => (answered.current > 0 ? setEndedAt(Date.now()) : onDone())
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
+  // the session goes on when its list of decks changes (a deck added to the space): it ends when the view goes
+  const studied = useRef(deckId)
+  studied.current = deckId
   useEffect(() => {
     const count = answered
-    const ids = JSON.parse(scope) as number | number[]
+    const decks = studied
     return () => {
-      if (count.current > 0) tellPlugins('study.ended', { deckId: typeof ids === 'number' ? ids : null, deckIds: typeof ids === 'number' ? [ids] : ids, answered: count.current })
+      const ids = decks.current
+      if (count.current > 0) tellPlugins('study.ended', { deckId: typeof ids === 'number' ? ids : null, deckIds: typeof ids === 'number' ? [ids] : [...ids], answered: count.current })
     }
-  }, [scope])
+  }, [])
 
   const load = useCallback(async () => {
-    setSession(await window.api.study(JSON.parse(scope) as number | number[], folder))
+    const next = await window.api.study(JSON.parse(scope) as number | number[], folder)
+    setSession(next)
+    setEmptyAt((at) => (next.item ? null : (at ?? Date.now())))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -106,7 +127,7 @@ export function Study({
   }, [load, notify])
 
   // a learning card becomes due within minutes: check again while waiting
-  const waiting = session !== null && session.item === null && session.nextLearningAt !== null
+  const waiting = !ended && session !== null && session.item === null && session.nextLearningAt !== null
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(() => load(), 5_000)
@@ -130,7 +151,7 @@ export function Study({
     [load, notify, onChanged]
   )
 
-  const item = session?.item ?? null
+  const item = ended ? null : (session?.item ?? null)
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
   const reversed = item?.presentation.type === 'reversed'
   const shown =
@@ -202,6 +223,10 @@ export function Study({
   }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
+  const revealedAt = useRef(0)
+  useEffect(() => {
+    if (revealed && !judging) revealedAt.current = performance.now()
+  }, [revealed, judging])
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
@@ -213,10 +238,11 @@ export function Study({
       const { leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
       if (leech)
         notify(
-          `Leech: this card keeps being forgotten, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Consider rewriting it.`
+          `This card keeps slipping away, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Rewriting it often helps.`
         )
       done.current.push({ kind: 'answer' })
       answered.current++
+      ratings.current.push(rating)
     })
   }
   const undo = (): void => {
@@ -230,7 +256,10 @@ export function Study({
           // already undone from the toast: take back what came before
         }
       }
-      if (await window.api.undo()) answered.current = Math.max(answered.current - 1, 0)
+      if (await window.api.undo()) {
+        answered.current = Math.max(answered.current - 1, 0)
+        ratings.current.pop()
+      }
       else notify('Nothing to undo')
     })
   }
@@ -285,6 +314,9 @@ export function Study({
     window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
   }
 
+  // a second press of the reveal key that follows too fast is a double press, not a rating
+  const justRevealed = (): boolean => performance.now() - revealedAt.current < RATE_AFTER_REVEAL_MS
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -297,7 +329,10 @@ export function Study({
       // a dialog over the study keeps its keys
       if (document.querySelector('.backdrop')) return
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
-      if (e.key === 'Escape') return onDone()
+      // a key still held from closing a dialog does not end the session too
+      if (e.key === 'Escape' && e.repeat) return
+      if (e.key === 'Escape') return ended ? onDone() : end()
+      if (ended) return
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
       if (e.key === 'e') return edit()
@@ -314,7 +349,7 @@ export function Study({
         if (shown) checkRef.current?.()
         else if (!pluginType) setRevealed(true)
       } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
-      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
+      else if (revealed && (e.key === ' ' || e.key === 'Enter') && !e.repeat && !justRevealed()) answer(suggested ?? 3)
     }
     // before the page's own handlers, so that a row that was clicked does not also act on the space bar
     window.addEventListener('keydown', onKey, true)
@@ -350,36 +385,45 @@ export function Study({
             </p>
           )}
         </div>
-        <div className="row-actions">
-          <StudyTimer />
-          <button onClick={undo} title="Undo last answer (Z)">Undo</button>
-          {item && (
-            <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
-              Suspend
-            </button>
+        <div className="row-actions study-actions">
+          <StudyTimer startedAt={startedAt} stoppedAt={stoppedAt} />
+          {!ended && (
+            <HintButton variant="ghost" size="icon" label="Undo last answer" hint="Undo last answer (Z)" onClick={undo}>
+              <Undo2 />
+            </HintButton>
           )}
           {item && (
-            <button
-              onClick={toggleBookmark}
-              className={`with-icon ${item.bookmarked ? bookmarkStyles.on : ''}`}
+            <HintButton
+              variant="ghost"
+              size="icon"
+              label="Bookmark"
+              hint={item.bookmarked ? 'Remove the bookmark (M)' : 'Bookmark this card to find it again (M)'}
+              className={item.bookmarked ? bookmarkStyles.on : ''}
               aria-pressed={item.bookmarked}
-              title={item.bookmarked ? 'Remove the bookmark from this card (M)' : 'Bookmark this card to find it again (M)'}
+              onClick={toggleBookmark}
             >
-              <Bookmark /> {item.bookmarked ? 'Bookmarked' : 'Bookmark'}
-            </button>
+              {item.bookmarked ? <BookmarkCheck /> : <Bookmark />}
+            </HintButton>
           )}
           {item && (
-            <button onClick={edit} title="Edit this card (E)">
-              Edit
-            </button>
+            <HintButton variant="ghost" size="icon" label="Suspend card" hint="Take this card out of studying; Undo (Z) brings it back" onClick={suspend}>
+              <EyeOff />
+            </HintButton>
           )}
-          <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
-            End
-          </button>
+          {item && (
+            <HintButton variant="ghost" size="icon" label="Edit card" hint="Edit this card (E)" onClick={edit}>
+              <Pencil />
+            </HintButton>
+          )}
+          {!ended && (
+            <Button variant="outline" onClick={end} title="Stop studying (Esc)">
+              End
+            </Button>
+          )}
         </div>
       </header>
 
-      <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)}>
+      <div className="progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
         <div style={{ width: `${progress * 100}%` }} />
       </div>
 
@@ -472,20 +516,13 @@ export function Study({
           )}
         </>
       ) : (
-        <div className="panel done">
-          <div className="done-icon">
-            {session.nextLearningAt ? <ClockIcon size={28} /> : <CheckIcon size={28} />}
-          </div>
-          <h2>{session.nextLearningAt ? 'Waiting for the next card' : 'All done for today'}</h2>
-          {session.nextLearningAt ? (
-            <p className="muted">Next card is due in {formatIn(session.nextLearningAt - Date.now())}.</p>
-          ) : (
-            <p className="muted">Nothing left to study in this deck. Come back tomorrow.</p>
-          )}
-          <button className="primary" onClick={onDone}>
-            Back to deck
-          </button>
-        </div>
+        <SessionSummary
+          ratings={ratings.current}
+          elapsedMs={(stoppedAt ?? startedAt) - startedAt}
+          nextLearningAt={ended ? null : session.nextLearningAt}
+          scope={`“${deckName}”`}
+          onDone={onDone}
+        />
       )}
       {editing && (
         <CardEditor

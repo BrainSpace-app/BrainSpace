@@ -51,6 +51,7 @@ it('finds folders by name or path, and opens their page', async () => {
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -75,7 +76,7 @@ it('finds folders by name or path, and opens their page', async () => {
     )
   )
   const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  expect(search.placeholder).toContain('folders')
+  expect(search.getAttribute('aria-label')).toContain('folders')
   vi.useFakeTimers()
   act(() => {
     Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'verb', search)
@@ -105,6 +106,7 @@ it('finds spaces apart from folders, and opens them', async () => {
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -130,7 +132,7 @@ it('finds spaces apart from folders, and opens them', async () => {
     )
   )
   const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  expect(search.placeholder).toContain('spaces')
+  expect(search.getAttribute('aria-label')).toContain('spaces')
   vi.useFakeTimers()
   act(() => {
     Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'verb', search)
@@ -149,7 +151,7 @@ it('finds spaces apart from folders, and opens them', async () => {
   expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
 })
 
-it('shows the calendar, Spaces and the favorite spaces at the top', () => {
+it('shows All spaces, the calendar and the starred spaces at the top', () => {
   const onOpenFolder = vi.fn()
   const onSpaces = vi.fn()
   const onCalendar = vi.fn()
@@ -163,6 +165,7 @@ it('shows the calendar, Spaces and the favorite spaces at the top', () => {
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -183,6 +186,7 @@ it('shows the calendar, Spaces and the favorite spaces at the top', () => {
         resizer={null}
         newDeckRequest={0}
         searchRequest={0}
+        spaceFolders={new Set(['Languages/Spanish'])}
         favoriteSpaces={['Languages/Spanish']}
         onSpaces={onSpaces}
         onCalendar={onCalendar}
@@ -190,11 +194,11 @@ it('shows the calendar, Spaces and the favorite spaces at the top', () => {
     )
   )
   const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
-  expect(rows.map((r) => r.textContent?.trim()).slice(0, 4)).toEqual(['All decks000', 'Card graph', 'Calendar', 'Spaces'])
-  act(() => rows[2].click())
-  expect(onCalendar).toHaveBeenCalled()
-  act(() => rows[3].click())
+  expect(rows.map((r) => r.textContent?.trim()).slice(0, 4)).toEqual(['Home0', 'All spaces', 'Card graph', 'Calendar'])
+  act(() => rows[1].click())
   expect(onSpaces).toHaveBeenCalled()
+  act(() => rows[3].click())
+  expect(onCalendar).toHaveBeenCalled()
   act(() => rows[4].click())
   expect(onOpenFolder).toHaveBeenCalledWith('Languages/Spanish')
 })
@@ -215,6 +219,7 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -242,7 +247,7 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
       />
     )
   )
-  const favGroup = host.querySelector('[aria-label="Favorites"]')!
+  const favGroup = host.querySelector('[aria-label="Starred spaces"]')!
   const favButtons = [...favGroup.querySelectorAll<HTMLButtonElement>('button.tree-row')]
   expect(favButtons.map((b) => b.title)).toEqual(['Spanish', 'Biology'])
 

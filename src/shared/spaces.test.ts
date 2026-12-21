@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -154,4 +154,12 @@ describe('the new modules', () => {
     expect(decksOfGroup(group, nodes, decks).map((d) => d.id).sort()).toEqual([1, 2, 3])
     expect(decksOfGroup(newGroup('Empty'), nodes, decks)).toEqual([])
   })
+})
+
+it('marks the statistics a new space starts with, and nothing the learner added', () => {
+  const fresh = generateSpace([], DEFAULT_SPACE_DEFAULTS)
+  expect(onlyStarterGroup(fresh.groups)).toBe(true)
+  expect(onlyStarterGroup([{ ...fresh.groups[0], id: 'own' }])).toBe(false)
+  expect(onlyStarterGroup([...fresh.groups, newGroup('Plan')])).toBe(false)
+  expect(onlyStarterGroup([{ ...fresh.groups[0], modules: [...fresh.groups[0].modules, newModule({ kind: 'stats' })] }])).toBe(false)
 })

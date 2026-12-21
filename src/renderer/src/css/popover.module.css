@@ -20,8 +20,4 @@
 @keyframes enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 
 @keyframes exit { to { opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  :is(.popoverContent) { animation: none !important; }
-}
 }

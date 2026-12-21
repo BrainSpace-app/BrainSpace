@@ -3,7 +3,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CardRecord } from '../../../shared/api'
+import { previewText } from '../util'
 import { CardList } from './Cards'
+
+vi.mock('../util', async (importOriginal) => {
+  const util = await importOriginal<typeof import('../util')>()
+  return { ...util, previewText: vi.fn(util.previewText) }
+})
 
 const card = (id: number, front: string): CardRecord => ({
   id,
@@ -41,11 +47,11 @@ afterEach(() => {
   host.remove()
 })
 
-async function renderList(): Promise<void> {
+async function renderList(version = 0, onCount = vi.fn()): Promise<void> {
   vi.useFakeTimers()
   act(() =>
     root.render(
-      <CardList decks={[]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
+      <CardList decks={[]} deckId={1} query="" version={version} onCount={onCount} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )
   )
   await act(async () => {
@@ -73,4 +79,22 @@ it('selects cards with labelled checkboxes', async () => {
   expect(all.getAttribute('aria-checked')).toBe('mixed')
   act(() => all.click())
   expect(host.querySelectorAll('tbody [role="checkbox"][aria-checked="true"]')).toHaveLength(2)
+})
+
+const renderedRows = (): unknown[] => vi.mocked(previewText).mock.calls.map(([text]) => text)
+
+it('renders again only the row whose selection changed', async () => {
+  await renderList()
+  vi.mocked(previewText).mockClear()
+  act(() => (host.querySelector('[aria-label="Select card 2"]') as HTMLButtonElement).click())
+  expect(renderedRows()).toEqual(['adiós', 'adiós back'])
+})
+
+it('renders no row again and reports no new count when a reload finds the same cards', async () => {
+  const onCount = vi.fn()
+  await renderList(0, onCount)
+  vi.mocked(previewText).mockClear()
+  await renderList(1, onCount)
+  expect(renderedRows()).toEqual([])
+  expect(onCount.mock.calls).toEqual([[2, false]])
 })
