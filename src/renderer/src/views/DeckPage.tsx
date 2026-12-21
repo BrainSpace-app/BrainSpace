@@ -11,7 +11,6 @@ import { Button } from '../components/shadcn/button'
 import { exportCsv, importCsv } from '../data'
 import { dueOf } from '../decks'
 import { useRun } from '../hooks'
-import { isMobile } from '../platform'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
 import { plural, type Notify } from '../util'
@@ -60,21 +59,17 @@ export function DeckPage({
   const pluginDeckMenu = usePluginDeckMenu(notify)
   const due = dueOf(deck)
 
-  // CSV files, plug-in formats, the card graph and PDFs: not in the mobile app
-  const desktopOnly = (items: MenuItem[]): MenuItem[] => (isMobile ? [] : items)
   const menu: MenuItem[] = [
     ['Icon & background…', () => setDialog('look')],
     ['Options…', () => setDialog('options')],
-    ...desktopOnly([
-      ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
-      ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
-      ...pluginFormats.imports,
-      ...pluginFormats.exports,
-      ...pluginDeckMenu(deck),
-      ['Card graph', () => onGraph(deck.id)],
-      ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
-      ['Print as PDF…', () => onPrintDeck(deck)]
-    ]),
+    ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
+    ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+    ...pluginFormats.imports,
+    ...pluginFormats.exports,
+    ...pluginDeckMenu(deck),
+    ['Card graph', () => onGraph(deck.id)],
+    ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
+    ['Print as PDF…', () => onPrintDeck(deck)],
     ['Forget & relearn…', () => onForgetDeck(deck)],
     ['Delete deck…', () => onDeleteDeck(deck), true]
   ]
@@ -99,8 +94,7 @@ export function DeckPage({
             <PlusIcon /> Add cards
           </Button>
           <PluginDeckActions deck={deck} notify={notify} />
-          {/* the card graph compares cards in the main process's workers and plug-ins */}
-          {deck.total > 1 && !isMobile && (
+          {deck.total > 1 && (
             <button className="with-icon" onClick={() => onGraph(deck.id)} title="See which cards are alike, grouped into topics">
               <NetworkIcon size={15} /> Graph
             </button>

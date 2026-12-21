@@ -2,7 +2,7 @@ import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, MinusIcon, PanelLeftIcon, 
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import styles from '../css/TopBar.module.css'
 import { IconButton } from './ui'
-import { hasOwnTitleBar, isMobile, keys } from '../platform'
+import { hasOwnTitleBar, keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -45,7 +45,7 @@ export function TopBar({
   return (
     <header className={`topbar ${styles.header}`} onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        {onToggleSidebar && <IconButton className={styles.toggle} small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />}
+        {onToggleSidebar && <IconButton className={styles.toggle} small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>

@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom'
 import type { DeckInfo } from '../../../shared/api'
 import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
-import { isMobile, keys } from '../platform'
+import { keys } from '../platform'
 import { usePluginProvides } from '../plugins/info'
 import { useSetting } from '../settings'
 import { errorMessage, plural, type Notify } from '../util'
@@ -17,7 +17,6 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
-import { Label } from './shadcn/label'
 import { Switch } from './shadcn/switch'
 import type { VariantsEditorHandle } from './VariantsEditor'
 
@@ -160,7 +159,7 @@ export function AddCardsDialog({
       notice={question}
       footer={
         <>
-          <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : isMobile ? '' : `${keys('⌘↵')} adds the card`}</span>
+          <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : `${keys('⌘↵')} adds the card`}</span>
           <span className="spacer" />
           <button onClick={() => close()}>Done</button>
           <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>
@@ -179,11 +178,11 @@ export function AddCardsDialog({
           </button>
         </div>
         {cardTypes.on && canSuggest && (
-          <Label className={`${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
+          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
             <SparklesIcon size={15} />
             Automatically add other card types
             <Switch checked={ai} onCheckedChange={(autoAi) => changeCardTypes({ autoAi })} />
-          </Label>
+          </label>
         )}
       </div>
 

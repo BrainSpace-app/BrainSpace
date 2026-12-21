@@ -146,24 +146,3 @@ button.activeSection:hover:not(:disabled) {
   gap: 0.5rem;
   justify-items: end;
 }
-
-/* a phone (the sidebar not docked, App.tsx): the whole screen, clear of the notch and the system bars, and above
-   the on-screen keyboard (--keyboard, main.tsx) */
-:global(:root[data-mobile]:not([data-docked])) .dialog {
-  --dialog-width: 100vw;
-  --dialog-max-height: none;
-  top: 0;
-  left: 0;
-  transform: none;
-  height: calc(100dvh - var(--keyboard, 0px));
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  border: 0;
-  border-radius: 0;
-}
-:global(:root[data-mobile]:not([data-docked])) .content { padding-bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
-/* an iPad with the sidebar docked: centred in the space above the on-screen keyboard */
-:global(:root[data-mobile][data-docked]) .dialog {
-  top: calc((100dvh - var(--keyboard, 0px)) / 2);
-  height: min(760px, calc(100dvh - var(--keyboard, 0px) - 64px));
-  --dialog-max-height: calc(100dvh - var(--keyboard, 0px) - 64px);
-}

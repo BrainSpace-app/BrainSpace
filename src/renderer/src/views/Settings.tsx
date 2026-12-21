@@ -26,7 +26,6 @@ import { useRun } from '../hooks'
 import { notesFolderChanged } from '../noteContents'
 import { usePluginFormats } from '../plugins/info'
 import { PluginSettingsSections } from '../plugins/slots'
-import { isMobile } from '../platform'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
@@ -42,9 +41,6 @@ const SECTIONS = [
   { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
   { id: 'data', label: 'Data & storage', icon: Database }
 ] as const
-
-// MCP and plug-ins need the desktop app
-const SHOWN_SECTIONS = isMobile ? SECTIONS.filter(({ id }) => id !== 'integrations' && id !== 'plugins') : SECTIONS
 
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
@@ -63,7 +59,6 @@ export function Settings({
   onChange,
   onImportDeckFile,
   onClose,
-  sidebarDrawer = false,
   initialSection = 'appearance',
   spaceDefaults = DEFAULT_SPACE_DEFAULTS,
   onSpaceDefaults = () => {},
@@ -83,16 +78,12 @@ export function Settings({
   undoShortcut?: string
   onUndoShortcut?: (accelerator: string) => void
   onClose: () => void
-  /** The sidebar slides over the page (a phone), so its width does not matter. */
-  sidebarDrawer?: boolean
   initialSection?: SettingsSectionId
   reload: () => Promise<void>
   notify: Notify
 }) {
   const [section, setSection] = useState<SettingsSectionId>(initialSection)
-  // from the first progress on, not while the file is being chosen
   const [importing, setImporting] = useState(false)
-  useEffect(() => window.api.onImportProgress((p) => setImporting(p.phase !== 'done')), [])
   const [appInfo, setAppInfo] = useState<VersionInfo | null>(null)
   const formats = usePluginFormats()
   const [importDeck, setImportDeck] = useState<number | null>(null)
@@ -122,13 +113,13 @@ export function Settings({
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
     let next: number | null = null
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % SHOWN_SECTIONS.length
-    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + SHOWN_SECTIONS.length) % SHOWN_SECTIONS.length
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % SECTIONS.length
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + SECTIONS.length) % SECTIONS.length
     else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = SHOWN_SECTIONS.length - 1
+    else if (event.key === 'End') next = SECTIONS.length - 1
     if (next === null) return
     event.preventDefault()
-    const nextId = SHOWN_SECTIONS[next].id
+    const nextId = SECTIONS[next].id
     setSection(nextId)
     tabRefs.current[nextId]?.focus()
   }
@@ -172,7 +163,7 @@ export function Settings({
         <div className={styles.layout}>
           <div className={styles.sidebar}>
             <div className={styles.sectionList} role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-              {SHOWN_SECTIONS.map(({ id, label, icon: Icon }, index) => (
+              {SECTIONS.map(({ id, label, icon: Icon }, index) => (
                 <Button
                   ref={(element) => { tabRefs.current[id] = element }}
                   variant="ghost"
@@ -219,20 +210,18 @@ export function Settings({
                       onChange={(sidebarSide) => onChange({ sidebarSide })}
                     />
                   </Row>
-                  {!sidebarDrawer && (
-                    <Row label="Sidebar width" description={isMobile ? 'Choose a preset.' : 'Choose a preset, or drag the sidebar’s edge.'}>
-                      <SettingsSelect
-                        placeholder={`Custom (${appearance.sidebarWidth}px)`}
-                        value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
-                        options={[
-                          ['narrow', 'Narrow'],
-                          ['normal', 'Normal'],
-                          ['wide', 'Wide']
-                        ]}
-                        onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
-                      />
-                    </Row>
-                  )}
+                  <Row label="Sidebar width" description="Choose a preset, or drag the sidebar’s edge.">
+                    <SettingsSelect
+                      placeholder={`Custom (${appearance.sidebarWidth}px)`}
+                      value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
+                      options={[
+                        ['narrow', 'Narrow'],
+                        ['normal', 'Normal'],
+                        ['wide', 'Wide']
+                      ]}
+                      onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
+                    />
+                  </Row>
                   <Row label="Content width" description="Keep content centered or use all available space.">
                     <SettingsSelect
                       value={appearance.width}
@@ -308,7 +297,7 @@ export function Settings({
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
-                {!isMobile && <ReminderSettings notify={notify} />}
+                <ReminderSettings notify={notify} />
                 <CardTypeSettings />
               </>
             )}
@@ -328,14 +317,12 @@ export function Settings({
 
             {section === 'data' && (
               <>
-                {/* the notes folder and the update check need the desktop app */}
-                {!isMobile && <NotesSettings notify={notify} />}
-                {!isMobile && <UpdateSettings />}
+                <NotesSettings notify={notify} />
+                <UpdateSettings />
                 <SettingsSection title="Your data">
                   <p className={fieldStyles.description}>
-                    {isMobile
-                      ? 'Everything is stored on this device. A deck file (.bsdeck) holds a deck with its subdecks, cards, images and options: to share a deck, use Share on its page.'
-                      : "Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards, images and options: to save one, use Export deck in the deck's ⋯ menu."}
+                    Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards,
+                    images and options: to save one, use Export deck in the deck's ⋯ menu.
                   </p>
                   <Row label="Deck file" description="Import a shared .bsdeck file with its cards, images, and options.">
                     <Button variant="outline" size="sm" onClick={onImportDeckFile}>
@@ -347,26 +334,24 @@ export function Settings({
                       variant="outline"
                       size="sm"
                       disabled={importing}
-                      onClick={() => void run(() => importApkg(notify, reload))}
+                      onClick={() => {
+                        setImporting(true)
+                        void run(() => importApkg(notify, reload)).finally(() => setImporting(false))
+                      }}
                     >
                       {importing ? 'Importing…' : 'Import Anki package (.apkg, .colpkg)'}
                     </Button>
                   </Row>
-                  {/* CSV files and backups need the desktop's file dialogs */}
-                  {!isMobile && (
-                    <>
-                    <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">
-                      <Button variant="outline" size="sm" onClick={() => run(() => exportCsv(null, notify))}>
-                        Export all cards (CSV)
-                      </Button>
-                    </Row>
-                    <Row label="Database backup" description="Keep cards, scheduling, and review history. Back up the media folder separately.">
-                      <Button variant="outline" size="sm" onClick={() => run(() => backup(notify))}>
-                        Back up database
-                      </Button>
-                    </Row>
-                    </>
-                  )}
+                  <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">
+                    <Button variant="outline" size="sm" onClick={() => run(() => exportCsv(null, notify))}>
+                      Export all cards (CSV)
+                    </Button>
+                  </Row>
+                  <Row label="Database backup" description="Keep cards, scheduling, and review history. Back up the media folder separately.">
+                    <Button variant="outline" size="sm" onClick={() => run(() => backup(notify))}>
+                      Back up database
+                    </Button>
+                  </Row>
                   {(formats.imports.length > 0 || formats.exports.length > 0) && (
                     <div className={fieldStyles.actions}>
                       {formats.imports.length > 0 && intoDeck !== null && (

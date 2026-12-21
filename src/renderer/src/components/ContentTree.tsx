@@ -34,7 +34,6 @@ import { Button } from './shadcn/button'
 import { DropdownMenuItem } from './shadcn/dropdown-menu'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { DeckIcon, NameForm } from './ui'
-import { isMobile } from '../platform'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 
@@ -380,8 +379,7 @@ export function ContentTree({
         ...moveItem(node, e),
         ['Share…', () => onShareDeck(deck)],
         ...(onExportDeck ? [['Export deck file (.bsdeck)…', () => onExportDeck(deck)] satisfies MenuItem] : []),
-        // PDFs: not in the mobile app
-        ...(isMobile ? [] : ([['Print as PDF…', () => onPrintDeck(deck)]] as MenuItem[])),
+        ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete…', () => onDeleteDeck(deck), true]
       ]
@@ -779,7 +777,7 @@ export function ContentTree({
           )
         })}
       </div>
-      {rows.length > 0 && !isMobile && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
+      {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
       {externalDrag && dropFolder !== null && (
         <div className={styles.dropBanner} role="status">
           Drop to add to {dropFolder ? `“${dropFolder.split('/').at(-1)!}”` : 'Contents'}

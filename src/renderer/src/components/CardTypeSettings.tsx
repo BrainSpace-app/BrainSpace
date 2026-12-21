@@ -5,7 +5,6 @@ import styles from '../css/CardTypes.module.css'
 import { SettingRow } from './ui'
 import { HelpLink } from './HelpLink'
 import { CardTypeIcon } from './CardTypeIcon'
-import { Label } from './shadcn/label'
 import { Switch } from './shadcn/switch'
 
 /** The learner's card types settings, shared by Settings, the card editor and studying. */
@@ -29,10 +28,10 @@ export function CardTypeSettings() {
         Card types <HelpLink to="card-types#settings-for-card-types" label="About card types" />
       </h2>
       <SettingRow label="Card types">
-        <Label>
+        <label className="switch">
           <Switch checked={settings.on} onCheckedChange={(on) => change({ on })} />
           {settings.on ? 'On' : 'Off · every card is studied as front and back'}
-        </Label>
+        </label>
       </SettingRow>
       {settings.on && (
         <>
@@ -54,36 +53,36 @@ export function CardTypeSettings() {
           </SettingRow>
           {offersTypes && (
             <SettingRow label="Plug-in types">
-              <Label>
+              <label className="switch">
                 <Switch checked={settings.pluginTypes} onCheckedChange={(pluginTypes) => change({ pluginTypes })} />
                 Also ask the card types that plug-ins add
-              </Label>
+              </label>
             </SettingRow>
           )}
           {suggests && (
             <SettingRow label="New cards">
-              <Label>
+              <label className="switch">
                 <Switch checked={settings.autoAi} onCheckedChange={(autoAi) => change({ autoAi })} />
                 Automatically add other card types to every card you add
-              </Label>
+              </label>
             </SettingRow>
           )}
           <SettingRow label="Typed answers">
-            <Label>
+            <label className="switch">
               <Switch
                 checked={settings.typeAnyCard}
                 disabled={!settings.enabled.includes('typed')}
                 onCheckedChange={(typeAnyCard) => change({ typeAnyCard })}
               />
               Also on cards without a typed answer type
-            </Label>
+            </label>
           </SettingRow>
           {judges && (
             <SettingRow label="Checking">
-              <Label>
+              <label className="switch">
                 <Switch checked={settings.claudeChecks} onCheckedChange={(claudeChecks) => change({ claudeChecks })} />
                 AI checks typed answers
-              </Label>
+              </label>
             </SettingRow>
           )}
           <p className="muted small">

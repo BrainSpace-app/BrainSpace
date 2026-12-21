@@ -21,7 +21,7 @@ import {
 } from '../dragItem'
 import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
-import { isMobile, keys } from '../platform'
+import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
 import { copyDroppedFiles } from '../sidebarDrop'
 import { errorMessage, previewText, type Notify } from '../util'
@@ -308,12 +308,9 @@ export function Sidebar({
         .searchCards(query, null)
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
-      // notes, PDFs and folders are files on the computer: not in the mobile app
-      if (!isMobile) {
-        window.api.searchNotes(query).then(setNotes, () => setNotes([]))
-        window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
-        window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
-      }
+      window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+      window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
+      window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
     }, 150)
     return () => clearTimeout(timer)
   }, [query, notify])
@@ -519,23 +516,18 @@ export function Sidebar({
             <span className="tree-name">Home</span>
             <span className={styles.count}>{all.due}</span>
           </button>
-          {/* the card graph needs the desktop's workers, and spaces are folders on the computer */}
-          {!isMobile && (
-            <>
-              <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-                <span className="tree-icon">
-                  <LayoutGrid size={16} />
-                </span>
-                <span className="tree-name">All spaces</span>
-              </button>
-              <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
-                <span className="tree-icon">
-                  <NetworkIcon size={16} />
-                </span>
-                <span className="tree-name">Card graph</span>
-              </button>
-            </>
-          )}
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <LayoutGrid size={16} />
+            </span>
+            <span className="tree-name">All spaces</span>
+          </button>
+          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+            <span className="tree-icon">
+              <NetworkIcon size={16} />
+            </span>
+            <span className="tree-name">Card graph</span>
+          </button>
           <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
             <span className="tree-icon">
               <CalendarDays size={16} />
@@ -687,9 +679,9 @@ export function Sidebar({
       {!q && (
         <CreateButtons
           onDeck={() => setDeckClicks((n) => n + 1)}
-          onNote={isMobile ? undefined : () => setNoteClicks((n) => n + 1)}
-          onFolder={isMobile ? undefined : () => setFolderClicks((n) => n + 1)}
-          onSpace={onCreateSpace && !isMobile ? () => setSpaceClicks((n) => n + 1) : undefined}
+          onNote={() => setNoteClicks((n) => n + 1)}
+          onFolder={() => setFolderClicks((n) => n + 1)}
+          onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
         />
       )}
 

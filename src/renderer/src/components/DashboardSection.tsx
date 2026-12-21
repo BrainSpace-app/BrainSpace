@@ -4,7 +4,6 @@ import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './sh
 import { MenuButton } from './SharedMenu'
 import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
-import { isMobile } from '../platform'
 
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
@@ -66,9 +65,6 @@ export const isSection = (kind: BlockKind): kind is SectionId => kind in TITLES
 
 export const titleOf = (block: Block): string =>
   block.kind === 'text' ? 'Text' : block.kind === 'image' ? 'Image' : block.kind === 'subdecks' ? 'Decks' : TITLES[block.kind]
-
-/** Whether a built-in section belongs in this app: notes are a folder on the computer, not in the mobile app. */
-export const belongsInApp = (kind: BlockKind): boolean => !(kind === 'notes' && isMobile)
 
 const clampWidth = (w: unknown): number => Math.min(Math.max(Math.round(Number(w)) || COLUMNS, 1), COLUMNS)
 

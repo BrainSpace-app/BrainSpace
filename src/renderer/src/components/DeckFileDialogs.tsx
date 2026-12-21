@@ -3,7 +3,6 @@ import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, ImportResult } from '../../../shared/api'
 import { displayPath } from '../decks'
 import { useRun } from '../hooks'
-import { isMobile } from '../platform'
 import { useSetting } from '../settings'
 import { plural, previewText, type Notify } from '../util'
 import { Modal } from './Modal'
@@ -57,8 +56,7 @@ export function ExportDeckFileDialog({
     run(async () => {
       const r = await window.api.exportDeckFile(deck.id, { progress, author, cardIds })
       if (!r) return
-      // on a phone the share sheet was the confirmation
-      if (!isMobile) notify(`Saved ${plural(r.count, 'card')} as a deck file`)
+      notify(`Saved ${plural(r.count, 'card')} as a deck file`)
       onClose()
     })
 
@@ -67,7 +65,7 @@ export function ExportDeckFileDialog({
     <Modal
       title={single ? `Export ${single === 1 ? 'card' : plural(single, 'card')}` : `Export “${deck.name}”`}
       onClose={onClose}
-      footer={<DialogButtons onCancel={onClose} onConfirm={() => void save()} confirmLabel={isMobile ? 'Share…' : 'Save deck file…'} />}
+      footer={<DialogButtons onCancel={onClose} onConfirm={() => void save()} confirmLabel="Save deck file…" />}
     >
       <p className="muted">
         {single

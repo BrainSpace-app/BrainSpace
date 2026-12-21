@@ -11,7 +11,6 @@ import {
   COLUMNS,
   DashboardBlock,
   DEFAULT_LAYOUT,
-  belongsInApp,
   isSection,
   readLayout,
   titleOf,
@@ -34,7 +33,6 @@ import { dueOf, isNewLibrary, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
-import { isMobile } from '../platform'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 
@@ -135,7 +133,6 @@ export function Dashboard({
   const visible = blocks.filter(
     (b) =>
       !b.hidden &&
-      belongsInApp(b.kind) &&
       (b.kind !== 'favorites' || favoriteSpaces.length > 0) &&
       (!welcome || !AFTER_WELCOME.includes(b.kind) || (b.kind === 'subdecks' && addingSub))
   )
@@ -144,7 +141,7 @@ export function Dashboard({
     const target = visible[at + by]
     if (target) move(id, target.id, by > 0)
   }
-  const offBoard = blocks.filter((b) => b.hidden && belongsInApp(b.kind))
+  const offBoard = blocks.filter((b) => b.hidden)
   const openSubdeckForm = (): void => {
     change('subdecks', { hidden: false, collapsed: false })
     setAddingSub(true)
@@ -172,17 +169,13 @@ export function Dashboard({
   const { counts, progress, total, due } = totals(decks)
 
 
-  // CSV files, plug-in formats and the card graph: not in the mobile app
-  const desktopOnly = (items: MenuItem[]): MenuItem[] => (isMobile ? [] : items)
   const pageItems: MenuItem[] = [
-    ['New deck', openSubdeckForm],
-    ['Import deck file…', onImportDeckFile],
-    ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-    ...desktopOnly([
-      ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
-      ...pluginFormats.exports,
-      ['Card graph', () => onGraph(null)]
-    ])
+        ['New deck', openSubdeckForm],
+        ['Import deck file…', onImportDeckFile],
+        ['Import Anki package…', () => run(() => importApkg(notify, reload))],
+        ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
+        ...pluginFormats.exports,
+        ['Card graph', () => onGraph(null)]
   ]
   const menu: MenuItem[] = pageItems
 

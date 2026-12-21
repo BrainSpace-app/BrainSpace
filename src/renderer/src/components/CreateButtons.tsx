@@ -11,16 +11,16 @@ export function CreateButtons({
   onSpace
 }: {
   onDeck: () => void
-  onNote?: () => void
-  onFolder?: () => void
+  onNote: () => void
+  onFolder: () => void
   onSpace?: () => void
 }) {
   const picked = useRef<(() => void) | null>(null)
   const items = [
     ...(onSpace ? [{ Icon: LayoutGrid, onClick: onSpace, title: 'New space' }] : []),
     { Icon: Layers, onClick: onDeck, title: 'New deck' },
-    ...(onNote ? [{ Icon: FileText, onClick: onNote, title: 'New note' }] : []),
-    ...(onFolder ? [{ Icon: Folder, onClick: onFolder, title: 'New folder' }] : [])
+    { Icon: FileText, onClick: onNote, title: 'New note' },
+    { Icon: Folder, onClick: onFolder, title: 'New folder' }
   ]
   return (
     <DropdownMenu>
