@@ -247,15 +247,13 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
                 <ChevronLeftIcon />
               </Button>
               {!last && (
-                <>
-                  <Button variant="ghost" size="icon" onClick={() => go(at + 1)} aria-label="Next scene">
-                    <ChevronRightIcon />
-                  </Button>
-                  <Button variant="outline" onClick={onClose}>
-                    Skip
-                  </Button>
-                </>
+                <Button variant="ghost" size="icon" onClick={() => go(at + 1)} aria-label="Next scene">
+                  <ChevronRightIcon />
+                </Button>
               )}
+              <Button variant="outline" onClick={onClose}>
+                {last ? 'Skip the tour' : 'Skip'}
+              </Button>
             </div>
           </>
         )}
