@@ -4,6 +4,7 @@ import type { DeckInfo, VersionInfo } from '../../../src/shared/api'
 import type { SyncStatus } from '../../../src/shared/sync'
 import { SyncSettings } from '../../../src/renderer/src/components/SyncSettings'
 import type { Notify } from '../../../src/renderer/src/util'
+import styles from './css/Settings.module.css'
 import { useImport } from './importDeck'
 import { Group, Page, Pushed, Row } from './parts'
 
@@ -58,7 +59,9 @@ export function Settings({
       </Group>
       {syncOpen && (
         <Pushed title="Sync" back="Settings" onBack={() => setSyncOpen(false)}>
-          <SyncSettings notify={notify} />
+          <div className={styles.sync}>
+            <SyncSettings notify={notify} />
+          </div>
         </Pushed>
       )}
       {dialog}
