@@ -192,7 +192,7 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
         {!started ? (
           <div className={styles.intro}>
             <DialogTitle className={styles.title}>Welcome to BrainSpace</DialogTitle>
-            <DialogDescription className={styles.text}>A one-minute introduction, with sound.</DialogDescription>
+            <DialogDescription className={styles.text}>A short introduction, with sound.</DialogDescription>
             <button type="button" className={styles.play} onClick={start} aria-label="Play the introduction" autoFocus>
               <PlayIcon />
             </button>
