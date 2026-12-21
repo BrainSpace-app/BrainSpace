@@ -84,6 +84,7 @@ import { FieldInput } from './FieldInput.lazy'
 import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
+import { LinkBlock } from './LinkBlock'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
@@ -1016,7 +1017,7 @@ export function SpaceView({
     }
   })
 
-  const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo'
+  const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo' || m.kind === 'link'
   const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[]) => {
     const index = modules.indexOf(m)
     const previous = modules[index - 1]
@@ -1026,7 +1027,7 @@ export function SpaceView({
         {editable(m) && editingModule !== m.id && (
           <>
             <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
-              <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : 'Rename list'}
+              <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : m.kind === 'link' ? 'Edit link' : 'Rename list'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
@@ -1301,6 +1302,8 @@ export function SpaceView({
         return 'Image'
       case 'todo':
         return m.title || 'To-do list'
+      case 'link':
+        return m.title || 'Link'
       case 'stats':
         return 'Statistics'
       case 'tiles':
@@ -1451,6 +1454,8 @@ export function SpaceView({
         )
       case 'image':
         return <ImageBlock image={m.image} size={m.size} editing={editingModule === m.id} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'link':
+        return <LinkBlock url={m.url} title={m.title} embed={m.embed} editing={editingModule === m.id} onChange={(patch) => changeModule(m.id, patch)} />
       case 'todo':
         return <TodoList module={m} editing={editingModule === m.id} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
@@ -1871,7 +1876,10 @@ export function SpaceView({
           }}
           onAdd={(widgets) => {
             setAdding(null)
-            insertModules(widgets.map(newModule), adding)
+            const modules = widgets.map(newModule)
+            insertModules(modules, adding)
+            const link = modules.find((m) => m.kind === 'link')
+            if (link) setEditingModule(link.id)
           }}
           onClose={() => setAdding(null)}
         />

@@ -1,4 +1,4 @@
-import { BarChart3, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, Link2, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import { plural } from '../util'
@@ -28,6 +28,7 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
   modules: [
     { key: 'text', icon: Type, title: 'Text', description: 'Formatted text, as on a dashboard.', add: { kind: 'text', html: '' } },
     { key: 'image', icon: Image, title: 'Image', description: 'A picture, small, medium or large.', add: { kind: 'image', image: null, size: 'medium' } },
+    { key: 'link', icon: Link2, title: 'Link or video', description: 'A YouTube or Vimeo video, an article or any web page, shown here or as a link.', add: { kind: 'link', url: '', title: '', embed: true } },
     { key: 'todo', icon: ListTodo, title: 'To-do list', description: 'Things to do for this subject, ticked off one by one.', add: { kind: 'todo', title: '', items: [] } },
     { key: 'stats', icon: BarChart3, title: 'Statistics', description: 'Cards, what is due and how much is known, for all decks here.', add: { kind: 'stats' } },
     { key: 'tiles', icon: Hash, title: 'Numbers', description: 'The four tiles on their own: decks, cards, due today, known.', add: { kind: 'tiles' } },
@@ -54,6 +55,7 @@ function categoryOf(element: SpaceElement): Category {
       return 'Study & cards'
     case 'text':
     case 'image':
+    case 'link':
     case 'todo':
       return 'Notes & files'
     case 'plugin':
