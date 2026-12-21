@@ -224,6 +224,11 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
                 <Words text={scene.title} />
               </DialogTitle>
               <DialogDescription className={styles.text}>{scene.text}</DialogDescription>
+              {last && (
+                <Button className={styles.finish} onClick={onFinish} autoFocus>
+                  Show me around
+                </Button>
+              )}
             </div>
             <div className={styles.controls}>
               <Button variant="ghost" size="icon" onClick={toggleSound} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'}>
@@ -236,11 +241,7 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
               <Button variant="ghost" size="icon" onClick={() => go(at - 1)} disabled={at === 0} aria-label="Previous scene">
                 <ChevronLeftIcon />
               </Button>
-              {last ? (
-                <Button onClick={onFinish} autoFocus>
-                  Show me around
-                </Button>
-              ) : (
+              {!last && (
                 <>
                   <Button variant="ghost" size="icon" onClick={() => go(at + 1)} aria-label="Next scene">
                     <ChevronRightIcon />

@@ -59,6 +59,7 @@
 .scene .title { font-size: clamp(2.2rem, 5.5vw, 4rem); }
 .word { display: inline-block; animation: word-in 520ms both cubic-bezier(0.16, 1, 0.3, 1); }
 .scene .text { animation: rise 500ms 380ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.scene .finish { margin-top: 2rem; padding-inline: 1.6rem; animation: rise 500ms 600ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 .burst {
   position: absolute;
