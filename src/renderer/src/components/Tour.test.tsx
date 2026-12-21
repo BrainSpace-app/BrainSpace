@@ -24,11 +24,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  document.documentElement.removeAttribute('data-sidebar-hidden')
 })
 
 const title = (): string | null | undefined => document.querySelector('#tour-title')?.textContent
 const click = (label: string): void =>
   act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label)!.click())
+
+const hide = (target: string): void => {
+  document.querySelector(`[data-tour="${target}"]`)!.getClientRects = () => [] as unknown as DOMRectList
+}
 
 describe('Tour', () => {
   it('goes through the steps whose element is on the page', () => {
@@ -51,6 +56,21 @@ describe('Tour', () => {
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     click('End the tour')
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves out a step whose element is hidden', () => {
+    hide('one')
+    act(() => root.render(<Tour steps={steps} onClose={() => {}} />))
+    expect(title()).toBe('Second')
+    expect(document.body.textContent).toContain('1 of 1')
+  })
+
+  it('ends when the sidebar is hidden with the element it points out', async () => {
+    const onClose = vi.fn()
+    act(() => root.render(<Tour steps={steps} onClose={onClose} />))
+    hide('one')
+    await act(() => Promise.resolve(document.documentElement.toggleAttribute('data-sidebar-hidden', true)))
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('closes at once when nothing it points out is on the page', () => {

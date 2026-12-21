@@ -64,6 +64,17 @@ describe('Onboarding', () => {
     expect(title()).toBe(SCENES[2].title)
   })
 
+  it('can be left on the last scene without the tour', () => {
+    const onClose = vi.fn()
+    const onFinish = vi.fn()
+    act(() => root.render(<Onboarding onClose={onClose} onFinish={onFinish} />))
+    click('Play the introduction')
+    click(`Scene ${SCENES.length}: ${SCENES[SCENES.length - 1].title}`)
+    click('Skip the tour')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onFinish).not.toHaveBeenCalled()
+  })
+
   it('goes on to the tour from the last scene', () => {
     const onClose = vi.fn()
     const onFinish = vi.fn()
