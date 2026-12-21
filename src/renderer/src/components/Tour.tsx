@@ -13,7 +13,6 @@ const frameOf = (element: HTMLElement | null): CSSProperties | null => {
   return { top: r.top - PAD, left: r.left - PAD, width: r.width + PAD * 2, height: r.height + PAD * 2 }
 }
 
-/** Points out where things are, one element of the app after another, with the rest of the window dimmed. */
 export function Tour({ onClose, steps = TOUR_STEPS }: { onClose: () => void; steps?: readonly TourStep[] }) {
   const [shown] = useState(() => shownSteps(steps))
   const [at, setAt] = useState(0)

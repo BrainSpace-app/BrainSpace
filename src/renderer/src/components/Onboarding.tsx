@@ -107,7 +107,6 @@ function Devices() {
 
 const SPARKS = Array.from({ length: 16 }, (_, i) => i)
 
-/** A flash of light and sparks flying out from the middle, each time a scene begins. */
 function Burst() {
   return (
     <div className={styles.burst} aria-hidden="true">
@@ -119,7 +118,6 @@ function Burst() {
   )
 }
 
-/** The title word by word, each one landing a moment after the last. */
 function Words({ text }: { text: string }) {
   return text.split(' ').map((word, i) => (
     <Fragment key={i}>
@@ -133,11 +131,6 @@ function Words({ text }: { text: string }) {
 
 const PICTURES: Record<SceneKind, ComponentType> = { hello: Hello, study: Study, spaces: Spaces, notes: Notes, devices: Devices }
 
-/**
- * The introduction over the app the first time it opens: a short film of scenes with a soundtrack. It starts with
- * a click, as a browser plays sound only after one, and can be skipped at any time.
- */
-/** `onFinish`: watched to the end, and on to the tour; `onClose`: skipped. */
 export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => void; onFinish?: () => void }) {
   const [started, setStarted] = useState(false)
   const [at, setAt] = useState(0)
@@ -180,7 +173,6 @@ export function Onboarding({ onClose, onFinish = onClose }: { onClose: () => voi
       <DialogContent
         className={styles.overlay}
         aria-modal="true"
-        // only Escape and its own buttons close it: a click or focus elsewhere in the app must not end it
         onInteractOutside={(e) => e.preventDefault()}
         onKeyDown={(e) => {
           if (!started) return

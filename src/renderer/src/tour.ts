@@ -1,4 +1,3 @@
-/** A step of the tour: the element marked `data-tour={target}`, and what to say about it. */
 export interface TourStep {
   target: string
   title: string
@@ -18,6 +17,5 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
 export const tourTarget = (target: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-tour="${target}"]`)
 
-/** The steps whose element is on the page now: a hidden sidebar or a page without the button leaves its steps out. */
 export const shownSteps = (steps: readonly TourStep[], find: (target: string) => Element | null = tourTarget): TourStep[] =>
   steps.filter((step) => find(step.target) !== null)

@@ -63,7 +63,6 @@ const BUN = {
   text: 'Bun is licensed under the MIT license. It contains code under other licenses, listed with their texts at https://github.com/oven-sh/bun/blob/main/LICENSE.md, among them WebKit’s JavaScriptCore under the GNU Lesser General Public License 2.1.'
 }
 
-// the introduction's sounds (src/renderer/src/sounds), trimmed and levelled from these
 const SOUNDS = [
   { file: 'music.mp3', title: 'Ambient Space 4', author: 'DylanTheFish', id: 442181 },
   { file: 'whoosh.mp3', title: 'quick woosh', author: 'florianreichelt', id: 683101 },

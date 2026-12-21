@@ -110,7 +110,6 @@
   grid-row: 1;
   display: flex;
   gap: 0.4rem;
-  /* clear of the window's buttons, which sit over the app's own title bar */
   padding: 2.6rem 1.6rem 0;
 }
 .segment {
@@ -151,7 +150,6 @@
 }
 .picture > * { scale: 1.35; }
 
-/* hello */
 .hello { position: relative; display: grid; place-items: center; width: 12rem; height: 12rem; }
 .brain { display: grid; place-items: center; animation: logo-in 900ms both cubic-bezier(0.2, 0.8, 0.2, 1); }
 .brain svg { width: 7rem; height: 7rem; filter: drop-shadow(0 1.2rem 2.4rem color-mix(in srgb, var(--accent) 45%, transparent)); }
@@ -170,7 +168,6 @@
 }
 .ringLate { animation-delay: 0.9s; }
 
-/* study */
 .study { display: grid; justify-items: center; gap: 1.2rem; perspective: 60rem; }
 .flip {
   position: relative;
@@ -209,7 +206,6 @@
 .good { background: var(--good); animation-name: rise, chosen; animation-duration: 500ms, 700ms; }
 .easy { background: var(--easy); }
 
-/* spaces */
 .board { display: grid; grid-template-columns: repeat(3, 5.5rem); gap: 0.7rem; }
 .tile {
   display: grid;
@@ -226,7 +222,6 @@
 .lilac { background: var(--space-lilac); }
 .sun { background: var(--space-sun); }
 
-/* notes */
 .notes { position: relative; display: flex; align-items: center; gap: 2rem; }
 .page {
   display: grid;
@@ -258,7 +253,6 @@
   animation: fly 900ms both cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* devices */
 .devices { display: flex; align-items: center; gap: 1.2rem; color: var(--text); }
 .device { width: 4.5rem; height: 4.5rem; animation: rise 700ms both; }
 .wire {

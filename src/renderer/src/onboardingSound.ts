@@ -3,11 +3,8 @@ import sparkleUrl from './sounds/sparkle.mp3'
 import whooshUrl from './sounds/whoosh.mp3'
 
 export interface Soundtrack {
-  /** Fades the music in; call it from the click that starts the introduction. */
   start(): void
-  /** The sound of one scene changing to the next. */
   whoosh(): void
-  /** The sound of the last scene arriving. */
   finale(): void
   setMuted(muted: boolean): void
   stop(): void

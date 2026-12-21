@@ -5,7 +5,6 @@ export const ONBOARDING_SETTING = 'onboardingSeen'
 
 export const readOnboardingSeen = (stored: unknown): boolean => stored === true
 
-/** Shown once, over a library without cards: whoever already has cards knows the app. */
 export const showsOnboarding = (seen: boolean, decks: DeckInfo[]): boolean => !seen && isNewLibrary(decks)
 
 export type SceneKind = 'hello' | 'study' | 'spaces' | 'notes' | 'devices'
