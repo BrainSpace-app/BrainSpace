@@ -19,7 +19,7 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, statistics and plug-in blocks, what is in the folder but in no group
+  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -31,6 +31,8 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
   card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
   the preview: the card then leaves the widget.
+- **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
+  deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also

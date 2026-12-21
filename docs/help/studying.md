@@ -23,7 +23,7 @@ The sidebar is hidden while you study. Press [[⌘\]] to end the session and sho
 
 When you save an edited card, it is asked again from the question, with your changes.
 
-![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
+![An Algorithms card with its answer revealed. The counts, progress bar and study controls are above the card, and the four ratings and their intervals are below it.](screenshots/study.webp)
 
 By default the question stays on screen above the answer. If you prefer to see only the answer, turn
 this off in the [deck options](help:studying#deck-options).
@@ -286,3 +286,17 @@ Undo while studying also takes back a card you just suspended or bookmarked ther
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
 bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.
+
+## Study reminders
+
+BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
+defaults › Reminders** and choose a time. Switching it on shows a first notification right away; on macOS,
+that is when the system asks whether BrainSpace may send notifications. Choose **Allow**. From that time on, once a day, a system notification says how
+many cards are due (learning and review cards, not new ones) and in how many decks. Nothing shows when
+nothing is due. On macOS, clicking the notification brings BrainSpace to the front.
+
+The reminder comes only while BrainSpace is open. If the app was closed or the computer was asleep at that
+time, the reminder comes when BrainSpace opens or wakes later that day.
+
+If no notification appears, click **Send a test notification**. When that does not show either, allow
+notifications for BrainSpace in your system settings (on macOS, **System Settings › Notifications**).

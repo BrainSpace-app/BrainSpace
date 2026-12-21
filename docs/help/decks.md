@@ -37,7 +37,7 @@ Click **Save** to keep your changes.
 
 The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile in its parent deck. Large photos are scaled down when you choose them, so they do not take up much space.
 
-![A deck's dashboard, with a flag emoji as the deck's icon and a warm-colored picture as its background at the top.](screenshots/deck.webp)
+![The Italiano A2 dashboard with its Italian flag, study counts and card list.](screenshots/deck.webp)
 
 ## Arranging Home
 

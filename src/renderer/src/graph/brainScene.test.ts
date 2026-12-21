@@ -16,14 +16,14 @@ function graph(groups: number, single = 1, deckOf: (topic: number) => number = (
   const count = groups * 3 + single
   for (let topic = 0; topic < count; topic++) {
     for (let i = 0; i < 5; i++) {
-      nodes.push({ id: topic * 100 + i + 1, deckId: deckOf(topic), label: `card ${topic}/${i}`, topic })
-      if (i > 0) edges.push({ source: topic * 100 + i, target: topic * 100 + i + 1, similarity: 0.6 })
+      nodes.push({ kind: 'card', key: `card:${topic * 100 + i + 1}`, id: topic * 100 + i + 1, deckId: deckOf(topic), label: `card ${topic}/${i}`, topic })
+      if (i > 0) edges.push({ source: `card:${topic * 100 + i}`, target: `card:${topic * 100 + i + 1}`, similarity: 0.6 })
     }
     const group = topic < groups * 3 ? Math.floor(topic / 3) : null
     topics.push({ id: topic, words: [`word${topic}`, 'more'], size: 5, group })
-    if (group !== null && topic % 3 > 0) edges.push({ source: (topic - 1) * 100 + 1, target: topic * 100 + 1, similarity: 0.3 })
+    if (group !== null && topic % 3 > 0) edges.push({ source: `card:${(topic - 1) * 100 + 1}`, target: `card:${topic * 100 + 1}`, similarity: 0.3 })
   }
-  nodes.push({ id: 90_001, deckId: 1, label: 'alone', topic: null }, { id: 90_002, deckId: 1, label: '', topic: null })
+  nodes.push({ kind: 'card', key: 'card:90001', id: 90_001, deckId: 1, label: 'alone', topic: null }, { kind: 'card', key: 'card:90002', id: 90_002, deckId: 1, label: '', topic: null })
   return {
     nodes,
     edges,
@@ -61,10 +61,10 @@ describe('brainScene', () => {
       const under = scene.hit(at, close, 600)
       return under ? [under] : []
     })
-    const cards = new Set(disc.cards)
+    const cards = new Set(disc.nodes)
     expect(found.some((under) => under.kind === 'card')).toBe(true)
     // between its cards it is still the topic, never another one
-    for (const under of found) expect(under.kind === 'card' ? cards.has(under.id) : under.kind === 'topic' && under.key === 0).toBe(true)
+    for (const under of found) expect(under.kind === 'card' ? cards.has(`card:${under.id}`) : under.kind === 'topic' && under.key === 0).toBe(true)
   })
 
   it('finds every point of the cerebrum in a lobe, the loose cards in the cerebellum, and nothing outside the brain', () => {
@@ -74,6 +74,18 @@ describe('brainScene', () => {
     expect(scene.hit({ x: loose.x, y: loose.y + loose.r + 1 }, far, 600)).toEqual({ kind: 'topic', key: LOOSE })
     expect(scene.hit({ x: scene.bounds.left - 5, y: scene.bounds.top - 5 }, far, 600)).toBeNull()
     expect(scene.hit({ x: scene.bounds.right + 5, y: disc.y }, close, 600)).toBeNull()
+  })
+
+  it('opens a note by path and shows its name when hovered', () => {
+    const note = { kind: 'note', path: 'Bio/Cells.md', name: 'Cells', key: 'note:Bio/Cells.md', label: '', hash: 'abc', topic: null } as const
+    const mixed = { ...g, nodes: [...g.nodes.filter((n) => n.topic !== null), note] }
+    const places = brainLayout(mixed)
+    const view = brainScene(places, mixed, { bundled: () => true, strengths: () => null })
+    const hit = view.hit(places.discs.get(LOOSE)!, { ...close, k: 20 }, 600)
+    expect(hit).toEqual({ kind: 'note', path: note.path })
+    expect(view.describe(hit!)).toBe('Cells')
+    expect(view.describe({ kind: 'topic', key: LOOSE })).toContain('0 cards · 1 note')
+    expect(view.target(hit!)).toBeNull()
   })
 
   it('describes what is under the pointer', () => {

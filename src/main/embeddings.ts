@@ -1,16 +1,12 @@
 import { createHash } from 'node:crypto'
-import type { Embeddings, GraphCard } from './cardGraph'
-import { fieldText } from './cardGraph'
+import type { Embeddings, GraphCard, GraphDocument } from './cardGraph'
+import { documentKey, fieldText } from './cardGraph'
 import type { Progress } from './plugins'
 import { openDatabase, type SqliteDatabase } from './sqlite'
 
-// Embeddings of cards from a plug-in, kept in their own database (<data dir>/embeddings.db) beside the cards: they
-// are a cache that can be thrown away, and the cards' database stays as it is. A card's embedding is kept with a
-// hash of the text it was made from, so an edited card is embedded again. No Electrobun import: the tests use it.
-
-/** At most this much of a card is embedded: sentence models read only the first few hundred words anyway. */
+/** At most this much of a document is embedded: sentence models read only the first few hundred words anyway. */
 const MAX_TEXT = 2000
-/** Cards per request to the plug-in, so that progress shows and no request runs too long. */
+/** Documents per request to the plug-in, so that progress shows and no request runs too long. */
 const BATCH = 64
 /** Pruning this many embeddings or more compacts the file (about 1.5 KB each). */
 const COMPACT_AFTER = 500
@@ -30,6 +26,11 @@ function normalized(v: Float32Array): Float32Array {
   return norm > 0 && Math.abs(norm - 1) > 1e-6 ? v.map((x) => x / norm) : v
 }
 
+interface CacheItem {
+  id: number | string
+  hash: string
+}
+
 export class EmbeddingCache {
   private db: SqliteDatabase
 
@@ -42,59 +43,74 @@ export class EmbeddingCache {
         hash    TEXT    NOT NULL,
         vector  BLOB    NOT NULL,
         PRIMARY KEY (card_id, method)
+      );
+      CREATE TABLE IF NOT EXISTS note_embeddings (
+        hash TEXT NOT NULL,
+        method TEXT NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (hash, method)
       )`)
   }
 
-  /** The kept embeddings of these cards that were made from the same text. */
-  get(method: string, items: readonly { id: number; hash: string }[]): Map<number, Float32Array> {
-    const found = new Map<number, Float32Array>()
+  get(method: string, items: readonly CacheItem[]): Map<number | string, Float32Array> {
+    const found = new Map<number | string, Float32Array>()
     const select = this.db.prepare('SELECT hash, vector FROM embeddings WHERE card_id = ? AND method = ?')
+    const note = this.db.prepare('SELECT hash, vector FROM note_embeddings WHERE hash = ? AND method = ?')
     for (const { id, hash } of items) {
-      const row = select.get(id, method) as { hash: string; vector: Uint8Array } | undefined
+      const row = (typeof id === 'number' ? select : note).get(id, method) as { hash: string; vector: Uint8Array } | undefined
       // a copy: the bytes from the database may not start at a multiple of 4
       if (row?.hash === hash) found.set(id, new Float32Array(new Uint8Array(row.vector).buffer))
     }
     return found
   }
 
-  put(method: string, items: readonly { id: number; hash: string; vector: Float32Array }[]): void {
+  put(method: string, items: readonly (CacheItem & { vector: Float32Array })[]): void {
     const upsert = this.db.prepare(
       `INSERT INTO embeddings (card_id, method, hash, vector) VALUES (?, ?, ?, ?)
        ON CONFLICT (card_id, method) DO UPDATE SET hash = excluded.hash, vector = excluded.vector`
     )
+    const note = this.db.prepare('INSERT OR REPLACE INTO note_embeddings (hash, method, vector) VALUES (?, ?, ?)')
     this.db.transaction(() => {
-      for (const { id, hash, vector } of items) upsert.run(id, method, hash, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength))
+      for (const { id, hash, vector } of items) {
+        const bytes = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
+        if (typeof id === 'number') upsert.run(id, method, hash, bytes)
+        else note.run(hash, method, bytes)
+      }
     })()
   }
 
-  /**
-   * Forgets the embeddings of cards that are gone and of methods no installed plug-in has; how many. When it frees a
-   * lot, the file is compacted too (deleting alone leaves its size).
-   */
-  prune(cards: Iterable<number>, methods: readonly string[]): number {
+  /** Only a graph of all notes can supply the hashes needed to prune deleted notes. */
+  prune(cards: Iterable<number>, methods: readonly string[], hashes?: readonly string[]): number {
     const { changes } = this.db
       .prepare(
         `DELETE FROM embeddings WHERE card_id NOT IN (SELECT value FROM json_each(?)) OR method NOT IN (SELECT value FROM json_each(?))`
       )
       .run(JSON.stringify([...cards]), JSON.stringify(methods))
-    if (changes >= COMPACT_AFTER) this.db.exec('VACUUM')
-    return Number(changes)
+    const notes = this.db.prepare(
+      `DELETE FROM note_embeddings WHERE method NOT IN (SELECT value FROM json_each(?))
+        OR (? AND hash NOT IN (SELECT value FROM json_each(?)))`
+    ).run(JSON.stringify(methods), Number(hashes !== undefined), JSON.stringify(hashes ?? []))
+    const total = Number(changes) + Number(notes.changes)
+    if (total >= COMPACT_AFTER) this.db.exec('VACUUM')
+    return total
   }
 
   /** How many embeddings it keeps. */
   count(): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM embeddings').get() as { n: number }).n
+    return (this.db.prepare('SELECT (SELECT COUNT(*) FROM embeddings) + (SELECT COUNT(*) FROM note_embeddings) AS n').get() as { n: number }).n
   }
 
   /** The methods it has embeddings of. */
   methods(): string[] {
-    return (this.db.prepare('SELECT DISTINCT method FROM embeddings ORDER BY method').all() as { method: string }[]).map((r) => r.method)
+    return (this.db.prepare('SELECT method FROM embeddings UNION SELECT method FROM note_embeddings ORDER BY method').all() as { method: string }[]).map((r) => r.method)
   }
 
   /** Forgets the embeddings of a method (all with none), e.g. when its plug-in is removed. */
   forget(method?: string): void {
-    if (method) this.db.prepare('DELETE FROM embeddings WHERE method = ?').run(method)
-    else this.db.exec('DELETE FROM embeddings')
+    for (const table of ['embeddings', 'note_embeddings']) {
+      if (method) this.db.prepare(`DELETE FROM ${table} WHERE method = ?`).run(method)
+      else this.db.exec(`DELETE FROM ${table}`)
+    }
   }
 
   close(): void {
@@ -127,24 +143,22 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
   })
 }
 
-/**
- * The embeddings of these cards with a plug-in's method: kept ones from the cache, the others from the plug-in in
- * batches, reporting how many cards are done. Cards with no text get none (and so no links in the graph). `signal`
- * stops it between batches.
- */
 export async function embedCards(
-  cards: readonly GraphCard[],
+  cards: readonly GraphDocument[],
   method: string,
   embedder: Embedder,
   cache: EmbeddingCache,
   onProgress?: (progress: Progress) => void,
   signal?: AbortSignal
 ): Promise<Embeddings> {
-  const items = cards
-    .map((card) => ({ id: card.id, text: embeddingText(card) }))
-    .filter((item) => item.text)
-    .map((item) => ({ ...item, hash: hashOf(method, item.text) }))
-  const result = new Map(cache.get(method, items))
+  const documents = cards.map((doc) => {
+    const key = documentKey(doc)
+    if ('path' in doc) return { key, id: doc.hash, hash: doc.hash, text: doc.text.slice(0, MAX_TEXT) }
+    const text = embeddingText(doc)
+    return { key, id: doc.id, hash: hashOf(method, text), text }
+  }).filter((item) => item.text)
+  const items = [...new Map(documents.map((item) => [item.id, item])).values()]
+  const result = cache.get(method, items)
   const missing = items.filter((item) => !result.has(item.id))
   onProgress?.({ done: items.length - missing.length, total: items.length })
   for (let i = 0; i < missing.length; i += BATCH) {
@@ -157,5 +171,5 @@ export async function embedCards(
     for (const m of made) result.set(m.id, m.vector)
     onProgress?.({ done: items.length - missing.length + i + batch.length, total: items.length })
   }
-  return result
+  return new Map(documents.map(({ key, id }) => [key, result.get(id)!]))
 }

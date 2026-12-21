@@ -17,6 +17,7 @@ import {
   type Pair
 } from '../graphLayout'
 import type { Camera, DrawContext, Grab, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
+import { sceneNodes, nodeKey } from './scene'
 
 // Zoomed out, each topic is a disc and the links between two topics one strand; a disc opens into its cards as it
 // grows on screen (graphLayout.ts).
@@ -53,11 +54,10 @@ export const meets = (a: Box, b: Box): boolean => a.left < b.right && a.right > 
 
 export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOptions): Scene {
   const discs = [...layout.discs.values()]
-  const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
-  const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
-  const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
-  const offsets = new Map<number, Map<number, Point>>()
-  const cardOffsets = (disc: Disc): Map<number, Point> => {
+  const { byTopic, groupsById, topicName, describe, nodeHit } = sceneNodes(graph, layout)
+  const bySize = [...discs].sort((a, b) => b.nodes.length - a.nodes.length || a.key - b.key)
+  const offsets = new Map<number, Map<string, Point>>()
+  const cardOffsets = (disc: Disc): Map<string, Point> => {
     let m = offsets.get(disc.key)
     if (!m) {
       m = layoutCards(disc, layout.inner.get(disc.key) ?? [])
@@ -65,13 +65,11 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     }
     return m
   }
-  const cardPoint = (id: number, open: number): Point => {
+  const cardPoint = (id: string, open: number): Point => {
     const disc = layout.discs.get(layout.keyOf.get(id)!)!
     if (open <= 0) return disc
     return lerp(disc, { x: disc.x + cardOffsets(disc).get(id)!.x, y: disc.y + cardOffsets(disc).get(id)!.y }, open)
   }
-  const topicName = (key: number): string => (key === LOOSE ? 'no similar cards' : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? ''))
-  const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
   const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
   const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
@@ -230,12 +228,22 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
       }
       context.fillStyle = topicColor(disc.key, shown(disc.key) * o)
       context.beginPath()
-      for (const id of disc.cards) {
+      const { cards, notes } = byTopic.get(disc.key)!
+      for (const id of cards) {
         const p = cardPoint(id, o)
         context.moveTo(p.x + CARD_RADIUS, p.y)
         context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
       }
       context.fill()
+      if (notes.length) {
+        context.fillStyle = theme.value('--graph-note')
+        context.globalAlpha = shown(disc.key) * o
+        for (const key of notes) {
+          const p = cardPoint(key, o)
+          context.fillRect(p.x - CARD_RADIUS, p.y - CARD_RADIUS, CARD_RADIUS * 2, CARD_RADIUS * 2)
+        }
+        context.globalAlpha = 1
+      }
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
 
@@ -275,7 +283,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     context.font = `600 12px ${theme.font}`
     const order = focus === null ? bySize : [...bySize.filter((d) => d.key === focus), ...bySize.filter((d) => d.key !== focus)]
     for (const disc of order) {
-      if (disc.cards.length < MIN_NAMED_TOPIC && disc.key !== focus) continue
+      if (disc.nodes.length < MIN_NAMED_TOPIC && disc.key !== focus) continue
       const o = open.get(disc.key)!
       const at = screen({ x: disc.x, y: disc.y - disc.r * o })
       const inGroup = disc.group === null || disc.key === focus ? 1 : groupOpen.get(disc.group)!
@@ -299,27 +307,17 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     }
     const o = openness(disc.r, camera.k)
     if (o < 0.5) return { kind: 'topic', key: disc.key }
-    let best: { card: number; distance: number } | null = null
-    for (const id of disc.cards) {
+    let best: { card: string; distance: number } | null = null
+    for (const id of disc.nodes) {
       const p = cardPoint(id, o)
       const distance = Math.hypot(p.x - x, p.y - y)
       if (distance <= CARD_RADIUS + 3 / camera.k && (!best || distance < best.distance)) best = { card: id, distance }
     }
-    return best && { kind: 'card', id: best.card }
-  }
-
-  function describe(under: Hit): string {
-    if (under.kind === 'card') return cardsById.get(under.id)?.label || 'Card'
-    if (under.kind === 'group') {
-      const group = groupsById.get(under.id)
-      return `${group?.words.join(', ') ?? ''} · ${layout.groups.get(under.id)?.topics.length ?? 0} topics · ${group?.size ?? 0} cards`
-    }
-    const words = under.key === LOOSE ? 'Cards like no other card' : (topicsById.get(under.key)?.words.join(', ') ?? '')
-    return `${words} · ${layout.discs.get(under.key)?.cards.length ?? 0} cards`
+    return best && nodeHit(best.card)
   }
 
   function target(under: Hit): Target | null {
-    if (under.kind === 'card') return null
+    if (under.kind === 'card' || under.kind === 'note') return null
     if (under.kind === 'group') {
       const area: Area | undefined = layout.groups.get(under.id)
       // so that its topics show
@@ -331,7 +329,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
   }
 
   function grab(under: Hit, at: Point): Grab | null {
-    const keys = under.kind === 'group' ? (layout.groups.get(under.id)?.topics ?? []) : [under.kind === 'card' ? layout.keyOf.get(under.id)! : under.key]
+    const keys = under.kind === 'group' ? (layout.groups.get(under.id)?.topics ?? []) : [under.kind === 'card' || under.kind === 'note' ? layout.keyOf.get(nodeKey(under))! : under.key]
     const held = keys.flatMap((key) => {
       const disc = layout.discs.get(key)
       return disc ? [{ disc, x: disc.x - at.x, y: disc.y - at.y }] : []

@@ -12,6 +12,8 @@
   --surface: var(--light-surface);
   --surface-2-base: #f0f1f4;
   --text: #111827;
+  --graph-note: #5a176d;
+  --brain-note: var(--graph-note);
   --muted: #616876;
   --border-base: #e5e7eb;
   --accent: #b84215;
@@ -76,6 +78,8 @@
     --surface: var(--dark-surface);
     --surface-2-base: #222631;
     --text: #f3f4f6;
+    --graph-note: #fff4bd;
+    --brain-note: var(--graph-note);
     --muted: #a1a8b5;
     --border-base: #2a2f3a;
     --accent: #ff7a45;
@@ -105,6 +109,8 @@
   --surface: var(--dark-surface);
   --surface-2-base: #222631;
   --text: #f3f4f6;
+  --graph-note: #fff4bd;
+  --brain-note: var(--graph-note);
   --muted: #a1a8b5;
   --border-base: #2a2f3a;
   --accent: #ff7a45;

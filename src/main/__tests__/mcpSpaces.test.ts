@@ -195,6 +195,20 @@ it('puts the parts of the statistics and the study and forget buttons in a space
   expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget', 'bookmarks'])
 })
 
+it('puts a calendar in a space, and keeps the space\'s events with it when its folder moves or it is a folder again', () => {
+  notes.createFolder('', 'Uni')
+  notes.createFolder('Uni', 'Math')
+  call('create_space', { path: 'Uni/Math', empty: true })
+  call('add_space_module', { path: 'Uni/Math', group_title: 'Plan', module: { kind: 'calendar' } })
+  expect(groupsOf('Uni/Math')[0].modules.map((m) => m.kind)).toEqual(['calendar'])
+  const exam = { id: 'e', kind: 'exam', title: 'Final', date: '2027-02-03', time: null, room: '', space: 'Uni/Math' }
+  service.setSetting('calendar', [exam, { ...exam, id: 'other', space: null }])
+  call('rename_item', { path: 'Uni/Math', name: 'Analysis' })
+  expect((service.settings().calendar as { space: string | null }[]).map((e) => e.space)).toEqual(['Uni/Analysis', null])
+  call('delete_space', { path: 'Uni/Analysis' })
+  expect((service.settings().calendar as { space: string | null }[]).map((e) => e.space)).toEqual([null, null])
+})
+
 it('creates many folders and notes at once, with their texts, and shows them in a space', () => {
   notes.createFolder('', 'Italian')
   call('create_space', { path: 'Italian', empty: true })
