@@ -58,7 +58,7 @@ Window module rules (`src/ui.tsx`):
 
 - React comes from the app; import hooks from `react` as usual and do not bundle another React.
 - Follow `AGENTS.md`: CSS modules, shadcn components via `@/components/shadcn/...`, `lucide-react` icons, colors from
-  the CSS variables only, no comments that restate code.
+  the CSS variables only, no code comments.
 - Keep `api.app` use small and in one place: it is the app's internal, unversioned API.
 - Import only the app modules you need; each one is bundled into `ui.js`.
 

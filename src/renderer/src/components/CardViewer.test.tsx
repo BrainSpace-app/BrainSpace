@@ -68,3 +68,33 @@ it('repeats the presence while the card is being edited', async () => {
   })
   expect(presence.mock.calls.length).toBeGreaterThanOrEqual(3)
 })
+
+const press = async (key: string): Promise<void> => {
+  act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  await flush()
+}
+const heading = (): string => document.querySelector('.modal h2')!.textContent
+
+it('steps, bookmarks, edits and closes by key while the focus is in the dialog', async () => {
+  api.syncCardVersions = () => Promise.resolve([])
+  const setBookmarked = vi.fn(() => Promise.resolve(null))
+  api.setBookmarked = setBookmarked
+  const onClose = vi.fn()
+  act(() => root.render(<CardViewer cards={[card(1, 'hola'), card(2, 'adiós')]} startId={1} decks={[]} notify={() => {}} onClose={onClose} onChanged={() => Promise.resolve()} />))
+  await flush()
+  const closeButton = document.querySelector<HTMLElement>('.modal [aria-label="Close"]')!
+  closeButton.focus()
+  expect(document.activeElement).toBe(closeButton)
+  await press('ArrowRight')
+  expect(heading()).toBe('2 / 2')
+  await press('ArrowLeft')
+  expect(heading()).toBe('1 / 2')
+  await press('m')
+  expect(setBookmarked).toHaveBeenCalledWith([1], true)
+  await press('Escape')
+  expect(onClose).toHaveBeenCalledTimes(1)
+  act(() => closeButton.click())
+  expect(onClose).toHaveBeenCalledTimes(2)
+  await press('e')
+  expect(heading()).toBe('Edit · 1 / 2')
+})

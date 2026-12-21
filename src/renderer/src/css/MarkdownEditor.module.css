@@ -24,7 +24,7 @@
 .editor :global(.tok-strong) { font-weight: 700; }
 .editor :global(.tok-emphasis) { font-style: italic; }
 .editor :global(.tok-strikethrough) { text-decoration: line-through; }
-.editor :global(.tok-heading) { font-weight: inherit; text-decoration: none; }
+.editor :global(.tok-heading) { font-weight: inherit; }
 .editor :global(.tok-url) { color: var(--muted); }
 
 .h1, .h2, .h3, .h4, .h5, .h6 { font-weight: 700; line-height: 1.3; }

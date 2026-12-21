@@ -39,7 +39,7 @@ own places.
 
 ## The map
 
-![The card graph of all decks: colored topics made of dots for cards, lines between alike cards, the topic names on the map, and at the right the options and the list of topics with their number of cards.](screenshots/card-graph.webp)
+![The card graph in Map view groups cards into colored topics. The panel on the right lists topics and card counts.](screenshots/card-graph.webp)
 
 The map shows the topics as discs and the groups as areas around them. A line between cards means they are alike;
 **Bundle links** draws the links between two topics together as one strand.

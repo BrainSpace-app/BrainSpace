@@ -74,6 +74,7 @@ beforeEach(() => {
   let nextId = 4
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
+    notesFolder: () => Promise.resolve('/Notes'),
     noteFiles: () =>
       Promise.resolve([...otherFiles.keys()].map((path) => ({ path, name: path.split('/').at(-1)!, bytes: 10 }))),
     noteFileIcons: () => Promise.resolve({}),
@@ -288,6 +289,23 @@ describe('ContentTree', () => {
     expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
   })
 
+  it('renames a space from its menu, and tells the app where it went', async () => {
+    const { onNoteMoved } = await showTree({ spaceFolders: new Set(['Neuroscience']) })
+    act(() => {
+      row('Neuroscience').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
+    })
+    const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+    act(() => typeInto(input, 'Brain'))
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await settle()
+    expect(onNoteMoved).toHaveBeenCalledWith('Neuroscience', 'Brain')
+  })
+
   it('frames an open space with what is in it, and opens its page on a click', async () => {
     const onOpenFolder = vi.fn()
     await showTree({ onOpenFolder, spaceFolders: new Set(['Neuroscience']) })
@@ -396,7 +414,7 @@ describe('ContentTree', () => {
     const importIntoFolder = vi.fn(() => Promise.resolve(null))
     Object.assign((window as unknown as { api: object }).api, { exportFolder, importIntoFolder })
     await showTree({ spaceFolders: new Set(['Spanish']) })
-    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === label)!.click())
+    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === label)!.click())
     act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
     choose('Export space (.bsspace)…')
     expect(exportFolder).toHaveBeenCalledWith('Spanish')
@@ -520,7 +538,7 @@ describe('Note integration with ContentTree', () => {
       row('Synapses').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
     })
     act(() => {
-      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
     })
     const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
     act(() => typeInto(input, 'Junctions'))
@@ -613,7 +631,7 @@ it('renames a PDF from its right-click menu', async () => {
     row('Lecture 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
   })
   act(() => {
-    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+    ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
   })
   const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
   expect(input.value).toBe('Lecture 1')

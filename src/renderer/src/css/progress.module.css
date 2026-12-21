@@ -12,6 +12,3 @@
   background: var(--accent);
   transition: transform 200ms ease;
 }
-@media (prefers-reduced-motion: reduce) {
-  .indicator { transition: none; }
-}

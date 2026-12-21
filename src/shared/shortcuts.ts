@@ -60,7 +60,7 @@ export const MENU_LABELS: Record<MenuCommand | WindowAction, string> = {
   resetZoom: 'Actual Size',
   zoomIn: 'Zoom In',
   zoomOut: 'Zoom Out',
-  allDecks: 'All Decks',
+  allDecks: 'Home',
   allSpaces: 'All Spaces',
   back: 'Back',
   forward: 'Forward',

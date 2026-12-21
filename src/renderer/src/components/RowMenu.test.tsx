@@ -40,6 +40,27 @@ it('opens from the keyboard with the first item focused, and an item runs its ac
   expect(items()).toEqual([])
 })
 
+it('mounts the dropdown only once the button is hovered, and keeps the button usable as a menu button meanwhile', () => {
+  act(() => root.render(<RowMenu items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  expect(button.getAttribute('aria-haspopup')).toBe('menu')
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  expect(button.dataset.state).toBeUndefined()
+  act(() => {
+    button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  })
+  expect(host.querySelector('button')!.dataset.state).toBe('closed')
+  expect(items()).toEqual([])
+})
+
+it('opens on a press that comes before the dropdown is mounted', () => {
+  act(() => root.render(<RowMenu items={[['Open', vi.fn()]]} />))
+  act(() => {
+    host.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }))
+  })
+  expect(items().map((item) => item.textContent)).toEqual(['Open'])
+})
+
 function ContextMenuButton({ items }: { items: MenuItem[] }) {
   const context = useContextMenu()
   return (
@@ -50,19 +71,78 @@ function ContextMenuButton({ items }: { items: MenuItem[] }) {
   )
 }
 
-it.each([
-  { opens: 'at the pointer when there is room', pointer: [100, 50], size: [200, 300], at: [100, 50] },
-  { opens: 'further up and left near the bottom right corner', pointer: [990, 590], size: [200, 300], at: [792, 292] },
-  { opens: 'at the top left edge when it is larger than the window', pointer: [100, 50], size: [1200, 2000], at: [8, 8] }
-])('opens a context menu $opens', ({ pointer, size, at }) => {
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000)
-  vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600)
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(size[0])
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(size[1])
-  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+it('opens a context menu at the pointer, runs a picked item and closes', () => {
+  const open = vi.fn()
+  act(() => root.render(<ContextMenuButton items={[['Open', open], ['Delete', vi.fn(), true]]} />))
   act(() => {
-    host.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: pointer[0], clientY: pointer[1] }))
+    host.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 50 }))
   })
-  const { left, top } = document.querySelector<HTMLElement>('[role="menu"]')!.style
-  expect([left, top]).toEqual([`${at[0]}px`, `${at[1]}px`])
+  const anchor = document.querySelector<HTMLElement>('[aria-haspopup="menu"]')!
+  expect([anchor.style.left, anchor.style.top]).toEqual(['100px', '50px'])
+  expect(items().map((item) => item.textContent)).toEqual(['Open', 'Delete'])
+  expect(items()[1].dataset.variant).toBe('destructive')
+  act(() => items()[0].click())
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(items()).toEqual([])
+})
+
+it('closes a context menu on Escape and when the window loses focus', () => {
+  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+  const show = (): void =>
+    act(() => {
+      host.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+  show()
+  act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  expect(items()).toEqual([])
+  show()
+  act(() => {
+    window.dispatchEvent(new Event('blur'))
+  })
+  expect(items()).toEqual([])
+})
+
+const afterFocusReturn = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+
+it('gives the focus back to the button that opened a context menu when it closes', async () => {
+  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  button.focus()
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 50 }))
+  })
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull()
+  act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  await afterFocusReturn()
+  expect(items()).toEqual([])
+  expect(document.activeElement).toBe(button)
+})
+
+it('leaves the focus where a picked item of a context menu moved it', async () => {
+  const field = document.createElement('input')
+  document.body.append(field)
+  act(() => root.render(<ContextMenuButton items={[['Rename…', () => field.focus()]]} />))
+  const button = host.querySelector('button')!
+  button.focus()
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 50 }))
+  })
+  act(() => items()[0].click())
+  await afterFocusReturn()
+  expect(document.activeElement).toBe(field)
+})
+
+it('opens a context menu below the button when it is pressed from the keyboard', () => {
+  act(() => root.render(<ContextMenuButton items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 40, top: 48, right: 62, bottom: 70, width: 22, height: 22, x: 40, y: 48, toJSON: () => ({}) })
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  const anchor = document.querySelector<HTMLElement>('[aria-haspopup="menu"]:not(button)')!
+  expect([anchor.style.left, anchor.style.top]).toEqual(['40px', '70px'])
 })

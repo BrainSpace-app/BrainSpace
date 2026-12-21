@@ -23,7 +23,7 @@ The sidebar is hidden while you study. Press [[⌘\]] to end the session and sho
 
 When you save an edited card, it is asked again from the question, with your changes.
 
-![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
+![An Algorithms card with its answer revealed. The counts, progress bar and study controls are above the card, and the four ratings and their intervals are below it.](screenshots/study.webp)
 
 By default the question stays on screen above the answer. If you prefer to see only the answer, turn
 this off in the [deck options](help:studying#deck-options).
@@ -39,8 +39,8 @@ this off in the [deck options](help:studying#deck-options).
   don't have to wait for it.
 
 If the next learning card is further away, you see **Waiting for the next card** with the time left.
-Stay on that screen and the card appears by itself when it is due. When everything is done, you see
-**All done for today**.
+Stay on that screen and the card appears by itself when it is due. When everything is done, a summary shows the cards you studied, the time it took, how many you
+remembered and how your answers were spread over Again, Hard, Good and Easy.
 
 A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
 
@@ -168,7 +168,7 @@ subfolders and spaces inside it, in the same way as the limits of a parent deck 
 - New cards you study also use up the reviews limit.
 - A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
 - The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
-  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+  its page, or **Home** follows only each deck's own options, so the folder's limit can be exceeded that way.
 - A folder's day starts at 4 am, whatever hour a deck's own day starts at.
 
 The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
@@ -286,3 +286,17 @@ Undo while studying also takes back a card you just suspended or bookmarked ther
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
 bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.
+
+## Study reminders
+
+BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
+defaults › Reminders** and choose a time. Switching it on shows a first notification right away; on macOS,
+that is when the system asks whether BrainSpace may send notifications. Choose **Allow**. From that time on, once a day, a system notification says how
+many cards are due (learning and review cards, not new ones) and in how many decks. Nothing shows when
+nothing is due. On macOS, clicking the notification brings BrainSpace to the front.
+
+The reminder comes only while BrainSpace is open. If the app was closed or the computer was asleep at that
+time, the reminder comes when BrainSpace opens or wakes later that day.
+
+If no notification appears, click **Send a test notification**. When that does not show either, allow
+notifications for BrainSpace in your system settings (on macOS, **System Settings › Notifications**).

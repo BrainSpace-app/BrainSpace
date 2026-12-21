@@ -1,4 +1,4 @@
-/* global window, document, IntersectionObserver, requestAnimationFrame, matchMedia */
+/* global CSS, window, document, IntersectionObserver, requestAnimationFrame, matchMedia */
 (() => {
   const root = document.documentElement
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -9,6 +9,7 @@
   progressBar.setAttribute('aria-hidden', 'true')
   document.body.prepend(progressBar)
 
+  const nativeProgress = CSS.supports('animation-timeline: scroll(root block)')
   const header = document.querySelector('.topbar')
   const starLayers = [...document.querySelectorAll('.sky .stars')]
 
@@ -16,9 +17,11 @@
   function updateScroll() {
     ticking = false
     const scrollY = window.scrollY
-    const maxScroll = root.scrollHeight - window.innerHeight
-    const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0
-    root.style.setProperty('--scroll-progress', progress.toFixed(4))
+    if (!nativeProgress) {
+      const maxScroll = root.scrollHeight - window.innerHeight
+      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0
+      progressBar.style.transform = `scaleX(${progress})`
+    }
 
     if (header) {
       header.classList.toggle('is-scrolled', scrollY > 18)
@@ -43,6 +46,96 @@
   window.addEventListener('resize', onScroll, { passive: true })
   updateScroll()
 
+  const deck = document.querySelector('.deck')
+  if (deck) {
+    const german = root.lang === 'de'
+    const cards = german ? [
+      ['saturn', 'Woraus bestehen die Ringe des Saturn hauptsächlich?', 'Aus Wassereis', 'Die Eisstücke reichen von winzigen Körnern bis zu großen Brocken.'],
+      ['mars', 'Warum ist der Mars rot?', 'Eisenoxid', 'Rost im feinen Staub färbt die Oberfläche rot.'],
+      ['neptune', 'Wie lange dauert ein Jahr auf dem Neptun?', 'Etwa 165 Erdenjahre', 'So lange braucht Neptun für einen Umlauf um die Sonne.']
+    ] : [
+      ['saturn', 'What are Saturn’s rings mostly made of?', 'Water ice', 'The pieces range from tiny grains to huge chunks.'],
+      ['mars', 'What gives Mars its red color?', 'Iron oxide', 'Rust in the fine surface dust gives Mars its color.'],
+      ['neptune', 'How long is a year on Neptune?', 'About 165 Earth years', 'That’s how long Neptune takes to orbit the Sun.']
+    ]
+    const study = deck.querySelector('.study')
+    const prompt = study.querySelector('.prompt')
+    const action = study.querySelector('.action')
+    const again = study.querySelector('.again')
+    const count = study.querySelector('.count')
+    let queue = [...cards]
+
+    function showQuestion() {
+      const [planet, question] = queue[0]
+      study.dataset.planet = planet
+      count.textContent = german ? `${queue.length} offen` : `${queue.length} left`
+      prompt.textContent = question
+      action.textContent = german ? 'Antwort zeigen' : 'Show answer'
+      again.hidden = true
+      study.classList.remove('answered', 'complete')
+    }
+
+    function rate(repeat) {
+      const current = queue.shift()
+      if (repeat) queue.push(current)
+      if (queue.length) {
+        showQuestion()
+      } else {
+        study.classList.add('complete')
+        count.textContent = `${cards.length} / ${cards.length}`
+        prompt.textContent = german ? 'Alle Karten geschafft!' : 'Deck complete!'
+        again.hidden = true
+        action.textContent = german ? 'Von vorne' : 'Start over'
+      }
+      action.focus({ preventScroll: true })
+    }
+
+    again.addEventListener('click', () => rate(true))
+    action.addEventListener('click', () => {
+      if (!queue.length) {
+        queue = [...cards]
+        showQuestion()
+      } else if (!again.hidden) {
+        rate(false)
+      } else {
+        const [, , answer, detail] = queue[0]
+        const explanation = document.createElement('small')
+        explanation.textContent = detail
+        prompt.replaceChildren(answer, explanation)
+        again.hidden = false
+        action.textContent = german ? 'Gewusst' : 'Got it'
+        study.classList.add('answered')
+      }
+    })
+    showQuestion()
+    deck.hidden = false
+  }
+
+
+  const tour = document.querySelector('.tour')
+  if (tour) {
+    const panels = [...tour.querySelectorAll('.feature')]
+    const controls = document.createElement('div')
+    controls.className = 'tour-controls'
+    const buttons = panels.map((panel, index) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = panel.querySelector('strong').textContent
+      button.addEventListener('click', () => selectPanel(index))
+      controls.append(button)
+      return button
+    })
+    function selectPanel(selected) {
+      panels.forEach((panel, index) => {
+        panel.hidden = index !== selected
+        buttons[index].setAttribute('aria-pressed', String(index === selected))
+      })
+    }
+    panels[0].before(controls)
+    selectPanel(0)
+    tour.classList.add('interactive')
+  }
+
   // Scroll-triggered reveals
   const revealTargets = []
   function markReveal(elements, mode, staggerMs = 0) {
@@ -56,24 +149,12 @@
     })
   }
 
-  markReveal(document.querySelectorAll('.tour > h2, .tour > p, .functions > h2, .yours > header, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
-  document.querySelectorAll('.feature').forEach((row) => {
-    const children = [...row.children]
-    if (children[0]) markReveal([children[0]], children[0].tagName === 'IMG' ? 'zoom' : 'left')
-    if (children[1]) markReveal([children[1]], children[1].tagName === 'IMG' ? 'zoom' : 'right', 90)
-  })
-  markReveal(document.querySelectorAll('.ai h2, .ai h2 + p, .ai .note'), 'fade', 70)
-  markReveal(document.querySelectorAll('.ticks li'), 'left', 75)
+  markReveal(document.querySelectorAll('.questions > h2, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
   markReveal(document.querySelectorAll('.about > div:first-child'), 'left')
   markReveal(document.querySelectorAll('.about > div + div'), 'right', 90)
-  markReveal(document.querySelectorAll('.yours > .shot'), 'zoom')
   document.querySelectorAll('.grid').forEach((grid) => {
     markReveal([...grid.children], 'fade', 55)
   })
-  document.querySelectorAll('.yours .small').forEach((row) => {
-    markReveal([...row.children], 'fade', 70)
-  })
-
   if (reducedMotion || !('IntersectionObserver' in window)) {
     revealTargets.forEach((el) => el.classList.add('is-visible'))
   } else {
@@ -125,20 +206,12 @@
     ripple.addEventListener('animationend', () => ripple.remove(), { once: true })
   })
 
-  // Cursor spotlight and tactile click pulse on grid cards
   document.querySelectorAll('.grid > div').forEach((card) => {
     card.addEventListener('pointermove', (event) => {
       const rect = card.getBoundingClientRect()
       card.style.setProperty('--mx', `${event.clientX - rect.left}px`)
       card.style.setProperty('--my', `${event.clientY - rect.top}px`)
     })
-    card.addEventListener('click', (event) => {
-      if (event.target.closest('a')) return
-      card.classList.remove('is-clicked')
-      void card.offsetWidth
-      card.classList.add('is-clicked')
-    })
-    card.addEventListener('animationend', () => card.classList.remove('is-clicked'))
   })
 
   // Roadmap legend pills scroll smoothly to their stage and highlight it

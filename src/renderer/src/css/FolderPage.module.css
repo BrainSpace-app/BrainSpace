@@ -32,3 +32,17 @@
   display: grid;
   gap: 1rem;
 }
+
+.bareStats :global(.tile) {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  padding: 1rem;
+}
+
+.bareStats :global(.tile-value) { font-size: 1.65rem; }
+.bareStats :global(.tile:nth-child(3) .tile-value) { color: var(--accent); }
+.bareStats :global(.progress-stack) { height: 0.67rem; }
+.bareStats :global(.legend) { gap: 1.2rem; color: var(--text); }
+.bareStats .forget { color: var(--again); border-radius: 2rem; float: right; }

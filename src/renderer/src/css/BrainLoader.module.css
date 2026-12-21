@@ -92,3 +92,11 @@
     opacity: 0.5;
   }
 }
+
+:global(:root[data-motion='reduce']) .outline {
+  stroke-dashoffset: 0;
+}
+
+:global(:root[data-motion='reduce']) .spark {
+  opacity: 0.5;
+}

@@ -10,8 +10,8 @@ You can import decks you exported from Anki as an `.apkg` file, or your whole An
 file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
-- The **⋯** menu on the **All decks** page
-- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+- The **⋯** menu on the **Home** page
+- **File › Import Deck File…** ([[⌘O]]) or **Open a deck file** on a new library's **Home**, which takes deck files and
   Anki packages alike
 - **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
@@ -100,15 +100,14 @@ the sidebar. **Share** is for sharing a deck with people through a sync server, 
 You can add your name, which is optional, and choose **Include my learning progress**. Click
 **Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
 
-![The Share dialog of a deck: a field for your name, Include my learning progress, the number of cards and images and the file's size, and Save deck file….](screenshots/share.webp)
+![The Export dialog for Italiano A2 shows the optional name, Include my learning progress, the card count, file size and Save deck file… button.](screenshots/share.webp)
 
 ### Importing a deck file
 
 Start the import in one of these places:
 
-- **Import deck file** at the bottom of the sidebar
 - **File › Import Deck File…** or [[⌘O]]
-- The **⋯** menu on the **All decks** page
+- The **⋯** menu on the **Home** page
 - **Settings › Your data › Import deck file (.bsdeck)**
 - On macOS, double-click the file
 
@@ -151,8 +150,7 @@ A space file, a deck file or an Anki package can go into any folder:
 - In a space, or on a folder's page, click **Import**.
 - In the sidebar, right-click a folder and choose **Import deck file, space or Anki package…**, or right-click a
   space and choose **Import into this space…**.
-- **Import deck file** at the bottom of the sidebar, or a double-click on macOS, imports a space file at the top
-  level.
+- **File › Import Deck File…**, or a double-click on macOS, imports a space file at the top level.
 
 A space file always makes a new folder named after it. If the name is taken, a number is added.
 
@@ -175,7 +173,7 @@ In the dialog you choose:
 - **Answers:** below each question, or at the end of each topic to test yourself.
 - **Colors:** color, or black and white to save ink.
 
-![The Print dialog of a deck: the four designs Playful, Clean, Notebook and Classic, the choices for Answers and Colors, and Save as PDF….](screenshots/print.webp)
+![The Print dialog with four designs, choices for answer placement, card format and colors, and Save as PDF….](screenshots/print.webp)
 
 BrainSpace remembers your choice for next time.
 

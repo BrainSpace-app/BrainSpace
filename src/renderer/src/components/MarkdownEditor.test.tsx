@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { CompletionContext } from '@codemirror/autocomplete'
 import { MarkdownEditor, slashCommands } from './MarkdownEditor'
+import styles from '../css/MarkdownEditor.module.css'
 
 ignoreSelectionChange()
 
@@ -66,6 +67,21 @@ it('reads formatted and shows the Markdown only around the caret', async () => {
   expect(shown()).toEqual(['# Heading', 'Some bold and it', '• item'])
   await caret(view, 'Heading\nSome **b'.length + 2)
   expect(shown()).toEqual(['Heading', 'Some **bold** and it', '• item'])
+})
+
+it('styles inline marks and code blocks in a note with a heading', async () => {
+  show('# Cells\n**bold** *italic* `code`\n```js\nconst a = 1\n```')
+  const styled = (name: string): string[] => [...host.querySelectorAll(`.tok-${name}`)].map((part) => part.textContent ?? '')
+  expect(styled('heading')).toContain('Cells')
+  expect(styled('strong')).toEqual(['bold'])
+  expect(styled('emphasis')).toEqual(['italic'])
+  expect(host.querySelector(`.${styles.inlineCode}`)?.textContent).toBe('code')
+  await vi.waitFor(() => expect(styled('keyword')).toEqual(['const']))
+})
+
+it.each(['', '# Cells\n'])('strikes text through after %j', (before) => {
+  show(`${before}Some ~~struck~~ text`)
+  expect(host.querySelector('.tok-strikethrough')?.textContent).toBe('struck')
 })
 
 it('keeps the whole note as one text and reports each change', async () => {
@@ -264,4 +280,16 @@ it('finds callouts inside lists and quotes, and hides all spaces before the type
   await act(async () => {})
   expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'good', 'again'])
   expect(shown()[4]).toBe('Spaced')
+})
+
+it('keeps a keystroke that comes before the window has taken the one before it', () => {
+  const editorOf = (text: string) => <MarkdownEditor text={text} onChange={changed} onBlur={blurred} />
+  act(() => root.render(editorOf('a')))
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  view.dispatch({ changes: { from: 1, insert: 'b' } })
+  view.dispatch({ changes: { from: 2, insert: 'c' } })
+  act(() => root.render(editorOf('ab')))
+  expect(view.state.doc.toString()).toBe('abc')
+  act(() => root.render(editorOf('read again')))
+  expect(view.state.doc.toString()).toBe('read again')
 })

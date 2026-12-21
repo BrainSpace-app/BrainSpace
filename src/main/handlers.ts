@@ -8,6 +8,7 @@ import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, D
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { DeckFileSession } from './deckFileSession'
 import { importApkgFile } from './importApkg'
 import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import { dialogFileTypes } from './fileDialog'
@@ -29,6 +30,8 @@ import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
+import { sampleReminder } from './reminders'
+import { confirmationText, readReminder } from '../shared/reminders'
 
 /** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
 const ANKI_EXTENSIONS = ['apkg', 'colpkg']
@@ -188,6 +191,8 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
+  handle('reminders:confirm', (time: string) => void Utils.showNotification(confirmationText(readReminder({ time }).time)))
+  handle('reminders:test', () => void Utils.showNotification(sampleReminder(service.decks())))
   handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
   handle('app:info', async (): Promise<VersionInfo> => {
     const [version, commit] = await Promise.all([appVersion(), devCommit()])
@@ -355,8 +360,7 @@ export function createHandlers(
   })
 
   // deck files (.bsdeck): opening one shows what importing it would do; the import then takes it from here
-  let opened: { token: number; file: DeckFile } | null = null
-  let lastToken = 0
+  const deckFile = new DeckFileSession<DeckFile>()
   const pack = async (deckId: number, options: DeckFileOptions): Promise<{ file: DeckFile; bytes: Uint8Array }> => {
     const file = service.packDeck(media, deckId, options, await appVersion())
     return { file, bytes: writeDeckFile(file) }
@@ -389,10 +393,10 @@ export function createHandlers(
     const { file, skipped } = readDeckFile(readFileSync(path))
     const top = file.decks[0]
     const cover = top.cover ? file.images.get(top.cover) : undefined
-    opened = { token: ++lastToken, file }
+    const token = deckFile.open(file)
     const m = file.manifest
     return {
-      token: opened.token,
+      token,
       fileName: basename(path),
       name: m.name,
       icon: m.icon,
@@ -409,10 +413,7 @@ export function createHandlers(
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {
-    if (!opened || opened.token !== token) throw new Error('Open the deck file again to import it')
-    const result = await service.importDeckFile(media, opened.file, choices, (progress) => emit('deckFile:progress', progress))
-    if (opened?.token === token) opened = null
-    return result
+    return deckFile.import(token, (file) => service.importDeckFile(media, file, choices, (progress) => emit('deckFile:progress', progress)))
   })
 
   handle('data:printTarget', async (name: string): Promise<PrintTarget | null> => {
