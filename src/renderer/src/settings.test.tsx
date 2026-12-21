@@ -55,7 +55,7 @@ describe('useSetting', () => {
   })
 
   it('keeps showing its own value when another setting changes', () => {
-    const readList = (stored: unknown): string[] => (Array.isArray(stored) ? stored : [])
+    const readList = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
     let shown: string[] = []
     let open: (update: string[]) => void = () => {}
     function OpenFolders() {
