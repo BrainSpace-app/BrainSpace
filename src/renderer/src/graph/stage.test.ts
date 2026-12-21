@@ -44,7 +44,7 @@ describe('stage', () => {
   it('clears what moved over the scene before when a scene without an overlay is shown', () => {
     const [canvas, overlay] = [document.createElement('canvas'), document.createElement('canvas')]
     overlay.dataset.overlay = ''
-    const stage = createStage(canvas, { onOpenCard: () => {}, tip: document.createElement('div'), overlay })
+    const stage = createStage(canvas, { onOpenCard: () => {}, onOpenNote: () => {}, tip: document.createElement('div'), overlay })
     stage.show(scene(() => true))
     overlayCleared.length = 0
     stage.show(scene())

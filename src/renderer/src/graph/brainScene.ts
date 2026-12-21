@@ -1,6 +1,6 @@
 import type { CardGraph, CardGraphEdge } from '../../../shared/api'
 import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
-import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, openness, type Box, type Disc, type Pair } from '../graphLayout'
+import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, nodeOrder, openness, type Box, type Disc, type Pair } from '../graphLayout'
 import { brainPositions, brainSteps, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout, type Lobe } from './brainLayout'
 import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
 import { meets } from './mapScene'
@@ -8,6 +8,7 @@ import { inside, powerCell } from './powerCells'
 import { impulsesAt } from './pulses'
 import { foliaField, relief, waveField, WINDING_REACH, windingBorders, windingCell, type Wave } from './sulci'
 import type { Camera, DeckLook, DrawContext, Grab, GraphView, Hit, OverlayContext, Recent, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
+import { sceneNodes, nodeKey } from './scene'
 
 // The card graph as one brain: each group of topics is a lobe, opening into its topics (folds) and those into their cards (neurons).
 // Laid out by brainLayout.ts; the colors are the --brain-* variables in styles.css, for light and dark.
@@ -166,11 +167,11 @@ export interface LobeColor {
 
 /** Each lobe's deck: the one right under the shown deck that holds most of its cards. */
 function lobeDecks(layout: BrainLayout, look: DeckLook, cards: CardGraph['nodes']): number[] {
-  const deckOf = new Map(cards.map((card) => [card.id, look.under(card.deckId)]))
+  const deckOf = new Map(cards.filter((n) => n.kind === 'card').map((card) => [card.key, look.under(card.deckId)]))
   return layout.lobes.map((lobe) => {
     const counts = new Map<number, number>()
     for (const key of lobe.topics) {
-      for (const card of layout.discs.get(key)!.cards) {
+      for (const card of layout.discs.get(key)!.nodes) {
         const deck = deckOf.get(card)
         if (deck !== undefined) counts.set(deck, (counts.get(deck) ?? 0) + 1)
       }
@@ -258,20 +259,17 @@ export function brainTopicColor(layout: BrainLayout, colors: readonly LobeColor[
 export function brainScene(layout: BrainLayout, graph: CardGraph, options: SceneOptions = { bundled: () => true, strengths: () => null }): Scene {
   const discs = [...layout.discs.values()]
   const looseDisc = layout.discs.get(LOOSE) ?? null
-  const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
-  const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
-  const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
+  const { nodes, byTopic, groupsById, topicName, describe, nodeHit } = sceneNodes(graph, layout)
   // anew after a lobe was moved by hand: it takes the color of where it lies
   const colorsNow = (): LobeColor[] => lobeColors(layout, options.look, graph.nodes)
   let colors = colorsNow()
-  const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
+  const bySize = [...discs].sort((a, b) => b.nodes.length - a.nodes.length || a.key - b.key)
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
   const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
-  const topicName = (key: number): string => (key === LOOSE ? 'no similar cards' : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? ''))
   const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
 
-  const offsets = new Map<number, Map<number, Point>>()
-  const cardOffsets = (disc: Disc): Map<number, Point> => {
+  const offsets = new Map<number, Map<string, Point>>()
+  const cardOffsets = (disc: Disc): Map<string, Point> => {
     let m = offsets.get(disc.key)
     if (!m) {
       m = layoutCards(disc, layout.inner.get(disc.key) ?? [])
@@ -279,7 +277,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     }
     return m
   }
-  const cardPoint = (id: number, open: number): Point => {
+  const cardPoint = (id: string, open: number): Point => {
     const disc = layout.discs.get(layout.keyOf.get(id)!)!
     if (open <= 0) return disc
     const offset = cardOffsets(disc).get(id)!
@@ -391,18 +389,21 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       const share = (part: number, cards: number): number => (cards ? part / cards : 0)
       for (const disc of discs) {
         let [sum, studied] = [0, 0]
-        for (const id of disc.cards) {
-          const strength = strengths.get(id)
+        const { cards } = byTopic.get(disc.key)!
+        for (const id of cards) {
+          const card = nodes.get(id)!
+          if (card.kind !== 'card') continue
+          const strength = strengths.get(card.id)
           if (strength == null) continue
           sum += strength
           studied++
         }
-        topic.set(disc.key, { remembered: share(sum, disc.cards.length), studied: share(studied, disc.cards.length) })
+        topic.set(disc.key, { remembered: share(sum, cards.length), studied: share(studied, cards.length) })
         const lobe = layout.lobeOf.get(disc.key)
         if (lobe === undefined) continue
         sums[lobe].sum += sum
         sums[lobe].studied += studied
-        sums[lobe].cards += disc.cards.length
+        sums[lobe].cards += cards.length
       }
       remembered = { of: strengths, topic, lobe: sums.map((s) => ({ remembered: share(s.sum, s.cards), studied: share(s.studied, s.cards) })) }
     }
@@ -451,7 +452,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   let latest: { of: Recent; cards: { id: number; at: number }[] } | null = null
   const latestOf = (recent: Recent): { id: number; at: number }[] => {
     if (latest?.of !== recent) {
-      const cards = [...recent].filter(([id]) => layout.keyOf.has(id)).map(([id, at]) => ({ id, at }))
+      const cards = [...recent].filter(([id]) => layout.keyOf.has(`card:${id}`)).map(([id, at]) => ({ id, at }))
       latest = { of: recent, cards: cards.sort((a, b) => b.at - a.at || a.id - b.id).slice(0, SPARKLES) }
     }
     return latest.cards
@@ -691,7 +692,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         })
         // for impulses from card to card: bent toward the topic's middle, as the links are drawn
         if (o >= 1 && !dim && synapses.length < SYNAPSES_IN_VIEW) {
-          for (const e of [...inner].sort((p, q) => q.similarity - p.similarity || p.source - q.source || p.target - q.target).slice(0, SYNAPSES)) {
+          for (const e of [...inner].sort((p, q) => q.similarity - p.similarity || nodeOrder(nodes.get(p.source)!, nodes.get(q.source)!) || nodeOrder(nodes.get(p.target)!, nodes.get(q.target)!)).slice(0, SYNAPSES)) {
             const [from, to] = [cardPoint(e.source, o), cardPoint(e.target, o)]
             synapses.push({ a: from, c: lerp(lerp(from, to, 0.5), disc, BUNDLE_STRENGTH.within), b: to })
           }
@@ -699,7 +700,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       }
       const shown = (dim ? 0.25 : 1) * o
       context.fillStyle = context.strokeStyle = neuronColor(disc.key)
-      const dots = (cards: readonly number[], radius: number, alpha: number, ring = false): void => {
+      const dots = (cards: readonly string[], radius: number, alpha: number, ring = false): void => {
         if (!cards.length) return
         context.globalAlpha = alpha
         context.beginPath()
@@ -711,12 +712,15 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         if (ring) context.stroke()
         else context.fill()
       }
-      if (!strengths) dots(disc.cards, CARD_RADIUS, shown)
+      const { cards, notes } = byTopic.get(disc.key)!
+      if (!strengths) dots(cards, CARD_RADIUS, shown)
       else {
-        const steps: number[][] = STEP_ALPHA.map(() => [])
-        const fresh: number[] = []
-        for (const id of disc.cards) {
-          const strength = strengths.get(id)
+        const steps: string[][] = STEP_ALPHA.map(() => [])
+        const fresh: string[] = []
+        for (const id of cards) {
+          const card = nodes.get(id)!
+          if (card.kind !== 'card') continue
+          const strength = strengths.get(card.id)
           if (strength == null) fresh.push(id)
           else steps[stepOf(strength)].push(id)
         }
@@ -724,6 +728,10 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         dots(fresh, CARD_RADIUS - 0.45, shown * 0.75, true)
         dots(steps[steps.length - 1], CARD_RADIUS * HALO, shown * 0.2)
         steps.forEach((cards, step) => dots(cards, CARD_RADIUS, shown * STEP_ALPHA[step]))
+      }
+      if (notes.length) {
+        context.fillStyle = theme.value('--brain-note')
+        dots(notes, CARD_RADIUS, shown)
       }
       context.globalAlpha = 1
     }
@@ -764,7 +772,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     context.font = `600 12px ${theme.font}`
     const order = focus === null ? bySize : [...bySize.filter((d) => d.key === focus), ...bySize.filter((d) => d.key !== focus)]
     for (const disc of order) {
-      if ((disc.cards.length < MIN_NAMED_TOPIC || disc.r * k < NAMED_FOLD) && disc.key !== focus) continue
+      if ((disc.nodes.length < MIN_NAMED_TOPIC || disc.r * k < NAMED_FOLD) && disc.key !== focus) continue
       const o = open.get(disc.key)!
       const at = screen({ x: disc.x, y: disc.y - disc.r * o })
       const inGroup = disc.group === null || disc.key === focus ? 1 : groupOpen.get(disc.group)!
@@ -776,13 +784,13 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   function cardAt(disc: Disc, x: number, y: number, camera: Camera): Hit | null {
     const o = openness(disc.r, camera.k)
     if (o < 0.5) return null
-    let best: { card: number; distance: number } | null = null
-    for (const id of disc.cards) {
+    let best: { card: string; distance: number } | null = null
+    for (const id of disc.nodes) {
       const p = cardPoint(id, o)
       const distance = Math.hypot(p.x - x, p.y - y)
       if (distance <= CARD_RADIUS + 3 / camera.k && (!best || distance < best.distance)) best = { card: id, distance }
     }
-    return best && { kind: 'card', id: best.card }
+    return best && nodeHit(best.card)
   }
 
   function hit({ x, y }: Point, camera: Camera, viewSize: number): Hit | null {
@@ -819,9 +827,9 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       context.translate(size.width / 2 + camera.x, size.height / 2 + camera.y)
       context.scale(k, k)
       context.lineJoin = 'round'
-      if (hover.kind === 'card') {
-        const disc = layout.discs.get(layout.keyOf.get(hover.id)!)!
-        const at = cardPoint(hover.id, openness(disc.r, k))
+      if (hover.kind === 'card' || hover.kind === 'note') {
+        const disc = layout.discs.get(layout.keyOf.get(nodeKey(hover))!)!
+        const at = cardPoint(nodeKey(hover), openness(disc.r, k))
         context.strokeStyle = palette.impulse
         context.lineWidth = 2 / k
         context.beginPath()
@@ -865,7 +873,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       }
       const parts = new Map<number, { path: Path2D; within: Path2D; box: Box; bright: number }>()
       for (const { id, at } of latestOf(recent)) {
-        const key = layout.keyOf.get(id)!
+        const key = layout.keyOf.get(`card:${id}`)!
         const lobe = layout.lobeOf.get(key)
         if (lobe === undefined || parts.has(key) || parts.size >= BREATH.most) continue
         const cell = layout.cells.get(key)
@@ -892,7 +900,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       }
       const sprite = sparkleOf(palette)
       for (const { id, at } of latestOf(recent)) {
-        const place = screen(cardPoint(id, 1))
+        const place = screen(cardPoint(`card:${id}`, 1))
         const bright = brightness(at)
         const seed = mix(id) / 0x1_0000_0000
         const twinkle = impulses > 0 ? Math.max(0, Math.sin(2 * Math.PI * (now / (SPARKLE.period * (0.75 + 0.5 * seed)) + seed))) ** 3 : 0.55
@@ -933,7 +941,9 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     for (const burst of bursts) if (now >= burst.start) spot(burst.route, (now - burst.start) / BURST_MS, 1)
     ripples = ripples.filter((ripple) => now < ripple.start + RIPPLE_MS)
     for (const ripple of ripples) {
-      const place = ripple.hit.kind === 'card' ? cardPoint(ripple.hit.id, openness(layout.discs.get(layout.keyOf.get(ripple.hit.id)!)!.r, k)) : target(ripple.hit)
+      const hit = ripple.hit
+      const key = hit.kind === 'card' || hit.kind === 'note' ? nodeKey(hit) : null
+      const place = key ? cardPoint(key, openness(layout.discs.get(layout.keyOf.get(key)!)!.r, k)) : target(hit)
       if (!place) continue
       const at = screen(place)
       const t = (now - ripple.start) / RIPPLE_MS
@@ -959,7 +969,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   }
 
   function grab(under: Hit, at: Point): Grab | null {
-    const key = under.kind === 'card' ? layout.keyOf.get(under.id) : under.kind === 'topic' ? under.key : undefined
+    const key = under.kind === 'card' || under.kind === 'note' ? layout.keyOf.get(nodeKey(under)) : under.kind === 'topic' ? under.key : undefined
     const index = under.kind === 'group' ? lobeOfGroup.get(under.id) : key === undefined ? undefined : layout.lobeOf.get(key)
     if (index === undefined) return null
     const lobe = layout.lobes[index]
@@ -1000,18 +1010,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       .map(({ other }, i) => ({ route: bowed(from, layout.discs.get(other)!, (from.key + other) % 2 === 0), start: event.now + i * BURST_GAP_MS }))
   }
 
-  function describe(under: Hit): string {
-    if (under.kind === 'card') return cardsById.get(under.id)?.label || 'Card'
-    if (under.kind === 'group') {
-      const group = groupsById.get(under.id)
-      return `${group?.words.join(', ') ?? ''} · ${layout.groups.get(under.id)?.topics.length ?? 0} topics · ${group?.size ?? 0} cards`
-    }
-    const words = under.key === LOOSE ? 'Cards like no other card' : (topicsById.get(under.key)?.words.join(', ') ?? '')
-    return `${words} · ${layout.discs.get(under.key)?.cards.length ?? 0} cards`
-  }
-
   function target(under: Hit): Target | null {
-    if (under.kind === 'card') return null
+    if (under.kind === 'card' || under.kind === 'note') return null
     if (under.kind === 'group') {
       const area = layout.groups.get(under.id)
       return area ? { x: area.x, y: area.y, r: area.r, most: 4 } : null
