@@ -37,7 +37,7 @@ import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 
 /** Sections that only repeat what Welcome says while there are no cards. */
-const AFTER_WELCOME: readonly Block['kind'][] = ['today', 'recent', 'subdecks']
+const AFTER_WELCOME: readonly Block['kind'][] = ['today', 'recent', 'calendar', 'subdecks']
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
 export function Dashboard({
