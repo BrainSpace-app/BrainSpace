@@ -46,3 +46,27 @@ export function linkLabel(input: string): string {
   const url = webAddress(input)
   return url ? url.hostname.replace(/^www\./, '') : input.trim()
 }
+
+export const LINK_EXTENSION = '.url'
+
+export const isLinkFile = (path: string): boolean => path.toLowerCase().endsWith(LINK_EXTENSION)
+
+export function linkFileText(url: string): string {
+  return `[InternetShortcut]\r\nURL=${url}\r\n`
+}
+
+export function linkOfFile(text: string): string | null {
+  const line = text.split(/\r?\n/).find((l) => /^\s*URL\s*=/i.test(l))
+  const address = line ? webAddress(line.slice(line.indexOf('=') + 1)) : null
+  return address?.href ?? null
+}
+
+export function suggestedLinkName(input: string): string {
+  const url = webAddress(input)
+  if (!url) return 'Link'
+  const site = url.hostname.replace(/^www\./, '')
+  const last = decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) ?? '').replace(/\.[a-z\d]+$/i, '').replace(/[-_]+/g, ' ')
+  const video = videoEmbed(input) ? 'Video' : ''
+  const name = [site, last && !/^watch$/i.test(last) ? last : video].filter(Boolean).join(' – ')
+  return name.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80).trim() || 'Link'
+}
