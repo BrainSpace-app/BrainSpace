@@ -51,7 +51,7 @@ const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path
 
 describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'zoe'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim'])
   }, 180_000)
   afterAll(async () => {
     await server?.stop()
@@ -273,6 +273,42 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await expect(account(new ServerClient({ url: server.url, tokens: tokensB, onTokens: () => {} }))).rejects.toThrow(/signed out/i)
     // and the sync with the server is off here
     await expect(a.sync.shareInfo(1)).resolves.toMatchObject({ available: false })
+  })
+
+  it('signs a signed-out device in again and goes on where it stopped', async () => {
+    let user = 'kim'
+    const asked: string[] = []
+    const a: Device = device('again-1', 'kim', undefined, {
+      openExternal: (page) => void fillInSignIn(page, user, `password of ${user}`).then((back) => fetch(back), () => a.sync.stopSignIn()),
+      fetch: ((input: string | URL | Request, init?: RequestInit) => {
+        asked.push(input instanceof Request ? input.url : input.toString())
+        return fetch(input, init)
+      }) as typeof fetch
+    })
+    a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
+    await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const b = device('again-2', 'kim')
+    await b.sync.connect({ target: (await b.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    await a.sync.now()
+
+    const mine = (await a.sync.serverSessions()).find((s) => s.current)!
+    expect(await a.sync.endServerSession(mine.id)).toEqual([])
+    expect(a.sync.status().server).toMatchObject({ signedOut: true })
+    b.service.addCard({ deckId: b.service.decks()[0].id, front: 'while signed out', back: 'x', tags: '' })
+    await b.sync.now()
+    expect((await a.sync.now()).server).toMatchObject({ state: 'error', signedOut: true, error: expect.stringMatching(/Sign in again/) as string })
+
+    user = 'ada'
+    await expect(a.sync.signInAgain('browser')).rejects.toThrow(/signed in as ada, but this device syncs the data of kim/)
+    expect(a.sync.status().server).toMatchObject({ signedOut: true, target: { user: 'kim' } })
+
+    user = 'kim'
+    asked.length = 0
+    expect((await a.sync.signInAgain('browser')).server).toMatchObject({ state: 'idle', signedOut: false, error: null, locked: null, encrypted: true })
+    expect(fronts(a)).toEqual(['before', 'while signed out'])
+    const reads = asked.filter((url) => url.includes('/updates?after='))
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads.filter((url) => url.endsWith('after=0'))).toEqual([])
   })
 
   it('shares a deck with another user and ends it', async () => {

@@ -70,6 +70,7 @@ export interface SyncPlaceStatus {
   locked: { syncPassword: boolean; webdavPassword: boolean } | null
   /** There is no keychain to use, so the place is unlocked after each start. */
   asksAfterStart: boolean
+  signedOut: boolean
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>

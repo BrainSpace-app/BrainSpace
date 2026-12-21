@@ -72,7 +72,7 @@ export interface Provider {
 /** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
 export class SignedOutError extends Error {
   constructor() {
-    super('This device is signed out of the sync server. Disconnect and sign in again.')
+    super('This device is signed out of the sync server. Sign in again to keep syncing.')
   }
 }
 

@@ -231,6 +231,28 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </AlertDescription>
           </Alert>
         )}
+        {status.signedOut && (
+          <Alert className={styles.locked}>
+            <AlertDescription className={styles.recoveryBody}>
+              <p>This device is signed out of the sync server. Sign in again to keep syncing: your data and the sync password stay as they are.</p>
+              <div className={styles.actions}>
+                <Button size="sm" disabled={busy} onClick={() => work(async () => setStatus(await window.api.syncSignInAgain('browser')))}>
+                  {busy && <Spinner />}
+                  Sign in again…
+                </Button>
+                <Button
+                  variant="link"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => work(async () => setStatus(await window.api.syncSignInAgain('window')))}
+                  title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
+                >
+                  or in a window of BrainSpace
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         {status.target.kind === 'plugin' && status.target.problem && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.target.problem}</AlertDescription>
@@ -307,7 +329,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} unlocked={!status.locked} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} unlocked={!status.locked} notify={notify} />}
-        {status.error && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
+        {status.error && !status.signedOut && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
           </Alert>
@@ -992,7 +1014,7 @@ function SignIns({ unlocked, notify }: { unlocked: boolean; notify: Notify }) {
                   onClick={() =>
                     void run(async () => {
                       setList(await window.api.syncEndSession(s.id))
-                      notify(s.current ? 'This device was signed out. Disconnect and sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
+                      notify(s.current ? 'This device was signed out. Sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
                     })
                   }
                 >

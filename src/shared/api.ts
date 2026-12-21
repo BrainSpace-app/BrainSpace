@@ -578,6 +578,7 @@ export interface BrainSpaceApi {
    * in. Tells whether the account has synced data already; `syncConnect` then takes the sync password.
    */
   syncSignIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect>
+  syncSignInAgain(how: 'window' | 'browser'): Promise<SyncStatus>
   /** Gives up a sign-in that is waiting for the user. */
   syncStopSignIn(): Promise<void>
   /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */

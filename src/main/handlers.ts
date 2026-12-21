@@ -253,6 +253,7 @@ export function createHandlers(
   handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
   handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
   handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))
+  handle('sync:signInAgain', (how: 'window' | 'browser') => sync.signInAgain(how))
   handle('sync:stopSignIn', () => sync.stopSignIn())
   handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
   handle('sync:sharePerson', (name: string) => sync.sharePerson(name))

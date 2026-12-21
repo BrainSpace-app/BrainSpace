@@ -16,6 +16,13 @@ You can use both at once. A device with both passes on what one brings to the ot
 **Not synced yet:** folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the
 top level, outside its folder or space, and you can file it there again.
 
+## Signed out of the server
+
+The server can end a device's sign-in: when you sign it out under **Settings › Sync server**, sign out everywhere from
+another device, or when the device was away for very long. Settings then says that the device is signed out. Click
+**Sign in again…** and sign in with the same account: your data, the sync password and your shared decks stay, and
+syncing goes on where it stopped. You do not need to disconnect.
+
 ## The sync password
 
 With a sync password, everything is encrypted on your device before it leaves it. A sync server always encrypts.

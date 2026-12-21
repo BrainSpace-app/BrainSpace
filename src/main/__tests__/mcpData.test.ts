@@ -28,7 +28,7 @@ const register = (files = true): Record<string, Handler> => {
 const call = async (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
   (await tools[name](args)).structuredContent ?? {}
 
-const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-data-'))
@@ -38,7 +38,7 @@ beforeEach(() => {
   reported = []
   data = { backup: vi.fn((path: string) => Promise.resolve(void writeFileSync(path, 'db'))), importAnki: vi.fn(() => Promise.resolve({ added: 3, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })), appVersion: () => Promise.resolve('1.0.0'),
     sync: {
-      status: () => ({ cloud: { target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }, server: offPlace }),
+      status: () => ({ cloud: { target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }, server: offPlace }),
       now: vi.fn(() => Promise.resolve({ cloud: { ...offPlace, state: 'idle' as const, lastSync: 1 }, server: offPlace }))
     },
     plugins: {

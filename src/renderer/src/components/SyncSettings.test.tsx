@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
 const OFF: SyncStatus = { cloud: NONE, server: NONE }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
@@ -126,6 +126,28 @@ describe('the Sync settings', () => {
     expect(api.syncUnlock).toHaveBeenCalledWith('cloud', { password: 'correct horse battery', webdavPassword: null })
     expect(host.textContent).not.toContain('BrainSpace keeps no passwords on this device')
     expect(host.textContent).toContain('after each start it asks for the sync password')
+  })
+
+  it('signs a signed-out device in again without disconnecting', async () => {
+    act(() => root.unmount())
+    const place = { ...NONE, target: SERVER, encrypted: true, state: 'error' as const, lastSync: 1, error: 'This device is signed out of the sync server. Sign in again to keep syncing.' }
+    api.syncStatus.mockResolvedValue({ ...OFF, server: { ...place, signedOut: true } })
+    api.syncSignInAgain = vi.fn(() => Promise.resolve({ ...OFF, server: { ...place, state: 'idle', error: null } }))
+    api.syncSessions = vi.fn(() => Promise.resolve([]))
+    api.syncInvitations = vi.fn(() => Promise.resolve([]))
+    api.syncBlocked = vi.fn(() => Promise.resolve([]))
+    api.syncIdentities = vi.fn(() => Promise.resolve({ password: true, identities: [] }))
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null, features: [] }))
+    api.syncStorage = vi.fn(() => Promise.resolve({ usedBytes: 0, quotaBytes: 0, decks: [] }))
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('This device is signed out of the sync server.')
+    expect(host.textContent).not.toContain('Sign in again to keep syncing.')
+    await click('Sign in again…')
+    expect(api.syncSignInAgain).toHaveBeenCalledWith('browser')
+    expect(api.syncDisconnect).not.toHaveBeenCalled()
+    expect(host.textContent).not.toContain('This device is signed out of the sync server.')
   })
 
   it('signs in to a BrainSpace server and sets the sync password there', async () => {

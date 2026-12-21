@@ -10,7 +10,7 @@ import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWo
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -236,9 +236,10 @@ interface Live {
   lastAttempt: number
   /** The target said it may have something new. */
   poked: boolean
+  signedOut: boolean
 }
 
-const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false })
+const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false, signedOut: false })
 
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
@@ -521,7 +522,8 @@ export class SyncController {
       fingerprint: live.server?.fingerprint ?? null,
       skipped: this.engine.skipped(),
       locked: this.locked(place),
-      asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets)
+      asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets),
+      signedOut: live.signedOut
     }
   }
 
@@ -551,7 +553,7 @@ export class SyncController {
   private async openVault(stored: StoredPlace, target: SyncTarget, password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
     const onTarget = target.kind === 'server' ? stored.tokens && serverVault(this.client(target.url, stored.tokens)) : this.files(target)
     if (!stored.local) {
-      if (!onTarget) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      if (!onTarget) throw new SignedOutError()
       return { key: await unlockVault(onTarget, password), fromTarget: true }
     }
     try {
@@ -670,6 +672,26 @@ export class SyncController {
     }
   }
 
+  async signInAgain(how: 'window' | 'browser'): Promise<SyncStatus> {
+    await this.secretsLoaded
+    const stored = this.config.server
+    if (stored?.target.kind !== 'server') throw new Error(NO_SERVER)
+    if (this.locked('server')) throw new Error('Unlock the sync server in Settings › Sync first.')
+    const { url, user } = stored.target
+    await this.signIn(url, how)
+    const signedIn = this.signedIn!
+    this.signedIn = null
+    if (signedIn.user !== user) {
+      await this.client(signedIn.url, signedIn.tokens).signOut()
+      throw new Error(`You signed in as ${signedIn.user}, but this device syncs the data of ${user}. Sign in as ${user}, or disconnect to use another account.`)
+    }
+    await this.running
+    this.close('server')
+    this.live.server = { ...this.live.server, error: null, signedOut: false, failures: 0, nextAt: 0 }
+    this.save('server', { tokens: signedIn.tokens })
+    return this.now(['server'])
+  }
+
   /** Gives up a sign-in that is under way. */
   stopSignIn(): void {
     this.signInAttempt?.cancel()
@@ -769,7 +791,7 @@ export class SyncController {
     const { target, vault, tokens } = stored
     if (this.locked(place)) throw new Error(`Unlock ${place === 'server' ? 'the sync server' : 'the sync'} in Settings › Sync first.`)
     if (target.kind === 'server') {
-      if (!tokens || !vault) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      if (!tokens || !vault) throw new SignedOutError()
       const client = this.client(target.url, tokens)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
@@ -857,6 +879,7 @@ export class SyncController {
       }
       const result = await this.syncOnce(place)
       live.error = null
+      live.signedOut = false
       live.failures = 0
       live.nextAt = 0
       this.remember(place, { lastSync: this.clock() })
@@ -864,6 +887,7 @@ export class SyncController {
       return result.changed
     } catch (e) {
       live.error = e instanceof Error ? e.message : String(e)
+      live.signedOut = e instanceof SignedOutError
       // wait longer after each failure, e.g. while offline
       live.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** live.failures++)
       return false
@@ -1056,7 +1080,14 @@ export class SyncController {
   async endServerSession(id: string): Promise<SyncSession[]> {
     const side = await this.serverSide()
     await endSession(side.client, id)
-    return sessions(side.client)
+    try {
+      return await sessions(side.client)
+    } catch (e) {
+      if (!(e instanceof SignedOutError)) throw e
+      this.live.server = { ...this.live.server, error: e.message, signedOut: true }
+      this.tell()
+      return []
+    }
   }
 
   /**

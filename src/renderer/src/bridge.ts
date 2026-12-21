@@ -129,6 +129,7 @@ export const api: BrainSpaceApi = {
   syncDisconnect: call('sync:disconnect'),
   syncServerInfo: call('sync:serverInfo'),
   syncSignIn: call('sync:signIn'),
+  syncSignInAgain: call('sync:signInAgain'),
   syncStopSignIn: call('sync:stopSignIn'),
   syncShareInfo: call('sync:shareInfo'),
   syncSharePerson: call('sync:sharePerson'),

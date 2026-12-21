@@ -28,7 +28,7 @@ let reported: ExternalChange[]
 // a port per test: fetch keeps connections to a port open across tests
 const usedPorts = new Set<number>()
 let port: number
-const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
 const dataAccess = (): DataAccess => ({ backup: () => Promise.resolve(), importAnki: () => Promise.reject(new Error('no')), appVersion: () => Promise.resolve('1'), sync: { status: () => ({ cloud: offPlace, server: offPlace }), now: () => Promise.reject(new Error('off')) }, plugins: { list: () => [], setEnabled: () => Promise.resolve() } })
 const notesAccess = (): NotesAccess => ({ notes: () => new Notes(join(dir, 'notes')), trash: () => true })
 
