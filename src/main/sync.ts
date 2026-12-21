@@ -818,7 +818,7 @@ export class SyncController {
     }
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
-      if (kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
       if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport

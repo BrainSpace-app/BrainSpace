@@ -111,7 +111,8 @@ General:
 - The document check lives in `SyncEngine.sync` after the pulled updates are merged and before `apply`. It throws
   inside `guarded`, so the transaction rolls back and the documents are read again from the database.
 - The stream's idle timer lives in `ServerTransport.watch`: a controller per connection, aborted when 60 seconds
-  pass without a chunk. The `open` event it already sends starts a sync (`live.poked`).
+  pass without a chunk. The controller does not act on the `open` event the stream sends yet; it should start a
+  sync (`live.poked` in `src/main/sync.ts`), since events may have been missed while the stream was closed.
 - Tests run in Node without `electrobun/main`. The server tests need the server's binary
   (`BRAINSPACE_SYNC_SERVER`, or `BRAINSPACE_SERVER_SRC` with Go).
 

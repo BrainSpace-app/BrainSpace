@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { retryAfter, ServerClient, type Tokens } from '../server'
+import { describe, expect, it, vi } from 'vitest'
+import type { EncryptedCodec } from '../crypto'
+import { retryAfter, ServerClient, ServerTransport, type Tokens } from '../server'
 
 const limited = (value: string | null): Response => new Response(null, { status: 429, headers: value === null ? {} : { 'Retry-After': value } })
 
@@ -53,5 +54,36 @@ describe('a server client', () => {
     await new ServerClient({ url: 'https://redirect.example.org', tokens: { access: 'old', refresh: 'r0' }, fetch: server.fetch, onTokens: () => {} }).json('GET', '/me')
     expect(server.requests.length).toBe(3)
     expect(server.requests.every((r) => r.redirect === 'error')).toBe(true)
+  })
+})
+
+describe('the event stream', () => {
+  it('opens a new stream when the server stops sending, even its pings', async () => {
+    vi.useFakeTimers()
+    try {
+      let streams = 0
+      const fetch = ((url: string, init: RequestInit = {}) => {
+        if (url.endsWith('/events/ticket')) return Promise.resolve(Response.json({ ticket: 't' }))
+        streams++
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(': ping\n\n'))
+            init.signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+          }
+        })
+        return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+      }) as unknown as typeof globalThis.fetch
+      const client = new ServerClient({ url: 'https://events.example.org', tokens: { access: 'a', refresh: 'r' }, fetch, onTokens: () => {} })
+      const events: string[] = []
+      const stop = new ServerTransport(client, {} as EncryptedCodec).watch((kind) => events.push(kind))
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(streams).toBe(1)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(streams).toBe(2)
+      expect(events).toEqual(['open', 'open'])
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

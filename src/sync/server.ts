@@ -416,6 +416,7 @@ export function serverKeys(client: ServerClient, user: string): KeyStore {
 
 /** A document holds this many updates on the server before a device replaces them by a snapshot. */
 const SNAPSHOT_AFTER = 100
+const SILENT_STREAM_MS = 60_000
 
 export class ServerTransport implements SyncTransport {
   /** Updates of the last sync that could not be opened; they are tried again the next time. */
@@ -620,17 +621,23 @@ export class ServerTransport implements SyncTransport {
     const stop = new AbortController()
     const listen = async (): Promise<void> => {
       for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
+        const connection = new AbortController()
+        const close = (): void => connection.abort()
+        stop.signal.addEventListener('abort', close)
+        let silent = setTimeout(close, SILENT_STREAM_MS)
         try {
           // the stream opens with a one-time ticket instead of the Authorization header (feature events-ticket);
           // a new ticket for each connection, also after the stream broke
           const ticket = await this.client.json<{ ticket: string }>('POST', '/events/ticket')
-          const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: stop.signal, noAuth: true })
+          const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: connection.signal, noAuth: true })
           const reader = response.ok ? response.body?.getReader() : undefined
           if (reader && !stop.signal.aborted) onEvent('open')
           const decoder = new TextDecoder()
           let buffer = ''
           for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {
             wait = 1000
+            clearTimeout(silent)
+            silent = setTimeout(close, SILENT_STREAM_MS)
             buffer += decoder.decode(chunk.value as Uint8Array, { stream: true })
             let at: number
             while ((at = buffer.indexOf('\n\n')) >= 0 && !stop.signal.aborted) {
@@ -647,6 +654,9 @@ export class ServerTransport implements SyncTransport {
           }
         } catch {
           // not reachable, or signed out: the regular sync says so
+        } finally {
+          clearTimeout(silent)
+          stop.signal.removeEventListener('abort', close)
         }
         await new Promise((resolve) => setTimeout(resolve, wait))
       }
