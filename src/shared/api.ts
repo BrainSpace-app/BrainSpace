@@ -669,7 +669,7 @@ export interface BrainSpaceApi {
   /** When the note was made and last changed. */
   noteDates(path: string): Promise<NoteDates>
   /** Saves an existing note; fails when it was moved or deleted meanwhile. */
-  writeNote(path: string, text: string): Promise<void>
+  writeNote(path: string, text: string, base?: string): Promise<string>
   /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
   createNote(folder: string, name: string): Promise<string>
   /** Creates a folder in `parent`. Returns its path. */

@@ -71,9 +71,15 @@ export const PdfSplitNote = forwardRef<
       const value = latest.current
       if (!targetPath || value === null || value === saved.current) return
       try {
-        await window.api.writeNote(targetPath, value)
+        const written = await window.api.writeNote(targetPath, value, saved.current)
         saves.current++
         saved.current = value
+        if (written !== value && latest.current === value) {
+          saved.current = written
+          setText(written)
+          latest.current = written
+          setSaving('saved')
+        }
         if (latest.current === value) setSaving('saved')
       } catch (e) {
         setSaving('failed')
@@ -167,9 +173,9 @@ export const PdfSplitNote = forwardRef<
         const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: payload.quote, comment: payload.comment })
         const sep = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
         const next = `${existing}${sep}${block}\n`
-        await window.api.writeNote(target, next)
-        saved.current = next
-        setText(next)
+        const written = await window.api.writeNote(target, next, existing)
+        saved.current = written
+        setText(written)
         setSaving('saved')
         notify(`Inserted into “${noteName(target.split('/').at(-1)!)}”`)
         return true

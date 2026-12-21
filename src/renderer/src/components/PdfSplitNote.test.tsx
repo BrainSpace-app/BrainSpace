@@ -26,7 +26,7 @@ beforeEach(() => {
     noteBacklinks: () => Promise.resolve([]),
     pdfList: () => Promise.resolve([]),
     readNote,
-    writeNote: vi.fn(() => Promise.resolve())
+    writeNote: vi.fn((_path: string, text: string) => Promise.resolve(text))
   } as unknown as BrainSpaceApi
 })
 

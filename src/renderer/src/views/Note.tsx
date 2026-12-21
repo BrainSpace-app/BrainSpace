@@ -81,10 +81,17 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     }
     const save = nextSave()
     try {
-      await window.api.writeNote(path, value)
+      const written = await window.api.writeNote(path, value, failed.current ? undefined : saved.current)
       savedNote(key(), save)
       failed.current = false
       saved.current = value
+      if (written !== value && latest.current === value) {
+        saved.current = written
+        setText(written)
+        latest.current = written
+        setSaving('saved')
+      }
+      if (written !== value) notesChanged()
       lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {

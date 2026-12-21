@@ -19,7 +19,7 @@ ignoreSelectionChange()
 let host: HTMLElement
 let root: Root
 let onDisk: string
-let writeNote: ReturnType<typeof vi.fn<(path: string, text: string) => Promise<void>>>
+let writeNote: ReturnType<typeof vi.fn<(path: string, text: string, base?: string) => Promise<string>>>
 
 beforeEach(() => {
   host = document.createElement('div')
@@ -28,7 +28,7 @@ beforeEach(() => {
   onDisk = 'first'
   writeNote = vi.fn((path, text) => {
     if (path === 'A.md') onDisk = text
-    return Promise.resolve()
+    return Promise.resolve(text)
   })
   window.api = {
     readNote: () => Promise.resolve(onDisk),
@@ -68,7 +68,7 @@ it('shows the plug-ins’ tools above the note, and what a tool inserts is saved
     await act(() => Promise.resolve(host.querySelector<HTMLButtonElement>('[role="toolbar"] button')!.click()))
     expect(view.state.doc.toString()).toBe('first\nmore')
     await act(async () => { await vi.advanceTimersByTimeAsync(700) })
-    expect(writeNote).toHaveBeenCalledWith('A.md', 'first\nmore')
+    expect(writeNote).toHaveBeenCalledWith('A.md', 'first\nmore', 'first')
   } finally {
     vi.useRealTimers()
   }
@@ -158,7 +158,7 @@ it('does not bring back typing from a failed save once newer text was saved', as
   const notify = vi.fn()
   await showNote(notify)
   let fail!: () => void
-  writeNote.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('Disk full.')))))
+  writeNote.mockImplementationOnce(() => new Promise<string>((_resolve, reject) => (fail = () => reject(new Error('Disk full.')))))
   act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' old' } }))
   await leave()
 
@@ -225,7 +225,7 @@ it('saves kept typing as a note of its own when the note changed since, and show
   await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved).md', 'first kept'))
   stop()
   expect(createNote).toHaveBeenCalledWith('', 'A (not saved)')
-  expect(writeNote).not.toHaveBeenCalledWith('A.md', expect.anything())
+  expect(writeNote).not.toHaveBeenCalledWith('A.md', expect.anything(), expect.anything())
   expect(onDisk).toBe('changed elsewhere')
   expect(editorText()).toBe('changed elsewhere')
   expect(listed).toHaveBeenCalled()
@@ -333,7 +333,7 @@ it('writes the note again when a failed save damaged the file and the typing is 
   await expect(saveOpenNote()).rejects.toThrow('could not be saved')
   act(() => view.dispatch({ changes: { from: 5, to: 11 } }))
   await expect(saveOpenNote()).resolves.toBeUndefined()
-  expect(writeNote).toHaveBeenLastCalledWith('A.md', 'first')
+  expect(writeNote).toHaveBeenLastCalledWith('A.md', 'first', undefined)
   expect(onDisk).toBe('first')
 })
 
@@ -341,9 +341,9 @@ it('saves one text after another, so an older one never lands after a newer one'
   await showNote()
   const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
   let finish!: () => void
-  writeNote.mockImplementationOnce((_path, text) => new Promise<void>((resolve) => (finish = () => {
+  writeNote.mockImplementationOnce((_path, text) => new Promise<string>((resolve) => (finish = () => {
     onDisk = text
-    resolve()
+    resolve(text)
   })))
   act(() => view.dispatch({ changes: { from: 5, insert: ' one' } }))
   const first = saveOpenNote()
@@ -354,4 +354,20 @@ it('saves one text after another, so an older one never lands after a newer one'
   finish()
   await act(() => Promise.all([first, second]).then(() => {}))
   expect(onDisk).toBe('first one two')
+})
+
+it('shows what a sync wrote under unsaved typing together with the typing', async () => {
+  onDisk = 'one\ntwo'
+  const view = await open()
+  writeNote.mockImplementationOnce((_path, text, base) => {
+    expect([text, base]).toEqual(['one typed\ntwo', 'one\ntwo'])
+    onDisk = 'one typed\ntwo synced'
+    return Promise.resolve(onDisk)
+  })
+  act(() => view.dispatch({ changes: { from: 3, insert: ' typed' }, userEvent: 'input.type' }))
+  await act(() => saveOpenNote())
+  expect(view.state.doc.toString()).toBe('one typed\ntwo synced')
+  act(() => view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' }))
+  await act(() => saveOpenNote())
+  expect(writeNote).toHaveBeenLastCalledWith('A.md', 'xone typed\ntwo synced', 'one typed\ntwo synced')
 })
