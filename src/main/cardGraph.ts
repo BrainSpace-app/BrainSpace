@@ -1,14 +1,8 @@
+import type { GraphNote } from './graphNotes'
 import type { CardGraph, CardGraphGroup, CardGraphTopic, TopicSize } from '../shared/api'
 import { decodeEntities } from '../shared/cardHtml'
 import { communityGraph, leiden } from './leiden'
 import { compareInWorkers, compareRows, emptyBest, WORKERS_FROM } from './similarity'
-
-// The card graph: which cards are alike. By default from their own words: each card becomes a TF-IDF vector of its
-// words (front, back and tags), and cards that share rare words are similar (cosine similarity). Instead, the caller
-// can give an embedding per card (e.g. from a sentence model); then their cosine similarity decides. Each card links
-// to its few most similar cards, and the Leiden algorithm (leiden.ts) groups the cards into topics over these links,
-// and the topics into groups, each named by the words that set it apart from the others (class-based TF-IDF). Everything here is deterministic, so the same cards (and embeddings) always give the
-// same graph. No Electrobun import: the tests use it in Node.
 
 export interface GraphCard {
   id: number
@@ -16,6 +10,18 @@ export interface GraphCard {
   front: string
   back: string
   tags: string
+}
+
+export type GraphDocument = GraphCard | GraphNote
+
+export function documentKey(doc: GraphDocument): string {
+  return 'path' in doc ? `note:${doc.path}` : `card:${doc.id}`
+}
+
+function compareDocuments(a: GraphDocument, b: GraphDocument): number {
+  if ('id' in a) return 'id' in b ? a.id - b.id : -1
+  if ('id' in b) return 1
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
 }
 
 export interface GraphOptions {
@@ -69,8 +75,8 @@ const COARSEST_GROUPS = GROUP_RESOLUTION / 128
  */
 export const EMBEDDING_DEFAULTS: GraphOptions = { ...GRAPH_DEFAULTS, minSimilarity: 0.5 }
 
-/** An embedding per card id, normalized to length 1. Cards without one get no links. */
-export type Embeddings = ReadonlyMap<number, Float32Array>
+/** Unit vectors by document key. */
+export type Embeddings = ReadonlyMap<string, Float32Array>
 
 const LABEL_LENGTH = 80
 
@@ -196,6 +202,27 @@ function cardWords(card: GraphCard): string[] {
   return words(`${fieldText(card.front)} ${fieldText(card.back)} ${tags}`)
 }
 
+const NOTE_STEMS = 300
+
+function documentWords(doc: GraphDocument, ignored: ReadonlySet<string>): { forms: string[]; stems: string[] } {
+  const forms: string[] = []
+  const stems: string[] = []
+  for (const word of 'path' in doc ? words(doc.text) : cardWords(doc)) {
+    const key = stem(word)
+    if (!ignored.has(key)) {
+      forms.push(word)
+      stems.push(key)
+    }
+  }
+  if ('path' in doc && stems.length > NOTE_STEMS) {
+    const counts = new Map<string, number>()
+    for (const key of stems) counts.set(key, (counts.get(key) ?? 0) + 1)
+    const top = new Set([...counts].sort((a, b) => b[1] - a[1]).slice(0, NOTE_STEMS).map(([key]) => key))
+    return { forms: forms.filter((_, i) => top.has(stems[i])), stems: stems.filter((key) => top.has(key)) }
+  }
+  return { forms, stems }
+}
+
 /** A short, plain label for a card: the start of its front. */
 function label(card: GraphCard): string {
   const text = fieldText(card.front).replace(/\s+/g, ' ').trim()
@@ -208,22 +235,20 @@ interface Vector {
   weights: number[]
 }
 
-/** TF-IDF vectors of the cards, and the words by index. Words that cannot link cards are left out. */
-function vectors(docs: readonly string[][], maxDocShare: number): { vectors: Vector[]; vocabulary: string[] } {
-  const df = new Map<string, number>()
-  for (const doc of docs) for (const w of new Set(doc)) df.set(w, (df.get(w) ?? 0) + 1)
+/** TF-IDF vectors omit words that cannot link documents. */
+function* vectors(docs: readonly string[][], df: ReadonlyMap<string, number>, maxDocShare: number): Generator<void, Vector[]> {
   const n = docs.length
   const maxDf = Math.max(3, Math.floor(n * maxDocShare))
   const index = new Map<string, number>()
-  const vocabulary: string[] = []
   const idf: number[] = []
   for (const [w, count] of [...df].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (count < 2 || count > maxDf) continue
-    index.set(w, vocabulary.length)
-    vocabulary.push(w)
+    index.set(w, index.size)
     idf.push(Math.log((n + 1) / (count + 1)) + 1)
   }
-  const result = docs.map((doc) => {
+  const result: Vector[] = []
+  for (const doc of docs) {
+    yield
     const tf = new Map<number, number>()
     for (const w of doc) {
       const t = index.get(w)
@@ -232,21 +257,20 @@ function vectors(docs: readonly string[][], maxDocShare: number): { vectors: Vec
     const terms = [...tf.keys()].sort((a, b) => a - b)
     const weights = terms.map((t) => (1 + Math.log(tf.get(t)!)) * idf[t])
     const norm = Math.hypot(...weights)
-    return { terms, weights: norm > 0 ? weights.map((w) => w / norm) : weights }
-  })
-  return { vectors: result, vocabulary }
+    result.push({ terms, weights: norm > 0 ? weights.map((w) => w / norm) : weights })
+  }
+  return result
 }
 
-/**
- * Each card's most similar cards (at most `neighbours`, at least `minSimilarity`), merged into undirected edges as
- * pairs of card positions. Only cards that share a word are compared, through an index from words to cards.
- */
-function similarPairs(vecs: readonly Vector[], vocabularySize: number, o: GraphOptions): Map<string, [number, number, number]> {
-  const postings: { doc: number; weight: number }[][] = Array.from({ length: vocabularySize }, () => [])
-  vecs.forEach((v, doc) => v.terms.forEach((t, i) => postings[t].push({ doc, weight: v.weights[i] })))
+/* Only documents that share a word need a cosine comparison. */
+function* similarPairs(docs: readonly string[][], df: ReadonlyMap<string, number>, o: GraphOptions): Generator<void, Map<string, [number, number, number]>> {
+  const vecs = yield* vectors(docs, df, o.maxDocShare)
+  const postings: { doc: number; weight: number }[][] = []
+  vecs.forEach((v, doc) => v.terms.forEach((t, i) => (postings[t] ??= []).push({ doc, weight: v.weights[i] })))
   const scores = new Float64Array(vecs.length)
   const pairs = new Map<string, [number, number, number]>()
-  vecs.forEach((v, doc) => {
+  for (const [doc, v] of vecs.entries()) {
+    yield
     const touched: number[] = []
     v.terms.forEach((t, i) => {
       for (const p of postings[t]) {
@@ -265,7 +289,7 @@ function similarPairs(vecs: readonly Vector[], vocabularySize: number, o: GraphO
       pairs.set(`${a}:${b}`, [a, b, Math.min(1, Math.round(scores[other] * 1e6) / 1e6)])
     }
     for (const other of touched) scores[other] = 0
-  })
+  }
   return pairs
 }
 
@@ -340,12 +364,11 @@ const SHARED_BY = 0.15
 function classWords(
   docs: readonly string[][],
   written: readonly string[][],
+  everywhere: ReadonlyMap<string, number>,
   classes: readonly (readonly number[])[],
   count: number,
   maxDocShare: number
 ): string[][] {
-  const everywhere = new Map<string, number>()
-  for (const doc of docs) for (const w of new Set(doc)) everywhere.set(w, (everywhere.get(w) ?? 0) + 1)
   // as for the links: a word in more than this many cards says too little (e.g. "java" in a Java deck)
   const common = Math.max(3, Math.floor(docs.length * maxDocShare))
   const inClass = classes.map((cards) => {
@@ -397,11 +420,7 @@ function findGroups(members: ReadonlyMap<number, readonly number[]>, links: [num
   return best.groupOf
 }
 
-/**
- * The graph of these cards: who is like whom, and the topics they form. Without `embeddings` the cards' words decide
- * (TF-IDF); with them, the embeddings do, and the words only name the topics.
- */
-export function buildCardGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings): CardGraph {
+export function buildCardGraph(cards: readonly GraphDocument[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings): CardGraph {
   const steps = graphSteps(cards, options, embeddings)
   for (;;) {
     const step = steps.next()
@@ -419,7 +438,7 @@ const PAUSE_EVERY = 25
  * `signal` stops it (its threads too), rejecting with the signal's reason.
  */
 export async function buildCardGraphAsync(
-  cards: readonly GraphCard[],
+  cards: readonly GraphDocument[],
   options: Partial<GraphOptions> = {},
   embeddings?: Embeddings,
   pause: () => Promise<void> = () => new Promise((resolve) => setImmediate(resolve)),
@@ -431,7 +450,7 @@ export async function buildCardGraphAsync(
   let found: { bestScore: Float64Array; bestOther: Int32Array } | undefined
   if (embeddings && workers && cards.length >= WORKERS_FROM) {
     const o = { ...EMBEDDING_DEFAULTS, ...options }
-    const { flat, positions, dims } = embeddingRows([...cards].sort((a, b) => a.id - b.id).map((card) => embeddings.get(card.id)))
+    const { flat, positions, dims } = embeddingRows([...cards].sort(compareDocuments).map((card) => embeddings.get(documentKey(card))))
     found = await compareInWorkers(flat, positions.length, dims, o.neighbours, o.minSimilarity, undefined, signal).catch((e: unknown) => {
       if (signal?.aborted) throw e
       console.error('Card graph: comparing in threads failed, comparing here instead:', e)
@@ -452,28 +471,43 @@ export async function buildCardGraphAsync(
 }
 
 function* graphSteps(
-  cards: readonly GraphCard[],
+  cards: readonly GraphDocument[],
   options: Partial<GraphOptions>,
   embeddings?: Embeddings,
   best?: { bestScore: Float64Array; bestOther: Int32Array }
 ): Generator<void, CardGraph> {
   const o = { ...(embeddings ? EMBEDDING_DEFAULTS : GRAPH_DEFAULTS), ...options }
-  const sorted = [...cards].sort((a, b) => a.id - b.id)
-  // the cards' words as written (to name topics) and as stems (to compare them, and to count a word's forms as one)
+  const sorted = [...cards].sort(compareDocuments)
   const ignored = new Set(o.ignoredWords.flatMap((w) => words(w)).map(stem))
-  const written = sorted.map((card) => cardWords(card).filter((w) => !ignored.has(stem(w))))
-  const docs = written.map((ws) => ws.map(stem))
-  const { vectors: vecs, vocabulary } = vectors(docs, o.maxDocShare)
+  const written: string[][] = []
+  const docs: string[][] = []
+  const df = new Map<string, number>()
+  const noteIndex = new Map<string, number>()
+  for (const [i, doc] of sorted.entries()) {
+    yield
+    if ('path' in doc) noteIndex.set(doc.path, i)
+    const { forms, stems } = documentWords(doc, ignored)
+    written.push(forms)
+    docs.push(stems)
+    for (const w of new Set(stems)) df.set(w, (df.get(w) ?? 0) + 1)
+  }
+  const keys = sorted.map(documentKey)
   const found = embeddings
-    ? yield* similarEmbeddingPairs(
-        sorted.map((card) => embeddings.get(card.id)),
-        o,
-        best
-      )
-    : similarPairs(vecs, vocabulary.length, o)
+    ? yield* similarEmbeddingPairs(keys.map((key) => embeddings.get(key)), o, best)
+    : yield* similarPairs(docs, df, o)
+  for (const [i, doc] of sorted.entries()) {
+    if (!('path' in doc)) continue
+    for (const path of doc.links) {
+      const j = noteIndex.get(path)
+      if (j === undefined || i === j) continue
+      const [a, b] = i < j ? [i, j] : [j, i]
+      found.set(`${a}:${b}`, [a, b, 1])
+    }
+  }
+  yield
   const pairs = [...found.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1])
 
-  // topics: the communities of at least two cards, largest first; groups: the topics' communities, coarser
+  // Topics are communities of at least two documents. Groups are communities of topics.
   const community = leiden(sorted.length, pairs, { kind: 'cpm', resolution: o.resolution })
   const members = new Map<number, number[]>()
   community.forEach((c, i) => {
@@ -498,7 +532,8 @@ function* graphSteps(
   const groupId = new Map(bigGroups.map(([g], id) => [g, id]))
   // each topic named by the words that set it apart from the other topics, each group from the other groups
   for (const classes of [big.map(([, cards]) => cards), bigGroups.map(([, cards]) => cards)]) {
-    classWords(docs, written, classes, o.topicWords, o.maxDocShare).forEach((w, i) => named.set(classes[i], w))
+    yield
+    classWords(docs, written, df, classes, o.topicWords, o.maxDocShare).forEach((w, i) => named.set(classes[i], w))
   }
   const groups: CardGraphGroup[] = bigGroups.map(([g, cards], id) => ({ id, words: name(cards), size: cards.length, topics: groupTopics.get(g)! }))
 
@@ -508,8 +543,14 @@ function* graphSteps(
   })
 
   return {
-    nodes: sorted.map((card, i) => ({ id: card.id, deckId: card.deckId, label: label(card), topic: topicOf.get(i) ?? null })),
-    edges: pairs.map(([a, b, w]) => ({ source: sorted[a].id, target: sorted[b].id, similarity: w })),
+    nodes: sorted.map((doc, i) => {
+      const key = keys[i]
+      const topic = topicOf.get(i) ?? null
+      return 'path' in doc
+        ? { kind: 'note', key, path: doc.path, name: doc.name, hash: doc.hash, label: doc.name, topic }
+        : { kind: 'card', key, id: doc.id, deckId: doc.deckId, label: label(doc), topic }
+    }),
+    edges: pairs.map(([a, b, w]) => ({ source: keys[a], target: keys[b], similarity: w })),
     topics,
     groups
   }

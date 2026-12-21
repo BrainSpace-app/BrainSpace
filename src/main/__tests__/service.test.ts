@@ -1278,11 +1278,27 @@ describe('card graph', () => {
     const other = add('Capital of France?', 'Paris')
 
     const deck = service.cardGraph(gpu.id)
-    expect(deck.nodes.map((n) => n.id)).toEqual([a.id, b.id])
-    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[a.id, b.id]])
+    expect(deck.nodes.map((n) => n.kind === 'card' && n.id)).toEqual([a.id, b.id])
+    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[`card:${a.id}`, `card:${b.id}`]])
     expect(deck.topics).toHaveLength(1)
 
-    expect(service.cardGraph(null).nodes.map((n) => n.id)).toEqual([a.id, b.id, other.id])
+    expect(service.cardGraph(null).nodes.map((n) => n.kind === 'card' && n.id)).toEqual([a.id, b.id, other.id])
+  })
+
+  it('starts with the card positions and keeps changes with notes separate', () => {
+    add('CUDA threads', 'CUDA blocks')
+    add('CUDA blocks', 'CUDA threads')
+    const cards = { ...service.cardGraph(null), method: 'tfidf', notice: null }
+    service.rememberGraph(null, cards)
+    service.saveGraphPositions(null, 'tfidf', 'map', { 0: [1, 2] })
+    const note = { kind: 'note' as const, key: 'note:a.md', name: 'a', path: 'a.md', hash: 'a', topic: null, label: 'a' }
+    const mixed = { ...cards, nodes: [...cards.nodes, note] }
+    const first = service.rememberGraph(null, mixed, '')
+    expect(first.positions.map[0]).toEqual([1, 2])
+    service.saveGraphPositions(null, 'tfidf', 'map', { 0: [3, 4] }, first.noteScope)
+    expect(service.rememberGraph(null, mixed, '').positions.map[0]).toEqual([3, 4])
+    expect(service.rememberGraph(null, cards, '').positions.map[0]).toEqual([1, 2])
+    expect(service.rememberGraph(null, cards).positions.map[0]).toEqual([1, 2])
   })
 
   it('remembers the topics and their places in each view between openings', () => {
@@ -1291,12 +1307,12 @@ describe('card graph', () => {
     const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
     const first = service.rememberGraph(null, made)
     expect(first.positions).toEqual({})
-    const topic = first.nodes.find((n) => n.id === a.id)!.topic!
+    const topic = first.nodes.find((n) => n.kind === 'card' && n.id === a.id)!.topic!
     service.saveGraphPositions(null, 'tfidf', 'map', { [topic]: [12, 34] })
 
     // the same cards in another order of topics: the same ids, and the place
     const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
-    expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
+    expect(again.nodes.find((n) => n.kind === 'card' && n.id === b.id)!.topic).toBe(topic)
     expect(again.positions).toEqual({ map: { [topic]: [12, 34] } })
     service.saveGraphPositions(null, 'tfidf', 'brain', { [topic]: [0.25, 0.5] })
     expect(service.rememberGraph(null, made).positions).toEqual({ map: { [topic]: [12, 34] }, brain: { [topic]: [0.25, 0.5] } })
@@ -1311,7 +1327,7 @@ describe('card graph', () => {
     const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
     add('What do CUDA threads in a block share?', 'Shared memory of the block')
     const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
-    const topic = service.rememberGraph(null, made).nodes.find((n) => n.id === a.id)!.topic!
+    const topic = service.rememberGraph(null, made).nodes.find((n) => n.kind === 'card' && n.id === a.id)!.topic!
     // as stored before each view had its own places: topic id → place
     const earlier = { ...store.graphMemory('all:tfidf')!, positions: { [topic]: [7, 8] } }
     store.setGraphMemory('all:tfidf', earlier as unknown as GraphMemory)

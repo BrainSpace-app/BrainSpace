@@ -6,6 +6,7 @@ import type { GraphProgress } from '../../shared/api'
 import { Store } from '../db'
 import { EmbeddingCache } from '../embeddings'
 import { GraphMethods, GraphReplaced, WORDS } from '../graphMethods'
+import { Notes } from '../notes'
 import { PluginProcess } from '../plugins'
 import { Service } from '../service'
 
@@ -35,6 +36,45 @@ const install = (): void => cpSync(FIXTURE, join(dir, 'plugins', 'fake-embedding
 const add = (front: string, back: string) => service.addCard({ deckId: 1, front, back, tags: '' })
 
 describe('GraphMethods', () => {
+  it('reads only the notes in scope, once even when a plug-in fails', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    methods = new GraphMethods(join(dir, 'plugins'), cache, {}, undefined, () => notes)
+    notes.write(notes.createNote('Bio', 'Cells'), '[[Mitosis|division]] [[Missing]] [[Outside]]')
+    notes.createNote('Bio/Cells', 'Mitosis')
+    notes.createNote('Biology', 'Outside')
+    const read = vi.spyOn(notes, 'read')
+    expect((await methods.graph(service, 1, WORDS)).nodes).toEqual([])
+    expect((await methods.graph(service, null, WORDS, undefined, {}, null)).nodes).toEqual([])
+    expect(read).not.toHaveBeenCalled()
+    const folder = await methods.graph(service, [1], 'missing', undefined, {}, 'Bio')
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(folder.nodes.map((n) => n.key)).toEqual(['note:Bio/Cells.md', 'note:Bio/Cells/Mitosis.md'])
+    expect(folder.edges).toEqual([{ source: 'note:Bio/Cells.md', target: 'note:Bio/Cells/Mitosis.md', similarity: 1 }])
+    const all = await methods.graph(service, null, WORDS)
+    expect(all.nodes).toHaveLength(3)
+    expect(all.edges).toHaveLength(2)
+  })
+
+  it('reuses note embeddings across renames and prunes old text on a full build', async () => {
+    install()
+    const notes = new Notes(join(dir, 'notes'))
+    methods = new GraphMethods(join(dir, 'plugins'), cache, {}, undefined, () => notes)
+    const path = notes.createNote('Bio', 'Cells')
+    notes.write(path, 'mitosis')
+    const progress: GraphProgress[] = []
+    const build = () => methods.graph(service, null, 'fake-embeddings/fake', (p) => progress.push(p))
+    expect((await build()).method).toBe('fake-embeddings/fake')
+    const renamed = notes.rename(path, 'Division')
+    progress.length = 0
+    await build()
+    expect(progress).toEqual([{ phase: 'cards', done: 1, total: 1 }])
+    notes.write(renamed, 'meiosis')
+    progress.length = 0
+    await build()
+    expect(progress[0]).toEqual({ phase: 'cards', done: 0, total: 1 })
+    expect(cache.count()).toBe(1)
+  })
+
   it('offers only words without plug-ins', async () => {
     expect(await methods.list()).toEqual([{ id: WORDS, label: 'Words (TF-IDF)', ready: true, download: 0 }])
   })
@@ -78,7 +118,7 @@ describe('GraphMethods', () => {
     const graph = await methods.graph(service, null, 'fake-embeddings/fake', (p) => progress.push(p))
     expect(graph.method).toBe('fake-embeddings/fake')
     expect(graph.notice).toBeNull()
-    expect(graph.edges.map((e) => [e.source, e.target])).toContainEqual([a.id, b.id])
+    expect(graph.edges.map((e) => [e.source, e.target])).toContainEqual([`card:${a.id}`, `card:${b.id}`])
     expect(progress.filter((p) => p.phase === 'model').map((p) => p.done)).toEqual([0, 1, 2, 3])
     expect(progress.filter((p) => p.phase === 'cards').at(-1)).toEqual({ phase: 'cards', done: 3, total: 3 })
     expect((await methods.list())[1].ready).toBe(true)

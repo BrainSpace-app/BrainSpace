@@ -25,7 +25,7 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
-import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
+import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
@@ -204,17 +204,19 @@ export function createHandlers(
 
   handle('cards:graph', (scope: GraphScope, method: string = WORDS, request: GraphRequest = {}) => {
     const deckId = graphScope(scope)
+    const folder = graphNoteScope(deckId, request.folder, request.showNotes)
     return graphMethods
       .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
         resolution: topicResolution(request.topicSize),
         ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
-      })
-      .then((graph) => service.rememberGraph(deckId, graph))
+      }, folder ?? null)
+      .then((graph) => service.rememberGraph(deckId, graph, folder))
   })
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
-    service.saveGraphPositions(graphScope(scope), method, view, positions)
-  )
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string) => {
+    const deckId = graphScope(scope)
+    service.saveGraphPositions(deckId, method, view, positions, graphNoteScope(deckId, noteScope, noteScope !== undefined))
+  })
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
   handle('fsrs:resetFit', () => service.resetFsrsFit())

@@ -11,6 +11,13 @@ import type { Service } from './service'
 export const graphScope = (scope: unknown): GraphScope =>
   Array.isArray(scope) ? scope.filter((id): id is number => typeof id === 'number') : typeof scope === 'number' ? scope : null
 
+export function graphNoteScope(scope: GraphScope, folder: unknown, showNotes = true): string | undefined {
+  if (!showNotes || typeof scope === 'number') return undefined
+  if (scope === null) return ''
+  if (typeof folder !== 'string' || folder.split('/').some((part) => !part || part === '.' || part === '..' || part.includes('\\'))) return undefined
+  return folder
+}
+
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
 export type Handlers = Record<string, (...args: never[]) => unknown>
 
