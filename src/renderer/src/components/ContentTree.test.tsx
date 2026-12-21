@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setMediaBase, type BrainSpaceApi, type DeckInfo } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, linkTargets, movedPath, NOTE_EXTENSION, noteName, parentPath, relink, type NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
+import { loadSettings } from '../settings'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { ContentTree } from './ContentTree'
@@ -59,7 +60,7 @@ function relocate(from: string, to: string): string {
   return to
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   folders = new Set(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
   files = new Map([
     ['Neuroscience/Synapses.md', ''],
@@ -130,11 +131,13 @@ beforeEach(() => {
       decks = decks.map((d) => (d.id === id ? { ...d, parentId: null, folderPath: folder } : d))
       return Promise.resolve()
     },
+    settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
     pdfList: () =>
       Promise.resolve([...otherFiles.keys()].filter((path) => path.endsWith('.pdf')).map((path) => ({ kind: 'pdf' as const, path, name: noteName(path.split('/').at(-1)!).replace(/\.pdf$/, '') })))
   }
   window.api = api as BrainSpaceApi
+  await loadSettings()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)

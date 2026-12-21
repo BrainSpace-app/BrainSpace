@@ -37,10 +37,15 @@ import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 
-const readDecks = (stored: unknown): Set<number> =>
-  new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
-const readNotes = (stored: unknown): Set<string> =>
-  new Set(Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
+const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+
+function useOpenSet<T>(key: string, read: (stored: unknown) => T[]): [ReadonlySet<T>, (update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => void] {
+  const [list, setList] = useSetting(key, read)
+  const open = useMemo(() => new Set(list), [list])
+  const setOpen = useCallback((update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => setList((now) => [...update(new Set(now))]), [setList])
+  return [open, setOpen]
+}
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
@@ -152,8 +157,8 @@ export function ContentTree({
   onCreateSpace?: (path: string) => void
 }) {
   const contents = useNoteContents()
-  const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
-  const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
+  const [openDecks, setOpenDecks] = useOpenSet('expandedDecks', readDecks)
+  const [openFolders, setOpenFolders] = useOpenSet('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
   const [dragged, setDragged] = useState<CarriedItem | null>(null)
   const [dropFolder, setDropFolder] = useState<string | null>(null)
