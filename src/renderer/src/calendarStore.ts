@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CALENDAR_SETTING, readCalendarEvents, withoutDay, type CalendarEvent, type LocalDate } from '../../shared/calendar'
-import { useSetting } from './settings'
+import { updateSetting, useSetting } from './settings'
 import { pushUndo } from './undo'
 import type { Notify } from './util'
 
@@ -9,22 +9,22 @@ const put = (events: CalendarEvent[], id: string, next: CalendarEvent | null): C
   return events.some((e) => e.id === id) ? events.map((e) => (e.id === id ? next : e)) : [...events, next]
 }
 
+export const updateCalendar = (update: (events: CalendarEvent[]) => CalendarEvent[]): void =>
+  updateSetting(CALENDAR_SETTING, readCalendarEvents, update)
+
 const name = (event: CalendarEvent): string => event.title || 'the event'
 
 /** The app's calendar; each change can be undone, a deletion also from its toast. */
 export function useCalendar(notify: Notify) {
-  const [events, setEvents] = useSetting(CALENDAR_SETTING, readCalendarEvents)
-  const replace = useCallback(
-    (id: string, next: CalendarEvent | null): CalendarEvent | null => {
-      let before: CalendarEvent | null = null
-      setEvents((now) => {
-        before = now.find((e) => e.id === id) ?? null
-        return put(now, id, next)
-      })
-      return before
-    },
-    [setEvents]
-  )
+  const [events] = useSetting(CALENDAR_SETTING, readCalendarEvents)
+  const replace = useCallback((id: string, next: CalendarEvent | null): CalendarEvent | null => {
+    let before: CalendarEvent | null = null
+    updateCalendar((now) => {
+      before = now.find((e) => e.id === id) ?? null
+      return put(now, id, next)
+    })
+    return before
+  }, [])
   const save = useCallback(
     (event: CalendarEvent): void => {
       const before = replace(event.id, event)

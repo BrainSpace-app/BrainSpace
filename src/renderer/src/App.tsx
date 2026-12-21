@@ -7,7 +7,8 @@ import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
-import { CALENDAR_SETTING, leaveSpace, readCalendarEvents, relocateCalendar } from '../../shared/calendar'
+import { leaveSpace, relocateCalendar } from '../../shared/calendar'
+import { updateCalendar } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { importedMessage } from './importFiles'
@@ -128,7 +129,6 @@ export function App() {
   const [appearance, setAppearance] = useAppearance()
   // the folders' spaces by folder path, and what a new space starts with
   const [spaces, setSpaces] = useSetting('spaces', readSpaces)
-  const [, setCalendar] = useSetting(CALENDAR_SETTING, readCalendarEvents)
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
   const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
@@ -158,7 +158,7 @@ export function App() {
       return next
     })
     setFavorites((now) => now.filter((p) => p !== path))
-    setCalendar((now) => leaveSpace(now, path))
+    updateCalendar((now) => leaveSpace(now, path))
     notify(`“${noteName(path.split('/').at(-1)!)}” is a folder again`)
   }
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
@@ -570,7 +570,7 @@ export function App() {
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
     if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
-    setCalendar((now) => relocateCalendar(now, from, to))
+    updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     followMove(from, to)
     setSplit((now) => now && splitAfterMove(now, from, to))
