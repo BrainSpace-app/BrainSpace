@@ -1,0 +1,182 @@
+import * as Y from 'yjs'
+import { diffLines, splitLines } from '../shared/mergeText'
+
+export type ItemKind = 'folder' | 'note' | 'file'
+
+export const FILES = 'files'
+export const VALUES = 'values'
+export const ALIASES = 'aliases'
+
+export interface Node {
+  uid: string
+  kind: ItemKind
+  name: string
+  parent: string
+  hash: string
+  text: Y.Text | null
+}
+
+type Entry = Y.Map<unknown>
+
+const isHash = (hash: unknown): hash is string => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
+export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+export const joined = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
+export const same = (path: string): string => path.normalize('NFC').toLowerCase()
+export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
+export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
+function numbered(name: string, taken: (name: string) => boolean): string {
+  const dot = name.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  for (let n = 2; ; n++) if (!taken(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`
+}
+
+export function setText(text: Y.Text, next: string): void {
+  const lines = splitLines(text.toJSON())
+  const starts = [0]
+  for (const line of lines) starts.push(starts.at(-1)! + line.length)
+  for (const { from, to, lines: added } of diffLines(lines, splitLines(next)).reverse()) {
+    if (to > from) text.delete(starts[from], starts[to] - starts[from])
+    if (added.length) text.insert(starts[from], added.join(''))
+  }
+}
+
+export class Tree {
+  readonly nodes = new Map<string, Node>()
+  private readonly entries: Y.Map<Entry>
+  private readonly aliases: Y.Map<string>
+
+  constructor(private readonly doc: Y.Doc) {
+    this.entries = doc.getMap<Entry>(FILES)
+    this.aliases = doc.getMap<string>(ALIASES)
+    this.read()
+  }
+
+  private read(): void {
+    this.nodes.clear()
+    this.entries.forEach((entry, uid) => {
+      if (!(entry instanceof Y.Map)) return
+      const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
+      if (!isKind(kind) || !isName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
+      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null })
+    })
+  }
+
+  alias(uid: string): string {
+    const seen = new Set<string>()
+    let at = uid
+    while (!this.nodes.has(at) && this.aliases.has(at) && !seen.has(at)) {
+      seen.add(at)
+      at = this.aliases.get(at)!
+    }
+    return at
+  }
+
+  set(uid: string, fields: Partial<Record<'name' | 'parent' | 'hash', string>>): void {
+    const entry = this.entries.get(uid)!
+    for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
+    Object.assign(this.nodes.get(uid)!, fields)
+  }
+
+  add(uid: string, kind: ItemKind, parent: string, name: string, content: { text?: string | null; hash?: string | null } = {}): void {
+    const entry = new Y.Map<unknown>()
+    entry.set('kind', kind)
+    entry.set('name', name)
+    entry.set('parent', parent)
+    const text = kind === 'note' ? new Y.Text(content.text ?? '') : null
+    if (text) entry.set('text', text)
+    if (kind === 'file') entry.set('hash', content.hash)
+    this.entries.set(uid, entry)
+    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text })
+  }
+
+  remove(uid: string): void {
+    this.entries.delete(uid)
+    this.nodes.delete(uid)
+  }
+
+  children(uid: string): Node[] {
+    return [...this.nodes.values()].filter((node) => node.parent === uid)
+  }
+
+  taken(parent: string): (name: string) => boolean {
+    const names = new Set(this.children(parent).map((node) => same(node.name)))
+    return (name) => names.has(same(name))
+  }
+
+  repair(): void {
+    for (const node of this.sorted()) {
+      const parent = this.alias(node.parent)
+      const holder = this.nodes.get(parent)
+      const next = holder?.kind === 'folder' ? parent : ''
+      if (next !== node.parent) this.set(node.uid, { parent: next })
+    }
+    for (const node of this.sorted()) this.untangle(node)
+    while (this.settleNames());
+  }
+
+  private sorted(): Node[] {
+    return [...this.nodes.values()].sort((a, b) => (a.uid < b.uid ? -1 : 1))
+  }
+
+  private untangle(node: Node): void {
+    const seen = new Set([node.uid])
+    for (let at = node.parent; at; at = this.nodes.get(at)!.parent) {
+      if (at === node.uid) return this.set(node.uid, { parent: '' })
+      if (seen.has(at)) return
+      seen.add(at)
+    }
+  }
+
+  private settleNames(): boolean {
+    const first = new Map<string, Node>()
+    let settled = false
+    for (const node of this.sorted()) {
+      const key = childKey(node.parent, node.name)
+      const other = first.get(key)
+      if (!other) {
+        first.set(key, node)
+        continue
+      }
+      if (this.sameContent(other, node)) this.join(node, other)
+      else this.set(node.uid, { name: numbered(node.name, this.taken(node.parent)) })
+      settled = true
+    }
+    return settled
+  }
+
+  private sameContent(a: Node, b: Node): boolean {
+    if (a.kind !== b.kind) return false
+    if (a.kind === 'folder') return true
+    return a.kind === 'note' ? a.text!.toJSON() === b.text!.toJSON() : a.hash === b.hash
+  }
+
+  private join(from: Node, into: Node): void {
+    for (const child of this.children(from.uid)) this.set(child.uid, { parent: into.uid })
+    this.remove(from.uid)
+    this.aliases.set(from.uid, into.uid)
+    const values = this.doc.getMap<string>(VALUES)
+    for (const [key, json] of [...values.entries()]) {
+      const nextKey = key.replaceAll(from.uid, into.uid)
+      const next = json.replaceAll(from.uid, into.uid)
+      if (nextKey !== key) {
+        values.delete(key)
+        if (!values.has(nextKey)) values.set(nextKey, next)
+      } else if (next !== json) values.set(key, next)
+    }
+  }
+
+  paths(): Map<string, string> {
+    const paths = new Map<string, string>()
+    const of = (node: Node): string => {
+      const known = paths.get(node.uid)
+      if (known !== undefined) return known
+      const parent = this.nodes.get(node.parent)
+      const path = joined(parent ? of(parent) : '', node.name)
+      paths.set(node.uid, path)
+      return path
+    }
+    for (const node of this.nodes.values()) of(node)
+    return paths
+  }
+}

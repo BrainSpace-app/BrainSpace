@@ -79,6 +79,18 @@ const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, c.cre
 const REVIEW = `r.uid, c.uid AS card_uid, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review,
   r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended`
 
+export interface FileRow {
+  uid: string
+  path: string
+  kind: 'folder' | 'note' | 'file'
+  fileId: string
+  modified: number
+  size: number
+  text: string | null
+  hash: string | null
+  kept: boolean
+}
+
 const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBufferLike)
 
 export class SyncRows {
@@ -285,6 +297,57 @@ export class SyncRows {
     this.db.prepare(`DELETE FROM revlog WHERE uid = ?`).run(uid)
   }
 
+  // --- the library ---
+
+  filesRoot(): string | null {
+    return (this.db.prepare(`SELECT files_root AS root FROM sync_state`).get() as { root: string | null }).root
+  }
+
+  clearFiles(root: string): void {
+    this.db.exec(`DELETE FROM sync_files`)
+    this.db.prepare(`UPDATE sync_state SET files_root = ?`).run(root)
+  }
+
+  files(): FileRow[] {
+    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept FROM sync_files ORDER BY path`).all() as (Omit<FileRow, 'kept'> & { kept: number })[]
+    return rows.map((row) => ({ ...row, kept: row.kept === 1 }))
+  }
+
+  setFiles(next: readonly FileRow[]): void {
+    const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(row)]))
+    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const remove = this.db.prepare(`DELETE FROM sync_files WHERE uid = ?`)
+    this.transaction(() => {
+      for (const { uid, path, kind, fileId, modified, size, text, hash, kept } of next) {
+        if (before.get(uid) !== JSON.stringify({ uid, path, kind, fileId, modified, size, text, hash, kept })) put.run(uid, path, kind, fileId, modified, size, text, hash, kept ? 1 : 0)
+        before.delete(uid)
+      }
+      for (const uid of before.keys()) remove.run(uid)
+    })
+  }
+
+  values(): Map<string, { local: string | null; remote: string | null }> {
+    const rows = this.db.prepare(`SELECT key, local, remote FROM sync_values`).all() as { key: string; local: string | null; remote: string | null }[]
+    return new Map(rows.map(({ key, local, remote }) => [key, { local, remote }]))
+  }
+
+  setValues(local: ReadonlyMap<string, string>, remote: ReadonlyMap<string, string>): void {
+    const before = this.values()
+    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_values (key, local, remote) VALUES (?, ?, ?)`)
+    const remove = this.db.prepare(`DELETE FROM sync_values WHERE key = ?`)
+    for (const key of new Set([...local.keys(), ...remote.keys()])) {
+      const [mine, theirs] = [local.get(key) ?? null, remote.get(key) ?? null]
+      const known = before.get(key)
+      if (!known || known.local !== mine || known.remote !== theirs) put.run(key, mine, theirs)
+      before.delete(key)
+    }
+    for (const key of before.keys()) remove.run(key)
+  }
+
+  forgetValues(prefix: string): void {
+    this.db.prepare(`DELETE FROM sync_values WHERE substr(key, 1, ?) = ?`).run(prefix.length, prefix)
+  }
+
   // --- the stored documents ---
 
   docs(): StoredDoc[] {
@@ -419,6 +482,6 @@ export class SyncRows {
 
   /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
   forget(): void {
-    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0`)
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; UPDATE sync_state SET tracking = 0, files_root = NULL`)
   }
 }

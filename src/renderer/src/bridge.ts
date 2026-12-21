@@ -124,6 +124,7 @@ export const api: BrainSpaceApi = {
   syncInspect: call('sync:inspect'),
   syncConnect: call('sync:connect'),
   syncNow: call('sync:now'),
+  syncSetFiles: call('sync:setFiles'),
   syncChangePassword: call('sync:changePassword'),
   syncUnlock: call('sync:unlock'),
   syncDisconnect: call('sync:disconnect'),

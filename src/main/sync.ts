@@ -15,6 +15,7 @@ import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
 import { layoutImages, renameLayoutImages } from './deckFile'
+import { SYNC_FILES_SETTING, type DiskLibrary } from './library'
 import type { MediaStore } from './media'
 import type { Service } from './service'
 import type { SecretStore } from './secrets'
@@ -173,7 +174,7 @@ export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
     db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; UPDATE sync_state SET tracking = 0, applying = 0, files_root = NULL`)
   } finally {
     db.close()
   }
@@ -203,6 +204,7 @@ export interface SyncDeps {
   /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
+  library?: DiskLibrary
   /** The sync targets of plug-ins. */
   pluginTargets?: PluginSyncHost
   /** For tests. */
@@ -303,7 +305,7 @@ export class SyncController {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.library })
   }
 
   /**
@@ -528,7 +530,18 @@ export class SyncController {
   }
 
   status(): SyncStatus {
-    return { cloud: this.placeStatus('cloud'), server: this.placeStatus('server') }
+    const { missing, left } = this.engine.libraryStatus()
+    const { library } = this.deps
+    return {
+      cloud: this.placeStatus('cloud'),
+      server: this.placeStatus('server'),
+      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left }
+    }
+  }
+
+  async setFiles(on: boolean): Promise<SyncStatus> {
+    this.deps.service.setSetting(SYNC_FILES_SETTING, on)
+    return this.now()
   }
 
   private publicTarget(target: SyncTarget): NonNullable<SyncPlaceStatus['target']> {
@@ -1463,6 +1476,8 @@ export class SyncController {
     // while no target can be reached, changes wait: the documents need not stay in memory for that
     const stuck = connected.every((place) => this.live[place].error !== null)
     if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
+    let changed: boolean | null = null
+    const libraryChanged = (): boolean => (changed ??= this.engine.libraryChanged())
     const due = connected.filter((place) => {
       const live = this.live[place]
       const { kind } = this.config[place]!.target
@@ -1470,7 +1485,7 @@ export class SyncController {
       if (now < live.nextAt || now - live.lastAttempt < SERVER_GAP_MS[kind]) return false
       const interval = kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
       if (this.locked(place)) return false
-      return live.poked || now - live.lastAttempt >= interval || this.engine.hasWork([this.target(place)])
+      return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
     if (due.length) void this.now(due)
   }

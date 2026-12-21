@@ -273,8 +273,9 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
+      void reloadSettings()
       timer = setTimeout(() => {
-        reloadSettings().then(reload).catch(() => {})
+        reload().catch(() => {})
         notesChangedElsewhere()
       }, 300)
     })

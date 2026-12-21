@@ -8,7 +8,10 @@ import type { EncryptedCodec } from '../../sync/crypto'
 import { account, ServerClient, type Tokens } from '../../sync/server'
 import { sha256 } from '../../sync/transport'
 import { Store } from '../db'
+import { readSpaces } from '../../shared/spaces'
+import { DiskLibrary } from '../library'
 import { MediaStore } from '../media'
+import { Notes } from '../notes'
 import { Service } from '../service'
 import { SYNC_SETTING, SyncController, type SyncDeps } from '../sync'
 
@@ -51,7 +54,7 @@ const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path
 
 describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim', 'lib'])
   }, 180_000)
   afterAll(async () => {
     await server?.stop()
@@ -312,6 +315,46 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(reads.length).toBeGreaterThan(0)
     expect(reads.filter((url) => url.endsWith('after=0'))).toEqual([])
   })
+
+  it('brings folders, spaces, notes and files to the next device', async () => {
+    const withLibrary = (id: string): Device & { notes: Notes } => {
+      const notes = new Notes(join(dir, `${id}-notes`))
+      const holder: { service?: Service } = {}
+      const library = new DiskLibrary({ get service() { return holder.service! }, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
+      const d = device(id, 'lib', undefined, { library })
+      holder.service = d.service
+      return { ...d, notes }
+    }
+    const [a, b] = [withLibrary('l1'), withLibrary('l2')]
+    a.notes.createFolder('', 'Math')
+    a.notes.createNote('Math', 'Intro')
+    a.notes.write('Math/Intro.md', '# Intro')
+    a.notes.saveFile('Math', 'slides.pdf', new Uint8Array(3_000_000).fill(7))
+    const deck = a.service.createDeck('Analysis')
+    a.service.moveDeckToFolder(deck.id, 'Math', a.notes.tree())
+    a.service.setSetting('spaces', { Math: { color: 'plain', pattern: 'none', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [{ kind: 'deck', deckId: deck.id, id: 'm', w: 1, collapsed: false }] }] } })
+    await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    expect(a.sync.status()).toMatchObject({ server: { state: 'idle', error: null }, library: { files: true, left: [] } })
+    await b.sync.connect({ target: (await b.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    expect(b.sync.status()).toMatchObject({ server: { state: 'idle', error: null }, library: { left: [] } })
+    expect(b.notes.read('Math/Intro.md')).toBe('# Intro')
+    expect(b.notes.files('')).toMatchObject([{ path: 'Math/slides.pdf', bytes: 3_000_000 }])
+    const there = b.service.decks().find((d) => d.name === 'Analysis')!
+    expect(there.folderPath).toBe('Math')
+    expect(readSpaces(b.service.settings().spaces).Math.groups[0].modules).toMatchObject([{ kind: 'deck', deckId: there.id }])
+
+    b.notes.write('Math/Intro.md', '# Intro\nfrom b')
+    b.notes.rename('Math', 'Maths')
+    await b.sync.now()
+    await a.sync.now()
+    expect(a.notes.read('Maths/Intro.md')).toBe('# Intro\nfrom b')
+    expect(a.service.decks().find((d) => d.name === 'Analysis')!.folderPath).toBe('Maths')
+
+    const c = device('l3', 'lib')
+    await c.sync.connect({ target: (await c.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    expect(c.sync.status().server.error).toBeNull()
+    expect(names(c)).toContain('Analysis')
+  }, 60_000)
 
   it('stays disconnected when the user disconnects while signing in again', async () => {
     const a: Device = device('again-3', 'kim', undefined, {

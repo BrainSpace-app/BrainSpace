@@ -3,6 +3,7 @@ import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
+import { Library, type LibraryHost, type LibraryProblem } from './library'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
@@ -243,6 +244,7 @@ export interface EngineOptions {
   /** The layout with its images under their new names. */
   renameLayoutImages?: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
   clock?: () => number
+  library?: LibraryHost
 }
 
 const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
@@ -429,6 +431,7 @@ export class SyncEngine {
   private userName: string | null
   private readonly clock: () => number
   private readonly media: SyncMedia | undefined
+  private readonly library: Library | null
   private readonly layoutImages: (layout: unknown) => string[]
   private readonly renameLayoutImages: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
   private changed: Changed = noChanges()
@@ -471,6 +474,9 @@ export class SyncEngine {
     this.userName = options.user ?? null
     this.clock = options.clock ?? Date.now
     this.media = options.media
+    this.library = options.library
+      ? new Library({ rows: this.rows, host: options.library, doc: () => this.user, transact: (fn) => this.transact(LOCAL, fn), clock: this.clock })
+      : null
     this.layoutImages = options.layoutImages ?? (() => [])
     this.renameLayoutImages = options.renameLayoutImages ?? ((layout) => layout)
   }
@@ -487,7 +493,7 @@ export class SyncEngine {
       for (const entry of stored.log) this.applyLogged(doc, entry.data)
       this.attach({ id: stored.docId, doc, logged: stored.log.length, lastLog: stored.log.at(-1)?.id ?? 0 })
     }
-    for (const id of this.docs.keys()) if (isDeckDoc(id)) this.mediaStale.add(id)
+    for (const id of this.docs.keys()) this.mediaStale.add(id)
     this.live = true
   }
 
@@ -539,6 +545,9 @@ export class SyncEngine {
       doc.getMap('progress').observe((event, tx) => {
         if (tx.origin === REMOTE) for (const key of event.keys.keys()) this.changed.progress.add(key.slice(0, key.lastIndexOf('/')))
       })
+      doc.getMap('values').observe(() => this.mediaStale.add(id))
+      doc.getMap('media').observe(() => this.mediaStale.add(id))
+      this.library?.watch(doc, REMOTE)
       return
     }
     const watch = (name: 'decks' | 'cards'): void =>
@@ -1108,7 +1117,7 @@ export class SyncEngine {
     // nothing came and nothing is to be sent: the documents need not be loaded for that
     const nothing = pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
     const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
-    if (nothing && !retrying && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
+    if (nothing && !retrying && !this.live && !this.mediaWaiting && !this.library?.needsExchange() && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
       return { changed: false, pulled: 0, pushed: 0 }
     }
     this.open()
@@ -1165,6 +1174,7 @@ export class SyncEngine {
       })
     )
 
+    const arranged = await this.exchangeLibrary(transport, target)
     await this.registerMedia()
     let pushed = 0
     for (const [docId, pending] of this.rows.pending(target)) {
@@ -1231,7 +1241,38 @@ export class SyncEngine {
       }
     }
     this.compact(false)
-    return { changed: changed || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+    return { changed: changed || arranged || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  private async exchangeLibrary(transport: SyncTransport, target: string): Promise<boolean> {
+    if (!this.library) return false
+    const key = (hash: string): string => `${target}/${USER_DOC}/${hash}`
+    const fetch = async (hash: string): Promise<Uint8Array | null> => {
+      const data = await transport.getMedia(USER_DOC, hash)
+      if (!data || (await sha256(data)) !== hash) return null
+      this.uploaded.add(key(hash))
+      return data
+    }
+    try {
+      const changed = this.library.needsExchange() && (await this.library.exchange(fetch))
+      await this.library.send(
+        { has: (hashes) => transport.hasMedia(USER_DOC, hashes), put: (hash, data) => transport.putMedia(USER_DOC, hash, data) },
+        (hash) => this.uploaded.has(key(hash)),
+        (hash) => this.uploaded.add(key(hash))
+      )
+      return changed
+    } catch (e) {
+      this.load()
+      throw e
+    }
+  }
+
+  libraryChanged(): boolean {
+    return this.rows.tracking() && !!this.library?.changedHere()
+  }
+
+  libraryStatus(): { missing: boolean; left: LibraryProblem[] } {
+    return this.library?.status() ?? { missing: false, left: [] }
   }
 
   /**
@@ -1368,6 +1409,7 @@ export class SyncEngine {
 
   /** The image names the document's decks and cards refer to. */
   private referenced(loaded: Loaded): Set<string> {
+    if (loaded.id === USER_DOC) return this.library?.images(loaded.doc) ?? new Set()
     const names = new Set<string>()
     this.entries(loaded, 'cards').forEach((card) => {
       for (const field of ['front', 'back']) for (const name of imageRefs(str(card.get(field)))) names.add(name)
@@ -1388,6 +1430,7 @@ export class SyncEngine {
 
   /** Points the document's cards, deck covers and dashboards here at the images' new names; the triggers note it as an edit. */
   private pointAt(loaded: Loaded, renamed: ReadonlyMap<string, string>): void {
+    if (loaded.id === USER_DOC) return this.library?.renameImages(renamed)
     this.rows.transaction(() => {
       for (const uid of this.entries(loaded, 'cards').keys()) {
         const card = this.rows.card(uid)
@@ -1449,7 +1492,7 @@ export class SyncEngine {
     }
     let fetched = false
     let waiting = false
-    for (const loaded of this.deckDocs()) {
+    for (const loaded of [...this.deckDocs(), this.ensure(USER_DOC)]) {
       const known = loaded.doc.getMap<string>('media')
       const send: [string, string][] = []
       const fetch: { name: string; as: string; hash: string }[] = []

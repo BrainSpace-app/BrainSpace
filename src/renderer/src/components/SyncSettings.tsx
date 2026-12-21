@@ -2,7 +2,7 @@ import { Info } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
-import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncLibraryStatus, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
 import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -14,7 +14,7 @@ import { PasswordInput } from './PasswordInput'
 import { Spinner } from './shadcn/spinner'
 import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-import { SettingRow, SettingsSection } from './SettingsFields'
+import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { Modal } from './Modal'
 
 /** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
@@ -23,7 +23,7 @@ type Kind = string
 const pluginKind = (pluginId: string, targetId: string): Kind => `plugin:${pluginId}/${targetId}`
 
 const UNENCRYPTED =
-  'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
+  'Without a sync password your cards, notes, files and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
 const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated words are easy to remember and hard to guess.`
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -62,18 +62,53 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   if (!status) return null
   return (
     <>
-      <Alert role="note">
-        <Info aria-hidden />
-        <AlertDescription>
-          <p className={styles.note}>
-            <b>Not synced yet:</b> folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the top
-            level. Settings and assistant conversations are not synced either.
-          </p>
-        </AlertDescription>
-      </Alert>
       <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
       <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />
+      {(status.cloud.target || status.server.target) && <LibrarySettings library={status.library} onStatus={setStatus} notify={notify} />}
     </>
+  )
+}
+
+const filesNote = ({ files, cloudApp }: SyncLibraryStatus): string => {
+  if (!cloudApp) return 'Notes, PDFs with their highlights, and the other files in your notes folder. Folders and spaces are always synced.'
+  if (files) return `Your notes folder is also in ${cloudApp}. When both sync the same file, you can get a second copy of it.`
+  return `Your notes folder is in ${cloudApp}, which can bring it to your other computers. Turn this on to have your notes on devices without ${cloudApp} too. Folders and spaces are always synced.`
+}
+
+function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
+  const run = useRun(notify)
+  const { files, folderMissing, left } = library
+  return (
+    <SettingsSection title="Notes and files">
+      <SettingRow label="Sync notes and files" description={filesNote(library)}>
+        <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
+      </SettingRow>
+      {folderMissing && (
+        <Alert variant="destructive">
+          <Info aria-hidden />
+          <AlertDescription>
+            <p className={styles.note}>
+              Your notes folder cannot be found, so folders, spaces, notes and files are not synced. Nothing is deleted on your other devices. Connect the
+              disk it is on, or choose the folder again in the sidebar.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
+      {left.length > 0 && (
+        <details className={`muted small ${styles.note}`}>
+          <summary>
+            {left.length} {left.length === 1 ? 'item is' : 'items are'} not synced. The rest is.
+          </summary>
+          <ul className={`selectable ${styles.skipped}`}>
+            {left.map(({ path, reason }) => (
+              <li key={`${path} ${reason}`}>
+                {path}: {reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </SettingsSection>
   )
 }
 

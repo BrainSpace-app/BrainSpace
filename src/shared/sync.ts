@@ -73,7 +73,14 @@ export interface SyncPlaceStatus {
   signedOut: boolean
 }
 
-export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>
+export interface SyncLibraryStatus {
+  files: boolean
+  cloudApp: string | null
+  folderMissing: boolean
+  left: { path: string; reason: string }[]
+}
+
+export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }
 
 export interface SyncConnected {
   status: SyncStatus

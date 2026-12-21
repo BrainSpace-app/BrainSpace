@@ -248,6 +248,7 @@ export function createHandlers(
   handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
+  handle('sync:setFiles', (on: boolean) => sync.setFiles(on))
   handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
   handle('sync:unlock', (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input))
   handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))

@@ -671,6 +671,22 @@ export class Store {
           log_id   INTEGER NOT NULL DEFAULT 0, -- the log entry the change went into, so a send that predates it keeps the mark
           PRIMARY KEY (doc_id, card_uid)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_files (
+          uid      TEXT PRIMARY KEY,
+          path     TEXT NOT NULL,
+          kind     TEXT NOT NULL,
+          file_id  TEXT NOT NULL,
+          modified REAL NOT NULL,
+          size     INTEGER NOT NULL,
+          text     TEXT,
+          hash     TEXT,
+          kept     INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_values (
+          key    TEXT PRIMARY KEY,
+          local  TEXT,
+          remote TEXT
+        ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
@@ -679,6 +695,7 @@ export class Store {
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
       // the unsent mark got the log entry it belongs to, to keep it when a send covers only earlier entries
+      if (missing('sync_state', 'files_root')) this.db.exec(`ALTER TABLE sync_state ADD COLUMN files_root TEXT;`)
       if (missing('sync_unsent', 'log_id')) this.db.exec(`ALTER TABLE sync_unsent ADD COLUMN log_id INTEGER NOT NULL DEFAULT 0;`)
       // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
       // target LEGACY_SYNC_TARGET, which the app then names (main/sync.ts).

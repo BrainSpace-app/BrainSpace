@@ -29,7 +29,7 @@ let reported: ExternalChange[]
 const usedPorts = new Set<number>()
 let port: number
 const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
-const dataAccess = (): DataAccess => ({ backup: () => Promise.resolve(), importAnki: () => Promise.reject(new Error('no')), appVersion: () => Promise.resolve('1'), sync: { status: () => ({ cloud: offPlace, server: offPlace }), now: () => Promise.reject(new Error('off')) }, plugins: { list: () => [], setEnabled: () => Promise.resolve() } })
+const dataAccess = (): DataAccess => ({ backup: () => Promise.resolve(), importAnki: () => Promise.reject(new Error('no')), appVersion: () => Promise.resolve('1'), sync: { status: () => ({ cloud: offPlace, server: offPlace, library: { files: false, cloudApp: null, folderMissing: false, left: [] } }), now: () => Promise.reject(new Error('off')) }, plugins: { list: () => [], setEnabled: () => Promise.resolve() } })
 const notesAccess = (): NotesAccess => ({ notes: () => new Notes(join(dir, 'notes')), trash: () => true })
 
 /** A port the system says is free: a port picked by hand can be reserved, as Windows does for whole ranges. */

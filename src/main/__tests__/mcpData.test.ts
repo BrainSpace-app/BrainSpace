@@ -38,8 +38,8 @@ beforeEach(() => {
   reported = []
   data = { backup: vi.fn((path: string) => Promise.resolve(void writeFileSync(path, 'db'))), importAnki: vi.fn(() => Promise.resolve({ added: 3, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })), appVersion: () => Promise.resolve('1.0.0'),
     sync: {
-      status: () => ({ cloud: { target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }, server: offPlace }),
-      now: vi.fn(() => Promise.resolve({ cloud: { ...offPlace, state: 'idle' as const, lastSync: 1 }, server: offPlace }))
+      status: () => ({ cloud: { target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }, server: offPlace, library: { files: false, cloudApp: null, folderMissing: false, left: [] } }),
+      now: vi.fn(() => Promise.resolve({ cloud: { ...offPlace, state: 'idle' as const, lastSync: 1 }, server: offPlace, library: { files: false, cloudApp: null, folderMissing: false, left: [] } }))
     },
     plugins: {
       list: () => [{ id: 'study-assistant', name: 'Study assistant', version: '1.0.0', author: 'x', description: 'Chats', extends: ['panel'], permissions: ['mcp'], enabled: switched, status: 'ready', check: null, runtimeErrors: [], mcpTools: [], importFormats: [], exportFormats: [], hasUi: true, hasBackend: true } as never],
