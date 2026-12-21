@@ -21,6 +21,7 @@ export interface LibraryItem {
 
 export interface LibraryHost {
   root(): string
+  rootId(): string
   withFiles(): boolean
   signature(): string
   list(): LibraryItem[] | null
@@ -213,15 +214,16 @@ class Exchange {
   private index(listed: LibraryItem[] | null): Map<string, FileRow> | null {
     let rows = this.rows.files()
     for (const row of rows) this.oldPaths.set(row.path, row.uid)
-    const root = this.host.root()
-    const moved = this.rows.filesRoot() !== root
-    if (!moved && listed === null && rows.length) {
+    const known = this.rows.filesRoot()
+    const rootId = this.host.rootId()
+    if (listed === null && rows.length && known?.startsWith(`${this.host.root()}\n`)) {
       this.missing = true
       return null
     }
+    const moved = known !== rootId
     const emptied = rows.length >= EMPTIED_FROM && !listed?.length
     if (moved || emptied) {
-      this.rows.clearFiles(root)
+      this.rows.clearFiles()
       this.rows.forgetValues(MARK)
       rows = []
     }
@@ -544,6 +546,7 @@ class Exchange {
       } else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
     }
     this.rows.setFiles(rows)
+    this.rows.setFilesRoot(this.host.rootId())
   }
 
   private places(tree: Tree, paths: Map<string, string>): Places {

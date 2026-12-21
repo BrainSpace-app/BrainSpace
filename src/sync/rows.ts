@@ -303,9 +303,12 @@ export class SyncRows {
     return (this.db.prepare(`SELECT files_root AS root FROM sync_state`).get() as { root: string | null }).root
   }
 
-  clearFiles(root: string): void {
-    this.db.exec(`DELETE FROM sync_files`)
+  setFilesRoot(root: string): void {
     this.db.prepare(`UPDATE sync_state SET files_root = ?`).run(root)
+  }
+
+  clearFiles(): void {
+    this.db.exec(`DELETE FROM sync_files`)
   }
 
   files(): FileRow[] {

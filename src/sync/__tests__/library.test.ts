@@ -309,6 +309,28 @@ describe('notes and files', () => {
     expect(a.engine.libraryStatus().missing).toBe(false)
   })
 
+  it('are not deleted elsewhere when the app makes the missing folder again, however few there are', async () => {
+    const [a, b] = [device('a'), device('b')]
+    put(a, 'Math/one.md', 'one')
+    await settle(a, b)
+    rename(a, '', '../a-away')
+    a.notes.tree()
+    await settle(a, b)
+    expect(b.trashed).toEqual([])
+    expect(tree(a)).toEqual(['Math/', 'Math/one.md'])
+  })
+
+  it('follow a rename right after the first sync made the notes folder', async () => {
+    const [a, b] = [device('a'), device('b')]
+    rmSync(b.root, { recursive: true })
+    put(a, 'Math/one.md', 'one')
+    await sync(a)
+    await sync(b)
+    rename(b, 'Math', 'Maths')
+    await settle(b, a)
+    for (const d of [a, b]) expect(tree(d)).toEqual(['Maths/', 'Maths/one.md'])
+  })
+
   it('are all in the new folder when another notes folder is chosen, with their highlights', async () => {
     const [a, b] = [device('a'), device('b')]
     put(a, 'Math/f.pdf', new Uint8Array([1]))

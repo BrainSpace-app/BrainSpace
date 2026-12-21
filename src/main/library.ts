@@ -60,6 +60,11 @@ export class DiskLibrary implements LibraryHost {
     return this.deps.notes().root
   }
 
+  rootId(): string {
+    const stats = statSync(this.root(), { bigint: true, throwIfNoEntry: false })
+    return `${this.root()}\n${stats?.ino ?? ''}`
+  }
+
   withFiles(): boolean {
     const chosen = this.deps.service.settings()[SYNC_FILES_SETTING]
     return typeof chosen === 'boolean' ? chosen : this.cloudApp() === null
