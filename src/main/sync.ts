@@ -608,7 +608,7 @@ export class SyncController {
    * the server to send the window back to this computer with a code. Then tells whether the account has synced
    * data already, which `connect` opens with the sync password.
    */
-  async signIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect> {
+  async signIn(address: string, how: 'window' | 'browser', expected?: string): Promise<SyncInspect> {
     this.signInAttempt?.cancel()
     const attempt = { cancel: () => void (attempt.cancelled = true), cancelled: false }
     this.signInAttempt = attempt
@@ -656,6 +656,10 @@ export class SyncController {
       given()
       const client = this.client(url, tokens)
       const me = await account(client)
+      if (expected !== undefined && me.name !== expected) {
+        await client.signOut()
+        throw new Error(`You signed in as ${me.name}, but this device syncs the data of ${expected}. Sign in as ${expected}, or disconnect to use another account.`)
+      }
       const exists = (await serverVault(client).read()) !== null
       given()
       // the account's email, to name it when signing in to this server again
@@ -678,17 +682,14 @@ export class SyncController {
     if (stored?.target.kind !== 'server') throw new Error(NO_SERVER)
     if (this.locked('server')) throw new Error('Unlock the sync server in Settings › Sync first.')
     const { url, user } = stored.target
-    await this.signIn(url, how)
-    const signedIn = this.signedIn!
+    await this.signIn(url, how, user)
+    const { tokens } = this.signedIn!
     this.signedIn = null
-    if (signedIn.user !== user) {
-      await this.client(signedIn.url, signedIn.tokens).signOut()
-      throw new Error(`You signed in as ${signedIn.user}, but this device syncs the data of ${user}. Sign in as ${user}, or disconnect to use another account.`)
-    }
     await this.running
+    if (!this.config.server) throw new Error('Signing in was cancelled.')
     this.close('server')
     this.live.server = { ...this.live.server, error: null, signedOut: false, failures: 0, nextAt: 0 }
-    this.save('server', { tokens: signedIn.tokens })
+    this.save('server', { tokens })
     return this.now(['server'])
   }
 

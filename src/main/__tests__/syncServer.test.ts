@@ -298,9 +298,11 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await b.sync.now()
     expect((await a.sync.now()).server).toMatchObject({ state: 'error', signedOut: true, error: expect.stringMatching(/Sign in again/) as string })
 
+    const kept = a.service.settings()[SYNC_SETTING]
     user = 'ada'
     await expect(a.sync.signInAgain('browser')).rejects.toThrow(/signed in as ada, but this device syncs the data of kim/)
     expect(a.sync.status().server).toMatchObject({ signedOut: true, target: { user: 'kim' } })
+    expect(a.service.settings()[SYNC_SETTING]).toEqual(kept)
 
     user = 'kim'
     asked.length = 0
@@ -309,6 +311,18 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const reads = asked.filter((url) => url.includes('/updates?after='))
     expect(reads.length).toBeGreaterThan(0)
     expect(reads.filter((url) => url.endsWith('after=0'))).toEqual([])
+  })
+
+  it('stays disconnected when the user disconnects while signing in again', async () => {
+    const a: Device = device('again-3', 'kim', undefined, {
+      openExternal: (page) => {
+        if (a.sync.status().server.target) void a.sync.disconnect('server').then(() => fillInSignIn(page, 'kim', 'password of kim')).then((back) => fetch(back))
+        else void fillInSignIn(page, 'kim', 'password of kim').then((back) => fetch(back))
+      }
+    })
+    await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    await expect(a.sync.signInAgain('browser')).rejects.toThrow(/cancelled/)
+    expect(a.sync.status().server).toMatchObject({ target: null, state: 'off' })
   })
 
   it('shares a deck with another user and ends it', async () => {

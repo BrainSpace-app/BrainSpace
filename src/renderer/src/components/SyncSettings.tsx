@@ -125,6 +125,17 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     void run(action).finally(() => setBusy(false))
   }
 
+  const signInAgain = (how: 'window' | 'browser'): void => {
+    setSigningIn(true)
+    work(async () => {
+      try {
+        setStatus(await window.api.syncSignInAgain(how))
+      } finally {
+        setSigningIn(false)
+      }
+    })
+  }
+
   const reset = (): void => {
     setFound(null)
     setPassword('')
@@ -236,19 +247,29 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             <AlertDescription className={styles.recoveryBody}>
               <p>This device is signed out of the sync server. Sign in again to keep syncing: your data and the sync password stay as they are.</p>
               <div className={styles.actions}>
-                <Button size="sm" disabled={busy} onClick={() => work(async () => setStatus(await window.api.syncSignInAgain('browser')))}>
-                  {busy && <Spinner />}
-                  Sign in again…
-                </Button>
-                <Button
-                  variant="link"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => work(async () => setStatus(await window.api.syncSignInAgain('window')))}
-                  title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
-                >
-                  or in a window of BrainSpace
-                </Button>
+                {signingIn ? (
+                  <>
+                    <span className={`${styles.state} ${styles.busy}`}>Waiting for you to sign in…</span>
+                    <Button variant="outline" size="sm" onClick={() => void window.api.syncStopSignIn()}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" disabled={busy} onClick={() => signInAgain('browser')}>
+                      Sign in again…
+                    </Button>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => signInAgain('window')}
+                      title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
+                    >
+                      or in a window of BrainSpace
+                    </Button>
+                  </>
+                )}
               </div>
             </AlertDescription>
           </Alert>

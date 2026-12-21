@@ -132,7 +132,9 @@ describe('the Sync settings', () => {
     act(() => root.unmount())
     const place = { ...NONE, target: SERVER, encrypted: true, state: 'error' as const, lastSync: 1, error: 'This device is signed out of the sync server. Sign in again to keep syncing.' }
     api.syncStatus.mockResolvedValue({ ...OFF, server: { ...place, signedOut: true } })
-    api.syncSignInAgain = vi.fn(() => Promise.resolve({ ...OFF, server: { ...place, state: 'idle', error: null } }))
+    let signedIn: (status: SyncStatus) => void = () => {}
+    api.syncSignInAgain = vi.fn(() => new Promise<SyncStatus>((resolve) => (signedIn = resolve)))
+    api.syncStopSignIn = vi.fn(() => Promise.resolve())
     api.syncSessions = vi.fn(() => Promise.resolve([]))
     api.syncInvitations = vi.fn(() => Promise.resolve([]))
     api.syncBlocked = vi.fn(() => Promise.resolve([]))
@@ -146,6 +148,11 @@ describe('the Sync settings', () => {
     expect(host.textContent).not.toContain('Sign in again to keep syncing.')
     await click('Sign in again…')
     expect(api.syncSignInAgain).toHaveBeenCalledWith('browser')
+    expect(host.textContent).toContain('Waiting for you to sign in…')
+    await click('Cancel')
+    expect(api.syncStopSignIn).toHaveBeenCalled()
+    act(() => signedIn({ ...OFF, server: { ...place, state: 'idle', error: null } }))
+    await flush()
     expect(api.syncDisconnect).not.toHaveBeenCalled()
     expect(host.textContent).not.toContain('This device is signed out of the sync server.')
   })

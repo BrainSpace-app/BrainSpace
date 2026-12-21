@@ -329,8 +329,8 @@ only `fetch`, WebCrypto, Yjs and `hash-wasm`.
    to `http://127.0.0.1:<port>/callback` or to the app's own scheme. Send `login_hint` when signing in to a known
    account. Exchange the code at `POST /token` (form-encoded, with `device_name`). The access token lasts an hour.
 3. **Keys.** `GET /api/v1/keys` gives `keys.json` with the key pair. Open the vault key with the sync password or the
-   recovery key. On the account's first device, create it and `PUT` it with `If-Match` (412: another device was
-   faster, read again). `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`).
+   recovery key. On the account's first device, create it and `PUT` it without `If-Match`. Replacing existing keys needs
+   `If-Match` with their ETag. On a 412 another device was faster: read again. `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`).
 4. **List.** `GET /docs` gives each document with this user's `role` (`owner`, `write`, `read`).
 5. **Pull.** For each listed document, and for `user`, read `GET /docs/{doc}/updates?after=<cursor>` until
    `X-More` is gone. Open each blob, unwrap a `BSU1` envelope, and apply the Yjs update. Stop at a blob that does not
