@@ -66,6 +66,12 @@ const moduleKind = z.discriminatedUnion('kind', [
     title: z.string().optional(),
     items: z.array(z.object({ text: z.string(), done: z.boolean().optional() })).optional()
   }),
+  z.object({
+    kind: z.literal('link'),
+    url: z.string().describe('A web address: a video (YouTube, Vimeo), an article or any page'),
+    title: z.string().optional(),
+    embed: z.boolean().optional().describe('Show the page or video inside the space (default) instead of as a link')
+  }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
   z.object({ kind: z.literal('counts') }).describe('Today\'s new, learning and due cards, on their own'),
@@ -119,6 +125,7 @@ export function registerSpaceTools(
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
+    if (m.kind === 'link') return m.title || m.url
     return m.kind
   }
   const describeModule = (m: SpaceModule) => ({
@@ -131,6 +138,7 @@ export function registerSpaceTools(
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
+    ...(m.kind === 'link' && { url: m.url, title: m.title, embed: m.embed }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
   })
@@ -161,6 +169,8 @@ export function registerSpaceTools(
         return { kind: 'text', html: input.html }
       case 'image':
         return { kind: 'image', image: input.image ?? null, size: input.size ?? 'medium' }
+      case 'link':
+        return { kind: 'link', url: input.url, title: input.title ?? '', embed: input.embed !== false }
       case 'todo':
         return {
           kind: 'todo',
@@ -398,6 +408,7 @@ export function registerSpaceTools(
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
             : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : image, size: size ?? found.size }
+            : found.kind === 'link' ? { ...found, ...base, title: title ?? found.title }
             : found.kind === 'todo'
               ? {
                   ...found,
