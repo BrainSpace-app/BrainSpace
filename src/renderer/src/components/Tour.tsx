@@ -7,8 +7,7 @@ import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 
 const PAD = 6
 
-const frameOf = (element: HTMLElement | null): CSSProperties | null => {
-  if (!element) return null
+const frameOf = (element: HTMLElement): CSSProperties => {
   const r = element.getBoundingClientRect()
   return { top: r.top - PAD, left: r.left - PAD, width: r.width + PAD * 2, height: r.height + PAD * 2 }
 }
@@ -23,17 +22,23 @@ export function Tour({ onClose, steps = TOUR_STEPS }: { onClose: () => void; ste
 
   useLayoutEffect(() => {
     if (!step) return
-    const element = tourTarget(step.target)
-    element?.scrollIntoView({ block: 'nearest' })
-    const place = (): void => setFrame(frameOf(tourTarget(step.target)))
+    tourTarget(step.target)?.scrollIntoView({ block: 'nearest' })
+    const place = (): void => {
+      const element = tourTarget(step.target)
+      if (element) setFrame(frameOf(element))
+      else onClose()
+    }
     place()
+    const sidebarToggle = new MutationObserver(place)
+    sidebarToggle.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sidebar-hidden'] })
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     return () => {
+      sidebarToggle.disconnect()
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
-  }, [step])
+  }, [step, onClose])
 
   useEffect(() => {
     if (!step) onClose()

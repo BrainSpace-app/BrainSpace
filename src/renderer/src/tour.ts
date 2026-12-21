@@ -16,7 +16,12 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { target: 'help', title: 'Help', text: 'Every part of BrainSpace explained. The introduction and this tour are in the Welcome panel on Home.' }
 ]
 
-export const tourTarget = (target: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-tour="${target}"]`)
+const isDisplayed = (element: Element): boolean => element.getClientRects().length > 0
+
+export const tourTarget = (target: string): HTMLElement | null => {
+  const element = document.querySelector<HTMLElement>(`[data-tour="${target}"]`)
+  return element && isDisplayed(element) ? element : null
+}
 
 /** The steps whose element is on the page now: a hidden sidebar or a page without the button leaves its steps out. */
 export const shownSteps = (steps: readonly TourStep[], find: (target: string) => Element | null = tourTarget): TourStep[] =>
