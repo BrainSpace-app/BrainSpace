@@ -7,7 +7,9 @@ const config: CapacitorConfig = {
   appName: 'BrainSpace',
   webDir: 'out/mobile',
   android: { path: 'mobile/android' },
-  ios: { path: 'mobile/ios' }
+  ios: { path: 'mobile/ios' },
+  // the window ends above the on-screen keyboard, so a sheet's fields and buttons stay in view
+  plugins: { Keyboard: { resize: 'native' } }
 }
 
 export default config

@@ -8,5 +8,8 @@ project(':capacitor-app').projectDir = new File('../../node_modules/.pnpm/@capac
 include ':capacitor-filesystem'
 project(':capacitor-filesystem').projectDir = new File('../../node_modules/.pnpm/@capacitor+filesystem@8.1.6_@capacitor+core@8.7.1/node_modules/@capacitor/filesystem/android')
 
+include ':capacitor-keyboard'
+project(':capacitor-keyboard').projectDir = new File('../../node_modules/.pnpm/@capacitor+keyboard@8.0.6_@capacitor+core@8.7.1/node_modules/@capacitor/keyboard/android')
+
 include ':capacitor-share'
 project(':capacitor-share').projectDir = new File('../../node_modules/.pnpm/@capacitor+share@8.0.3_@capacitor+core@8.7.1/node_modules/@capacitor/share/android')
