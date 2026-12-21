@@ -37,6 +37,11 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
   space, starting at the time in its link (`?t=90`); any other page shows inside the space too. Turn off **Show it in
   the space** to keep it as a link that opens in your browser, for sites that do not allow showing them elsewhere.
   **Edit link** in the widget's **⋯** menu changes the address or the title.
+- **Pasting:** copy a web address or files and press **⌘V** (Ctrl+V on Windows and Linux) while the pointer is over the
+  space. BrainSpace asks first, with a name for a link, and then adds it where the pointer was: into the folder under
+  it, or into the group at that spot. A link in a folder is saved as an internet shortcut (`.url`) file, which travels
+  with the folder and opens in the browser from Finder or Explorer too. A link file in the space shows as a link, and a
+  video in it plays there.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
