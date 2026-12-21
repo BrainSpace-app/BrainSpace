@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { linkEmbed, linkLabel, videoEmbed, webAddress } from './links'
+
+describe('links', () => {
+  it('reads web addresses, with or without https, and nothing else', () => {
+    expect(webAddress('example.org/page')?.href).toBe('https://example.org/page')
+    expect(webAddress('http://example.org')?.href).toBe('http://example.org/')
+    expect(webAddress('javascript:alert(1)')).toBeNull()
+    expect(webAddress('file:///etc/passwd')).toBeNull()
+    expect(webAddress('  ')).toBeNull()
+  })
+
+  it('turns YouTube and Vimeo links into their players, with the start time', () => {
+    expect(videoEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
+    expect(videoEmbed('https://youtu.be/dQw4w9WgXcQ?t=90')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90')
+    expect(videoEmbed('youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90')
+    expect(videoEmbed('https://www.youtube.com/shorts/dQw4w9WgXcQ')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
+    expect(videoEmbed('https://vimeo.com/76979871')).toBe('https://player.vimeo.com/video/76979871')
+    expect(videoEmbed('https://example.org/video')).toBeNull()
+  })
+
+  it('embeds any other web page as it is', () => {
+    expect(linkEmbed('https://example.org/slides')).toBe('https://example.org/slides')
+    expect(linkEmbed('javascript:alert(1)')).toBeNull()
+  })
+
+  it('labels a link with its site', () => {
+    expect(linkLabel('https://www.khanacademy.org/math')).toBe('khanacademy.org')
+  })
+})
