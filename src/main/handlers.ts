@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
@@ -217,6 +217,13 @@ export function createHandlers(
       .then((graph) => service.rememberGraph(deckId, graph, folder))
   })
   handle('cards:graphMethods', () => graphMethods.list())
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string) => {
+    const deckId = graphScope(scope)
+    service.saveGraphPositions(deckId, method, view, positions, graphNoteScope(deckId, noteScope, noteScope !== undefined))
+  })
+  handle('fsrs:fit', () => service.fsrsFit())
+  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
+  handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
     delete settings[SYNC_SETTING]

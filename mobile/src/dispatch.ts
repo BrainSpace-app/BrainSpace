@@ -39,6 +39,8 @@ const DESKTOP_ONLY = [
   'cardTypes:',
   'cards:graph',
   'cards:graphMethods',
+  'cards:graphPositions',
+  'fsrs:',
   'decks:moveToFolder',
   'app:checkForUpdate',
   'app:event',
