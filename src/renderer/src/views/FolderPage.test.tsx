@@ -115,7 +115,7 @@ it('folds a deck open below its line to show its cards, without opening the deck
   expect(toggle().getAttribute('aria-expanded')).toBe('true')
   expect(searchCards).toHaveBeenCalledWith('', 1, expect.any(Number))
   expect(host.textContent).toContain('essere')
-  expect(button('Bookmarked')).toBeDefined()
+  expect(button('Only bookmarked cards')).toBeDefined()
 
   act(() => toggle().click())
   expect(host.textContent).not.toContain('essere')
