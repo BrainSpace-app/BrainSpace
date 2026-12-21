@@ -8,6 +8,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { target: 'search', title: 'Search everything', text: 'Find decks, spaces, folders, cards and notes from here.' },
   { target: 'home', title: 'Home', text: 'What is due today, what you studied lately, and the blocks you add yourself.' },
   { target: 'spaces', title: 'Spaces', text: 'A board for each subject, with its decks, notes, PDFs and widgets.' },
+  { target: 'calendar', title: 'Calendar', text: 'Lectures, exams and study blocks of every subject, with a countdown to the next exam.' },
   { target: 'contents', title: 'Your contents', text: 'Decks, notes, PDFs and folders. Drag them to put them in order.' },
   { target: 'create', title: 'Make something new', text: 'Start a deck, a note, a folder or a space.' },
   { target: 'add-cards', title: 'Add cards', text: 'Write a front and a back. BrainSpace schedules when each card comes back.' },

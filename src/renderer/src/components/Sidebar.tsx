@@ -529,7 +529,7 @@ export function Sidebar({
             </span>
             <span className="tree-name">Card graph</span>
           </button>
-          <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
+          <button className={`tree-row ${calendarOpen ? 'active' : ''}`} data-tour="calendar" onClick={onCalendar}>
             <span className="tree-icon">
               <CalendarDays size={16} />
             </span>
