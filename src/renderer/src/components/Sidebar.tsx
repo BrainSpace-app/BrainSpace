@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CalendarDays, CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { CalendarDays, CircleHelpIcon, House, NetworkIcon, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
 import { SyncIndicator } from './SyncIndicator'
-import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { isWithin, noteName, parentPath, foldersIn, type NoteFolder, type NoteMatch } from '../../../shared/notes'
-import type { PdfMatch } from '../../../shared/pdfs'
+import { isWithin, noteName, parentPath } from '../../../shared/notes'
 import type { OpenPane } from '../splitView'
-import { displayPath, totals } from '../decks'
+import { totals } from '../decks'
 import {
   extractDroppedItems,
   FAVORITE_TYPE,
@@ -24,7 +23,7 @@ import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
 import { copyDroppedFiles } from '../sidebarDrop'
-import { errorMessage, previewText, type Notify } from '../util'
+import type { Notify } from '../util'
 import { ContentTree } from './ContentTree'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
@@ -33,19 +32,13 @@ import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
-import { DeckIcon } from './ui'
-
-const FOLDER_RESULTS = 8
-const CARD_RESULTS = 12
-const NOTE_RESULTS = 8
-const PDF_RESULTS = 8
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
 export function Sidebar({
   decks,
   activeId,
   onOpen,
-  onOpenCard,
+  onSearch,
   onGraph,
   graphOpen,
   onSettings,
@@ -87,14 +80,13 @@ export function Sidebar({
   reload,
   notify,
   resizer,
-  newDeckRequest,
-  searchRequest
+  newDeckRequest
 }: {
   decks: DeckInfo[]
   /** The deck whose dashboard is shown; null for "All decks", undefined for other pages. */
   activeId: number | null | undefined
   onOpen: (id: number | null) => void
-  onOpenCard: (card: CardRecord) => void
+  onSearch: () => void
   onGraph: () => void
   graphOpen: boolean
   onSettings: () => void
@@ -156,15 +148,7 @@ export function Sidebar({
   resizer: ReactNode
   /** Bumped by the menu's New Deck… */
   newDeckRequest: number
-  /** Bumped by the menu's Search (⌘K). */
-  searchRequest: number
 }) {
-  const [query, setQuery] = useState('')
-  const [cards, setCards] = useState<CardRecord[]>([])
-  const [notes, setNotes] = useState<NoteMatch[]>([])
-  const [pdfs, setPdfs] = useState<PdfMatch[]>([])
-  const [folders, setFolders] = useState<NoteFolder[]>([])
-  const searchInput = useRef<HTMLInputElement>(null)
   const [deckClicks, setDeckClicks] = useState(0)
   const [noteClicks, setNoteClicks] = useState(0)
   const [folderClicks, setFolderClicks] = useState(0)
@@ -290,36 +274,6 @@ export function Sidebar({
     }
   }
 
-  useEffect(() => {
-    if (!searchRequest) return
-    searchInput.current?.focus()
-    searchInput.current?.select()
-  }, [searchRequest])
-
-  useEffect(() => {
-    if (!query.trim()) {
-      setNotes([])
-      setPdfs([])
-      setFolders([])
-      return setCards([])
-    }
-    const timer = setTimeout(() => {
-      window.api
-        .searchCards(query, null)
-        .then(setCards)
-        .catch((e) => notify(errorMessage(e), 'error'))
-      window.api.searchNotes(query).then(setNotes, () => setNotes([]))
-      window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
-      window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
-    }, 150)
-    return () => clearTimeout(timer)
-  }, [query, notify])
-
-  const q = query.trim().toLowerCase()
-  const deckResults = q ? decks.filter((d) => d.path.toLowerCase().includes(q)) : []
-  const matching = q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : []
-  const spaceResults = matching.filter((f) => spaceFolders?.has(f.path))
-  const folderResults = matching.filter((f) => !spaceFolders?.has(f.path))
   const all = totals(decks)
   const rooms = useFolderRooms()
 
@@ -331,359 +285,225 @@ export function Sidebar({
         BrainSpace
       </div>
 
-      <label className="search">
-        <SearchIcon size={18} />
-        <input
-          ref={searchInput}
-          type="search"
-          aria-label="Search decks, spaces, folders, cards & notes"
-          placeholder="Search…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setQuery('')
-            if (e.key === 'Enter' && deckResults[0]) {
-              onOpen(deckResults[0].id)
-              setQuery('')
-            }
-          }}
-        />
+      <button className={`tree-row home ${styles.searchButton}`} aria-haspopup="dialog" onClick={onSearch}>
+        <span className="tree-icon">
+          <SearchIcon size={16} />
+        </span>
+        <span className="tree-name">Search</span>
         <kbd>{keys('⌘K')}</kbd>
-      </label>
+      </button>
 
-      {q ? (
-        <div className="tree search-results">
-          <div className="tree-label">Decks</div>
-          {deckResults.length === 0 && <p className="muted small tree-empty">No decks match.</p>}
-          {deckResults.slice(0, 8).map((d) => (
-            <button
-              key={d.id}
-              className="result"
-              onClick={() => {
-                onOpen(d.id)
-                setQuery('')
-              }}
-            >
-              <DeckIcon deck={d} />
-              <span className="result-text">
-                <span>{d.name}</span>
-                {d.parentId !== null && <span className="muted small">{displayPath(d.path)}</span>}
-              </span>
-            </button>
-          ))}
-          {spaceResults.length > 0 && <div className="tree-label">Spaces</div>}
-          {spaceResults.slice(0, FOLDER_RESULTS).map((f) => (
-            <button
-              key={f.path}
-              className="result"
-              title={f.path}
-              onClick={() => {
-                onOpenFolder(f.path)
-                setQuery('')
-              }}
-            >
-              <span className="tree-icon">
-                <SpaceIcon path={f.path} size={16} />
-              </span>
-              <span className="result-text">
-                <span>{f.name}</span>
-                {f.path !== f.name && <span className="muted small">{f.path}</span>}
-              </span>
-            </button>
-          ))}
-          {folderResults.length > 0 && <div className="tree-label">Folders</div>}
-          {folderResults.slice(0, FOLDER_RESULTS).map((f) => (
-            <button
-              key={f.path}
-              className="result"
-              title={f.path}
-              onClick={() => {
-                onOpenFolder(f.path)
-                setQuery('')
-              }}
-            >
-              <span className="tree-icon">
-                <FolderIcon size={16} />
-              </span>
-              <span className="result-text">
-                <span>{f.name}</span>
-                {f.path !== f.name && <span className="muted small">{f.path}</span>}
-              </span>
-            </button>
-          ))}
-          {notes.length > 0 && <div className="tree-label">Notes</div>}
-          {notes.slice(0, NOTE_RESULTS).map((n) => (
-            <button
-              key={n.path}
-              className="result"
-              title={n.path}
-              onClick={() => {
-                onOpenNote(n.path, n.line ?? undefined)
-                setQuery('')
-              }}
-            >
-              <span className="tree-icon">
-                <FileTextIcon size={18} />
-              </span>
-              <span className="result-text">
-                <span>{n.name}</span>
-                {n.snippet && <span className="muted small">{n.snippet}</span>}
-              </span>
-            </button>
-          ))}
-          {pdfs.length > 0 && <div className="tree-label">PDFs</div>}
-          {pdfs.slice(0, PDF_RESULTS).map((p) => (
-            <button
-              key={`${p.path}:${p.annotationId ?? ''}`}
-              className="result"
-              title={p.path}
-              onClick={() => {
-                onOpenPdf?.(p.path, p.page ?? undefined, p.annotationId)
-                setQuery('')
-              }}
-            >
-              <span className="tree-icon">
-                <Presentation size={15} />
-              </span>
-              <span className="result-text">
-                <span>{p.name}</span>
-                {p.snippet && <span className="muted small">{p.snippet}</span>}
-              </span>
-            </button>
-          ))}
-          <div className="tree-label">Cards</div>
-          {cards.length === 0 && <p className="muted small tree-empty">No cards match.</p>}
-          {cards.slice(0, CARD_RESULTS).map((c) => (
-            <button key={c.id} className="result" onClick={() => onOpenCard(c)}>
-              <span className="result-text">
-                <span>{previewText(c.front) || '—'}</span>
-                <span className="muted small">
-                  {previewText(c.back)} · {c.deckName.split('::').at(-1)}
-                </span>
-              </span>
-            </button>
-          ))}
-          {cards.length > CARD_RESULTS && (
-            <p className="muted small tree-empty">
-              {cards.length >= 500 ? '500+' : cards.length - CARD_RESULTS} more – type more to narrow it down.
-            </p>
-          )}
-        </div>
-      ) : (
-        <nav className="tree">
-          <button
-            className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
-            onClick={() => onOpen(null)}
-            onDragOver={(e) => {
-              const active = getActiveCarried()
-              if (active?.kind !== 'deck') return
-              const deck = decks.find((d) => d.id === active.id)
-              if (deck && deck.parentId === null && !deck.folderPath) return
-              e.preventDefault()
-              e.dataTransfer.dropEffect = 'move'
-              if (!allDecksDrop) setAllDecksDrop(true)
-            }}
-            onDragLeave={(e) => {
-              if (isDragOutside(e)) setAllDecksDrop(false)
-            }}
-            onDrop={(e) => {
-              setAllDecksDrop(false)
-              const carried = readCarried(e.dataTransfer)
-              if (carried?.kind !== 'deck') return
-              const deck = decks.find((d) => d.id === carried.id)
-              if (deck && deck.parentId === null && !deck.folderPath) return
-              e.preventDefault()
-              e.stopPropagation()
-              setActiveCarried(null)
-              const prevParentId = deck?.parentId ?? null
-              const prevFolder = deck?.folderPath ?? null
-              void run(async () => {
-                await window.api.moveDeckToFolder(carried.id, null)
+      <nav className="tree">
+        <button
+          className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
+          onClick={() => onOpen(null)}
+          onDragOver={(e) => {
+            const active = getActiveCarried()
+            if (active?.kind !== 'deck') return
+            const deck = decks.find((d) => d.id === active.id)
+            if (deck && deck.parentId === null && !deck.folderPath) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            if (!allDecksDrop) setAllDecksDrop(true)
+          }}
+          onDragLeave={(e) => {
+            if (isDragOutside(e)) setAllDecksDrop(false)
+          }}
+          onDrop={(e) => {
+            setAllDecksDrop(false)
+            const carried = readCarried(e.dataTransfer)
+            if (carried?.kind !== 'deck') return
+            const deck = decks.find((d) => d.id === carried.id)
+            if (deck && deck.parentId === null && !deck.folderPath) return
+            e.preventDefault()
+            e.stopPropagation()
+            setActiveCarried(null)
+            const prevParentId = deck?.parentId ?? null
+            const prevFolder = deck?.folderPath ?? null
+            void run(async () => {
+              await window.api.moveDeckToFolder(carried.id, null)
+              await reload()
+              notesChanged()
+              notify(`Moved “${deck?.name ?? 'deck'}” to the top level`, 'ok', async () => {
+                if (prevParentId !== null) await window.api.moveDeck(carried.id, prevParentId)
+                else await window.api.moveDeckToFolder(carried.id, prevFolder)
                 await reload()
                 notesChanged()
-                notify(`Moved “${deck?.name ?? 'deck'}” to the top level`, 'ok', async () => {
-                  if (prevParentId !== null) await window.api.moveDeck(carried.id, prevParentId)
-                  else await window.api.moveDeckToFolder(carried.id, prevFolder)
-                  await reload()
-                  notesChanged()
-                })
               })
-            }}
-          >
-            <span className="tree-icon">
-              <House size={17} />
-            </span>
-            <span className="tree-name">Home</span>
-            <span className={styles.count}>{all.due}</span>
-          </button>
-          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-            <span className="tree-icon">
-              <LayoutGrid size={16} />
-            </span>
-            <span className="tree-name">All spaces</span>
-          </button>
-          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
-            <span className="tree-icon">
-              <NetworkIcon size={16} />
-            </span>
-            <span className="tree-name">Card graph</span>
-          </button>
-          <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
-            <span className="tree-icon">
-              <CalendarDays size={16} />
-            </span>
-            <span className="tree-name">Calendar</span>
-          </button>
-          {favoriteSpaces.length > 0 && (
-            <div role="group" aria-label="Starred spaces" className={styles.starred}>
-              <div
-                className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
-                onDragOver={(e) => {
-                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
-                  const active = getActiveCarried()
-                  if (active) {
-                    if (active.kind !== 'folder' || !spaceFolders?.has(active.path) || favoriteSpaces.includes(active.path)) return
-                  } else if (!hasCarried(e.dataTransfer)) {
-                    return
-                  }
+            })
+          }}
+        >
+          <span className="tree-icon">
+            <House size={17} />
+          </span>
+          <span className="tree-name">Home</span>
+          <span className={styles.count}>{all.due}</span>
+        </button>
+        <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+          <span className="tree-icon">
+            <LayoutGrid size={16} />
+          </span>
+          <span className="tree-name">All spaces</span>
+        </button>
+        <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+          <span className="tree-icon">
+            <NetworkIcon size={16} />
+          </span>
+          <span className="tree-name">Card graph</span>
+        </button>
+        <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
+          <span className="tree-icon">
+            <CalendarDays size={16} />
+          </span>
+          <span className="tree-name">Calendar</span>
+        </button>
+        {favoriteSpaces.length > 0 && (
+          <div role="group" aria-label="Starred spaces" className={styles.starred}>
+            <div
+              className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
+              onDragOver={(e) => {
+                if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                const active = getActiveCarried()
+                if (active) {
+                  if (active.kind !== 'folder' || !spaceFolders?.has(active.path) || favoriteSpaces.includes(active.path)) return
+                } else if (!hasCarried(e.dataTransfer)) {
+                  return
+                }
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'copy'
+                if (!favHeaderDrop) setFavHeaderDrop(true)
+              }}
+              onDragLeave={(e) => {
+                if (isDragOutside(e)) setFavHeaderDrop(false)
+              }}
+              onDrop={(e) => {
+                setFavHeaderDrop(false)
+                if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                const carried = readCarried(e.dataTransfer)
+                setActiveCarried(null)
+                if (carried?.kind === 'folder' && spaceFolders?.has(carried.path)) {
                   e.preventDefault()
-                  e.dataTransfer.dropEffect = 'copy'
-                  if (!favHeaderDrop) setFavHeaderDrop(true)
-                }}
-                onDragLeave={(e) => {
-                  if (isDragOutside(e)) setFavHeaderDrop(false)
-                }}
-                onDrop={(e) => {
-                  setFavHeaderDrop(false)
-                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
-                  const carried = readCarried(e.dataTransfer)
-                  setActiveCarried(null)
-                  if (carried?.kind === 'folder' && spaceFolders?.has(carried.path)) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    onFavoriteSpace(carried.path, true)
-                    notify(`Starred “${noteName(carried.path.split('/').at(-1)!)}”`)
-                  }
-                }}
-              >
-                Starred spaces
-              </div>
-              {favoriteSpaces.map((path) => {
-                const inside = decks.filter((d) => d.parentId === null && d.folderPath && isWithin(d.folderPath, path))
-                const due = dueIn(cappedCounts(inside, rooms))
-                const dropState = favDrop?.path === path ? favDrop.kind : null
-                return (
-                  <button
-                    key={path}
-                    className={[
-                      'tree-row',
-                      activeFolder === path ? 'active' : '',
-                      draggedFav === path ? styles.favoriteDragging : '',
-                      dropState === 'into' ? styles.favoriteDropInto : '',
-                      dropState === 'before' ? styles.favoriteBefore : '',
-                      dropState === 'after' ? styles.favoriteAfter : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    title={path}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = 'move'
-                      e.dataTransfer.setData(FAVORITE_TYPE, path)
-                      e.dataTransfer.setData('text/plain', noteName(path.split('/').at(-1) ?? path))
-                      setDraggedFav(path)
-                    }}
-                    onDragOver={(e) => {
-                      const isFav = draggedFav !== null || hasFavoriteDrag(e.dataTransfer)
-                      if (isFav && onReorderFavorites) {
-                        if (draggedFav === path) return
-                        e.preventDefault()
-                        e.dataTransfer.dropEffect = 'move'
-                        const box = e.currentTarget.getBoundingClientRect()
-                        const kind = e.clientY < box.top + box.height / 2 ? 'before' : 'after'
-                        if (favDrop?.path !== path || favDrop.kind !== kind) setFavDrop({ path, kind })
+                  e.stopPropagation()
+                  onFavoriteSpace(carried.path, true)
+                  notify(`Starred “${noteName(carried.path.split('/').at(-1)!)}”`)
+                }
+              }}
+            >
+              Starred spaces
+            </div>
+            {favoriteSpaces.map((path) => {
+              const inside = decks.filter((d) => d.parentId === null && d.folderPath && isWithin(d.folderPath, path))
+              const due = dueIn(cappedCounts(inside, rooms))
+              const dropState = favDrop?.path === path ? favDrop.kind : null
+              return (
+                <button
+                  key={path}
+                  className={[
+                    'tree-row',
+                    activeFolder === path ? 'active' : '',
+                    draggedFav === path ? styles.favoriteDragging : '',
+                    dropState === 'into' ? styles.favoriteDropInto : '',
+                    dropState === 'before' ? styles.favoriteBefore : '',
+                    dropState === 'after' ? styles.favoriteAfter : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  title={path}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData(FAVORITE_TYPE, path)
+                    e.dataTransfer.setData('text/plain', noteName(path.split('/').at(-1) ?? path))
+                    setDraggedFav(path)
+                  }}
+                  onDragOver={(e) => {
+                    const isFav = draggedFav !== null || hasFavoriteDrag(e.dataTransfer)
+                    if (isFav && onReorderFavorites) {
+                      if (draggedFav === path) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      const box = e.currentTarget.getBoundingClientRect()
+                      const kind = e.clientY < box.top + box.height / 2 ? 'before' : 'after'
+                      if (favDrop?.path !== path || favDrop.kind !== kind) setFavDrop({ path, kind })
+                      return
+                    }
+                    const isFiles = hasExternalFiles(e.dataTransfer)
+                    if (!isFiles) {
+                      const active = getActiveCarried()
+                      if (active) {
+                        if (!canMoveIntoFavorite(active, path)) return
+                      } else if (!hasCarried(e.dataTransfer)) {
                         return
                       }
-                      const isFiles = hasExternalFiles(e.dataTransfer)
-                      if (!isFiles) {
-                        const active = getActiveCarried()
-                        if (active) {
-                          if (!canMoveIntoFavorite(active, path)) return
-                        } else if (!hasCarried(e.dataTransfer)) {
-                          return
-                        }
-                      }
-                      e.preventDefault()
-                      e.dataTransfer.dropEffect = isFiles ? 'copy' : 'move'
-                      if (favDrop?.path !== path || favDrop.kind !== 'into') setFavDrop({ path, kind: 'into' })
-                    }}
-                    onDragLeave={(e) => {
-                      if (isDragOutside(e)) setFavDrop((cur) => (cur?.path === path ? null : cur))
-                    }}
-                    onDrop={(e) => dropOnFavorite(e, path)}
-                    onClick={() => onOpenFolder(path)}
-                  >
-                    <span className="tree-icon">
-                      <SpaceIcon path={path} size={16} />
-                    </span>
-                    <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
-                    {due > 0 && <span className={styles.count}>{due}</span>}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-          {copying && (
-            <div className={styles.copyWrap}>
-              <CopyProgress copying={copying} into={copyTarget} />
-            </div>
-          )}
+                    }
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = isFiles ? 'copy' : 'move'
+                    if (favDrop?.path !== path || favDrop.kind !== 'into') setFavDrop({ path, kind: 'into' })
+                  }}
+                  onDragLeave={(e) => {
+                    if (isDragOutside(e)) setFavDrop((cur) => (cur?.path === path ? null : cur))
+                  }}
+                  onDrop={(e) => dropOnFavorite(e, path)}
+                  onClick={() => onOpenFolder(path)}
+                >
+                  <span className="tree-icon">
+                    <SpaceIcon path={path} size={16} />
+                  </span>
+                  <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                  {due > 0 && <span className={styles.count}>{due}</span>}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {copying && (
+          <div className={styles.copyWrap}>
+            <CopyProgress copying={copying} into={copyTarget} />
+          </div>
+        )}
 
-          <ContentTree
-            decks={decks}
-            activeDeckId={activeId}
-            activeNote={activeNote}
-            activePdf={activePdf}
-            onOpenDeck={onOpen}
-            onOpenNote={onOpenNote}
-            onOpenPdf={onOpenPdf}
-            onOpenBeside={onOpenBeside}
-            activeFolder={activeFolder}
-            onOpenFolder={onOpenFolder}
-            spaceFolders={spaceFolders}
-            onDeleteSpace={onDeleteSpace}
-            onUnspace={onUnspace}
-            onStudyDeck={onStudyDeck}
-            onStudyFolder={onStudyFolder}
-            onGraphFolder={onGraphFolder}
-            onNoteMoved={onNoteMoved}
-            onImported={onImported}
-            onDeleteDeck={onDeleteDeck}
-            onForgetDeck={onForgetDeck}
-            onPrintDeck={onPrintDeck}
-            onShareDeck={onShareDeck}
-            onExportDeck={onExportDeck}
-            reload={reload}
-            notify={notify}
-            newDeckRequest={newDeckRequest + deckClicks}
-            newNoteRequest={noteClicks}
-            newFolderRequest={folderClicks}
-            newSpaceRequest={spaceClicks}
-            onCreateSpace={onCreateSpace}
-          />
-        </nav>
-      )}
+        <ContentTree
+          decks={decks}
+          activeDeckId={activeId}
+          activeNote={activeNote}
+          activePdf={activePdf}
+          onOpenDeck={onOpen}
+          onOpenNote={onOpenNote}
+          onOpenPdf={onOpenPdf}
+          onOpenBeside={onOpenBeside}
+          activeFolder={activeFolder}
+          onOpenFolder={onOpenFolder}
+          spaceFolders={spaceFolders}
+          onDeleteSpace={onDeleteSpace}
+          onUnspace={onUnspace}
+          onStudyDeck={onStudyDeck}
+          onStudyFolder={onStudyFolder}
+          onGraphFolder={onGraphFolder}
+          onNoteMoved={onNoteMoved}
+          onImported={onImported}
+          onDeleteDeck={onDeleteDeck}
+          onForgetDeck={onForgetDeck}
+          onPrintDeck={onPrintDeck}
+          onShareDeck={onShareDeck}
+          onExportDeck={onExportDeck}
+          reload={reload}
+          notify={notify}
+          newDeckRequest={newDeckRequest + deckClicks}
+          newNoteRequest={noteClicks}
+          newFolderRequest={folderClicks}
+          newSpaceRequest={spaceClicks}
+          onCreateSpace={onCreateSpace}
+        />
+      </nav>
 
       <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
 
-      {!q && (
-        <CreateButtons
-          onDeck={() => setDeckClicks((n) => n + 1)}
-          onNote={() => setNoteClicks((n) => n + 1)}
-          onFolder={() => setFolderClicks((n) => n + 1)}
-          onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
-        />
-      )}
+      <CreateButtons
+        onDeck={() => setDeckClicks((n) => n + 1)}
+        onNote={() => setNoteClicks((n) => n + 1)}
+        onFolder={() => setFolderClicks((n) => n + 1)}
+        onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
+      />
 
       <div className={styles.footer}>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
