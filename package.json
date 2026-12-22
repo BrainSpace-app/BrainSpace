@@ -24,6 +24,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@scure/bip39": "2.4.0",
+    "cmdk": "^1.1.1",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "hash-wasm": "4.13.0",
