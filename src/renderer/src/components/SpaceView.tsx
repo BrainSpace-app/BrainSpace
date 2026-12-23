@@ -808,6 +808,7 @@ export function SpaceView({
     try {
       const paths = await window.api.addNoteFiles(folder)
       if (!paths.length) return
+      notesChanged()
       setFilesVersion((v) => v + 1)
       await asOneStep(
         () => (paths.length === 1 ? `Added “${nameOf(paths[0])}”` : `Added ${paths.length} files`),

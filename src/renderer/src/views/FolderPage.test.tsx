@@ -10,6 +10,7 @@ import { registrationsFor, registry } from '../plugins/registry'
 import { FolderPage } from './FolderPage'
 import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
+import { onNotesChanged } from '../noteSession'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
   id,
@@ -305,6 +306,18 @@ it('shows the files of the folder to sort in, and copies new slides into the fol
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
   await settle()
   expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Spanish/Week 2.pptx' }])
+})
+
+it('tells the sidebar about files added to the space', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
+  const changed = vi.fn()
+  const stop = onNotesChanged(changed)
+  act(() => button('Add widget').click())
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
+  await settle()
+  stop()
+  expect(changed).toHaveBeenCalled()
 })
 
 it('folds a deck of a folder module open to search and scroll through its cards', async () => {
