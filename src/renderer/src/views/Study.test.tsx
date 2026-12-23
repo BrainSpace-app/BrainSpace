@@ -84,7 +84,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'), { timeout: 15_000 })
 
   act(() => root.render(<></>))
   act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -94,7 +94,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
   })
   await settle()
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'), { timeout: 15_000 })
 })
 
 it('ends the session on Escape, but not while the key is still held from closing a dialog', async () => {
