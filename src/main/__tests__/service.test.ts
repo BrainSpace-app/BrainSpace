@@ -1221,7 +1221,7 @@ describe('answers of deleted cards', () => {
       suspended: false,
       reviews: [{ rating: 3, reviewedAt: now, kindBefore: 'new', due: now, takenMs: 1000 }]
     }
-    const importIt = () => store.importCards([{ front: 'a', back: 'x', tags: '', progress }], 1, now)
+    const importIt = () => store.importCards([{ front: 'a', back: 'x', tags: '', deck: null, progress }], 1, now)
     importIt()
     expect(today()).toEqual(both(1))
     service.deleteCards(store.allCardIds())
