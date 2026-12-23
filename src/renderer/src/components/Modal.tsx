@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import styles from '../css/Modal.module.css'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { Dialog, DialogContent, DialogTitle } from './shadcn/dialog'
 
 /** What opened each open dialog: a dialog that replaces it (Delete in the deck options) gives the focus back there. */
 const openers = new WeakMap<Element, HTMLElement | null>()
@@ -39,112 +39,85 @@ export function Modal({
   /** Shortcuts of the dialog. Its keys never reach the window, so a listener there would miss them. */
   onKeyDown?: (e: KeyboardEvent) => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
-  // read while rendering: an autoFocus child takes the focus before the effects run, and a dialog this one
-  // replaces is still there
+  const autoFocused = useRef<EventTarget | null>(null)
+  const ownEscape = useRef<KeyboardEvent | null>(null)
   const [returnTo] = useState(() => {
     const opener = focusedElement()
     const around = opener?.closest('[role="dialog"]')
     return [opener, around ? (openers.get(around) ?? null) : null]
   })
-  const layerInFront = useRef(false)
+  const setDialog = useCallback(
+    (element: HTMLDivElement | null) => {
+      dialog.current = element
+      if (element) openers.set(element, returnTo[0])
+    },
+    [returnTo]
+  )
   const onKey = (e: KeyboardEvent): void => {
-    // with a modal opened from a modal, the keys go only to the top one
-    const top = [...document.querySelectorAll('.backdrop')].at(-1)
-    // an input method takes the key; WebKit ends the composition first and leaves only the code 229
-    if (ref.current !== top || e.isComposing || e.keyCode === 229) return
+    const top = [...document.querySelectorAll('[role="dialog"]')].at(-1)
+    if (dialog.current !== top || e.isComposing || e.keyCode === 229) return
     if (e.key !== 'Escape') return onKeyDown?.(e)
-    if (layerInFront.current) return
-    e.preventDefault()
-    if (!e.repeat) onClose()
+    if (ownEscape.current === e && !e.repeat) onClose()
   }
   const latestOnKey = useRef(onKey)
   latestOnKey.current = onKey
   useEffect(() => {
-    // asked before the UI kit sees the key: a menu, tooltip or picture over this dialog closes on Escape and may be
-    // gone when the key gets here. `defaultPrevented` does not tell, as the settings behind a modal set it too
-    const beforeLayers = (e: KeyboardEvent): void => {
-      const around = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null
-      layerInFront.current =
-        (around !== null && around !== dialog.current) || document.querySelector('[data-radix-popper-content-wrapper]') !== null
-    }
-    // keys pressed while nothing in the dialog has the focus
     const onWindowKey = (e: KeyboardEvent): void => latestOnKey.current(e)
-    window.addEventListener('keydown', beforeLayers, true)
     window.addEventListener('keydown', onWindowKey)
-    // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
-    // its focus events do not reach the document, where the trap listens, nor does the focus leaving for this modal.
-    // That one is stopped on the body, after React, for the onBlur of what loses the focus
-    const stopFocus = (e: Event): void => e.stopPropagation()
-    const element = ref.current
-    const stopFocusLeaving = (e: FocusEvent): void => {
-      if (element?.contains(e.relatedTarget as Node | null)) e.stopPropagation()
+    return () => window.removeEventListener('keydown', onWindowKey)
+  }, [])
+  useLayoutEffect(() => {
+    const rememberFirstFocus = (e: FocusEvent): void => {
+      autoFocused.current ??= e.type === 'focusout' ? e.relatedTarget : e.target
     }
-    element?.addEventListener('focusin', stopFocus)
-    document.body.addEventListener('focusout', stopFocusLeaving)
+    document.addEventListener('focusin', rememberFirstFocus, true)
+    document.addEventListener('focusout', rememberFirstFocus, true)
     return () => {
-      window.removeEventListener('keydown', beforeLayers, true)
-      window.removeEventListener('keydown', onWindowKey)
-      element?.removeEventListener('focusin', stopFocus)
-      document.body.removeEventListener('focusout', stopFocusLeaving)
+      document.removeEventListener('focusin', rememberFirstFocus, true)
+      document.removeEventListener('focusout', rememberFirstFocus, true)
     }
   }, [])
-  // after the effect above, so the first focus inside the dialog does not reach the document either
-  useEffect(() => {
-    const element = dialog.current
-    if (element) openers.set(element, returnTo[0])
-    if (!element?.contains(document.activeElement)) (focusables(element)[0] ?? element)?.focus()
-    return () => returnTo.find((el) => el?.isConnected)?.focus()
-  }, [returnTo])
+  const focusAutoFocused = (e: Event): void => {
+    const target = autoFocused.current
+    if (!(target instanceof HTMLElement) || !dialog.current?.contains(target)) return
+    e.preventDefault()
+    target.focus()
+  }
+  useEffect(() => () => returnTo.find((el) => el?.isConnected)?.focus(), [returnTo])
 
-  return createPortal(
-    // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
-    <div
-      ref={ref}
-      className="backdrop"
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        trapTab(e, dialog.current)
-        // not from a menu or picture that is a portal of something in the dialog
-        if (e.currentTarget.contains(e.target as Node)) onKey(e.nativeEvent)
-      }}
-      onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
-    >
-      <div ref={dialog} className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        ref={setDialog}
+        overlayClassName="backdrop"
+        className={`modal ${wide ? 'wide' : ''} ${className}`}
+        aria-modal="true"
+        aria-describedby={undefined}
+        onOpenAutoFocus={focusAutoFocused}
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          ownEscape.current = e
+          e.preventDefault()
+        }}
+        onInteractOutside={(e) => {
+          if (keepOpen || (e.target instanceof Element && e.target.closest('.toast-region'))) e.preventDefault()
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.currentTarget.contains(e.target as Node)) onKey(e.nativeEvent)
+        }}
+      >
         <div className="modal-head">
-          <h2>{title}</h2>
+          <DialogTitle>{title}</DialogTitle>
           {actions && <div className="modal-actions">{actions}</div>}
         </div>
         <div className="modal-body">{children}</div>
         {notice}
         {footer && <div className="modal-footer">{footer}</div>}
-      </div>
-    </div>,
-    document.body
+      </DialogContent>
+    </Dialog>
   )
-}
-
-const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
-
-function focusables(root: HTMLElement | null): HTMLElement[] {
-  return root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[hidden], [inert]')) : []
-}
-
-/** Keeps Tab and Shift+Tab inside the dialog, as a modal dialog must. */
-function trapTab(e: ReactKeyboardEvent, root: HTMLElement | null): void {
-  if (e.key !== 'Tab') return
-  const all = focusables(root)
-  if (all.length === 0) return
-  const first = all[0]
-  const last = all[all.length - 1]
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault()
-    last.focus()
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault()
-    first.focus()
-  }
 }
 
 /** A destructive button that asks for a second click. */

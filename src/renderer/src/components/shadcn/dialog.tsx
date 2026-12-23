@@ -8,10 +8,15 @@ const DialogClose = DialogPrimitive.Close
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
 
-function DialogContent({ className = '', children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+function DialogContent({
+  className = '',
+  overlayClassName = styles.overlay,
+  children,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay data-slot="dialog-overlay" className={styles.overlay} />
+      <DialogPrimitive.Overlay data-slot="dialog-overlay" className={overlayClassName} />
       <DialogPrimitive.Content data-slot="dialog-content" className={`${styles.content} ${className}`} {...props}>
         {children}
       </DialogPrimitive.Content>
