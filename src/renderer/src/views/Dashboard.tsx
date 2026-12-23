@@ -51,6 +51,7 @@ export function Dashboard({
   onDeleteDeck,
   onForgetDeck,
   onImportDeckFile,
+  onIntroduction,
   onOpenNote,
   favoriteSpaces = [],
   onOpenSpace = () => {},
@@ -73,6 +74,8 @@ export function Dashboard({
   onForgetDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
+  /** Plays the introduction again. */
+  onIntroduction?: () => void
   onOpenNote: (path: string) => void
   /** The favorite spaces, shown at the top of All decks. */
   favoriteSpaces?: readonly string[]
@@ -393,6 +396,7 @@ export function Dashboard({
             <Button
               variant="outline"
               className={styles.action}
+              data-tour="add-cards"
               onClick={() => onAdd(null)}
               disabled={!decks.length}
               title={decks.length ? undefined : 'Create a deck first'}
@@ -406,7 +410,7 @@ export function Dashboard({
 
 
         {welcome && (
-          <Welcome onNewDeck={openSubdeckForm} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
+          <Welcome onNewDeck={openSubdeckForm} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} onIntroduction={onIntroduction} />
         )}
 
         <div className="dash-grid">

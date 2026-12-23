@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -263,5 +263,49 @@ describe('names that work on Windows too', () => {
     expect(() => notes.createNote('', 'com1.txt')).toThrow('Windows keeps')
     expect(() => notes.createFolder('', 'Week 1.')).toThrow('end with a dot')
     expect(notes.createFolder('', 'Console')).toBe('Console')
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('links on disk out of the notes folder', () => {
+  let outside: string
+
+  beforeEach(() => {
+    notes.tree()
+    outside = join(root, '..', 'outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.md'), 'secret')
+  })
+
+  it('refuses a note that is a link to a file outside', () => {
+    symlinkSync(join(outside, 'secret.md'), join(root, 'Shared.md'))
+    expect(() => notes.read('Shared.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.write('Shared.md', 'changed')).toThrow('Not a path in the notes folder')
+    expect(readFileSync(join(outside, 'secret.md'), 'utf8')).toBe('secret')
+  })
+
+  it('refuses paths through a linked folder outside', () => {
+    symlinkSync(outside, join(root, 'Linked'))
+    expect(() => notes.read('Linked/secret.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.absolute('Linked/new.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('refuses a link that points nowhere yet', () => {
+    symlinkSync(join(outside, 'later.md'), join(root, 'Later.md'))
+    expect(() => notes.absolute('Later.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('works in a notes folder that is itself reached through a link', () => {
+    const linkedRoot = join(root, '..', 'linked-root')
+    symlinkSync(root, linkedRoot)
+    const linked = new Notes(linkedRoot)
+    linked.createNote('', 'Inside')
+    linked.write('Inside.md', 'hello')
+    expect(linked.read('Inside.md')).toBe('hello')
+  })
+
+  it('allows a link to another place inside the notes folder', () => {
+    notes.createFolder('', 'Real')
+    symlinkSync(join(root, 'Real'), join(root, 'Alias'))
+    expect(notes.absolute('Alias/new.md')).toBe(join(root, 'Alias', 'new.md'))
   })
 })

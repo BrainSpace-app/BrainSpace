@@ -222,3 +222,11 @@ describe('graph views of plug-ins', () => {
     expect(host.querySelector('canvas')).not.toBeNull()
   })
 })
+
+describe('topic list', () => {
+  it('counts a single topic in the singular', async () => {
+    await show()
+    expect(host.textContent).toContain('1 topic')
+    expect(host.textContent).not.toContain('1 topics')
+  })
+})

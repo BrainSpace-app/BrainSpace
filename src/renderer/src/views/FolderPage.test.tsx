@@ -10,6 +10,7 @@ import { registrationsFor, registry } from '../plugins/registry'
 import { FolderPage } from './FolderPage'
 import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
+import { onNotesChanged } from '../noteSession'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
   id,
@@ -305,6 +306,18 @@ it('shows the files of the folder to sort in, and copies new slides into the fol
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
   await settle()
   expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Spanish/Week 2.pptx' }])
+})
+
+it('tells the sidebar about files added to the space', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
+  const changed = vi.fn()
+  const stop = onNotesChanged(changed)
+  act(() => button('Add widget').click())
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
+  await settle()
+  stop()
+  expect(changed).toHaveBeenCalled()
 })
 
 it('folds a deck of a folder module open to search and scroll through its cards', async () => {
@@ -1615,4 +1628,22 @@ it('shows a statistics group named Overview that the learner made, also after th
   })
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
+})
+
+describe('a space without cards', () => {
+  const deckSpace = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false }] }] } as Space
+
+  it('offers to add cards instead of saying all is caught up', async () => {
+    const onAddCards = vi.fn()
+    await withSpace(deckSpace, decks, { onAddCards })
+    expect(host.textContent).not.toContain('All caught up')
+    act(() => button('Add cards').click())
+    expect(onAddCards).toHaveBeenCalledWith(1)
+  })
+
+  it('offers to study once a deck has cards', async () => {
+    const started = decks.map((d) => ({ ...d, total: 3 }))
+    await withSpace(deckSpace, started)
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Add cards')).toBe(false)
+  })
 })

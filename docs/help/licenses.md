@@ -387,6 +387,16 @@ follow, each one once with the parts that come with it.
 | zwitch | 2.0.4 | MIT |
 | Bun | the runtime of the app | MIT, with parts under other licenses (among them WebKit’s JavaScriptCore, LGPL-2.1) |
 
+## Sounds
+
+The introduction’s sounds come from Freesound and are in the public domain (Creative Commons 0).
+
+| Sound | By | Source |
+| --- | --- | --- |
+| Ambient Space 4 | DylanTheFish | https://freesound.org/s/442181/ |
+| quick woosh | florianreichelt | https://freesound.org/s/683101/ |
+| achievement-sparkle | SkySpeira | https://freesound.org/s/715067/ |
+
 ## The license texts
 
 For **@codemirror/autocomplete**, **@codemirror/commands**, **@codemirror/lang-angular**, **@codemirror/lang-cpp**, **@codemirror/lang-css**, **@codemirror/lang-html**, **@codemirror/lang-java**, **@codemirror/lang-javascript**, **@codemirror/lang-json**, **@codemirror/lang-less**, **@codemirror/lang-markdown**, **@codemirror/lang-php**, **@codemirror/lang-python**, **@codemirror/lang-rust**, **@codemirror/lang-sass**, **@codemirror/lang-sql**, **@codemirror/lang-vue**, **@codemirror/lang-wast**, **@codemirror/lang-xml**, **@codemirror/language**, **@codemirror/language-data**, **@codemirror/legacy-modes**, **@codemirror/search**, **@codemirror/state**, **@codemirror/streamparser**, **@codemirror/view**:

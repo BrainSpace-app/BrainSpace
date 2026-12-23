@@ -1,8 +1,9 @@
+import { repository } from '../../package.json'
 import type { UpdateInfo } from '../shared/api'
 import { declaresSecurityFix, UPDATE_CHECK_SETTING, updateLevel } from '../shared/version'
 
-const RELEASES_PAGE = 'https://github.com/BrainSpace-app/BrainSpace/releases/'
-const LATEST_RELEASE = 'https://api.github.com/repos/BrainSpace-app/BrainSpace/releases/latest'
+const RELEASES_PAGE = `https://github.com/${repository}/releases/`
+const LATEST_RELEASE = `https://api.github.com/repos/${repository}/releases/latest`
 
 /** GitHub lets an address ask 60 times an hour; the app asks once a day. */
 export const CHECK_INTERVAL = 24 * 60 * 60 * 1000
