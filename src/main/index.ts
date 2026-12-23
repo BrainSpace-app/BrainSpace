@@ -24,7 +24,7 @@ import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import type { SubdeckMigrationProgress } from '../shared/api'
-import { startMediaServer } from './mediaServer'
+import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
@@ -109,12 +109,14 @@ const plugins = new PluginManager({
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
 const importAnki = ankiImporter(store, media, emit)
+const windowUrl = process.env.BRAINSPACE_RENDERER_URL || PACKAGED_WINDOW_URL
 const mediaServer = await startMediaServer(
   media,
   (path) => currentNotes(service, notesFolder).absolute(path),
   plugins,
   (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body),
-  (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki })
+  (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki }),
+  windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
@@ -281,7 +283,7 @@ win = new BrowserWindow({
   title: 'BrainSpace',
   frame: { width: 1040, height: 720 },
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
-  url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
+  url: windowUrl,
   // on Linux without GTK's title bar: the app's top bar is the title bar (shared/windowChrome.ts)
   titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,

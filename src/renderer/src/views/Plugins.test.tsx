@@ -285,7 +285,7 @@ describe('the plug-in manager', () => {
     it('shows what was chosen before anything is installed: warning, declarations and what changes', async () => {
       api.pluginStage.mockResolvedValue(preview)
       await choose()
-      expect(dialog().getAttribute('aria-label')).toBe('Install Voice quiz 1.3.0?')
+      expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)?.textContent).toBe('Install Voice quiz 1.3.0?')
       const text = dialog().textContent ?? ''
       expect(text).toContain('by Ada')
       expect(text).toContain('Study by voice.')
@@ -326,7 +326,7 @@ describe('the plug-in manager', () => {
     it('treats Escape as cancel', async () => {
       api.pluginStage.mockResolvedValue(preview)
       await choose()
-      await act(() => Promise.resolve(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))))
+      await act(() => Promise.resolve(dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))))
       expect(api.pluginDiscardStaged).toHaveBeenCalledWith('abc123')
       expect(document.querySelector('[role="dialog"]')).toBeNull()
     })

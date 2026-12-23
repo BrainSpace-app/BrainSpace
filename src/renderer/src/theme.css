@@ -143,7 +143,7 @@ html:root[data-custom-accent='black-text'] { --accent-text: #000000; --accent-ho
 body { margin: 0; background: var(--bg); color: var(--text); }
 h1:where(:not(.chat-ui *)), h2:where(:not(.chat-ui *)) { font-family: var(--display-font); }
 h1:where(:not(.chat-ui *)) { margin: 0; font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; }
-h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.1rem; font-weight: 650; letter-spacing: -0.01em; }
+h2:where(:not(.chat-ui *, [data-slot], [data-slot='dialog-header'] *)) { margin: 0 0 0.6667rem; font-size: 1.1rem; font-weight: 650; letter-spacing: -0.01em; }
 .muted { color: var(--muted); }
 .small { font-size: 0.82rem; }
 ::selection { background: var(--accent-soft); }
@@ -155,7 +155,7 @@ button:where(:not([data-slot])), a.button, input:where(:not([data-slot])), selec
   transition: background 0.12s, border-color 0.12s, filter 0.12s, box-shadow 0.12s;
 }
 /* WebKit draws a native pop-up button for <select>; this one looks like the other fields, with a chevron */
-select {
+select:where(:not([data-slot])) {
   -webkit-appearance: none; appearance: none; padding-right: 2.2rem; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b8798' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.8rem;
@@ -175,9 +175,9 @@ button.link { border: 0; background: none; padding: 0; text-align: left; }
 button.link:hover { text-decoration: underline; background: none; }
 button:where(:not([data-slot])):focus-visible, a.button:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 textarea:where(:not([data-slot])) { width: 100%; resize: vertical; line-height: 1.45; }
-input[type='search'], .inline-form input { min-width: 15.3333rem; }
-input[type='range'] { padding: 0; width: 100%; accent-color: var(--accent); box-shadow: none; }
-input[type='checkbox'] { accent-color: var(--accent); }
+input[type='search']:where(:not([data-slot])), .inline-form input:where(:not([data-slot])) { min-width: 15.3333rem; }
+input[type='range']:where(:not([data-slot])) { padding: 0; width: 100%; accent-color: var(--accent); box-shadow: none; }
+input[type='checkbox']:where(:not([data-slot])) { accent-color: var(--accent); }
 .form-grid { display: grid; gap: 1.0667rem; }
 .form-grid label { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
 .form-grid label.check { display: flex; align-items: center; gap: 0.5333rem; font-weight: 500; }

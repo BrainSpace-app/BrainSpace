@@ -55,8 +55,8 @@ small icon at the bottom left of the card shows the type.
 meant, when **AI checks typed answers** is on, and explains briefly. A spinner shows while it checks.
 
 In a card's view (click a card in the list), its types appear as buttons. Each shows that type with its
-solution, and **Try it** lets you answer it. The card list shows a card's types as icons in the **Types**
-column.
+solution, and **Try it** lets you answer it. The card list shows a card's types as icons under
+its question, next to its tags.
 
 ![A cell biology card with Multiple choice and Matching variants. Matching shows four organelles paired with their functions and a Try it button.](screenshots/card-types-view.webp)
 

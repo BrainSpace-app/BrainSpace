@@ -709,6 +709,7 @@ export function ContentTree({
   return (
     <SharedMenuProvider>
     <div
+      data-tour="contents"
       className={`${styles.contents} ${dropFolder === '' ? styles.dropRoot : ''}`}
       onDragEnd={clearDrag}
       onDragLeave={(e) => {

@@ -38,6 +38,8 @@ const PLUGIN_TYPES: Record<string, string> = {
 /** The biggest file a plug-in takes in one upload. */
 export const PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024
 
+export const PACKAGED_WINDOW_URL = 'views://mainview/index.html'
+
 /** What the plug-in manager offers the server (an interface, so that the server needs no manager). */
 export interface PluginRoutes {
   /** The plug-in's script takes a file; its answer goes back to the window. */
@@ -52,6 +54,14 @@ export interface MediaServer {
   base: string
   close(): Promise<void>
 }
+
+function originOf(url: string): string {
+  const { protocol, host } = new URL(url)
+  return `${protocol}//${host}`
+}
+
+const fromAnotherPage = (req: IncomingMessage, windowOrigin: string): boolean =>
+  req.headers.origin !== undefined && req.headers.origin !== windowOrigin
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -152,9 +162,11 @@ function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUploa
  * `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it); `noteUpload` takes
  * the files dropped into the window.
  */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload): Promise<MediaServer> {
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload, windowUrl = PACKAGED_WINDOW_URL): Promise<MediaServer> {
+  const windowOrigin = originOf(windowUrl)
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
+    if (req.method !== 'GET' && fromAnotherPage(req, windowOrigin)) return void res.writeHead(403).end()
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
     res.setHeader('Access-Control-Allow-Origin', '*')
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')

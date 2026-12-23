@@ -291,6 +291,7 @@ it('studies, counts and forgets across the decks of a space or a group, with und
   const next = call('study_next_in_space', { path: 'Math', group_id: group.id })
   expect(next.front).toBe('x')
   service.answer(next.card_id as number, 4)
+  expect(call('get_space_stats', { path: 'Math', group_id: group.id })).toMatchObject({ progress: { young: 1, mature: 0 }, well_known_percent: 0 })
   expect(call('study_next_in_space', { path: 'Math', group_id: group.id })).toMatchObject({ done: true })
   const forgot = call('forget_in_space', { path: 'Math', group_id: group.id })
   expect(forgot).toMatchObject({ decks_reset: 1 })

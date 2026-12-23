@@ -1,7 +1,8 @@
 import { PartyPopper, RotateCcw } from 'lucide-react'
 import { countContent, folderStats, type ContentNode } from '../../../shared/folders'
+import { wellKnownShare } from '../../../shared/progress'
 import styles from '../css/FolderPage.module.css'
-import { knownShare, ProgressBar, Tile } from './Charts'
+import { ProgressBar, Tile } from './Charts'
 import { CountChips } from './CountChips'
 import { Button } from './shadcn/button'
 import type { FolderRoom } from '../../../shared/folderLimits'
@@ -20,7 +21,7 @@ export function StatTiles({ nodes }: { nodes: readonly ContentNode[] }) {
       <Tile label="Decks" value={counts.decks} />
       <Tile label="Cards" value={stats.cards} />
       <Tile label="Due today" value={due} hint="new, learning and due cards together" />
-      <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
+      <Tile label="Well known" value={`${wellKnownShare(stats.progress)}%`} tone="review" hint="Share of cards with 21 days or more between reviews, without suspended cards" />
     </div>
   )
 }
