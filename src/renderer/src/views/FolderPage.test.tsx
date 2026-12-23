@@ -174,7 +174,7 @@ it('shows the numbers of all the decks in it', async () => {
     ['Decks', '2'],
     ['Cards', '0'],
     ['Due today', '4'],
-    ['Known', '0%']
+    ['Well known', '0%']
   ])
 })
 
