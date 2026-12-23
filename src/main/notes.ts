@@ -20,6 +20,7 @@ import {
   type NoteEntry,
   type NoteMatch
 } from '../shared/notes'
+import { writeFileSafely } from './safeWrite'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -147,7 +148,7 @@ export class Notes {
   write(path: string, text: string): void {
     const file = this.absolute(path)
     if (!existsSync(file)) throw new Error('This note was moved or deleted')
-    writeFileSync(file, text, 'utf8')
+    writeFileSafely(file, text)
   }
 
   createNote(folder: string, name: string): string {
@@ -215,7 +216,7 @@ export class Notes {
       const file = this.absolute(note.path)
       const text = readFileSync(file, 'utf8')
       const next = relink(text, before, (path) => movedPath(path, from, to))
-      if (next !== text) writeFileSync(file, next, 'utf8')
+      if (next !== text) writeFileSafely(file, next)
     }
   }
 
