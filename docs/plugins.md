@@ -715,8 +715,11 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
-    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
-    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    `notes:createNote`, `notes:createFolder`. `study:answer` returns `{ reviewId, leech, suspended }`; pass that
+    `reviewId` to `study:undo` to take back exactly that answer. Without it, the last answer made on this device since
+    its card was reset is taken back. Both answer false when the card changed since. Other channels
+    (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
+    plug-in can ask the app, not a sandbox (section 2).
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
