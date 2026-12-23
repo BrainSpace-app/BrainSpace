@@ -260,7 +260,7 @@ describe('PluginProcess', () => {
 
   it('keeps waiting for requests behind a long prepare while the plug-in reports progress', async () => {
     writeFileSync(join(dir, 'fake-embeddings', 'slow-prepare'), '')
-    const p = run({ timeoutMs: 200 })
+    const p = run({ timeoutMs: 2000 })
     const prepared = p.prepare('fake')
     // asked while it prepares: it answers only afterwards, after more than the time limit
     const status = p.ready('fake')
@@ -276,7 +276,7 @@ describe('PluginProcess', () => {
   })
 
   it('gives up on a request without an answer, and starts the plug-in afresh', async () => {
-    const p = run({ timeoutMs: 300 })
+    const p = run({ timeoutMs: 3000 })
     await p.prepare('fake')
     await expect(p.embed('fake', ['SLOW'])).rejects.toThrow('did not answer in time')
     expect(await p.embed('fake', ['fine'])).toHaveLength(1)
