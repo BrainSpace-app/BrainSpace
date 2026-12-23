@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { setMediaBase } from '../../../shared/api'
 import { LinkBlock } from './LinkBlock'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -26,11 +27,17 @@ afterEach(() => {
 const show = (props: Partial<Parameters<typeof LinkBlock>[0]>): void =>
   act(() => root.render(<LinkBlock url="" title="" embed editing={false} onChange={() => {}} {...props} />))
 
-it('plays a YouTube video inside the space', () => {
-  show({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Lecture 1' })
+it('plays a YouTube video through the app’s local player page, which gives YouTube the referrer it needs', () => {
+  setMediaBase('http://127.0.0.1:4000/token')
+  show({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90', title: 'Lecture 1' })
   const frame = host.querySelector('iframe')!
-  expect(frame.getAttribute('src')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
+  expect(frame.getAttribute('src')).toBe('http://127.0.0.1:4000/token/player/youtube/dQw4w9WgXcQ?start=90')
   expect(frame.getAttribute('title')).toBe('Lecture 1')
+})
+
+it('plays a Vimeo video from its own player', () => {
+  show({ url: 'https://vimeo.com/76979871' })
+  expect(host.querySelector('iframe')!.getAttribute('src')).toBe('https://player.vimeo.com/video/76979871')
 })
 
 it('shows a link that opens in the browser when it is not embedded', () => {

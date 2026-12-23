@@ -6,6 +6,7 @@ import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, Pd
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
@@ -22,6 +23,8 @@ export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURICompo
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 /** A PDF in the notes / spaces folder, by its path there. */
 export const pdfFileUrl = (path: string): string => `${mediaBase}/pdfs/${path.split('/').map(encodeURIComponent).join('/')}`
+
+export const youTubePlayerUrl = (video: YouTubeVideo): string => `${mediaBase}/${youTubePlayerPath(video)}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 

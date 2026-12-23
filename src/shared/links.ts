@@ -25,14 +25,30 @@ function youTubeId(url: URL): string | null {
   return ['embed', 'shorts', 'live'].includes(kind) && id ? id : null
 }
 
+export interface YouTubeVideo {
+  id: string
+  start: number
+}
+
+export const isYouTubeId = (id: string): boolean => /^[\w-]{6,}$/.test(id)
+
+export function youTubeVideo(input: string): YouTubeVideo | null {
+  const url = webAddress(input)
+  const id = url && youTubeId(url)
+  return id && isYouTubeId(id) ? { id, start: seconds(url.searchParams.get('t') ?? url.searchParams.get('start')) } : null
+}
+
+const startQuery = (start: number): string => (start ? `?start=${start}` : '')
+
+export const youTubeEmbed = ({ id, start }: YouTubeVideo): string => `https://www.youtube-nocookie.com/embed/${id}${startQuery(start)}`
+
+export const youTubePlayerPath = ({ id, start }: YouTubeVideo): string => `player/youtube/${id}${startQuery(start)}`
+
 export function videoEmbed(input: string): string | null {
   const url = webAddress(input)
   if (!url) return null
-  const youTube = youTubeId(url)
-  if (youTube && /^[\w-]{6,}$/.test(youTube)) {
-    const start = seconds(url.searchParams.get('t') ?? url.searchParams.get('start'))
-    return `https://www.youtube-nocookie.com/embed/${youTube}${start ? `?start=${start}` : ''}`
-  }
+  const youTube = youTubeVideo(input)
+  if (youTube) return youTubeEmbed(youTube)
   const vimeo = url.hostname.replace(/^www\./, '') === 'vimeo.com' ? /^\/(\d+)/.exec(url.pathname)?.[1] : null
   if (vimeo) return `https://player.vimeo.com/video/${vimeo}`
   return null

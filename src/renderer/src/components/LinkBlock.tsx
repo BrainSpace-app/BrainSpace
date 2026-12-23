@@ -1,6 +1,7 @@
 import { ExternalLink, Globe, PlayCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { linkEmbed, linkLabel, linkOfFile, videoEmbed, webAddress } from '../../../shared/links'
+import { youTubePlayerUrl } from '../../../shared/api'
+import { linkEmbed, linkLabel, linkOfFile, videoEmbed, webAddress, youTubeVideo } from '../../../shared/links'
 import styles from '../css/LinkBlock.module.css'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
@@ -12,10 +13,15 @@ export interface LinkPatch {
   embed?: boolean
 }
 
+function frameSource(url: string): string | null {
+  const youTube = youTubeVideo(url)
+  return youTube ? youTubePlayerUrl(youTube) : linkEmbed(url)
+}
+
 export function LinkBlock({ url, title, embed, editing, onChange }: { url: string; title: string; embed: boolean; editing: boolean; onChange: (patch: LinkPatch) => void }) {
   const address = webAddress(url)
   const video = videoEmbed(url)
-  const shown = embed && !editing ? linkEmbed(url) : null
+  const shown = embed && !editing ? frameSource(url) : null
   const open = (): void => {
     if (address) void window.api.openExternal(address.href).catch(() => {})
   }

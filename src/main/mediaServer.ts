@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname } from 'node:path'
 import { pipeline, type Readable } from 'node:stream'
 import type { MediaStore } from './media'
+import { sendYouTubePlayer } from './videoPlayer'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
@@ -160,6 +161,8 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
     if (first === token && rest.length === 1 && rest[0] === 'import-upload') return importUploaded(req, res, importUpload)
+    if (first === token && req.method === 'GET' && rest.length === 3 && rest[0] === 'player' && rest[1] === 'youtube')
+      return sendYouTubePlayer(res, rest[2], new URL(req.url ?? '', 'http://127.0.0.1').searchParams)
     let file: string | null = null
     let types = TYPES
     try {
