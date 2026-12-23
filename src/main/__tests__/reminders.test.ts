@@ -26,7 +26,7 @@ describe('remindIfDue', () => {
     tick()
     tick()
     expect(notify).toHaveBeenCalledTimes(1)
-    expect(notify).toHaveBeenCalledWith({ title: '7 cards are due', body: '7 cards in 2 decks are ready for review.' })
+    expect(notify).toHaveBeenCalledWith({ title: '7 cards to review', body: '7 cards in 2 decks are ready for review.' })
   })
 
   it('stays quiet when nothing is due, and does not ask again that day', () => {
