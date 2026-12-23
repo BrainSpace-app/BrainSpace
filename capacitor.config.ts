@@ -6,6 +6,7 @@ const config: CapacitorConfig = {
   appId: 'io.github.brainspaceapp.brainspace',
   appName: 'BrainSpace',
   webDir: 'out/mobile',
+  loggingBehavior: 'none',
   android: { path: 'mobile/android' },
   ios: { path: 'mobile/ios' },
   // the window ends above the on-screen keyboard, so a sheet's fields and buttons stay in view
