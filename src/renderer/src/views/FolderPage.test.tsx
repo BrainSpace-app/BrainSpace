@@ -1616,3 +1616,21 @@ it('shows a statistics group named Overview that the learner made, also after th
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })
+
+describe('a space without cards', () => {
+  const deckSpace = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false }] }] } as Space
+
+  it('offers to add cards instead of saying all is caught up', async () => {
+    const onAddCards = vi.fn()
+    await withSpace(deckSpace, decks, { onAddCards })
+    expect(host.textContent).not.toContain('All caught up')
+    act(() => button('Add cards').click())
+    expect(onAddCards).toHaveBeenCalledWith(1)
+  })
+
+  it('offers to study once a deck has cards', async () => {
+    const started = decks.map((d) => ({ ...d, total: 3 }))
+    await withSpace(deckSpace, started)
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Add cards')).toBe(false)
+  })
+})
