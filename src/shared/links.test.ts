@@ -46,5 +46,6 @@ describe('links', () => {
     expect(suggestedLinkName('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('youtube.com – Video')
     expect(suggestedLinkName('https://en.wikipedia.org/wiki/Fourier_transform')).toBe('en.wikipedia.org – Fourier transform')
     expect(suggestedLinkName('nonsense')).toBe('nonsense')
+    expect(suggestedLinkName('https://example.com/100%')).toBe('example.com – 100%')
   })
 })

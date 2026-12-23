@@ -80,11 +80,19 @@ export function linkOfFile(text: string): string | null {
   return address?.href ?? null
 }
 
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
+
 export function suggestedLinkName(input: string): string {
   const url = webAddress(input)
   if (!url) return 'Link'
   const site = url.hostname.replace(/^www\./, '')
-  const last = decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) ?? '').replace(/\.[a-z\d]+$/i, '').replace(/[-_]+/g, ' ')
+  const last = decoded(url.pathname.split('/').filter(Boolean).at(-1) ?? '').replace(/\.[a-z\d]+$/i, '').replace(/[-_]+/g, ' ')
   const video = videoEmbed(input) ? 'Video' : ''
   const name = [site, last && !/^watch$/i.test(last) ? last : video].filter(Boolean).join(' – ')
   return name.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80).trim() || 'Link'
