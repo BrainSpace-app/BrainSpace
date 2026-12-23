@@ -33,7 +33,7 @@ const root = join(import.meta.dirname, '..')
 const dist = join(root, 'dist')
 const release = join(dist, 'release')
 const work = join(root, 'out', 'package')
-const { version, description } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const { version, description, repository } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const os = { darwin: 'macos', win32: 'win', linux: 'linux' }[process.platform]
 const arch = process.arch
 if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`unsupported system ${process.platform}-${arch}`)
@@ -120,7 +120,7 @@ function deb(app) {
   // the AGPL in full: Debian's /usr/share/common-licenses does not have it
   writeFileSync(
     join(pkg, 'usr/share/doc/brainspace/copyright'),
-    `${readFileSync(join(root, 'scripts/lib/debian-copyright'), 'utf8')}License: AGPL-3.0-or-later
+    `${readFileSync(join(root, 'scripts/lib/debian-copyright'), 'utf8').replace('@REPOSITORY@', repository)}License: AGPL-3.0-or-later
 ${debianText(readFileSync(join(root, 'LICENSE'), 'utf8'))}
 `
   )
@@ -138,7 +138,7 @@ Installed-Size: ${kib}
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libsoup-3.0-0, libayatana-appindicator3-1
 Section: education
 Priority: optional
-Homepage: https://github.com/JulianWer/BrainSpace
+Homepage: https://github.com/${repository}
 Description: ${description}
 ${debianText(`BrainSpace is a desktop app for learning with flashcards. It schedules
 reviews with a TypeScript port of Anki's scheduler and the FSRS memory model.
@@ -168,7 +168,7 @@ function appImage(app) {
   installFileTypes(join(appDir, 'usr/share'))
   normalizeModes(appDir)
   const out = join(release, name('.AppImage'))
-  const updateInformation = appImageUpdateInformation(version, arch)
+  const updateInformation = appImageUpdateInformation(version, arch, repository)
   const update = updateInformation ? ['--updateinformation', updateInformation] : []
   // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE. It writes the .zsync
   // file into the current folder, hence release/.

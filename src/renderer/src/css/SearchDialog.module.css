@@ -1,0 +1,46 @@
+.dialog[data-slot='dialog-content'] {
+  --dialog-width: min(42.6667rem, calc(100vw - 3.2rem));
+  --dialog-max-height: min(34.6667rem, 76vh);
+  top: 12vh;
+  transform: translateX(-50%);
+  overflow: hidden;
+  animation: appear 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes appear {
+  from { opacity: 0; scale: 0.98; }
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.3333rem;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.icon svg { width: 1.1333rem; height: 1.1333rem; }
+
+.name,
+.detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name { flex-shrink: 0; max-width: 60%; font-weight: 500; }
+.name:last-of-type { max-width: none; flex-shrink: 1; }
+.detail { flex: 1; color: var(--muted); font-size: 0.8667rem; }
+
+.enter {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted);
+  visibility: hidden;
+}
+
+[data-selected='true'] > .enter { visibility: visible; }
+
+.more { margin: 0; padding: 0.4rem 0.6667rem; color: var(--muted); font-size: 0.8667rem; }

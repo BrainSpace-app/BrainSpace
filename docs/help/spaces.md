@@ -65,7 +65,7 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 
 ## Finding spaces
 
-The sidebar's search lists matching spaces under their own heading, before the folders. On macOS and Windows the
+The search ([[⌘K]]) lists matching spaces under their own heading, before the folders. On macOS and Windows the
 **Spaces** menu in the menu bar lists them all: the starred spaces first, then the spaces at the top level, then one submenu
 for each folder that holds spaces, by the folders' paths.
 

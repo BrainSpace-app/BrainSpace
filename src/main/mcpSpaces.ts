@@ -885,7 +885,7 @@ export function registerSpaceTools(
   server.registerTool(
     'search_notes',
     {
-      description: 'Find notes by their name, then by a line in them, as the sidebar search does. Returns paths, with the line and a snippet where the text matched.',
+      description: 'Find notes by their name, then by a line in them, as the search in the app does. Returns paths, with the line and a snippet where the text matched.',
       inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(100).optional() },
       annotations: read.annotations
     },

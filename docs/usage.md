@@ -35,7 +35,7 @@ does it headless (Edge, which every Windows has, or Chrome, Chromium, Edge or Br
 is none, the page opens in the default browser to be printed there. A progress bar shows the steps, as when
 importing a package.
 
-A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
+A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. Search (⌘K, or Search in the sidebar) opens a dialog that finds decks, spaces, folders, notes, PDFs and cards. The sidebar is a deck navigator: decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
 for its subdecks), to jump back in. Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can

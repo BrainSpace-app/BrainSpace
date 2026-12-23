@@ -33,6 +33,7 @@ import { CalendarPage } from './views/CalendarPage'
 import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
+import { SearchDialog } from './components/SearchDialog'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -119,6 +120,8 @@ function ToastMessage({ toast, onUndo, onDismiss }: { toast: Toast; onUndo: (und
 }
 
 const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
+
+const dialogOpen = (): boolean => document.querySelector('[role="dialog"][aria-modal="true"], [data-slot="dialog-content"]') !== null
 
 const mainKey = (route: Route): string =>
   route.page === 'plugin'
@@ -347,7 +350,6 @@ export function App() {
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
   const studying = route.page === 'study' || route.page === 'studyFolder'
-  // a layout effect, so the sidebar shows before its own effects (focusing the search) run
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-studying', studying)
     return () => document.documentElement.removeAttribute('data-studying')
@@ -367,7 +369,7 @@ export function App() {
 
   // the menu bar; its shortcuts (⌘N, ⌘K, ⌘[, …) arrive here too
   const [newDeckRequest, setNewDeckRequest] = useState(0)
-  const [searchRequest, setSearchRequest] = useState(0)
+  const [searchOpen, setSearchOpen] = useState(false)
   const run = useRun(notify)
   const ankiImported = useCallback(
     async (result: ImportResult): Promise<void> => {
@@ -426,8 +428,7 @@ export function App() {
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
-        showSidebar()
-        setSearchRequest((n) => n + 1)
+        if (searchOpen || !dialogOpen()) setSearchOpen(!searchOpen)
       },
       study: () => (current === null && route.page !== 'deck' ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
@@ -828,6 +829,7 @@ export function App() {
         onUnspace={() => unspace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
+        onAddCards={setAddingTo}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
@@ -858,7 +860,7 @@ export function App() {
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
           onOpen={open}
-          onOpenCard={setEditingCard}
+          onSearch={() => setSearchOpen(true)}
           onGraph={() => go({ page: 'graph', id: null })}
           graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
@@ -899,7 +901,6 @@ export function App() {
           reload={reload}
           notify={notify}
           newDeckRequest={newDeckRequest}
-          searchRequest={searchRequest}
           resizer={
             <SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />
           }
@@ -944,6 +945,23 @@ export function App() {
 
           {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}
         </div>
+
+        {searchOpen && (
+          <SearchDialog
+            decks={decks}
+            spaceFolders={spaceFolders}
+            onClose={() => setSearchOpen(false)}
+            onOpenDeck={open}
+            onOpenFolder={openFolder}
+            onOpenNote={openNote}
+            onOpenPdf={openPdf}
+            onOpenCard={setEditingCard}
+            onSpaces={() => go({ page: 'spaces' })}
+            onGraph={() => go({ page: 'graph', id: null })}
+            onCalendar={() => go({ page: 'calendar' })}
+            notify={notify}
+          />
+        )}
 
         {addingTo !== null && (
           <Suspense fallback={null}>

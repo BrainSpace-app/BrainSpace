@@ -93,7 +93,7 @@ svg { -webkit-user-drag: none; }
 /* layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-col) minmax(0, 1fr); height: 100vh; }
 /* always mounted for screen readers, but out of the shell's grid, which would give them a row of their own */
-.toast-region { position: fixed; }
+.toast-region { position: fixed; z-index: 45; }
 :root[data-sidebar='right'] .shell { grid-template-columns: minmax(0, 1fr) var(--sidebar-col); }
 :root[data-sidebar='right'] .app-sidebar { order: 2; border-right: 0; border-left: 1px solid var(--border); }
 main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 1; position: relative; }
@@ -108,7 +108,7 @@ main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 1.0667rem; flex-wrap: wrap; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(0.2667rem); } }
 
-/* sidebar: brand, search, deck tree, settings */
+/* sidebar: brand, deck tree, settings */
 .app-sidebar {
   position: relative; display: flex; flex-direction: column; gap: 0.8rem; min-height: 0;
   padding: 0.8rem 0.6667rem; background: var(--sidebar-bg); border-right: 1px solid var(--border);
@@ -153,10 +153,6 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .tree-new input { width: 100%; padding: 0.3333rem 0.6rem; font-size: 0.9rem; }
 .tree-hint { margin: 0.8rem 0.5333rem 0.2667rem; line-height: 1.4; opacity: 0.8; }
 .tree-empty { margin: 0.1333rem 0.5333rem 0.4rem; }
-.result { display: flex; align-items: flex-start; gap: 0.5333rem; width: 100%; padding: 0.4rem 0.5333rem; border: 0; border-radius: 0.5333rem; background: none; text-align: left; font-weight: 500; }
-.result:hover:not(:disabled) { background: var(--surface-2); }
-.result-text { display: grid; min-width: 0; }
-.result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.75rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }

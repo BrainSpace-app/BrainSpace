@@ -1,10 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import Database from 'better-sqlite3'
 import { zipSync, strToU8 } from 'fflate'
-import { readApkg, withoutWal } from '../apkg'
+import { NotAnAnkiPackageError, readApkg, withoutWal } from '../apkg'
+import type { Store } from '../db'
+import { importApkgFile } from '../importApkg'
+import type { MediaStore } from '../media'
 
 /** The parts of an Anki collection the importer reads (a new card unless the columns are set). */
 const ANKI_SCHEMA = `
@@ -119,6 +122,21 @@ test('reads a collection that Anki saved in WAL mode (#74)', () => {
     expect([plain[18], plain[19]]).toEqual([1, 1])
     expect(bytes[18]).toBe(2)
     expect(readApkg(zipSync({ 'collection.anki21': bytes })).rows).toEqual([{ front: 'ciao', back: 'hello', tags: '', deck: 'Italiano' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a file that is no zip is not an Anki package', () => {
+  expect(() => readApkg(strToU8('just some text'))).toThrow(NotAnAnkiPackageError)
+})
+
+test('importing a file that is no Anki package names the file and says what to do', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-not-apkg-'))
+  try {
+    const file = join(dir, 'broken.apkg')
+    writeFileSync(file, 'just some text')
+    await expect(importApkgFile(file, {} as Store, {} as MediaStore, () => {})).rejects.toThrow('“broken.apkg” is not an Anki package, or it is damaged. Export it from Anki again.')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
