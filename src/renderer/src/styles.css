@@ -231,9 +231,10 @@ kbd {
 .count.review b { color: var(--review); }
 .count.active b { text-decoration: underline; text-decoration-thickness: 0.1333rem; text-underline-offset: 0.2667rem; }
 
-/* the three numbers in lists, like Anki's deck list: new, learning, due */
+/* the three numbers in lists, like Anki's deck list: new, learning, reviews */
 .queue-counts { display: flex; flex-shrink: 0; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .queue-counts > span { width: 2.2667rem; text-align: right; }
+.queue-counts > span:last-child { width: 3.4667rem; }
 .queue-counts .new { color: var(--new); }
 .queue-counts .learning { color: var(--learning); }
 .queue-counts .review { color: var(--review); }

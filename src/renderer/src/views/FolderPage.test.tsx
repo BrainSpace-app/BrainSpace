@@ -178,6 +178,13 @@ it('shows the numbers of all the decks in it', async () => {
   ])
 })
 
+it('says due only for everything left today, and reviews for the review cards', async () => {
+  await show('Spanish')
+  const stats = host.querySelector('[aria-label="Statistics"]')!
+  const chips = [...stats.querySelectorAll('.count')].map((c) => [c.querySelector('span')?.textContent, c.querySelector('b')?.textContent])
+  expect(chips).toEqual([['New', '3'], ['Learning', '0'], ['Reviews', '1']])
+})
+
 it('shows no statistics for a folder without decks', async () => {
   await show('Spanish/Week 1')
   expect(host.querySelector('[aria-label="Statistics"]')).toBeNull()
@@ -1283,6 +1290,13 @@ describe('stat and action modules', () => {
     expect(host.querySelector('[data-module="t"]')?.textContent).toContain('Due today')
     expect(host.querySelector('[data-module="c"]')?.textContent).toContain('New')
     expect(host.querySelector('[data-module="p"]')?.textContent).toContain('Well known')
+  })
+
+  it('names the parts of what is due above the statistics', async () => {
+    await withSpace(group([{ id: 's', kind: 'stats', w: 4 }]))
+    const text = host.querySelector('[data-module="s"]')?.textContent
+    expect(text).toContain('3 new · 0 learning · 1 review')
+    expect(text).toContain('4Due today')
   })
 
   it('studies the decks of its group from a button in the group', async () => {

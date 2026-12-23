@@ -41,7 +41,7 @@ describe('reminderText', () => {
   })
 
   it('counts the due cards and their decks', () => {
-    expect(reminderText({ cards: 1, decks: 1 })).toEqual({ title: '1 card is due', body: '1 card in 1 deck is ready for review.' })
-    expect(reminderText({ cards: 12, decks: 3 })).toEqual({ title: '12 cards are due', body: '12 cards in 3 decks are ready for review.' })
+    expect(reminderText({ cards: 1, decks: 1 })).toEqual({ title: '1 card to review', body: '1 card in 1 deck is ready for review.' })
+    expect(reminderText({ cards: 12, decks: 3 })).toEqual({ title: '12 cards to review', body: '12 cards in 3 decks are ready for review.' })
   })
 })

@@ -52,7 +52,10 @@ While studying, and next to every deck, you see three numbers:
   deck's "New cards per day".
 - **Learning**: cards you are learning or relearning right now, that are due within the next 20
   minutes. This includes cards you forgot in a review.
-- **Due**: reviews that are due today, up to the deck's "Max reviews per day".
+- **Reviews**: cards you have learned that come back today, up to the deck's "Max reviews per day".
+
+**Due** always means all three together: everything left to study today, new cards included, within the daily
+limits. It is the number on the **Study** buttons, in the sidebar and in **Due today**.
 
 While you study, the number of the queue the current card comes from is underlined.
 
@@ -307,8 +310,8 @@ change back.
 BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
 defaults › Reminders** and choose a time. Switching it on shows a first notification right away; on macOS,
 that is when the system asks whether BrainSpace may send notifications. Choose **Allow**. From that time on, once a day, a system notification says how
-many cards are due (learning and review cards, not new ones) and in how many decks. Nothing shows when
-nothing is due. On macOS, clicking the notification brings BrainSpace to the front.
+many cards there are to review (learning cards and reviews, not new cards) and in how many decks. Nothing shows
+when there are none, even if new cards are left. On macOS, clicking the notification brings BrainSpace to the front.
 
 The reminder comes only while BrainSpace is open. If the app was closed or the computer was asleep at that
 time, the reminder comes when BrainSpace opens or wakes later that day.

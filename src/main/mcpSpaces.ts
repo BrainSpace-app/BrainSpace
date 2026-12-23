@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
+import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
@@ -69,7 +70,7 @@ const moduleKind = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
-  z.object({ kind: z.literal('counts') }).describe('Today\'s new, learning and due cards, on their own'),
+  z.object({ kind: z.literal('counts') }).describe('The new cards, learning cards and reviews left today, on their own'),
   z.object({ kind: z.literal('progress') }).describe('The progress bar, on its own'),
   z.object({ kind: z.literal('study') }).describe('A button that studies the decks of its group'),
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
@@ -710,7 +711,7 @@ export function registerSpaceTools(
   server.registerTool(
     'get_space_stats',
     {
-      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is new, learning and due today, and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).',
+      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is due today (new cards, learning cards and reviews, within the daily limits), and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).',
       inputSchema: scope,
       annotations: read.annotations
     },
@@ -722,7 +723,7 @@ export function registerSpaceTools(
       return text({
         decks: list.length,
         cards,
-        due_today: { new: sum((d) => d.counts.new), learning: sum((d) => d.counts.learning), review: sum((d) => d.counts.review) },
+        due_today: cappedCounts(list, service.folderRooms()),
         progress,
         well_known_percent: wellKnownShare(progress)
       })

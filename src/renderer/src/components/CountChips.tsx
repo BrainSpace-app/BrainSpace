@@ -8,11 +8,11 @@ const QUEUES: { key: keyof Counts; label: string; title: string }[] = [
     label: 'Learning',
     title: 'Cards in learning, due within 20 minutes. A card counts once until it passes its last learning step.'
   },
-  { key: 'review', label: 'Due', title: 'Reviews due' }
+  { key: 'review', label: 'Reviews', title: 'Reviews left today' }
 ]
 
 /**
- * New / learning / due numbers with labels, so the colors are not a guessing game.
+ * New / learning / reviews numbers with labels, so the colors are not a guessing game.
  * `active` underlines the queue the current card comes from, as Anki does while studying.
  */
 export function CountChips({ counts, active }: { counts: Counts; active?: keyof Counts }) {

@@ -7,7 +7,7 @@ Before the sections.
 
 ## The study counts
 
-New, Learning and Due.
+New, Learning and Reviews.
 
 \`\`\`
 ## not a heading in code
