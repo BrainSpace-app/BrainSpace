@@ -750,7 +750,7 @@ export function registerTools(
     ({ deck_id }) => {
       const { history: _history, forecast, ...stats } = service.stats(deck_id ?? null)
       const { days: _days, ...heatmap } = service.heatmap(deck_id ?? null)
-      return text({ ...stats, due_next_7_days: forecast.slice(0, 7), ...heatmap })
+      return text({ ...stats, reviews_next_7_days: forecast.slice(0, 7), ...heatmap })
     }
   )
 

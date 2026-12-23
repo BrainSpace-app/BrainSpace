@@ -281,6 +281,16 @@ it('studies, counts and forgets across the decks of a space or a group, with und
   expect(() => call('get_space_stats', { path: 'Nope' })).toThrow('no folder')
 })
 
+it('counts what is due in a folder within its daily limits, as studying it does', () => {
+  notes.createFolder('', 'Math')
+  const deck = call('create_deck_in_folder', { name: 'Algebra', folder: 'Math' }).deck_id as number
+  for (const front of ['a', 'b', 'c']) service.addCard({ deckId: deck, front, back: 'x', tags: '' })
+  service.setFolderOptions('Math', { newPerDay: 1, reviewsPerDay: null })
+  const due = { new: 1, learning: 0, review: 0 }
+  expect(call('get_space_stats', { path: 'Math' }).due_today).toEqual(due)
+  expect(call('study_next_in_space', { path: 'Math' }).left_today).toEqual(due)
+})
+
 it('moves or copies a module to another space, lists plug-in blocks, finds notes and makes a deck in a folder', () => {
   notes.createFolder('', 'A')
   notes.createFolder('', 'B')

@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
+import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { CALENDAR_SETTING, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
@@ -68,7 +69,7 @@ const moduleKind = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
-  z.object({ kind: z.literal('counts') }).describe('Today\'s new, learning and due cards, on their own'),
+  z.object({ kind: z.literal('counts') }).describe('The new cards, learning cards and reviews left today, on their own'),
   z.object({ kind: z.literal('progress') }).describe('The progress bar, on its own'),
   z.object({ kind: z.literal('study') }).describe('A button that studies the decks of its group'),
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
@@ -709,7 +710,7 @@ export function registerSpaceTools(
   server.registerTool(
     'get_space_stats',
     {
-      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is new, learning and due today, and how much is learned.',
+      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is due today (new cards, learning cards and reviews, within the daily limits), and how much is learned.',
       inputSchema: scope,
       annotations: read.annotations
     },
@@ -721,7 +722,7 @@ export function registerSpaceTools(
       return text({
         decks: list.length,
         cards,
-        due_today: { new: sum((d) => d.counts.new), learning: sum((d) => d.counts.learning), review: sum((d) => d.counts.review) },
+        due_today: cappedCounts(list, service.folderRooms()),
         progress: { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) },
         learned_percent: cards ? Math.round((learned / cards) * 100) : 0
       })
