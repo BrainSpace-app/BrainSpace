@@ -87,40 +87,81 @@ const ATTRIBUTES: Record<string, string[]> = {
   td: ['colspan', 'rowspan'],
   th: ['colspan', 'rowspan']
 }
-/** Tags whose content goes too, not only the tag. */
-const DROP_WITH_CONTENT = /^(script|style|iframe|object|embed|template|svg|math|head|title|noscript)$/i
+const ALLOWED_TAGS = new Set<string>(EDITOR_TAGS)
+const DROPPED_WITH_CONTENT = 'script|style|iframe|object|embed|template|svg|math|head|title|noscript'
+const TAG = String.raw`<(?<close>\/?)(?<name>[a-z][a-z0-9]*)(?<rest>[\s\/](?:"[^"]*"|'[^']*'|[^"'<>])*)?>`
+const TAG_OR_BRACKET = new RegExp(`${TAG}|<`, 'gi')
+const MARKUP = new RegExp(
+  [
+    String.raw`(?<formula>\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\])`,
+    String.raw`(?<dropped><!--[\s\S]*?-->|<(?<block>${DROPPED_WITH_CONTENT})\b[\s\S]*?<\/\k<block>\s*>)`,
+    TAG,
+    '<'
+  ].join('|'),
+  'gi'
+)
+const ATTRIBUTE = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g
+const ENCODED_CHARACTER = /&#(?:x([0-9a-f]+)|([0-9]+));?|&(colon|sol|bsol);/gi
+const NAMED_CHARACTERS: Record<string, string> = { colon: ':', sol: '/', bsol: '\\' }
+
+function isMediaFileName(src: string): boolean {
+  const name = src.replace(ENCODED_CHARACTER, (_m, hex?: string, decimal?: string, named?: string) => {
+    if (named) return NAMED_CHARACTERS[named.toLowerCase()]
+    const code = hex ? parseInt(hex, 16) : Number(decimal)
+    return code <= 0x10ffff ? String.fromCodePoint(code) : ''
+  })
+  return !/[:/\\]/.test(name)
+}
+
+const escapeBrackets = (text: string): string => text.replace(/</g, '&lt;')
+const quoteAttribute = (value: string): string => escapeBrackets(value).replace(/"/g, '&quot;').replace(/>/g, '&gt;')
+
+function editorTag(tag: string, close: string, rest: string): string {
+  if (close) return `</${tag}>`
+  const attributes: string[] = []
+  for (const [, name, dq, sq, bare] of rest.matchAll(ATTRIBUTE)) {
+    const attr = name.toLowerCase()
+    const value = dq ?? sq ?? bare ?? ''
+    if (attr === 'style') {
+      const style = cleanStyle(value, tag)
+      if (style) attributes.push(`style="${style}"`)
+    } else if (ATTRIBUTES[tag]?.includes(attr) && (attr !== 'src' || isMediaFileName(value))) attributes.push(`${attr}="${quoteAttribute(value)}"`)
+  }
+  return `<${tag}${attributes.length ? ' ' + attributes.join(' ') : ''}>`
+}
+
+interface MarkupGroups {
+  formula?: string
+  dropped?: string
+  close?: string
+  name?: string
+  rest?: string
+}
+
+const groupsOf = (args: unknown[]): MarkupGroups => args[args.length - 1] as MarkupGroups
+
+function cleanFormula(formula: string): string {
+  return formula.replace(TAG_OR_BRACKET, (match: string, ...args: unknown[]) => {
+    const { name, close = '', rest = '' } = groupsOf(args)
+    const tag = name?.toLowerCase() ?? ''
+    const isMarkup = ALLOWED_TAGS.has(tag) && /^[\s/]*$|=\s*["']/.test(rest)
+    return isMarkup ? editorTag(tag, close, rest) : escapeBrackets(match)
+  })
+}
 
 /**
  * Reduces HTML to what the editor can make, for what the MCP server writes: other tags are removed (their text
  * stays), and so are other attributes and styles. Runs in the main process, without a DOM.
  */
 export function toEditorHtml(html: string): string {
-  const allowed = new Set<string>(EDITOR_TAGS)
-  // formulas may hold < and >, as in \(x<y\): set them aside so they are not taken for tags
-  const formulas: string[] = []
-  let out = html.replace(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, (f) => `\u0000${formulas.push(f) - 1}\u0000`)
-  out = out.replace(/<!--[\s\S]*?-->/g, '')
-  out = out.replace(/<(script|style|iframe|object|embed|template|svg|math|head|title|noscript)\b[\s\S]*?<\/\1\s*>/gi, '')
-  out = out.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(\s[^<>]*)?\/?>/g, (match, close: string, rawTag: string, rest: string = '') => {
-    const tag = rawTag.toLowerCase()
-    // text like "a <b" or "x<y" that is not an HTML tag stays
-    if (!allowed.has(tag) && !HTML_TAGS.has(tag)) return match
-    if (!allowed.has(tag) || DROP_WITH_CONTENT.test(tag)) return ''
-    if (close) return `</${tag}>`
-    const attributes: string[] = []
-    for (const [, name, dq, sq, bare] of rest.matchAll(/([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
-      const attr = name.toLowerCase()
-      const value = dq ?? sq ?? bare ?? ''
-      if (attr === 'style') {
-        const style = cleanStyle(value, tag)
-        if (style) attributes.push(`style="${style}"`)
-      } else if (ATTRIBUTES[tag]?.includes(attr) && !/^\s*javascript:/i.test(value)) attributes.push(`${attr}="${value.replace(/"/g, '&quot;')}"`)
-    }
-    return `<${tag}${attributes.length ? ' ' + attributes.join(' ') : ''}>`
+  return html.replace(MARKUP, (match: string, ...args: unknown[]) => {
+    const { formula, dropped, name, close = '', rest = '' } = groupsOf(args)
+    if (formula) return cleanFormula(formula)
+    if (dropped) return ''
+    const tag = name?.toLowerCase() ?? ''
+    if (ALLOWED_TAGS.has(tag)) return editorTag(tag, close, rest)
+    return HTML_TAGS.has(tag) ? '' : escapeBrackets(match)
   })
-  // the formulas' placeholders from above
-  // eslint-disable-next-line no-control-regex
-  return out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => formulas[Number(i)])
 }
 
 /** Other HTML tags, removed by `toEditorHtml`; any other "<word" is text. */
