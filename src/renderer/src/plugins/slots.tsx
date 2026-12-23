@@ -170,25 +170,39 @@ export function usePluginPageTitle(pluginId: string, pageId: string): { title: s
   return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} /> } : null
 }
 
-/** The plug-ins' entries in the sidebar, in a section of their own. */
-export function PluginNavSection({ active, onOpen }: { active: { pluginId: string; pageId: string } | null; onOpen: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void }) {
-  const navs = useContributions('nav')
+interface PluginNavProps {
+  active: { pluginId: string; pageId: string } | null
+  onOpen: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void
+}
+
+function PluginNavEntry({ entry: { pluginId, item }, active, onOpen }: PluginNavProps & { entry: Contribution<'nav'> }) {
+  return (
+    <button
+      className={`tree-row ${active?.pluginId === pluginId && active.pageId === item.pageId ? 'active' : ''}`}
+      onClick={() => onOpen(pluginId, item.pageId, item.params)}
+    >
+      <span className="tree-icon">
+        <PluginNode pluginId={pluginId} node={item.icon} />
+      </span>
+      <span className="tree-name">{item.label}</span>
+    </button>
+  )
+}
+
+export function PluginMainNav(props: PluginNavProps) {
+  const navs = useContributions('nav').filter(({ item }) => item.placement === 'main')
+  return navs.map((entry) => <PluginNavEntry key={`${entry.pluginId}/${entry.item.id}`} entry={entry} {...props} />)
+}
+
+export function PluginNavSection(props: PluginNavProps) {
+  const navs = useContributions('nav').filter(({ item }) => item.placement !== 'main')
   if (navs.length === 0) return null
   return (
     <div role="group" aria-label="Plug-ins">
       <div className="tree-label">Plug-ins</div>
       <div className={styles.nav}>
-        {navs.map(({ pluginId, item }) => (
-          <button
-            key={`${pluginId}/${item.id}`}
-            className={`tree-row ${active?.pluginId === pluginId && active.pageId === item.pageId ? 'active' : ''}`}
-            onClick={() => onOpen(pluginId, item.pageId, item.params)}
-          >
-            <span className="tree-icon">
-              <PluginNode pluginId={pluginId} node={item.icon} />
-            </span>
-            <span className="tree-name">{item.label}</span>
-          </button>
+        {navs.map((entry) => (
+          <PluginNavEntry key={`${entry.pluginId}/${entry.item.id}`} entry={entry} {...props} />
         ))}
       </div>
     </div>

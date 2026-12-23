@@ -61,6 +61,7 @@ export interface PluginNav {
   icon?: ReactNode
   pageId: string
   params?: Record<string, unknown>
+  placement?: 'main'
 }
 
 export interface PluginPanel {
