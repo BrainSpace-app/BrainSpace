@@ -1,0 +1,24 @@
+{
+  // The mobile app's own modules (mobile/src): its screens (mobile/src/ui), its bridge and the database worker, which
+  // runs the desktop's Store and Service. Those modules also hold desktop-only code with Node types (see
+  // mobile/src/node.ts). The screens show some of the desktop window's modules, which are checked here too.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["../src/renderer/src/*"],
+      "electrobun/view": ["../.hutch/devkit/api/browser/index.ts"]
+    }
+  },
+  "include": ["src", "../src/types", "../src/renderer/src/env.d.ts"]
+}

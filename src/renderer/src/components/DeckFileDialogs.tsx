@@ -172,7 +172,8 @@ export function ImportDeckFileDialog({
   notify,
   onClose,
   onImported,
-  onUndone
+  onUndone,
+  onBusy
 }: {
   preview: DeckFilePreview
   decks: DeckInfo[]
@@ -182,6 +183,7 @@ export function ImportDeckFileDialog({
   onImported: (deckId: number) => Promise<void>
   /** After the import was undone: reload. */
   onUndone: () => Promise<void>
+  onBusy?: (busy: boolean) => void
 }) {
   const { plan } = preview
   const [progress, setProgress] = useState(preview.progress)
@@ -204,6 +206,7 @@ export function ImportDeckFileDialog({
 
   const importIt = (): void => {
     setImporting({ phase: 'images', done: 0, total: 0 })
+    onBusy?.(true)
     void run(async () => {
       const r = await window.api.importDeckFile(preview.token, {
         progress,
@@ -213,7 +216,10 @@ export function ImportDeckFileDialog({
       })
       await onImported(r.deckId)
       setResult(r)
-    }).finally(() => setImporting(null))
+    }).finally(() => {
+      setImporting(null)
+      onBusy?.(false)
+    })
   }
 
   const undo = (r: DeckFileResult): Promise<void> =>
