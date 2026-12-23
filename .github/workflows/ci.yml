@@ -300,11 +300,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: android
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: node:24-trixie
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
@@ -364,9 +366,9 @@ jobs:
         run: |
           echo "changes=$CHANGES code=$CODE build=$BUILD server=$SERVER android=$ANDROID fork=$FORK"
           [ "$CHANGES" = success ] || exit 1
-          [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
-          [ "$ANDROID" = success ] || { [ "$CODE" = false ] && [ "$ANDROID" = skipped ]; }
-          [ "$SERVER" = success ] || { { [ "$CODE" = false ] || [ "$FORK" = true ]; } && [ "$SERVER" = skipped ]; }
+          [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; } || exit 1
+          [ "$ANDROID" = success ] || { [ "$CODE" = false ] && [ "$ANDROID" = skipped ]; } || exit 1
+          [ "$SERVER" = success ] || { { [ "$CODE" = false ] || [ "$FORK" = true ]; } && [ "$SERVER" = skipped ]; } || exit 1
 
   # publishes the draft once every system's packages are attached; a release published by hand stays as it is.
   # GITHUB_TOKEN's events start no workflow, so publishing here does not build the release a second time.
