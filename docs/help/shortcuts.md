@@ -54,12 +54,19 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | -------- | ------------ |
 | [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a module added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
 
+### In the search
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[⌘K]] | Open the search, or close it again |
+| [[↑]] and [[↓]] | Move through the results |
+| [[Enter]] | Open the selected result |
+| [[Esc]] | Close the search |
+
 ### In the sidebar
 
 | Shortcut | What it does |
 | -------- | ------------ |
-| [[Enter]] | In the search field: open the first deck found |
-| [[Esc]] | In the search field: clear the search |
 | [[Enter]] | On a deck: open it |
 | [[→]] | On a deck with subdecks: fold it open |
 | [[←]] | On a deck with subdecks: fold it closed |
