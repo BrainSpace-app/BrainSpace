@@ -24,6 +24,11 @@ describe('links', () => {
     expect(linkEmbed('javascript:alert(1)')).toBeNull()
   })
 
+  it('does not embed an unencrypted page, which the window may not frame, but still plays its video', () => {
+    expect(linkEmbed('http://example.com')).toBeNull()
+    expect(linkEmbed('http://vimeo.com/76979871')).toBe('https://player.vimeo.com/video/76979871')
+  })
+
   it('labels a link with its site', () => {
     expect(linkLabel('https://www.khanacademy.org/math')).toBe('khanacademy.org')
   })

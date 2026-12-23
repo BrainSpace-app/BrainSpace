@@ -39,7 +39,10 @@ export function videoEmbed(input: string): string | null {
 }
 
 export function linkEmbed(input: string): string | null {
-  return videoEmbed(input) ?? webAddress(input)?.href ?? null
+  const video = videoEmbed(input)
+  if (video) return video
+  const url = webAddress(input)
+  return url?.protocol === 'https:' ? url.href : null
 }
 
 export function linkLabel(input: string): string {

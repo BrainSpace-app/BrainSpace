@@ -40,6 +40,13 @@ it('shows a link that opens in the browser when it is not embedded', () => {
   expect(openExternal).toHaveBeenCalledWith('https://example.org/notes')
 })
 
+it('shows an http page as a card, since the window only frames https pages', () => {
+  show({ url: 'http://example.com', embed: true })
+  expect(host.querySelector('iframe')).toBeNull()
+  act(() => host.querySelector<HTMLButtonElement>('button')!.click())
+  expect(openExternal).toHaveBeenCalledWith('http://example.com/')
+})
+
 it('never loads something that is not a web address', () => {
   show({ url: 'javascript:alert(1)' })
   expect(host.querySelector('iframe')).toBeNull()

@@ -36,6 +36,7 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Links and videos:** add a **Link or video** and paste a web address. A YouTube or Vimeo video plays inside the
   space, starting at the time in its link (`?t=90`); any other page shows inside the space too. Turn off **Show it in
   the space** to keep it as a link that opens in your browser, for sites that do not allow showing them elsewhere.
+  An address that starts with `http://` is always such a link, as only encrypted (`https`) pages show in the space.
   **Edit link** in the widget's **⋯** menu changes the address or the title.
 - **Pasting:** copy a web address or files and press **⌘V** (Ctrl+V on Windows and Linux) while the pointer is over the
   space. BrainSpace asks first, with a name for a link, and then adds it where the pointer was: into the folder under
