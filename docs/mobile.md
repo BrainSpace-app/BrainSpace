@@ -10,8 +10,8 @@ studying on the go, with a window of its own and three tabs:
 - **Settings**: Sync, importing a deck file or an Anki package, and the version.
 
 Settings › Sync keeps it the same as the desktop app, through a folder on the phone (one that Syncthing or a cloud app
-keeps in sync, chosen in the system's folder picker), a WebDAV server or a sync server. The sync's keys and the WebDAV
-password are kept in the Android Keystore or the iOS Keychain.
+keeps in sync, chosen in the system's folder picker) or a WebDAV server. The sync's keys and the WebDAV password are
+kept in the Android Keystore or the iOS Keychain. The phone cannot sign in to a BrainSpace sync server yet.
 
 Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic and
 reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
