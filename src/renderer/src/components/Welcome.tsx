@@ -1,9 +1,19 @@
-import { Import, Package, PlusIcon } from 'lucide-react'
+import { Import, Package, PlayIcon, PlusIcon } from 'lucide-react'
 import styles from '../css/Welcome.module.css'
 import { Button } from './shadcn/button'
 
 /** The start page of a new library: the three ways to get the first cards in. */
-export function Welcome({ onNewDeck, onImportAnki, onImportFile }: { onNewDeck: () => void; onImportAnki: () => void; onImportFile: () => void }) {
+export function Welcome({
+  onNewDeck,
+  onImportAnki,
+  onImportFile,
+  onIntroduction
+}: {
+  onNewDeck: () => void
+  onImportAnki: () => void
+  onImportFile: () => void
+  onIntroduction?: () => void
+}) {
   return (
     <section className={styles.welcome} aria-labelledby="welcome-title">
       <h2 id="welcome-title" className={styles.title}>
@@ -20,6 +30,11 @@ export function Welcome({ onNewDeck, onImportAnki, onImportFile }: { onNewDeck: 
         <Button variant="outline" onClick={onImportFile}>
           <Import /> Open a deck file
         </Button>
+        {onIntroduction && (
+          <Button variant="ghost" onClick={onIntroduction}>
+            <PlayIcon /> Watch the introduction
+          </Button>
+        )}
       </div>
     </section>
   )
