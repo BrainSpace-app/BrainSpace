@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
+import { repository } from '../../../package.json'
 import { UPDATE_CHECK_SETTING } from '../../shared/version'
 import { CHECK_INTERVAL, checkForUpdate, checkForUpdateIfOn, UPDATE_CACHE_SETTING, type ReleaseCache } from '../updateCheck'
 
-const URL = 'https://github.com/BrainSpace-app/BrainSpace/releases/tag/v1.0.0'
+const URL = `https://github.com/${repository}/releases/tag/v1.0.0`
 const NOW = 1_000_000_000_000
 
 const release = (tag: string, body = '', url = URL): unknown => ({ tag_name: tag, html_url: url, body })
@@ -67,8 +68,8 @@ it('says nothing without a release, offline or with an odd answer', async () => 
 it('only links to the releases of this repository', async () => {
   for (const url of [
     'https://github.com/evil/BrainSpace/releases/tag/v9.0.0',
-    'https://github.com/BrainSpace-app/BrainSpace-fork/releases/tag/v9.0.0',
-    'https://github.com/BrainSpace-app/BrainSpace/issues/1'
+    `https://github.com/${repository}-fork/releases/tag/v9.0.0`,
+    `https://github.com/${repository}/issues/1`
   ])
     expect((await check('0.1.0', memoryCache(), json(release('v9.0.0', '', url)))).update).toBeNull()
 })
