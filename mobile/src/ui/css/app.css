@@ -1,0 +1,29 @@
+/* The phone app's page: one screen that does not scroll as a whole (each screen scrolls its own content), the
+   system's text size, and no grey flash on what is tapped. */
+:root { font-size: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--bg); color: var(--text); font: 1.0625rem/1.35 var(--ui-font); -webkit-font-smoothing: antialiased; }
+/* the controls are the app's, not text to select; fields and cards stay selectable */
+#root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#root input, #root textarea, #root [contenteditable] { -webkit-user-select: text; user-select: text; }
+
+:root[data-mobile] { --gap: 1.2rem; --pad: 1.2rem; }
+:root[data-mobile] .row-actions button, :root[data-mobile] .modal-footer button { min-height: 2.75rem; }
+:root[data-mobile] .backdrop:has(> .modal.wide) { padding: 0; background: var(--surface); align-items: flex-start; }
+:root[data-mobile] .modal.wide { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+:root[data-mobile] .modal.wide .modal-head { padding-top: calc(1rem + env(safe-area-inset-top)); padding-inline: 1rem; }
+:root[data-mobile] .modal.wide .modal-body { flex: 1; padding-inline: 1rem; }
+:root[data-mobile] .modal.wide .modal-footer { padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom)); flex-wrap: nowrap; }
+:root[data-mobile] .modal-footer .muted.small:empty { display: none; }
+:root[data-mobile] ::-webkit-scrollbar { width: 0; height: 0; }
+:root[data-mobile] input:not([type='checkbox']):not([type='radio']),
+:root[data-mobile] textarea,
+:root[data-mobile] select,
+:root[data-mobile] [contenteditable='true'] { font-size: max(16px, 1em); }
+:root[data-mobile] .backdrop { padding-bottom: 1.6rem; }
+:root[data-mobile] .modal:not(.wide) { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
+
+@media (max-width: 40rem) {
+  :root[data-mobile] .setting-row { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+}
+:root[data-mobile] .segmented { flex-wrap: wrap; max-width: 100%; }

@@ -1,8 +1,11 @@
+import { XIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from '../css/Modal.module.css'
+import { isMobile } from '../platform'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { IconButton } from './ui'
 
 /** What opened each open dialog: a dialog that replaces it (Delete in the deck options) gives the focus back there. */
 const openers = new WeakMap<Element, HTMLElement | null>()
@@ -114,7 +117,13 @@ export function Modal({
       <div ref={dialog} className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="modal-head">
           <h2>{title}</h2>
-          {actions && <div className="modal-actions">{actions}</div>}
+          {(actions || isMobile) && (
+            <div className="modal-actions">
+              {actions}
+              {/* a phone has no Escape key, and a full-screen dialog nothing beside it to tap */}
+              {isMobile && <IconButton small icon={<XIcon />} title="Close" onClick={onClose} />}
+            </div>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {notice}

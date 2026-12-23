@@ -1,7 +1,7 @@
 # Third-party licenses
 
 BrainSpace is free software under the GNU Affero General Public License 3.0. It is built with the open-source
-parts below, 376 in all, whose code is in the app. Each is listed with its license, and the license texts
+parts below, 385 in all, whose code is in the app. Each is listed with its license, and the license texts
 follow, each one once with the parts that come with it.
 
 <!-- Written by scripts/licenses.mjs (pnpm licenses); do not change it by hand. -->
@@ -10,6 +10,14 @@ follow, each one once with the parts that come with it.
 
 | Part | Version | License |
 | --- | --- | --- |
+| @capacitor/android | 8.7.1 | MIT |
+| @capacitor/app | 8.1.2 | MIT |
+| @capacitor/core | 8.7.1 | MIT |
+| @capacitor/filesystem | 8.1.6 | MIT |
+| @capacitor/ios | 8.7.1 | MIT |
+| @capacitor/keyboard | 8.0.6 | MIT |
+| @capacitor/share | 8.0.3 | MIT |
+| @capacitor/synapse | 1.0.4 | ISC |
 | @codemirror/autocomplete | 6.20.4 | MIT |
 | @codemirror/commands | 6.11.2 | MIT |
 | @codemirror/lang-angular | 0.1.4 | MIT |
@@ -144,6 +152,7 @@ follow, each one once with the parts that come with it.
 | @radix-ui/react-visually-hidden | 1.2.14 | MIT |
 | @radix-ui/rect | 1.1.4 | MIT |
 | @scure/bip39 | 2.4.0 | MIT |
+| @sqlite.org/sqlite-wasm | 3.54.1-build1 | Apache-2.0 |
 | @types/debug | 4.1.13 | MIT |
 | @types/estree | 1.0.11 | MIT |
 | @types/estree-jsx | 1.0.5 | MIT |
@@ -398,6 +407,86 @@ The introduction’s sounds come from Freesound and are in the public domain (Cr
 | achievement-sparkle | SkySpeira | https://freesound.org/s/715067/ |
 
 ## The license texts
+
+For **@capacitor/android**, **@capacitor/core**, **@capacitor/ios**:
+
+```text
+MIT License
+
+Copyright (c) 2017-present Drifty Co.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **@capacitor/app**, **@capacitor/keyboard**, **@capacitor/share**:
+
+```text
+Copyright 2020-present Ionic
+https://ionic.io
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+For **@capacitor/filesystem**, **@capacitor/synapse**:
+
+```text
+MIT License
+
+Copyright (c) 2025 Ionic
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 For **@codemirror/autocomplete**, **@codemirror/commands**, **@codemirror/lang-angular**, **@codemirror/lang-cpp**, **@codemirror/lang-css**, **@codemirror/lang-html**, **@codemirror/lang-java**, **@codemirror/lang-javascript**, **@codemirror/lang-json**, **@codemirror/lang-less**, **@codemirror/lang-markdown**, **@codemirror/lang-php**, **@codemirror/lang-python**, **@codemirror/lang-rust**, **@codemirror/lang-sass**, **@codemirror/lang-sql**, **@codemirror/lang-vue**, **@codemirror/lang-wast**, **@codemirror/lang-xml**, **@codemirror/language**, **@codemirror/language-data**, **@codemirror/legacy-modes**, **@codemirror/search**, **@codemirror/state**, **@codemirror/streamparser**, **@codemirror/view**:
 
@@ -904,6 +993,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+For **@sqlite.org/sqlite-wasm**:
+
+```text
+(Apache-2.0: the package has no license file of its own)
 ```
 
 For **@types/debug**, **@types/estree**, **@types/estree-jsx**, **@types/hast**, **@types/katex**, **@types/mdast**, **@types/ms**, **@types/react**, **@types/react-dom**, **@types/unist**, **@types/unist**:
