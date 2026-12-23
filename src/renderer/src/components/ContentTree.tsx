@@ -165,6 +165,7 @@ export function ContentTree({
   const expandTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const expandKey = useRef<string | null>(null)
   const tree = useRef<HTMLDivElement>(null)
+  const scrolledKey = useRef<string | null>(null)
   const context = useContextMenu()
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
@@ -238,6 +239,15 @@ export function ContentTree({
     for (let f = parentPath(target); f; f = parentPath(f)) folders.push(f)
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
+
+  useEffect(() => {
+    const active = tree.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]')
+    if (!active) return
+    const key = active.dataset.key ?? null
+    if (key === scrolledKey.current) return
+    scrolledKey.current = key
+    active.scrollIntoView({ block: 'nearest' })
+  })
 
   const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []

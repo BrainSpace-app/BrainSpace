@@ -381,6 +381,20 @@ describe('ContentTree', () => {
     expect(row('Mitosis').getAttribute('aria-selected')).toBe('true')
   })
 
+  it('scrolls the open note into view', async () => {
+    const scrolled: HTMLElement[] = []
+    const scrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this as HTMLElement)
+    }
+    try {
+      await showTree({ activeNote: 'Neuroscience/Lectures/Week 1.md' })
+      expect(scrolled.at(-1)).toBe(row('Week 1'))
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView
+    }
+  })
+
   it('drops a deck into a shared folder alongside notes and moves it back out', async () => {
     await showTree()
     drag(row('Cells'), 'dragstart')
