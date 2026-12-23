@@ -84,7 +84,7 @@ export function SpaceTiles({
                   onClick={() => onStudy(path, inside.map((deck) => deck.id))}>
                   <Play /> Study {due}
                 </Button>
-              ) : inside.length > 0 && <span className={styles.clear}>All caught up</span>}
+              ) : inside.some((deck) => deck.total > 0) ? <span className={styles.clear}>All caught up</span> : inside.length > 0 && <span className={styles.clear}>No cards yet</span>}
               <Button variant="link" className={styles.open} aria-label={`Open space ${path}`} onClick={() => onOpen(path)}>
                 Open space <ArrowRight />
               </Button>

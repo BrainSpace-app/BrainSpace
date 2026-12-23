@@ -113,17 +113,34 @@ export function withoutWal(bytes: Uint8Array): Uint8Array {
   return copy
 }
 
+export class NotAnAnkiPackageError extends Error {
+  constructor(cause: unknown) {
+    super('This is not an Anki package, or it is damaged. Export it from Anki again.', { cause })
+  }
+}
+
+class CollectionTooLargeError extends Error {}
+
+function unzipPackage(data: Uint8Array): Record<string, Uint8Array> {
+  try {
+    return unzipSync(data, { filter: (entry) => {
+      if (entry.name === 'media') return true
+      if (!['collection.anki2', 'collection.anki21', 'collection.anki21b'].includes(entry.name)) return false
+      if (entry.originalSize > 256 * 1024 * 1024) throw new CollectionTooLargeError('Anki collection is too large (maximum 256 MB).')
+      return true
+    } })
+  } catch (e) {
+    if (e instanceof CollectionTooLargeError) throw e
+    throw new NotAnAnkiPackageError(e)
+  }
+}
+
 /**
  * The notes of a package as rows, and the images they show: zip entry -> file name.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
 export function readCollection(data: Uint8Array, open: OpenCollection = openFromTempFile): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
-  const entries = unzipSync(data, { filter: (entry) => {
-    if (entry.name === 'media') return true
-    if (!['collection.anki2', 'collection.anki21', 'collection.anki21b'].includes(entry.name)) return false
-    if (entry.originalSize > 256 * 1024 * 1024) throw new Error('Anki collection is too large (maximum 256 MB).')
-    return true
-  } })
+  const entries = unzipPackage(data)
   const bytes = entries['collection.anki21b']
     ? decompress(entries['collection.anki21b'])
     : entries['collection.anki21'] ?? entries['collection.anki2']

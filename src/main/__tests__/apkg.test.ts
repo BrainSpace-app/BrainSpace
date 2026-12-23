@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import Database from 'better-sqlite3'
 import { zipSync, strToU8 } from 'fflate'
-import { readApkg, withoutWal } from '../apkg'
+import { NotAnAnkiPackageError, readApkg, withoutWal } from '../apkg'
+import type { Store } from '../db'
+import { importApkgFile } from '../importApkg'
+import type { MediaFiles } from '../media'
 
 /** The parts of an Anki collection the importer reads (a new card unless the columns are set). */
 const ANKI_SCHEMA = `
@@ -122,4 +125,13 @@ test('reads a collection that Anki saved in WAL mode (#74)', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a file that is no zip is not an Anki package', () => {
+  expect(() => readApkg(strToU8('just some text'))).toThrow(NotAnAnkiPackageError)
+})
+
+test('importing a file that is no Anki package names the file and says what to do', async () => {
+  const importing = importApkgFile(strToU8('just some text'), {} as Store, {} as MediaFiles, () => {}, { name: 'broken.apkg' })
+  await expect(importing).rejects.toThrow('“broken.apkg” is not an Anki package, or it is damaged. Export it from Anki again.')
 })

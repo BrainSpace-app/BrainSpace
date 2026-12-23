@@ -146,7 +146,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
     try {
       // shown before the file is read, which takes a while for a large package
       send({ phase: 'reading', done: 0, total: 1 })
-      return await importApkgFile(await readFile(file), store, media, send)
+      return await importApkgFile(await readFile(file), store, media, send, { name: basename(file) })
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
       importing = false

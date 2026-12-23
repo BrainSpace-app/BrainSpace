@@ -1,5 +1,5 @@
-import { closeSync, copyFileSync, constants, createWriteStream, existsSync, openSync, rmSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { closeSync, copyFileSync, constants, createWriteStream, existsSync, lstatSync, openSync, rmSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, relative, sep } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
@@ -55,9 +55,11 @@ export class Notes {
   absolute(path: string): string {
     if (path === '') return this.root
     const parts = path.split('/')
-    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\')))
+    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\') || part.includes('\0')))
       throw new Error(`Not a path in the notes folder: ${path}`)
-    return join(this.root, ...parts)
+    const file = join(this.root, ...parts)
+    if (!staysInside(file, this.root)) throw new Error(`Not a path in the notes folder: ${path}`)
+    return file
   }
 
   tree(): NoteEntry[] {
@@ -273,4 +275,35 @@ function firstLineWith(text: string, needle: string): { line: number; snippet: s
   const at = line.toLowerCase().indexOf(needle)
   const from = Math.max(0, at - 40)
   return { line: index + 1, snippet: (from > 0 ? '…' : '') + line.slice(from, from + 160) }
+}
+
+function staysInside(file: string, root: string): boolean {
+  try {
+    return insideFolder(realPathOf(file), realPathOf(root))
+  } catch {
+    return false
+  }
+}
+
+function insideFolder(file: string, folder: string): boolean {
+  return file === folder || file.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+}
+
+function realPathOf(file: string): string {
+  let existing = file
+  while (!lstatExists(existing)) {
+    const parent = dirname(existing)
+    if (parent === existing) return file
+    existing = parent
+  }
+  return join(realpathSync(existing), relative(existing, file))
+}
+
+function lstatExists(file: string): boolean {
+  try {
+    lstatSync(file)
+    return true
+  } catch {
+    return false
+  }
 }

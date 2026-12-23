@@ -20,7 +20,7 @@ import { PluginNode, PluginView } from '../plugins/PluginBoundary'
 import { useHostFor } from '../plugins/host'
 import { useContributions } from '../plugins/registry'
 import { useSetting } from '../settings'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import type { PluginGraphData } from '../../../shared/pluginUi'
 
 
@@ -371,7 +371,7 @@ export function CardGraph({
         >
           Rearrange
         </button>
-        <h3 className={styles.topicsTitle}>{graph.topics.length} topics</h3>
+        <h3 className={styles.topicsTitle}>{plural(graph.topics.length, 'topic')}</h3>
         {graph.topics.map((t) => (
           <button
             key={t.id}

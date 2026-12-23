@@ -1,5 +1,5 @@
 import type { ImportProgress, ImportResult } from '../shared/api'
-import { readCollection, readMediaFiles, type OpenCollection } from './apkg'
+import { NotAnAnkiPackageError, readCollection, readMediaFiles, type OpenCollection } from './apkg'
 import type { Store } from './db'
 import { renameMediaRefs, type MediaFiles } from './media'
 
@@ -20,7 +20,8 @@ export async function importApkgFile(
   store: Store,
   media: MediaFiles,
   onProgress: (progress: ImportProgress) => void,
-  { open, beforeImages, afterImages }: {
+  { name, open, beforeImages, afterImages }: {
+    name?: string
     open?: OpenCollection
     /** Called with the names of each batch of images before they are saved, e.g. to load the files of those names
      * that are there already, to compare them (mobile/src). */
@@ -31,7 +32,7 @@ export async function importApkgFile(
 ): Promise<ImportResult> {
   onProgress({ phase: 'reading', done: 0, total: 1 })
   await pause()
-  const { rows, skipped, media: wanted } = readCollection(data, open)
+  const { rows, skipped, media: wanted } = readNamedCollection(data, name, open)
   onProgress({ phase: 'reading', done: 1, total: 1 })
   await pause()
 
@@ -65,4 +66,13 @@ export async function importApkgFile(
     await pause()
   }
   return result
+}
+
+function readNamedCollection(data: Uint8Array, name: string | undefined, open: OpenCollection | undefined): ReturnType<typeof readCollection> {
+  try {
+    return readCollection(data, open)
+  } catch (e) {
+    if (name && e instanceof NotAnAnkiPackageError) throw new Error(`“${name}” is not an Anki package, or it is damaged. Export it from Anki again.`, { cause: e })
+    throw e
+  }
 }
