@@ -8,8 +8,8 @@ button.tag:hover:not(:disabled) { background: color-mix(in srgb, var(--tag) 24%,
 .tag-4 { --tag: var(--tag-4); }
 .tag-5 { --tag: var(--tag-5); }
 .tag-leech { --tag: var(--again); }
-.list { display: flex; align-items: center; gap: 0.25rem; min-width: 0; overflow: hidden; }
-.list .tag { flex: none; max-width: 5.8rem; }
+.list { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; min-width: 0; overflow: hidden; }
+.list .tag { flex: none; max-width: min(5.8rem, 100%); }
 .more { flex: none; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .cardTags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 1.0667rem; }
 .field { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }

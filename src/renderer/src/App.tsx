@@ -17,6 +17,7 @@ import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
+import { dialogOpen } from './dialogLayers'
 import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
@@ -123,8 +124,6 @@ function ToastMessage({ toast, onUndo, onDismiss }: { toast: Toast; onUndo: (und
 }
 
 const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
-
-const dialogOpen = (): boolean => document.querySelector('[role="dialog"][aria-modal="true"], [data-slot="dialog-content"]') !== null
 
 const mainKey = (route: Route): string =>
   route.page === 'plugin'

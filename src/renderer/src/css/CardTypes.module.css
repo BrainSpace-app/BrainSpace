@@ -181,15 +181,7 @@
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
 /* --- the card list and viewer --- */
-/* the Types column; in a very narrow list it gives way, so front and back keep their room */
-th.colTypes { width: 9.3333rem; }
 .rowIcons { display: inline-flex; align-items: center; gap: 0.2667rem; vertical-align: middle; color: var(--accent); }
-@container (max-width: 52rem) {
-  th.colTypes { width: 5.2rem; }
-}
-@container (max-width: 36rem) {
-  .colTypes { display: none; }
-}
 .preview { display: grid; gap: 0.8rem; justify-items: center; }
 .previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .previewButton {

@@ -6,6 +6,7 @@ import type { DeckInfo, ExternalChange } from '../shared/api'
 import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
+import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -710,7 +711,7 @@ export function registerSpaceTools(
   server.registerTool(
     'get_space_stats',
     {
-      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is due today (new cards, learning cards and reviews, within the daily limits), and how much is learned.',
+      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is due today (new cards, learning cards and reviews, within the daily limits), and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).',
       inputSchema: scope,
       annotations: read.annotations
     },
@@ -718,13 +719,13 @@ export function registerSpaceTools(
       const list = decksIn(p, group_id)
       const sum = (pick: (d: DeckInfo) => number): number => list.reduce((n, d) => n + pick(d), 0)
       const cards = sum((d) => d.total)
-      const learned = sum((d) => d.progress.young + d.progress.mature)
+      const progress = { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) }
       return text({
         decks: list.length,
         cards,
         due_today: cappedCounts(list, service.folderRooms()),
-        progress: { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) },
-        learned_percent: cards ? Math.round((learned / cards) * 100) : 0
+        progress,
+        well_known_percent: wellKnownShare(progress)
       })
     }
   )

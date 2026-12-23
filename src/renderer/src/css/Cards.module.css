@@ -7,9 +7,33 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .openCard:hover:not(:disabled) { background: none; }
 .openCard:active:not(:disabled) { transform: none; }
+.text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  min-width: 0;
+  margin-top: 0.3rem;
+}
+:global(table.cards) td.status { white-space: normal; }
+.due {
+  display: inline-block;
+  margin-left: 0.5333rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+@container (max-width: 52rem) {
+  :global(table.cards) td.status { padding-right: 0.4rem; }
+  .due { display: block; margin: 0.2rem 0 0; white-space: normal; }
+}

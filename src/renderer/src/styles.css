@@ -30,6 +30,8 @@
   --brain-lobe-l: 76%;
   --brain-neuron-s: 62%;
   --brain-neuron-l: 42%;
+  --graph-edge: 110 110 110;
+  --graph-topic-l: 52%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -45,6 +47,8 @@
     --brain-lobe-l: 34%;
     --brain-neuron-s: 78%;
     --brain-neuron-l: 70%;
+    --graph-edge: 236 232 246;
+    --graph-topic-l: 65%;
   }
 }
 :root[data-theme='dark'] {
@@ -60,6 +64,8 @@
   --brain-lobe-l: 34%;
   --brain-neuron-s: 78%;
   --brain-neuron-l: 70%;
+  --graph-edge: 236 232 246;
+  --graph-topic-l: 65%;
 }
 
 /* The interface works like a native app: labels, buttons and lists cannot be selected or copied.
@@ -93,7 +99,7 @@ svg { -webkit-user-drag: none; }
 /* layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-col) minmax(0, 1fr); height: 100vh; }
 /* always mounted for screen readers, but out of the shell's grid, which would give them a row of their own */
-.toast-region { position: fixed; z-index: 45; }
+.toast-region { position: fixed; z-index: 45; pointer-events: auto; }
 :root[data-sidebar='right'] .shell { grid-template-columns: minmax(0, 1fr) var(--sidebar-col); }
 :root[data-sidebar='right'] .app-sidebar { order: 2; border-right: 0; border-left: 1px solid var(--border); }
 main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 1; position: relative; }
@@ -169,7 +175,7 @@ kbd {
 .field-head { font-weight: 600; font-size: 0.88rem; }
 .editor { border: 1px solid var(--border); border-radius: 0.6rem; background: var(--surface); transition: border-color 0.12s, box-shadow 0.12s; }
 .editor:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
-.editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
+.editor:focus-within, .editor:has(.tool-menu-button[aria-expanded='true']) { border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
 .editor-toolbar { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); }
 .editor-toolbar button { border: 0; background: none; padding: 0.3rem 0.6rem; font-size: 0.82rem; border-radius: 0.4rem; min-width: 2rem; }
 .editor-toolbar button.active { background: var(--accent-soft); color: var(--accent); }
@@ -545,9 +551,7 @@ table.cards tbody tr { cursor: pointer; transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
-table.cards th.col-status { width: 10.6667rem; }
-table.cards th.col-tags { width: 11rem; }
-table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
+table.cards th.col-status { width: 14.4rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
@@ -570,9 +574,11 @@ table.cards tbody tr.selected:hover { background: transparent; }
 
 /* modal */
 /* no backdrop blur: with the blurred top bar and dashboard header behind it, Chromium redrew it while a modal scrolled, and it flickered */
-.backdrop { pointer-events: auto; position: fixed; inset: 0; background: #0a0c10a8; display: grid; place-items: center; padding: 1.6rem; z-index: 45; animation: fade-in 0.12s ease-out; }
-.modal { background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem; width: min(37.3333rem, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 1.6rem 5.3333rem #0006; isolation: isolate; }
-.modal.wide { width: max(75%, min(45rem, 100%)); }
+.backdrop { pointer-events: auto; position: fixed; inset: 0; background: #0a0c10a8; display: grid; place-items: center; padding: 1.6rem; z-index: 40; animation: fade-in 0.12s ease-out; }
+.modal[role='dialog'] { background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem; width: min(37.3333rem, calc(100vw - 3.2rem)); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 1.6rem 5.3333rem #0006; isolation: isolate; }
+.modal.wide[role='dialog'] { width: max(75vw - 2.4rem, min(45rem, 100vw - 3.2rem)); }
+.modal[data-slot='dialog-content'] { animation: modal-in 0.12s ease-out; }
+@keyframes modal-in { from { opacity: 0; } }
 .modal h2 { padding: 0; margin: 0; font-size: 1.15rem; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 1.2rem 1.4667rem 0; min-height: 2.5333rem; }
 .modal-actions { display: flex; align-items: center; gap: 0.5333rem; }
@@ -677,20 +683,18 @@ table.cards tbody tr.selected:hover { background: transparent; }
 :root[data-motion='reduce'] ::before,
 :root[data-motion='reduce'] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
-.form-grid input { min-width: 0; width: 100%; }
+.form-grid input:where(:not([data-slot])) { min-width: 0; width: 100%; }
 .counts { flex-shrink: 0; }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
 .table-wrap { overflow-x: auto; container-type: inline-size; }
 /* Front and back are what the list is for, so they keep room: in a narrower box (a half-width dashboard block) the
-   other columns give way first, the number and the tags (still on the card itself), then the hover buttons. Below
+   other columns give way first, the due date's place next to the status and the number, then the hover buttons. Below
    the table's minimum width the list scrolls sideways. */
 table.cards { min-width: 22rem; }
 @container (max-width: 52rem) {
-  /* the status alone; its due date would be cut off, and shows in the full list and on the card */
   .table-wrap table.cards th.col-status { width: 7.6rem; }
-  .table-wrap table.cards .due { display: none; }
-  .table-wrap table.cards .col-tags, .table-wrap table.cards .col-num { display: none; }
+  .table-wrap table.cards .col-num { display: none; }
 }
 @container (max-width: 30rem) {
   .table-wrap table.cards .col-actions { display: none; }
@@ -763,7 +767,7 @@ table.cards thead th { position: sticky; top: 0; z-index: 1; }
 /* Form fields fill their column and never widen a dialog: a dropdown is otherwise as wide as its
    longest option (e.g. a long deck name), and code scrolls inside its own box. */
 .form-grid, .field { grid-template-columns: minmax(0, 1fr); }
-.form-grid select, .form-grid input, .form-grid textarea { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.form-grid select:where(:not([data-slot])), .form-grid input:where(:not([data-slot])), .form-grid textarea:where(:not([data-slot])) { width: 100%; min-width: 0; text-overflow: ellipsis; }
 
 /* MCP server settings */
 .selectable { -webkit-user-select: text; user-select: text; cursor: text; }
@@ -860,19 +864,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .editor-toolbar .spacer { flex: 1; }
 .tool-mark { background: color-mix(in srgb, var(--hard) 45%, transparent); color: inherit; padding: 0 0.15em; border-radius: 0.2em; }
 .tool-color { font-weight: 700; border-bottom: 0.18rem solid #e5484d; line-height: 1; }
-.tool-menu { position: relative; display: inline-flex; }
-.tool-panel {
-  position: absolute; top: calc(100% + 0.3rem); left: 0; z-index: 20; display: grid; gap: 0.4rem; padding: 0.6rem; min-width: 14rem;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 0.6rem; box-shadow: var(--shadow), 0 0.5rem 1.6rem #0003;
-}
-.tool-panel-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.tool-swatches { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.tool-swatches .swatch { width: 1.4rem; height: 1.4rem; min-width: 0; padding: 0; border-radius: 50%; border: 1px solid var(--border); }
-.tool-swatches .swatch.none { background: linear-gradient(135deg, transparent 45%, var(--again) 45% 55%, transparent 55%); }
-.tool-list { display: grid; }
-.tool-list button { text-align: left; padding: 0.35rem 0.6rem; border-radius: 0.4rem; white-space: nowrap; }
-.tool-list button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.tool-list .danger-item { color: var(--again); }
 .tool-note { padding: 0 0.4rem; }
 .editor-html { width: 100%; min-height: 9em; border: 0; border-radius: 0 0 0.6rem 0.6rem; resize: vertical; font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0.6rem 0.8rem; }
 .editor-html:focus { box-shadow: none; }
@@ -890,12 +881,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .tool-menu-button { display: inline-flex; align-items: center; gap: 0.35rem; }
 .tool-menu-button.wide { min-width: 7.5rem; justify-content: space-between; }
 .tool-chevron { opacity: 0.55; flex-shrink: 0; }
-.tool-row { display: flex; gap: 0.2rem; }
-.tool-list hr { border: 0; border-top: 1px solid var(--border); margin: 0.3rem 0.2rem; width: auto; }
-.tool-list button.active { color: var(--accent); }
-.tool-list .block-h3 { font-size: 1.05rem; font-weight: 700; }
-.tool-list .block-h4 { font-weight: 700; color: var(--muted); }
-.tool-list .block-quote { border-left: 0.18rem solid var(--accent); border-radius: 0 0.4rem 0.4rem 0; color: var(--muted); }
 .tool-html { font-family: ui-monospace, Menlo, monospace; color: var(--muted); }
 .editor-input mark { background: none; color: inherit; }
 
@@ -1005,10 +990,10 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 /* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
    backdrop) that repaint everything under them on every frame. */
 :root[data-linux] .modal,
-:root[data-linux] .tool-panel,
 :root[data-linux] .toast { box-shadow: var(--shadow); }
 :root[data-linux] .modal-body { will-change: auto; }
 :root[data-linux] .page,
+:root[data-linux] .modal,
 :root[data-linux] .backdrop { animation: none; }
 @media (max-width: 1000px) {
   :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }

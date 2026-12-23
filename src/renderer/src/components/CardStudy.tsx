@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { CardRecord } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import styles from '../css/CardStudy.module.css'
+import { topDialog } from '../dialogLayers'
 import { useLoad } from '../hooks'
 import { errorMessage, plural, type Notify } from '../util'
 import { CardContent } from './CardContent'
@@ -53,6 +54,7 @@ export function CardStudy({
   const current = loaded?.card.id === ids[at] ? loaded : null
   const card = current?.card ?? null
   const shownAt = useRef(Date.now())
+  const foot = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (card) shownAt.current = Date.now()
   }, [card])
@@ -87,8 +89,8 @@ export function CardStudy({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]')) return
-      // only while this is the top modal, not while the card editor is open over it
-      if ([...document.querySelectorAll('.backdrop')].length > 1) return
+      if (!topDialog()?.contains(foot.current)) return
+      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href]')) return
       if (practice && revealed && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault()
         void answer(Number(e.key) as Rating)
@@ -118,7 +120,7 @@ export function CardStudy({
       wide
       actions={card && <button onClick={press(() => onEdit(card))}>Edit</button>}
       footer={
-        <div className={styles.foot}>
+        <div ref={foot} className={styles.foot}>
           <span className={styles.position}>{position}</span>
           {practice && revealed && current?.intervals ? (
             <div className="answer-buttons">
@@ -141,7 +143,7 @@ export function CardStudy({
                   </button>
                 )
               ) : (
-                <button className="primary" onClick={press(() => setRevealed(true))}>
+                <button className="primary" autoFocus onClick={press(() => setRevealed(true))}>
                   Show answer <kbd>space</kbd>
                 </button>
               )}

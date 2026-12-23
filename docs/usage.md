@@ -115,7 +115,9 @@ suspended. Suspending a card while studying takes it out until it is unsuspended
 Undo (Z) takes back suspending as well as answers.
 
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
-Every review is stored in `revlog`, so parameters can be fitted later.
+Every review is stored in `revlog`, so parameters can be fitted later. When a card is deleted, its reviews go with it;
+only when they were given, the rating, the time taken, the kind of card and the deck stay, in `deleted_card_answers`, for
+the statistics, streaks and daily limits. Imported reviews are not kept.
 
 ## Card graph
 
@@ -217,7 +219,8 @@ When two devices changed things while apart:
 - Reviews from both devices are kept. A card's schedule is the one written last; it is not worked out again from
   the reviews of both devices, so when both studied the same card while apart, the schedule follows only the later
   answers. A schedule written by a device whose clock is more than five minutes ahead counts as the oldest.
-- A deleted card or deck stays deleted. Cards added to a deck that another device deleted meanwhile are kept in
+- A deleted card or deck stays deleted. Each device keeps counting the answers to its cards that had reached it; that
+  count is not synced itself. Cards added to a deck that another device deleted meanwhile are kept in
   another deck.
 - Two decks with the same name in the same place: the newer one gets a number, e.g. `Biology (2)`.
 - Two different images with the same file name (pasted images are often all `image.png`): the one that arrives is

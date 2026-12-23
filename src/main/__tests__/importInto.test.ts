@@ -16,19 +16,29 @@ let dir: string
 let service: Service
 let notes: Notes
 let media: MediaStore
+let stores: Store[] = []
+const openService = (name: string): Service => {
+  const store = new Store(join(dir, name))
+  stores.push(store)
+  return new Service(store)
+}
 const noAnki = (): Promise<never> => Promise.reject(new Error('no anki here'))
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-import-into-'))
-  service = new Service(new Store(join(dir, 'test.db')))
+  service = openService('test.db')
   notes = new Notes(join(dir, 'notes'))
   media = new MediaStore(join(dir, 'media'))
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  for (const store of stores) store.close()
+  stores = []
+  rmSync(dir, { recursive: true, force: true })
+})
 
 let made = 0
 const deckFile = (): string => {
-  const other = new Service(new Store(join(dir, `other${++made}.db`)))
+  const other = openService(`other${++made}.db`)
   const deck = other.createDeck('Nouns').id
   other.addCard({ deckId: deck, front: 'casa', back: 'house', tags: '' })
   const path = join(dir, `nouns${made}.bsdeck`)
@@ -60,7 +70,7 @@ it('leaves a deck that is here already in its folder, and undo does not move it 
 })
 
 it('makes a folder of a space file, and files the decks an Anki package makes', async () => {
-  const other = { service: new Service(new Store(join(dir, 'o.db'))), notes: new Notes(join(dir, 'o-notes')), media: new MediaStore(join(dir, 'o-media')) }
+  const other = { service: openService('o.db'), notes: new Notes(join(dir, 'o-notes')), media: new MediaStore(join(dir, 'o-media')) }
   other.notes.createFolder('', 'Course')
   other.notes.createNote('Course', 'Intro')
   const { bytes } = packFolder({ ...other, root: 'Course', app: '' })
