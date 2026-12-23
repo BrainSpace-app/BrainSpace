@@ -277,6 +277,7 @@ export function PdfViewer({
   const [quickAnnId, setQuickAnnId] = useState<string | null>(null)
   const [noteDialog, setNoteDialog] = useState<PdfSnippetPayload | null>(null)
   const [deckDialog, setDeckDialog] = useState<PdfSnippetPayload | null>(null)
+  const highlightForCard = useRef<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -947,7 +948,9 @@ export function PdfViewer({
                   onClick={() =>
                     void (async () => {
                       const made = await highlightSelection({ askForNote: false })
-                      if (made) setDeckDialog(await buildPayload(made.sel.page, made.ann?.id ?? null, made.sel.quote, '', made.sel.rects))
+                      if (!made) return
+                      highlightForCard.current = made.ann?.id ?? null
+                      setDeckDialog(await buildPayload(made.sel.page, made.ann?.id ?? null, made.sel.quote, '', made.sel.rects))
                     })()
                   }
                 >
@@ -1065,8 +1068,15 @@ export function PdfViewer({
             defaultDeckId={pref.deckId ?? null}
             defaultTags={pref.tags ?? ''}
             onRemember={(deckId, tags) => updatePref({ deckId, tags })}
-            onClose={() => setDeckDialog(null)}
-            onAdded={onCardsChanged}
+            onClose={() => {
+              if (highlightForCard.current) deleteAnnotation(highlightForCard.current)
+              highlightForCard.current = null
+              setDeckDialog(null)
+            }}
+            onAdded={() => {
+              highlightForCard.current = null
+              onCardsChanged()
+            }}
             notify={notify}
           />
         )}
