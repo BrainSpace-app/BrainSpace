@@ -3,6 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { StudySession } from '../../../shared/api'
+import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover'
 import { Study } from './Study'
 
 const session: StudySession = {
@@ -303,4 +305,54 @@ it('tells plug-ins once that the session ended, with its latest decks, also when
   act(() => root.render(<></>))
   expect(appEvent).toHaveBeenCalledTimes(1)
   expect(appEvent).toHaveBeenCalledWith('study.ended', { deckId: null, deckIds: [1, 2], answered: 1 })
+})
+
+it('leaves its keys to a shadcn dialog open over the study, and keeps them with a popover open', async () => {
+  const onDone = vi.fn()
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  const undo = vi.fn(() => Promise.resolve(true))
+  Object.assign((window as unknown as { api: object }).api, { answer, undo, appEvent: () => Promise.resolve() })
+  const study = <Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />
+  const show = async (over: 'dialog' | 'popover' | null): Promise<void> => {
+    act(() =>
+      root.render(
+        <>
+          {study}
+          <Dialog open={over === 'dialog'}>
+            <DialogContent aria-describedby={undefined}>
+              <DialogTitle>Settings</DialogTitle>
+              <button role="switch" aria-checked="false">Sounds</button>
+            </DialogContent>
+          </Dialog>
+          <Popover open={over === 'popover'}>
+            <PopoverTrigger>More</PopoverTrigger>
+            <PopoverContent>Details</PopoverContent>
+          </Popover>
+        </>
+      )
+    )
+    await settle()
+  }
+  const press = async (target: EventTarget, key: string): Promise<KeyboardEvent> => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => void target.dispatchEvent(event))
+    await settle()
+    return event
+  }
+  await show(null)
+  await press(window, ' ')
+  expect(host.textContent).toContain('to be')
+
+  await show('dialog')
+  const toggle = document.querySelector('[role="switch"]')!
+  for (const key of ['1', '4', 'z', 'u']) await press(toggle, key)
+  expect((await press(toggle, ' ')).defaultPrevented).toBe(false)
+  await press(toggle, 'Escape')
+  expect(answer).not.toHaveBeenCalled()
+  expect(undo).not.toHaveBeenCalled()
+  expect(onDone).not.toHaveBeenCalled()
+
+  await show('popover')
+  await press(window, '3')
+  expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
 })

@@ -8,6 +8,7 @@ import type { SyncCardVersion } from '../../../shared/sync'
 import historyStyles from '../css/CardHistory.module.css'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
+import { useKeysOutsideDialogs } from '../dialogLayers'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
@@ -160,18 +161,13 @@ export function CardList({
   }
 
   // ⌘A selects every card in the list, Escape clears the selection (not while typing somewhere)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal')) return
-      if (document.querySelector('.modal')) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
-        e.preventDefault()
-        setSelected(new Set(cards.map((c) => c.id)))
-      } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [cards, selected.size])
+  useKeysOutsideDialogs((e) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
+      e.preventDefault()
+      setSelected(new Set(cards.map((c) => c.id)))
+    } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
+  })
   const chosen = cards.filter((c) => selected.has(c.id))
   // a column for the card types, when a listed card has some
   const showTypes = cardTypes.on && cards.some((c) => c.variants.length > 0)
