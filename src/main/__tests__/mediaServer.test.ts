@@ -292,3 +292,42 @@ it('breaks off the answer when reading fails halfway, and keeps serving', async 
     expect(await (await fetch(`${server.base}/open.png`)).text()).toBe('card image')
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+it.each([
+  { window: 'the packaged window', url: undefined, own: 'views://mainview', foreign: ['https://example.com', 'http://localhost:5173', 'views://other', 'null'] },
+  { window: 'the dev server', url: 'http://localhost:5173/', own: 'http://localhost:5173', foreign: ['https://example.com', 'http://localhost:5174', 'null'] }
+])('takes changes only from $window, and lets every page read', async ({ url, own, foreign }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'image.png'), 'card image')
+  const calls: string[] = []
+  const save = (): Promise<string> => { calls.push('note'); return Promise.resolve('a.pdf') }
+  const importFile = (): Promise<string> => { calls.push('import'); return Promise.resolve('deck') }
+  const server = await startMediaServer(new MediaStore(dir), undefined, routes(calls), save, importFile, url)
+  const changes = [
+    { path: 'notes-upload?folder=&name=a.pdf', method: 'POST', body: 'x' },
+    { path: 'import-upload?name=a.bsdeck&into=', method: 'POST', body: 'x' },
+    { path: 'plugin/p/upload', method: 'POST', body: 'x' },
+    { path: 'plugin/p/files/a.txt', method: 'DELETE' }
+  ]
+  try {
+    for (const origin of foreign) {
+      for (const { path, ...init } of changes) {
+        for (const request of [init, { method: 'OPTIONS' }]) {
+          const refused = await fetch(`${server.base}/${path}`, { ...request, headers: { Origin: origin } })
+          expect(refused.status, `${origin} ${request.method} ${path}`).toBe(403)
+          expect(refused.headers.get('access-control-allow-origin')).toBeNull()
+        }
+      }
+      expect((await fetch(`${server.base}/image.png`, { headers: { Origin: origin } })).headers.get('access-control-allow-origin')).toBe('*')
+    }
+    expect(calls).toEqual([])
+    for (const { path, ...init } of changes) {
+      for (const request of [{ method: 'OPTIONS' }, init]) {
+        const taken = await fetch(`${server.base}/${path}`, { ...request, headers: { Origin: own } })
+        expect(taken.ok, `${request.method} ${path}`).toBe(true)
+        expect(taken.headers.get('access-control-allow-origin')).toBe('*')
+      }
+    }
+    expect(calls).toEqual(['note', 'import', 'upload p 1', 'remove p a.txt'])
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
