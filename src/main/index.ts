@@ -18,6 +18,7 @@ import { ankiImporter, createHandlers, type Handlers } from './handlers'
 import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
+import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
@@ -41,6 +42,8 @@ import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
 import { remindIfDue } from './reminders'
+
+console.error = hidingMessageContents(console.error.bind(console))
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
 // connects the window to the service through RPC.
