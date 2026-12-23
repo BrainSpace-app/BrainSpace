@@ -71,6 +71,15 @@ it('shows a change made to the note elsewhere, unless there is unsaved typing', 
   expect(view().state.doc.toString()).toBe('typed changed by a plug-in')
 })
 
+it('shows the note name before its folder in the selector', async () => {
+  window.api.noteTree = () =>
+    Promise.resolve([{ kind: 'folder', path: 'Semester 3', name: 'Semester 3', children: [{ kind: 'folder', path: 'Semester 3/Algorithmen', name: 'Algorithmen', children: [{ kind: 'note', path: 'Semester 3/Algorithmen/Bellman-Ford.md', name: 'Bellman-Ford' }] }] }])
+  await show(() => {})
+  await vi.waitFor(() => expect(host.querySelector('select')!.querySelectorAll('option').length).toBeGreaterThan(1))
+  const labels = [...host.querySelectorAll('select option')].map((option) => option.textContent)
+  expect(labels).toContain('Bellman-Ford (Semester 3/Algorithmen)')
+})
+
 it('does not take a text read while newer typing was saved', async () => {
   await show(() => {})
   await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
