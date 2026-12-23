@@ -52,6 +52,7 @@ export function TagInput({ value, onChange }: { value: string; onChange: (value:
       ))}
       <input
         ref={input}
+        className={styles.entry}
         aria-label="Tags"
         value={draft}
         placeholder={chips.length ? 'Add a tag…' : 'Type a tag, then press Space'}
