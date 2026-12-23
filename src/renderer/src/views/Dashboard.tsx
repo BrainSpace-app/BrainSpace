@@ -239,7 +239,7 @@ export function Dashboard({
           {([
             ['new', 'New cards', BadgePlus],
             ['learning', 'Learning', RefreshCw],
-            ['review', 'Due today', CircleCheck]
+            ['review', 'Reviews', CircleCheck]
           ] as const).map(([key, label, Icon]) => (
             <div className={styles.metric} key={key} style={{ '--tone': `var(--${key})` } as CSSProperties}>
               <span>{label}</span>
@@ -329,7 +329,7 @@ export function Dashboard({
               />
             </div>
             <div className="panel">
-              <h3>Due in the next 30 days</h3>
+              <h3>Reviews, next 30 days</h3>
               <Chart
                 bars={stats.forecast.map((n, i) => ({
                   label: i === 0 ? 'Today (incl. overdue)' : `In ${plural(i, 'day')}`,

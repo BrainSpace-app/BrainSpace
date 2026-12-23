@@ -173,7 +173,7 @@ export function FolderPage({
               </Button>
             )}
             {due > 0 && (
-              <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+              <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due cards of all decks in this folder together">
                 <GraduationCapIcon size={18} /> Study ({due})
               </Button>
             )}

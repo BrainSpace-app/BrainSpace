@@ -1766,7 +1766,7 @@ export function SpaceView({
                         title={titleOf(m)}
                         extra={
                           m.kind === 'stats' ? (
-                            <span className="muted small">{counts.new} new · {counts.learning} learning · {counts.review} due</span>
+                            <span className="muted small">{counts.new} new · {counts.learning} learning · {plural(counts.review, 'review')}</span>
                           ) : sortInto
                         }
                         headless={stored && (m.kind === 'text' || m.kind === 'folder')}

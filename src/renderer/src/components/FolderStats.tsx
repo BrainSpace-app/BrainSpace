@@ -4,12 +4,12 @@ import styles from '../css/FolderPage.module.css'
 import { knownShare, ProgressBar, Tile } from './Charts'
 import { CountChips } from './CountChips'
 import { Button } from './shadcn/button'
-import type { FolderRoom } from '../../../shared/folderLimits'
+import { dueIn, type FolderRoom } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 
 const numbersOf = (nodes: readonly ContentNode[], rooms: Record<string, FolderRoom>) => {
   const stats = folderStats(nodes, rooms)
-  return { counts: countContent(nodes), stats, due: stats.counts.new + stats.counts.learning + stats.counts.review }
+  return { counts: countContent(nodes), stats, due: dueIn(stats.counts) }
 }
 
 /** The four tiles: decks, cards, due today and how much is known. */
@@ -19,13 +19,13 @@ export function StatTiles({ nodes }: { nodes: readonly ContentNode[] }) {
     <div className="tiles">
       <Tile label="Decks" value={counts.decks} />
       <Tile label="Cards" value={stats.cards} />
-      <Tile label="Due today" value={due} hint="new, learning and due cards together" />
+      <Tile label="Due today" value={due} hint="new cards, learning cards and reviews together" />
       <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
     </div>
   )
 }
 
-/** Today's new, learning and due cards, or a cheer when nothing is due. */
+/** Today's new cards, learning cards and reviews, or a cheer when nothing is due. */
 export function StatCounts({ nodes, celebrate }: { nodes: readonly ContentNode[]; celebrate?: boolean }) {
   const { stats, due } = numbersOf(nodes, useFolderRooms())
   return celebrate && due === 0 && stats.cards > 0 ? (
