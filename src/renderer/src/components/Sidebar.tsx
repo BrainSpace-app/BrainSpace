@@ -493,17 +493,18 @@ export function Sidebar({
           newFolderRequest={folderClicks}
           newSpaceRequest={spaceClicks}
           onCreateSpace={onCreateSpace}
+          createButton={
+            <CreateButtons
+              onDeck={() => setDeckClicks((n) => n + 1)}
+              onNote={() => setNoteClicks((n) => n + 1)}
+              onFolder={() => setFolderClicks((n) => n + 1)}
+              onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
+            />
+          }
         />
       </nav>
 
       <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
-
-      <CreateButtons
-        onDeck={() => setDeckClicks((n) => n + 1)}
-        onNote={() => setNoteClicks((n) => n + 1)}
-        onFolder={() => setFolderClicks((n) => n + 1)}
-        onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
-      />
 
       <div className={styles.footer}>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>

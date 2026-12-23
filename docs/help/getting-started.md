@@ -10,7 +10,7 @@ This is **Home**, the page you start on. It shows what is due today and the deck
 
 A deck holds the cards for one topic, for example a subject or a language.
 
-1. Click **New…** at the bottom of the sidebar and choose **New deck**. You can also press [[⇧⌘N]].
+1. Click **New** next to **Contents** in the sidebar and choose **New deck**. You can also press [[⇧⌘N]].
 2. Type a name and press Enter. Press Escape to cancel.
 
 The new deck opens right away. Its page is called the dashboard: it shows the deck's cards, its progress and what is due today.

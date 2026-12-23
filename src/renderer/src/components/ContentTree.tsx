@@ -104,7 +104,8 @@ export function ContentTree({
   newNoteRequest = 0,
   newFolderRequest = 0,
   newSpaceRequest = 0,
-  onCreateSpace
+  onCreateSpace,
+  createButton
 }: {
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
@@ -150,6 +151,7 @@ export function ContentTree({
   newSpaceRequest?: number
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
+  createButton?: ReactNode
 }) {
   const contents = useNoteContents()
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
@@ -721,7 +723,7 @@ export function ContentTree({
     >
       <div className={`${styles.label} ${dropFolder === '' ? styles.dropTop : ''}`} {...dropProps('top', true)}>
         <span>Contents</span>
-        <span>Due</span>
+        {createButton}
       </div>
       {copying && (
         <div className={styles.copyWrap}>
