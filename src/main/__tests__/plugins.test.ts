@@ -59,6 +59,33 @@ describe('findPlugins', () => {
   })
 })
 
+describe('import and export formats', () => {
+  const base = { id: 'files', name: 'x', version: '1', main: 'm.js' }
+  const exporting = (extension: string) => parseManifest({ ...base, exportFormats: [{ id: 'f', label: 'F', extension }] })
+  const importing = (extension: string) => parseManifest({ ...base, importFormats: [{ id: 'f', label: 'F', extensions: ['csv', extension] }] })
+
+  it.each([
+    ['csv', 'csv'],
+    ['.csv', 'csv'],
+    ['CSV', 'csv'],
+    ['7z', '7z'],
+    ['.Tar.GZ', 'tar.gz'],
+    ['my-deck_v2', 'my-deck_v2'],
+    ['x'.repeat(32), 'x'.repeat(32)]
+  ])('reads the extension %s', (extension, expected) => {
+    expect(exporting(extension).exportFormats[0].extension).toBe(expected)
+    expect(importing(extension).importFormats[0].extensions).toEqual(['csv', expected])
+  })
+
+  it.each(['/../../../Library/LaunchAgents/x.plist', '\\..\\..\\x.bat', 'a/b', 'a\\b', '..', '.', '..csv', 'a..b', 'csv.', 'c:x', 'csv\0', 'csv\n', 'a b', '*', 'a,b', 'x'.repeat(33)])(
+    'refuses the extension %j',
+    (extension) => {
+      expect(() => exporting(extension)).toThrow('is not a file extension')
+      expect(() => importing(extension)).toThrow('is not a file extension')
+    }
+  )
+})
+
 describe('requires and exports', () => {
   const base = { id: 'adapter', name: 'x', version: '1', main: 'm.js' }
 
