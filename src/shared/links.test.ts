@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linkEmbed, linkLabel, videoEmbed, webAddress } from './links'
+import { isLinkFile, linkEmbed, linkFileText, linkLabel, linkOfFile, suggestedLinkName, videoEmbed, webAddress } from './links'
 
 describe('links', () => {
   it('reads web addresses, with or without https, and nothing else', () => {
@@ -26,5 +26,20 @@ describe('links', () => {
 
   it('labels a link with its site', () => {
     expect(linkLabel('https://www.khanacademy.org/math')).toBe('khanacademy.org')
+  })
+
+  it('keeps a link as an internet shortcut file and reads it back', () => {
+    const text = linkFileText('https://youtu.be/dQw4w9WgXcQ')
+    expect(text).toBe('[InternetShortcut]\r\nURL=https://youtu.be/dQw4w9WgXcQ\r\n')
+    expect(linkOfFile(text)).toBe('https://youtu.be/dQw4w9WgXcQ')
+    expect(linkOfFile('[InternetShortcut]\nIconIndex=0\nURL=javascript:alert(1)')).toBeNull()
+    expect(isLinkFile('Week 1/Lecture.URL')).toBe(true)
+    expect(isLinkFile('Week 1/Lecture.pdf')).toBe(false)
+  })
+
+  it('suggests a file name from the address', () => {
+    expect(suggestedLinkName('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('youtube.com – Video')
+    expect(suggestedLinkName('https://en.wikipedia.org/wiki/Fourier_transform')).toBe('en.wikipedia.org – Fourier transform')
+    expect(suggestedLinkName('nonsense')).toBe('nonsense')
   })
 })

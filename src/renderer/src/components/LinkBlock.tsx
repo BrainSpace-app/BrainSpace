@@ -1,5 +1,6 @@
 import { ExternalLink, Globe, PlayCircle } from 'lucide-react'
-import { linkEmbed, linkLabel, videoEmbed, webAddress } from '../../../shared/links'
+import { useEffect, useState } from 'react'
+import { linkEmbed, linkLabel, linkOfFile, videoEmbed, webAddress } from '../../../shared/links'
 import styles from '../css/LinkBlock.module.css'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
@@ -64,4 +65,34 @@ export function LinkBlock({ url, title, embed, editing, onChange }: { url: strin
       )}
     </div>
   )
+}
+
+export function useLinkOfFile(path: string): string | null {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let current = true
+    window.api.readNote(path).then(
+      (text) => current && setUrl(linkOfFile(text)),
+      () => current && setUrl(null)
+    )
+    return () => {
+      current = false
+    }
+  }, [path])
+  return url
+}
+
+export function LinkFileBlock({ path, title }: { path: string; title: string }) {
+  const url = useLinkOfFile(path)
+  return url ? <LinkBlock url={url} title={title} embed editing={false} onChange={() => {}} /> : null
+}
+
+export function openLinkFile(path: string): void {
+  void window.api
+    .readNote(path)
+    .then((text) => {
+      const url = linkOfFile(text)
+      if (url) return window.api.openExternal(url)
+    })
+    .catch(() => {})
 }

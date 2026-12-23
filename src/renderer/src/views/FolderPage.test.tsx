@@ -1616,3 +1616,38 @@ it('shows a statistics group named Overview that the learner made, also after th
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })
+
+function pasteText(text: string, target: EventTarget = document): void {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  act(() => void target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })))
+}
+
+it('asks before a pasted link goes into the space where the pointer is, and adds it only then', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  act(() => button('Cancel').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toEqual([])
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'youtube.com – Video', embed: true }])
+})
+
+it('leaves pasting alone outside the space and for text that is not a link', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  pasteText('https://example.org')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  pasteText('just some words')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
