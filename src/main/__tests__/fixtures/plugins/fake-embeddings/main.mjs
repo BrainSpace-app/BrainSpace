@@ -2,7 +2,7 @@
 // "model" is a file it writes when prepared; its vectors are words hashed into 32 numbers, so texts that share
 // words get similar vectors. Texts starting with these words make it misbehave on purpose: CRASH ends it, SLOW never
 // answers, NOISE writes a line that is not protocol first, NULL writes the line "null" first. With a file
-// slow-prepare in its folder, preparing takes 600 ms with progress, and other requests wait for it, as a real plug-in
+// slow-prepare in its folder, preparing takes 2.75 s with progress, and other requests wait for it, as a real plug-in
 // that answers one request at a time. Runs in Node and in Bun.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -37,7 +37,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     preparing = new Promise((r) => (done = r))
     for (let step = 0; step <= steps; step++) {
       send({ id, progress: { done: step, total: steps } })
-      await new Promise((r) => setTimeout(r, slow ? 60 : 5))
+      await new Promise((r) => setTimeout(r, slow ? 250 : 5))
     }
     mkdirSync(new URL('./models/', import.meta.url), { recursive: true })
     writeFileSync(MODEL, 'ok')
