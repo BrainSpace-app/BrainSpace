@@ -531,6 +531,18 @@ when the app changes; keep such use small and in one place.
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 
+`host.view` says where the user is, and changes as they move. A panel can use it to follow them:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `deck`, `folder`, `note`, `pdf`, or `other` for pages such as the calendar. Studying and the card graph count as the deck or folder they are for |
+| `deckId` | the deck, or null for all decks and for other kinds |
+| `path` | the path of the folder, note or PDF, else null |
+| `space` | the path of the space the page is in, else null; of a space within a space, the outer one |
+| `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
+
+It is missing in BrainSpace 0.4.0 and older.
+
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
 | Point | Called with | Should return |
