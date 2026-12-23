@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import type { ImportProgress, ImportResult } from '../shared/api'
-import { readCollection, readMediaFiles } from './apkg'
+import { NotAnAnkiPackageError, readCollection, readMediaFiles } from './apkg'
 import type { Store } from './db'
 import { renameMediaRefs, type MediaStore } from './media'
 
@@ -25,7 +26,7 @@ export async function importApkgFile(
   onProgress({ phase: 'reading', done: 0, total: 1 })
   await pause()
   const data = readFileSync(file)
-  const { rows, skipped, media: wanted } = readCollection(data)
+  const { rows, skipped, media: wanted } = readNamedCollection(data, basename(file))
   onProgress({ phase: 'reading', done: 1, total: 1 })
   await pause()
 
@@ -56,4 +57,13 @@ export async function importApkgFile(
     await pause()
   }
   return result
+}
+
+function readNamedCollection(data: Uint8Array, name: string): ReturnType<typeof readCollection> {
+  try {
+    return readCollection(data)
+  } catch (e) {
+    if (e instanceof NotAnAnkiPackageError) throw new Error(`“${name}” is not an Anki package, or it is damaged. Export it from Anki again.`, { cause: e })
+    throw e
+  }
 }
