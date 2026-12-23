@@ -27,6 +27,7 @@ import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
+import { pathInFolder } from './savePath'
 import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
@@ -95,7 +96,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
   })
   if (!folder) return null
   lastFolder = folder
-  return freePath(join(folder, fileName))
+  return freePath(pathInFolder(folder, fileName))
 }
 
 /** The app's version, written into deck files. */
