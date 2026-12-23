@@ -8,7 +8,7 @@
     <a href="https://github.com/BrainSpace-app/BrainSpace/releases"><img src="https://img.shields.io/github/v/release/BrainSpace-app/BrainSpace?style=flat-square&color=EF7D5F" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-4A62A8?style=flat-square" alt="License: AGPL-3.0-or-later" /></a>
     <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-1F2A47?style=flat-square" alt="Platforms: macOS, Windows, Linux" />
-    <a href="https://brainspace-labs.github.io/BrainSpace/"><img src="https://img.shields.io/badge/website-brainspace-F9C74A?style=flat-square&labelColor=111729" alt="Website" /></a>
+    <a href="https://brainspace-labs.github.io/BrainSpace/en/"><img src="https://img.shields.io/badge/website-brainspace-F9C74A?style=flat-square&labelColor=111729" alt="Website" /></a>
   </p>
   <p>
     <a href="#download">Download</a> ·
