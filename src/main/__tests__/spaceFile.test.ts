@@ -14,15 +14,20 @@ import { applySpaceFile, packFolder, readSpaceFile } from '../spaceFile'
 
 let dir: string
 interface Side {
+  store: Store
   service: Service
   notes: Notes
   media: MediaStore
 }
-const side = (name: string): Side => ({
-  service: new Service(new Store(join(dir, `${name}.db`))),
-  notes: new Notes(join(dir, `${name}-notes`)),
-  media: new MediaStore(join(dir, `${name}-media`))
-})
+const side = (name: string): Side => {
+  const store = new Store(join(dir, `${name}.db`))
+  return {
+    store,
+    service: new Service(store),
+    notes: new Notes(join(dir, `${name}-notes`)),
+    media: new MediaStore(join(dir, `${name}-media`))
+  }
+}
 let a: Side
 let b: Side
 
@@ -31,7 +36,11 @@ beforeEach(() => {
   a = side('a')
   b = side('b')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  a.store.close()
+  b.store.close()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 /** A space "Italian" with a deck, a note, a file, a picture module and an empty folder. */
 function build(): { deckId: number } {
