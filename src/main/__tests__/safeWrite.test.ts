@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,9 @@ const spy = vi.hoisted(() => ({
   opened: [] as string[],
   failCopyWrite: false,
   failRename: false,
+  lockedRenames: 0,
   failRemove: false,
+  failUtimes: false,
   utimes: [] as { path: string; mtime: number }[]
 }))
 
@@ -32,6 +34,7 @@ vi.mock('node:fs', async (original) => {
     renameSync: (...args: Parameters<typeof fs.renameSync>) => {
       spy.events.push('rename')
       if (spy.failRename) throw Object.assign(new Error('volume gone'), { code: 'EIO' })
+      if (spy.lockedRenames-- > 0) throw Object.assign(new Error('file in use'), { code: 'EPERM' })
       fs.renameSync(...args)
     },
     rmSync: (...args: Parameters<typeof fs.rmSync>) => {
@@ -39,6 +42,7 @@ vi.mock('node:fs', async (original) => {
       fs.rmSync(...args)
     },
     utimesSync: (...args: Parameters<typeof fs.utimesSync>) => {
+      if (spy.failUtimes) throw Object.assign(new Error('dates not supported'), { code: 'EPERM' })
       spy.utimes.push({ path: String(args[0]), mtime: new Date(args[2]).getTime() })
       fs.utimesSync(...args)
     }
@@ -54,7 +58,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-safe-write-'))
   file = join(dir, 'Verbs.md')
   writeFileSync(file, 'old text')
-  Object.assign(spy, { events: [], opened: [], failCopyWrite: false, failRename: false, failRemove: false, utimes: [] })
+  Object.assign(spy, { events: [], opened: [], failCopyWrite: false, failRename: false, lockedRenames: 0, failRemove: false, failUtimes: false, utimes: [] })
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -126,6 +130,52 @@ describe('writeFileSafely', () => {
     expect(spy.utimes[0].mtime).toBe(created)
     expect(spy.utimes[1].mtime).toBeGreaterThanOrEqual(created)
     expect(spy.utimes.every((call) => call.path !== file)).toBe(true)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('keeps the real creation date of an older note on macOS', () => {
+    const created = new Date(2020, 1, 1)
+    utimesSync(file, created, created)
+    const now = new Date()
+    utimesSync(file, now, now)
+    expect(statSync(file).birthtime).toEqual(created)
+    writeFileSafely(file, 'new text')
+    expect(statSync(file).birthtime).toEqual(created)
+    expect(statSync(file).mtimeMs).toBeGreaterThan(created.getTime())
+  })
+
+  it('saves the note where its dates cannot be set', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    spy.failUtimes = true
+    writeFileSafely(file, 'new text')
+    expect(readFileSync(file, 'utf8')).toBe('new text')
+    expect(readdirSync(dir)).toEqual(['Verbs.md'])
+  })
+
+  it('tries again on Windows while another program holds the note', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    spy.lockedRenames = 2
+    writeFileSafely(file, 'new text')
+    expect(readFileSync(file, 'utf8')).toBe('new text')
+    expect(readdirSync(dir)).toEqual(['Verbs.md'])
+  })
+
+  it('gives up on Windows when the note stays held, with the old text in place', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    spy.lockedRenames = Infinity
+    expect(() => writeFileSafely(file, 'new text')).toThrow('file in use')
+    expect(readFileSync(file, 'utf8')).toBe('old text')
+    expect(readdirSync(dir)).toEqual(['Verbs.md'])
+  })
+
+  it.skipIf(process.platform === 'win32')('writes through a link and keeps it a link', () => {
+    mkdirSync(join(dir, 'Links'))
+    const link = join(dir, 'Links', 'Alias.md')
+    symlinkSync(file, link)
+    writeFileSafely(link, 'new text')
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(readFileSync(file, 'utf8')).toBe('new text')
+    expect(readdirSync(dir).sort()).toEqual(['Links', 'Verbs.md'])
+    expect(readdirSync(join(dir, 'Links'))).toEqual(['Alias.md'])
   })
 
   it('does not touch the dates elsewhere', () => {
