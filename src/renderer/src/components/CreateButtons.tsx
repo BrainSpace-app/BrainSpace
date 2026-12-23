@@ -25,13 +25,12 @@ export function CreateButtons({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className={styles.trigger}>
-          <Plus /> New…
+        <Button variant="ghost" size="xs" className={styles.trigger}>
+          <Plus /> New
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="top"
-        className={styles.menu}
+        align="end"
         onCloseAutoFocus={(event) => {
           if (!picked.current) return
           event.preventDefault()
