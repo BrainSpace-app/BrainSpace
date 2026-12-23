@@ -9,7 +9,6 @@ body { background: var(--bg); color: var(--text); font: 1.0625rem/1.35 var(--ui-
 
 :root[data-mobile] { --gap: 1.2rem; --pad: 1.2rem; }
 :root[data-mobile] .row-actions button, :root[data-mobile] .modal-footer button { min-height: 2.75rem; }
-:root[data-mobile] .backdrop:has(> .modal.wide) { padding: 0; background: var(--surface); align-items: flex-start; }
 :root[data-mobile] .modal.wide { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
 :root[data-mobile] .modal.wide .modal-head { padding-top: calc(1rem + env(safe-area-inset-top)); padding-inline: 1rem; }
 :root[data-mobile] .modal.wide .modal-body { flex: 1; padding-inline: 1rem; }

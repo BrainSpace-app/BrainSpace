@@ -68,7 +68,9 @@ const back = (): Promise<void> => emit('onBack')
 const progress = (payload: ImportProgress): Promise<void> => emit('onImportProgress', payload)
 
 const text = (): string => document.body.textContent ?? ''
-const dialog = (label: string): Element | null => document.querySelector(`[role="dialog"][aria-label="${label}"]`)
+const dialogName = (element: Element): string | null | undefined =>
+  element.getAttribute('aria-label') ?? document.getElementById(element.getAttribute('aria-labelledby') ?? '')?.textContent
+const dialog = (label: string): Element | null => [...document.querySelectorAll('[role="dialog"]')].find((element) => dialogName(element) === label) ?? null
 const currentTab = (): string | undefined => host.querySelector('nav [aria-current="page"]')?.textContent ?? undefined
 const click = (label: string, within: ParentNode = document): Promise<void> =>
   settle(() => {
