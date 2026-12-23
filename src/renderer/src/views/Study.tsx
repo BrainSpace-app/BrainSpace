@@ -231,23 +231,26 @@ export function Study({
     shownAt.current = Date.now()
   }, [item?.card.id])
   /** What Undo takes back: answers, and changes to a card (suspending, bookmarking), latest first. */
-  const done = useRef<({ kind: 'answer' } | { kind: 'change'; token: number; undone: string })[]>([])
+  const done = useRef<({ kind: 'answer'; reviewId: number; position: number } | { kind: 'change'; token: number; undone: string })[]>([])
   const answer = (rating: Rating): void => {
     if (!item) return
     void act(async () => {
-      const { leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
+      const { reviewId, leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
       if (leech)
         notify(
           `This card keeps slipping away, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Rewriting it often helps.`
         )
-      done.current.push({ kind: 'answer' })
+      done.current.push({ kind: 'answer', reviewId, position: ratings.current.length })
       answered.current++
       ratings.current.push(rating)
     })
   }
   const undo = (): void => {
+    if (busy.current) return
+    if (done.current.length === 0) return notify('Nothing to undo')
     void act(async () => {
-      for (let last = done.current.pop(); last?.kind === 'change'; last = done.current.pop()) {
+      let last = done.current.pop()
+      for (; last?.kind === 'change'; last = done.current.pop()) {
         try {
           await window.api.undoChange(last.token)
           notify(last.undone)
@@ -256,11 +259,11 @@ export function Study({
           // already undone from the toast: take back what came before
         }
       }
-      if (await window.api.undo()) {
+      if (!last) return notify('Nothing to undo')
+      if (await window.api.undo(last.reviewId)) {
         answered.current = Math.max(answered.current - 1, 0)
-        ratings.current.pop()
-      }
-      else notify('Nothing to undo')
+        ratings.current.splice(last.position, 1)
+      } else notify('The card has changed since that answer, so it was not undone')
     })
   }
   /** Takes the card out of studying, until it is unsuspended in the deck's card list; Undo brings it back. */
