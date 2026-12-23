@@ -26,7 +26,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,6 +55,7 @@ public class BrainSpaceNativePlugin extends Plugin {
     private static final String KEY_ALIAS = "brainspace-secrets";
     private static final String SECRETS = "brainspace-secrets";
     private static final String EXTERNAL_STORAGE = "com.android.externalstorage.documents";
+    private static final String SET_ASIDE = ".old-";
     private static final MediaType BYTES = MediaType.parse("application/octet-stream");
 
     /** Capacitor answers a plug-in's calls on one thread: files and HTTP run here so one does not hold up the rest. */
@@ -62,6 +65,13 @@ public class BrainSpaceNativePlugin extends Plugin {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .build();
+
+    private final Object naming = new Object();
+
+    private static class Versions {
+        DocumentFile current;
+        DocumentFile aside;
+    }
 
     private interface Task {
         void run() throws Exception;
@@ -138,6 +148,64 @@ public class BrainSpaceNativePlugin extends Plugin {
         return parent.findFile(name);
     }
 
+    private Versions versions(DocumentFile parent, String name) {
+        Versions versions = new Versions();
+        if (EXTERNAL_STORAGE.equals(parent.getUri().getAuthority())) {
+            versions.current = child(parent, name);
+            versions.aside = child(parent, SET_ASIDE + name);
+            return versions;
+        }
+        for (DocumentFile entry : parent.listFiles()) {
+            String entryName = entry.getName();
+            if (name.equals(entryName)) versions.current = entry;
+            else if ((SET_ASIDE + name).equals(entryName)) versions.aside = entry;
+        }
+        return versions;
+    }
+
+    private static boolean rename(DocumentFile file, String name) {
+        String before = file.getName();
+        if (before == null || !file.renameTo(name)) return false;
+        if (name.equals(file.getName())) return true;
+        file.renameTo(before);
+        return false;
+    }
+
+    private DocumentFile findOrRestore(DocumentFile parent, String name) {
+        synchronized (naming) {
+            Versions versions = versions(parent, name);
+            if (versions.current != null) return versions.current;
+            if (versions.aside != null) rename(versions.aside, name);
+            return versions.aside;
+        }
+    }
+
+    private boolean replaceWith(DocumentFile parent, DocumentFile temporary, String name) {
+        Versions versions = versions(parent, name);
+        DocumentFile old = versions.aside;
+        if (versions.current != null) {
+            if (versions.aside != null && !versions.aside.delete()) return false;
+            old = versions.current;
+            if (!rename(old, SET_ASIDE + name)) return false;
+        }
+        if (!rename(temporary, name)) return false;
+        if (old != null) old.delete();
+        return true;
+    }
+
+    private boolean putInPlace(DocumentFile parent, DocumentFile temporary, String name, boolean replace) throws IOException {
+        synchronized (naming) {
+            boolean existed = findOrRestore(parent, name) != null;
+            if (existed && !replace) {
+                temporary.delete();
+                return false;
+            }
+            if (existed ? replaceWith(parent, temporary, name) : rename(temporary, name)) return true;
+            if (!existed || findOrRestore(parent, name) != null) temporary.delete();
+            throw new IOException("The file " + name + " cannot be named in the sync folder.");
+        }
+    }
+
     /** The folder at `path`; null when it is not there and not `create`. */
     private DocumentFile folder(String root, List<String> path, boolean create) throws IOException {
         DocumentFile folder = rootOf(root);
@@ -159,22 +227,24 @@ public class BrainSpaceNativePlugin extends Plugin {
         List<String> parts = parts(path);
         if (parts.isEmpty()) return null;
         DocumentFile parent = folder(root, parts.subList(0, parts.size() - 1), false);
-        return parent == null ? null : child(parent, parts.get(parts.size() - 1));
+        return parent == null ? null : findOrRestore(parent, parts.get(parts.size() - 1));
     }
 
     @PluginMethod
     public void list(PluginCall call) {
         inBackground(call, () -> {
             DocumentFile folder = folder(call.getString("root"), parts(call.getString("path", "")), false);
-            JSONArray names = new JSONArray();
+            Set<String> names = new LinkedHashSet<>();
             if (folder != null) {
                 for (DocumentFile entry : folder.listFiles()) {
                     String name = entry.getName();
-                    if (name != null && !name.startsWith(".")) names.put(name);
+                    if (name == null) continue;
+                    if (name.startsWith(SET_ASIDE)) names.add(name.substring(SET_ASIDE.length()));
+                    else if (!name.startsWith(".")) names.add(name);
                 }
             }
             JSObject answer = new JSObject();
-            answer.put("names", names);
+            answer.put("names", new JSONArray(names));
             call.resolve(answer);
         });
     }
@@ -197,8 +267,6 @@ public class BrainSpaceNativePlugin extends Plugin {
 
     /**
      * Writes into a hidden temporary file and then gives it its name, so a reader never finds half a file under it.
-     * Replacing takes the old file away first: a reader may then find none for a moment, which it takes as not there
-     * yet, never a broken one.
      */
     @PluginMethod
     public void write(PluginCall call) {
@@ -211,43 +279,40 @@ public class BrainSpaceNativePlugin extends Plugin {
             DocumentFile parent = folder(root, parts.subList(0, parts.size() - 1), true);
             String name = parts.get(parts.size() - 1);
             JSObject answer = new JSObject();
-            if (!replace && child(parent, name) != null) {
+            if (!replace && findOrRestore(parent, name) != null) {
                 answer.put("written", false);
                 call.resolve(answer);
                 return;
             }
             DocumentFile temporary = parent.createFile("application/octet-stream", ".tmp-" + UUID.randomUUID());
             if (temporary == null) throw new IOException("A file cannot be made in the sync folder.");
-            try {
-                try (OutputStream out = getContext().getContentResolver().openOutputStream(temporary.getUri(), "w")) {
-                    if (out == null) throw new IOException("The sync folder cannot be written to.");
-                    out.write(data);
-                }
-                DocumentFile existing = child(parent, name);
-                if (existing != null) {
-                    if (!replace) {
-                        temporary.delete();
-                        answer.put("written", false);
-                        call.resolve(answer);
-                        return;
-                    }
-                    existing.delete();
-                }
-                if (!temporary.renameTo(name)) throw new IOException("The file " + name + " cannot be named in the sync folder.");
+            try (OutputStream out = getContext().getContentResolver().openOutputStream(temporary.getUri(), "w")) {
+                if (out == null) throw new IOException("The sync folder cannot be written to.");
+                out.write(data);
             } catch (Exception e) {
                 temporary.delete();
                 throw e;
             }
-            answer.put("written", true);
+            answer.put("written", putInPlace(parent, temporary, name, replace));
             call.resolve(answer);
         });
+    }
+
+    private void removeVersions(DocumentFile parent, String name) throws IOException {
+        synchronized (naming) {
+            Versions versions = versions(parent, name);
+            boolean removed = versions.aside == null || versions.aside.delete();
+            if (removed && versions.current != null) removed = versions.current.delete();
+            if (!removed) throw new IOException("The file cannot be removed from the sync folder.");
+        }
     }
 
     @PluginMethod
     public void remove(PluginCall call) {
         inBackground(call, () -> {
-            DocumentFile found = file(call.getString("root"), call.getString("path", ""));
-            if (found != null && !found.delete()) throw new IOException("The file cannot be removed from the sync folder.");
+            List<String> parts = parts(call.getString("path", ""));
+            DocumentFile parent = parts.isEmpty() ? null : folder(call.getString("root"), parts.subList(0, parts.size() - 1), false);
+            if (parent != null) removeVersions(parent, parts.get(parts.size() - 1));
             call.resolve();
         });
     }
