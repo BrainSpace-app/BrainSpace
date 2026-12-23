@@ -149,6 +149,8 @@ Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spa
   apply here.
 - Cards you studied today count everywhere. If you already did 15 new French cards, studying
   Languages afterwards gives you at most 5 more, all from Spanish.
+- Deleting a card you studied today does not give its place back. Your answers stay in the limits, the
+  statistics and the streaks. Only imported answers go with their card.
 
 New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
 reviews with "Max reviews per day".
