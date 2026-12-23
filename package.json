@@ -1,11 +1,12 @@
 {
   "name": "brainspace",
   "productName": "BrainSpace",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "packageManager": "pnpm@10.34.7",
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
   "license": "AGPL-3.0-or-later",
+  "repository": "BrainSpace-labs/BrainSpace",
   "scripts": {
     "dev": "electrobun prepare && node native/build.mjs && node scripts/dev.mjs",
     "native": "node native/build.mjs",
@@ -19,11 +20,13 @@
     "smoke": "node scripts/smoke.mjs",
     "check:binaries": "node scripts/check-binaries.mjs",
     "lint": "electrobun prepare && eslint .",
-    "licenses": "node scripts/licenses.mjs"
+    "licenses": "node scripts/licenses.mjs",
+    "prepare": "husky"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@scure/bip39": "2.4.0",
+    "cmdk": "^1.1.1",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "hash-wasm": "4.13.0",
@@ -76,7 +79,9 @@
     "eslint": "^10.16.0",
     "happy-dom": "^21.0.4",
     "highlight.js": "^11.12.0",
+    "husky": "^9.1.7",
     "lexical": "^0.54.0",
+    "lint-staged": "^17.7.1",
     "marked": "^18.4.0",
     "mathjax-full": "^3.2.2",
     "pdfjs-dist": "^6.5.438",

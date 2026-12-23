@@ -1,6 +1,7 @@
 import type { CardGraph, CardGraphResult, GraphPositions } from '../../../shared/api'
 import type { Point } from '../edgeBundles'
 import { LOOSE, type Box, type GraphLayout } from '../graphLayout'
+import { plural } from '../util'
 
 // The contract between the stage (stage.ts: canvas, camera, pointer) and a view, which lays the graph out and gives a scene.
 
@@ -163,7 +164,7 @@ export function sceneNodes(graph: CardGraph, layout: GraphLayout) {
       cards += byTopic.get(key)?.cards.length ?? 0
       notes += byTopic.get(key)?.notes.length ?? 0
     }
-    return notes ? graphCounts(cards + notes, notes) : `${cards} cards`
+    return notes ? graphCounts(cards + notes, notes) : plural(cards, 'card')
   }
   function describe(under: Hit): string {
     if (under.kind === 'card' || under.kind === 'note') {
@@ -173,7 +174,7 @@ export function sceneNodes(graph: CardGraph, layout: GraphLayout) {
     if (under.kind === 'group') {
       const group = groupsById.get(under.id)
       const topics = layout.groups.get(under.id)?.topics ?? []
-      return `${group?.words.join(', ') ?? ''} · ${topics.length} topics · ${counts(topics)}`
+      return `${group?.words.join(', ') ?? ''} · ${plural(topics.length, 'topic')} · ${counts(topics)}`
     }
     const words = under.key === LOOSE ? (looseNotes ? 'No similar cards or notes' : 'Cards like no other card') : (topicsById.get(under.key)?.words.join(', ') ?? '')
     return `${words} · ${counts([under.key])}`

@@ -33,7 +33,7 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 
 ## Finding and using notes
 
-- **Search:** the search at the top of the sidebar finds notes as well as decks and cards.
+- **Search:** the search ([[⌘K]]) finds notes as well as decks and cards.
 - **Dashboard:** All decks can show a **Notes** block with your notes. See
   [Decks and dashboards](help:decks).
 - **Spaces:** a folder of notes can become a page for its subject, with its decks and files. See

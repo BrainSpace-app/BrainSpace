@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: BrainSpace
-Source: https://github.com/JulianWer/BrainSpace
+Source: https://github.com/@REPOSITORY@
 Comment: The app also bundles third-party components under their own licenses,
  among them Bun, Electrobun and React. They are not listed one by one here.
 
