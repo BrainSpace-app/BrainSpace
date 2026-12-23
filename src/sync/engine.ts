@@ -1158,7 +1158,8 @@ export class SyncEngine {
 
     await this.registerMedia()
     let pushed = 0
-    for (const [docId, pending] of this.rows.pending(target)) {
+    const userDocLast = [...this.rows.pending(target)].sort(([a], [b]) => Number(a === USER_DOC) - Number(b === USER_DOC))
+    for (const [docId, pending] of userDocLast) {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
       if (transport.canWrite && !transport.canWrite(docId)) continue

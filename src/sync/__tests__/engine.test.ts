@@ -384,6 +384,28 @@ describe('answers of deleted cards', () => {
     expect([count(a.file, 'deleted_card_answers'), count(b.file, 'deleted_card_answers')]).toEqual([0, 0])
   })
 
+  it.each(['card', 'deck'] as const)('still count when another device syncs while the deletion of a %s is being sent', async (what) => {
+    const [a, b] = await pair()
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    if (what === 'card') a.service.deleteCards([cardId(a, 'DNA')])
+    else a.service.deleteDeck(deckId(a, 'Biology'))
+
+    const push = target.push.bind(target)
+    let pushes = 0
+    target.push = async (...args) => {
+      const result = await push(...args)
+      if (++pushes === 1) await b.sync()
+      return result
+    }
+    const reloaded = new SyncEngine({ store: a.store, device: 'a', clock: () => now, media: memoryMedia(a.media), layoutImages, renameLayoutImages })
+    await reloaded.sync(target)
+    expect(pushes).toBeGreaterThan(1)
+    await b.sync()
+    expect([today(a), today(b)]).toEqual([[1, 1], [1, 1]])
+  })
+
   it('no longer count on any device when the answer itself is undone', async () => {
     const [a, b] = await pair()
     now += MIN
