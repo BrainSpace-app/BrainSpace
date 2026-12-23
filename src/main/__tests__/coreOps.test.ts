@@ -37,7 +37,7 @@ const hooksWith = (parts: Partial<Hooks>): Hooks => ({ ...NO_HOOKS, ...parts })
 describe('answerCard', () => {
   it('records the answer without any plug-in', async () => {
     const id = add()
-    expect(await answerCard(service, NO_HOOKS, id, 3, 500)).toEqual({ leech: false, suspended: false })
+    expect(await answerCard(service, NO_HOOKS, id, 3, 500)).toEqual({ reviewId: expect.any(Number), leech: false, suspended: false })
     expect(service.getCard(id).reps).toBe(1)
   })
 

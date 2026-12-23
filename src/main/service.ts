@@ -1,4 +1,5 @@
 import type {
+  AnswerResult,
   GraphScope,
   SubdeckMigrationProgress,
   CardGraph,
@@ -1031,7 +1032,7 @@ export class Service {
    * `takenMs` is how long the answer took; like Anki, at most a minute counts. Returns whether the card just
    * became a leech: forgotten as often as the leech threshold (8, then every 4 more lapses), as in Anki.
    */
-  answer(cardId: number, rating: Rating, takenMs = 0): { leech: boolean; suspended: boolean } {
+  answer(cardId: number, rating: Rating, takenMs = 0): AnswerResult {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
@@ -1040,8 +1041,8 @@ export class Service {
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched
-    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
-    return { leech, suspended: leech && config.leechAction === 'suspend' }
+    const reviewId = this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
+    return { reviewId, leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
   /** Moves the due date of an answered card, for what a plug-in decided about the outcome. */
@@ -1071,8 +1072,8 @@ export class Service {
     return [label('again'), label('hard'), label('good'), label('easy')]
   }
 
-  undo(): boolean {
-    return this.store.undoLast() !== null
+  undo(reviewId?: number): boolean {
+    return reviewId === undefined ? this.store.undoLast() : this.store.undoAnswer(reviewId)
   }
 
   stats(deckId: GraphScope): Stats {

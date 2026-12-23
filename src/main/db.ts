@@ -219,6 +219,23 @@ const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_a
  * came after when its id is not higher than the reset's marker.
  */
 const SINCE_RESET = `(c.reset_at IS NULL OR r.reviewed_at > c.reset_at OR (r.reviewed_at = c.reset_at AND r.id > c.reset_after_review_id))`
+const UNDOABLE_REVIEWS = `SELECT r.*, c.due AS card_due, c.last_review AS card_last_review
+  FROM revlog r JOIN cards c ON c.id = r.card_id WHERE r.made_here = 1 AND ${SINCE_RESET}`
+
+interface UndoableReview {
+  id: number
+  card_id: number
+  reviewed_at: number
+  due: number
+  state_before: string
+  prev_due: number | null
+  prev_last_review: number | null
+  leech_tagged: number
+  leech_suspended: number
+  card_due: number
+  card_last_review: number | null
+}
+
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -585,6 +602,7 @@ export class Store {
           UPDATE cards SET reset_at = (SELECT reviewed_at FROM revlog WHERE id = cards.reset_after_review_id) WHERE reset_after_review_id > 0;`)
       })()
     }
+    if (missing('revlog', 'made_here')) this.db.exec(`ALTER TABLE revlog ADD COLUMN made_here INTEGER NOT NULL DEFAULT 0;`)
     this.migrateSync(missing)
   }
 
@@ -1389,7 +1407,7 @@ export class Store {
 
   /**
    * Saves an answer: the card's new state and a review. For a leech (`leech` says what to do with it) the tag and the
-   * suspension are part of the same change, and the review records them, so `undoLast` takes back exactly those.
+   * suspension are part of the same change, and the review records them, so undoing takes back exactly those. Returns the review's id.
    */
   saveAnswer(
     card: StoredCard,
@@ -1399,18 +1417,18 @@ export class Store {
     now: number,
     takenMs: number,
     leech: 'tag' | 'suspend' | null = null
-  ): void {
-    this.db.transaction(() => {
+  ): number {
+    return this.db.transaction(() => {
       this.db
         .prepare(`UPDATE cards SET state = ?, due = ?, reps = reps + 1, last_review = ? WHERE id = ?`)
         .run(JSON.stringify(next), due, now, card.id)
       const tagged = leech !== null && this.addTag(card.id, 'leech')
       const suspended = leech === 'suspend' && !card.suspended
       if (suspended) this.setSuspended([card.id], true)
-      this.db
+      const { lastInsertRowid } = this.db
         .prepare(
-          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, leech_tagged, leech_suspended)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, leech_tagged, leech_suspended, made_here)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .run(
           card.id,
@@ -1425,6 +1443,7 @@ export class Store {
           tagged ? 1 : 0,
           suspended ? 1 : 0
         )
+      return Number(lastInsertRowid)
     })()
   }
 
@@ -1495,7 +1514,7 @@ export class Store {
     this.db.transaction(() => {
       this.db.prepare(`UPDATE cards SET due = ? WHERE id = ?`).run(due, cardId)
       this.db
-        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT MAX(id) FROM revlog WHERE card_id = ? AND imported = 0)`)
+        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT id FROM revlog WHERE card_id = ? AND imported = 0 ORDER BY reviewed_at DESC, id DESC LIMIT 1)`)
         .run(due, cardId)
     })()
   }
@@ -1507,34 +1526,35 @@ export class Store {
     return result === 'ok' && broken.length === 0 ? 'ok' : `${String(result)}${broken.length ? `; ${broken.length} broken references` : ''}`
   }
 
-  /** Revert the most recent answer. Returns the card it belonged to, or null if there is none. */
-  undoLast(): { cardId: number; deckId: number } | null {
+  undoAnswer(reviewId: number): boolean {
     return this.db.transaction(() => {
-      const row = this.db.prepare(`SELECT * FROM revlog WHERE imported = 0 ORDER BY id DESC LIMIT 1`).get() as
-        | {
-            id: number
-            card_id: number
-            reviewed_at: number
-            state_before: string
-            prev_due: number | null
-            prev_last_review: number | null
-            leech_tagged: number
-            leech_suspended: number
-          }
-        | undefined
-      if (!row) return null
-      this.db
-        .prepare(
-          `UPDATE cards SET state = ?, due = ?, reps = MAX(reps - 1, 0), last_review = ? WHERE id = ?`
-        )
-        .run(row.state_before, row.prev_due ?? row.reviewed_at, row.prev_last_review, row.card_id)
-      // a leech: the tag and the suspension this answer made go too, so the card is back in the study queue
-      if (row.leech_tagged) this.removeTag(row.card_id, 'leech')
-      if (row.leech_suspended) this.setSuspended([row.card_id], false)
-      this.db.prepare(`DELETE FROM revlog WHERE id = ?`).run(row.id)
-      const card = this.getCard(row.card_id)!
-      return { cardId: card.id, deckId: card.deckId }
+      const review = this.db.prepare(`${UNDOABLE_REVIEWS} AND r.id = ?`).get(reviewId) as UndoableReview | undefined
+      return review !== undefined && this.takeBack(review)
     })()
+  }
+
+  undoLast(): boolean {
+    return this.db.transaction(() => {
+      const review = this.db.prepare(`${UNDOABLE_REVIEWS} ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 1`).get() as UndoableReview | undefined
+      return review !== undefined && this.takeBack(review)
+    })()
+  }
+
+  private takeBack(review: UndoableReview): boolean {
+    if (this.changedSince(review)) return false
+    this.db
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = MAX(reps - 1, 0), last_review = ? WHERE id = ?`)
+      .run(review.state_before, review.prev_due ?? review.reviewed_at, review.prev_last_review, review.card_id)
+    if (review.leech_tagged) this.removeTag(review.card_id, 'leech')
+    if (review.leech_suspended) this.setSuspended([review.card_id], false)
+    this.db.prepare(`DELETE FROM revlog WHERE id = ?`).run(review.id)
+    return true
+  }
+
+  private changedSince(review: UndoableReview): boolean {
+    if (review.card_last_review !== review.reviewed_at || review.card_due !== review.due) return true
+    const newest = this.db.prepare(`SELECT id FROM revlog WHERE card_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1`).get(review.card_id) as { id: number }
+    return newest.id !== review.id
   }
 
   // --- stats ---

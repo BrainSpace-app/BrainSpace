@@ -258,6 +258,52 @@ describe('studying', () => {
     expect(reviews(b)).toBe(0)
   })
 
+  it('undoes the answer made here, not one that was synced after it', async () => {
+    const [a, b] = await pair()
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await settle(a, b)
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 3)
+    now += MIN
+    b.service.answer(cardId(b, 'RNA'), 3)
+    await settle(a, b)
+
+    expect(a.service.undo()).toBe(true)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ kind: 'new', reps: 0 })
+    expect(a.service.getCard(cardId(a, 'RNA'))).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(a.service.undo()).toBe(false)
+    expect(a.service.undo(reviewId)).toBe(false)
+    expect(reviews(a)).toBe(1)
+  })
+
+  it('does not undo an answer when another device answered the card later', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 1)
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 4)
+    await settle(a, b)
+    const synced = a.service.getCard(cardId(a, 'DNA'))
+    expect(a.service.undo(reviewId)).toBe(false)
+    expect(a.service.undo()).toBe(false)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toEqual(synced)
+    expect(reviews(a)).toBe(2)
+  })
+
+  it('moves the due date of the newest answer, not of an older one that was synced after it', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 1)
+    b.engine.flush()
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 4)
+    await settle(a, b)
+    const due = now + 9 * 24 * 60 * MIN
+    a.service.adjustDue(cardId(a, 'DNA'), due)
+    const moved = a.store.connection().prepare('SELECT id FROM revlog WHERE due = ?').all(due)
+    expect(moved).toEqual([{ id: reviewId }])
+  })
+
   it('keeps the reviews of both devices and the newer state when a card was studied on both', async () => {
     const [a, b] = await pair()
     now += MIN
