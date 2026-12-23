@@ -18,6 +18,7 @@ import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJ
 import type { PluginCardTypeAnswer } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
+import { dialogOpen } from '../dialogLayers'
 import { usePluginProvides } from '../plugins/info'
 import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
@@ -330,7 +331,7 @@ export function Study({
       // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
       // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
       // a dialog over the study keeps its keys
-      if (document.querySelector('.backdrop')) return
+      if (dialogOpen()) return
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
       // a key still held from closing a dialog does not end the session too
       if (e.key === 'Escape' && e.repeat) return

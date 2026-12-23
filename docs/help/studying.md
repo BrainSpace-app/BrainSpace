@@ -70,6 +70,19 @@ So when you answer a learning card and it comes back in another step, the Learni
 same. That is expected. It only drops when a card graduates, or when its next step is more than 20
 minutes away.
 
+## How well your cards are known
+
+The progress bar of a deck or a space sorts its cards into four groups:
+
+- **New**: not studied yet.
+- **Learning**: in the learning or relearning steps.
+- **Familiar**: a review card whose next review is planned less than 21 days after the last one.
+- **Well known**: a review card with 21 days or more between the last review and the next one.
+
+The percentage, for example **40% well known**, is the share of well known cards. Suspended cards are left out.
+In a new deck it stays at 0% for the first weeks, because a card has to be remembered over longer and longer
+breaks before it counts. Until then, watch the familiar part of the bar grow.
+
 ## Card types
 
 A card can also be asked as multiple choice, true or false, matching, cloze, ordering, typed answer or

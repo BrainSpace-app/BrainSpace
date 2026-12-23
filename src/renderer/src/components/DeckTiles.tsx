@@ -4,7 +4,8 @@ import styles from '../css/DeckTiles.module.css'
 import { Button } from './shadcn/button'
 import { dueOf } from '../decks'
 import { plural } from '../util'
-import { ProgressBar, knownShare } from './Charts'
+import { wellKnownShare } from '../../../shared/progress'
+import { ProgressBar } from './Charts'
 import { DeckIcon, NameForm } from './ui'
 import { RowMenu, type MenuItem } from './RowMenu'
 
@@ -48,7 +49,7 @@ export function DeckTile({
             </button>
             <span className="muted small">
               {subdecks > 0 && `${plural(subdecks, 'subdeck')} · `}
-              {plural(deck.total, 'card')} · {knownShare(deck.progress)}% learned
+              {plural(deck.total, 'card')} · {wellKnownShare(deck.progress)}% well known
             </span>
           </div>
           <div className={styles.actions}>

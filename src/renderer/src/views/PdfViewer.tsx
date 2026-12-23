@@ -68,6 +68,7 @@ import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
+import { useKeysOutsideDialogs } from '../dialogLayers'
 import { inActivePane } from '../splitView'
 import { scrollBehavior } from '../motion'
 import styles from '../css/PdfViewer.module.css'
@@ -137,7 +138,7 @@ const cropRects = (ann: PdfAnnotation): PdfRect[] => (ann.kind === 'note' ? [] :
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n))
 
 const typingTarget = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .modal') !== null
+  target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null
 
 function unionRect(rects: PdfRect[]): PdfRect | null {
   if (rects.length === 0) return null
@@ -482,51 +483,40 @@ export function PdfViewer({
     else setDeckDialog(payload)
   }
 
-  const keyActions = useRef({ goToPage, openSearch, zoomIn: pdf.zoomIn, zoomOut: pdf.zoomOut, setZoom: pdf.setZoom, page })
-  useEffect(() => {
-    keyActions.current = { goToPage, openSearch, zoomIn: pdf.zoomIn, zoomOut: pdf.zoomOut, setZoom: pdf.setZoom, page }
-  })
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const act = keyActions.current
-      if (!inActivePane(hostRef.current)) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        if (document.querySelector('.modal')) return
-        e.preventDefault()
-        act.openSearch()
-        return
-      }
-      if (typingTarget(e.target) || document.querySelector('.modal, [role="menu"]')) return
-      if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
-
-      if (e.key === 'Escape') {
-        setPendingSelection(null)
-        setQuickAnnId(null)
-        setTool('select')
-        return
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-
-      const stage = hostRef.current?.firstElementChild
-      const scrollsSideways = stage ? stage.scrollWidth > stage.clientWidth : false
-      if (e.key === 'ArrowRight' && !scrollsSideways) {
-        e.preventDefault()
-        act.goToPage(act.page + 1)
-      } else if (e.key === 'ArrowLeft' && !scrollsSideways) {
-        e.preventDefault()
-        act.goToPage(act.page - 1)
-      } else if (e.key === '+' || e.key === '=') {
-        act.zoomIn()
-      } else if (e.key === '-') {
-        act.zoomOut()
-      } else if (e.key === '0') {
-        act.setZoom('auto')
-      }
+  useKeysOutsideDialogs((e) => {
+    if (!inActivePane(hostRef.current)) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      openSearch()
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    if (typingTarget(e.target) || document.querySelector('[role="menu"]')) return
+    if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
+
+    if (e.key === 'Escape') {
+      setPendingSelection(null)
+      setQuickAnnId(null)
+      setTool('select')
+      return
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+
+    const stage = hostRef.current?.firstElementChild
+    const scrollsSideways = stage ? stage.scrollWidth > stage.clientWidth : false
+    if (e.key === 'ArrowRight' && !scrollsSideways) {
+      e.preventDefault()
+      goToPage(page + 1)
+    } else if (e.key === 'ArrowLeft' && !scrollsSideways) {
+      e.preventDefault()
+      goToPage(page - 1)
+    } else if (e.key === '+' || e.key === '=') {
+      pdf.zoomIn()
+    } else if (e.key === '-') {
+      pdf.zoomOut()
+    } else if (e.key === '0') {
+      pdf.setZoom('auto')
+    }
+  })
 
   const visibleAnnotations = useMemo(() => {
     const list = inspectorScope === 'page' ? annotations.filter((a) => a.page === page) : annotations

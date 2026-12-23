@@ -1,0 +1,192 @@
+.page {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top) + 0.75rem) calc(env(safe-area-inset-right) + 1rem)
+    calc(var(--tab-bar) + 1.5rem) calc(env(safe-area-inset-left) + 1rem);
+}
+
+.largeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.largeTitle {
+  margin: 0;
+  font-size: 2.125rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.headerActions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.pushed {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: push 0.32s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@keyframes push {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.navBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 2.75rem;
+  margin-top: env(safe-area-inset-top);
+  padding: 0 calc(env(safe-area-inset-right) + 0.5rem) 0 calc(env(safe-area-inset-left) + 0.25rem);
+}
+
+.backButton,
+.backButton:hover:not(:disabled),
+.backButton:active:not(:disabled) {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.5rem 0 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 1.0625rem;
+  transform: none;
+}
+
+.navTitle {
+  position: absolute;
+  inset: 0 5.5rem;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pushedBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem calc(env(safe-area-inset-right) + 1rem) calc(var(--tab-bar) + 1.5rem) calc(env(safe-area-inset-left) + 1rem);
+}
+
+.group {
+  margin-bottom: 1.75rem;
+}
+
+.groupHeading {
+  margin: 0 1rem 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.groupCard {
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.groupNote {
+  margin: 0.4rem 1rem 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.row,
+.row:hover:not(:disabled),
+.row:active:not(:disabled) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.6875rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  transform: none;
+}
+
+button.row:active:not(:disabled) {
+  background: var(--surface-2);
+}
+
+/* hairlines between rows start where the text does, as in iOS lists */
+.row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 1rem;
+  border-top: 0.5px solid var(--border);
+}
+
+.rowIcon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.5rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+
+.rowText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.rowLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowDetail {
+  overflow: hidden;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.rowEnd {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  flex-shrink: 0;
+  margin-right: -0.25rem;
+  color: color-mix(in srgb, var(--muted) 60%, transparent);
+}

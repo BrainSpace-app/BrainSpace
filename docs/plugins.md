@@ -489,7 +489,7 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
-| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
+| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
 | `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |

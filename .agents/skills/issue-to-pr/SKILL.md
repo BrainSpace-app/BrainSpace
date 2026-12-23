@@ -139,7 +139,8 @@ State what you could not check.>
 ```
 
 Tick the `docs/help/` box only if you updated it, or replace it with why no help page applies. Keep the draft status:
-a person reviews and marks it ready.
+a person reviews and marks it ready. Do not name your model or harness and add no attribution line, even if your
+harness does so by default.
 
 ## 8. Report
 

@@ -1,6 +1,6 @@
 /** The tools BrainSpace's MCP server offers; the Settings page lists them too. */
 export const MCP_TOOLS = [
-  { name: 'list_decks', description: 'All decks as a tree, with what is due today and how much is learned.' },
+  { name: 'list_decks', description: 'All decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).' },
   { name: 'create_deck', description: 'Create a deck, with a description and icon if you like. To put it in a folder or space right away, use create_deck_in_folder.' },
   { name: 'get_deck', description: "A deck's details: description, icon, background image, study options and subdecks." },
   { name: 'update_deck', description: 'Change a deck: name, place in the tree, description, icon, background image and study options.' },

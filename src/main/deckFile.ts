@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFileResult, ImportProgress } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFilePreview, DeckFileResult, ImportProgress } from '../shared/api'
 import { isDeckUid } from '../shared/syncId'
 import { imageRefs } from '../shared/cardHtml'
 import { MAX_VARIANTS, parseVariants, splitVariants, type Variant } from '../shared/cardTypes'
 import type { CardState, Rating } from '../shared/scheduler'
 import type { CardSnapshot, CardsSnapshot, DeckSnapshot, Store, StoredProgress } from './db'
-import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaStore } from './media'
+import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaFiles } from './media'
 import { DEFAULT_CONFIG } from './study'
 
 // Deck files (.bsdeck): one deck with its subdecks, its cards and their images, to share or move to another device.
@@ -164,21 +163,17 @@ class ImageNames {
   readonly files = new Map<string, Uint8Array>()
   private readonly names = new Map<string, string>()
 
-  constructor(private readonly media: MediaStore) {}
+  constructor(private readonly media: MediaFiles) {}
 
   of(local: string): string {
     const known = this.names.get(local)
     if (known !== undefined) return known
     let name = local
-    const path = this.media.path(local)
-    if (path && IMAGE_EXTENSIONS.includes(extname(local).slice(1).toLowerCase())) {
-      try {
-        const data = readFileSync(path)
-        name = imageName(local, data)
-        this.files.set(name, data)
-      } catch {
-        // missing: the card keeps showing a broken image, as it does here
-      }
+    // missing: the card keeps showing a broken image, as it does here
+    const data = IMAGE_EXTENSIONS.includes(extname(local).slice(1).toLowerCase()) ? this.media.read(local) : null
+    if (data) {
+      name = imageName(local, data)
+      this.files.set(name, data)
     }
     this.names.set(local, name)
     return name
@@ -241,7 +236,7 @@ function fileProgress(card: CardSnapshot, reviews: Record<string, unknown>[]): F
 // --- export ---
 
 /** The deck with its subdecks (or only `cardIds` of the deck) as a deck file. */
-export function packDeck(store: Store, media: MediaStore, deckId: number, options: DeckFileOptions, app: string, now: number): DeckFile {
+export function packDeck(store: Store, media: MediaFiles, deckId: number, options: DeckFileOptions, app: string, now: number): DeckFile {
   const single = !!options.cardIds?.length
   // single cards go into one deck, wherever they are
   const ids = single ? [deckId] : store.subtree(deckId)
@@ -531,7 +526,7 @@ interface Analysis {
   removed: CardSnapshot[]
 }
 
-function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
+function analyse(store: Store, media: MediaFiles, file: DeckFile): Analysis {
   const images = new ImageNames(media)
   const localDecks = store.decksByUid(file.decks.map((d) => d.uid))
   const localCards = store.cardsByUid(file.cards.map((c) => c.uid))
@@ -586,8 +581,30 @@ function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
   }
 }
 
+/** What the import dialog shows of an opened file; `token` names it for the import. */
+export function deckFilePreview(token: number, fileName: string, file: DeckFile, skipped: string[], plan: DeckFilePlan): DeckFilePreview {
+  const top = file.decks[0]
+  const cover = top.cover ? file.images.get(top.cover) : undefined
+  const m = file.manifest
+  return {
+    token,
+    fileName,
+    name: m.name,
+    icon: m.icon,
+    description: m.description,
+    author: m.author,
+    exportedAt: m.exportedAt,
+    decks: file.decks.length,
+    cards: file.cards.length,
+    progress: m.progress,
+    cover: cover && top.cover ? { name: top.cover, data: cover } : null,
+    skipped,
+    plan
+  }
+}
+
 /** What importing the file would do, for the user to confirm and choose. */
-export function planImport(store: Store, media: MediaStore, file: DeckFile): DeckFilePlan {
+export function planImport(store: Store, media: MediaFiles, file: DeckFile): DeckFilePlan {
   return analyse(store, media, file).plan
 }
 
@@ -621,7 +638,7 @@ const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve
  */
 export async function applyImport(
   store: Store,
-  media: MediaStore,
+  media: MediaFiles,
   file: DeckFile,
   choices: DeckFileChoices,
   now: number,
