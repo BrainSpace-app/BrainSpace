@@ -676,7 +676,7 @@ table.cards tbody tr.selected:hover { background: transparent; }
 :root[data-motion='reduce'] ::before,
 :root[data-motion='reduce'] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
-.form-grid input { min-width: 0; width: 100%; }
+.form-grid input:where(:not([data-slot])) { min-width: 0; width: 100%; }
 .counts { flex-shrink: 0; }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
@@ -762,7 +762,7 @@ table.cards thead th { position: sticky; top: 0; z-index: 1; }
 /* Form fields fill their column and never widen a dialog: a dropdown is otherwise as wide as its
    longest option (e.g. a long deck name), and code scrolls inside its own box. */
 .form-grid, .field { grid-template-columns: minmax(0, 1fr); }
-.form-grid select, .form-grid input, .form-grid textarea { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.form-grid select:where(:not([data-slot])), .form-grid input:where(:not([data-slot])), .form-grid textarea:where(:not([data-slot])) { width: 100%; min-width: 0; text-overflow: ellipsis; }
 
 /* MCP server settings */
 .selectable { -webkit-user-select: text; user-select: text; cursor: text; }
