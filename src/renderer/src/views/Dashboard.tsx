@@ -3,7 +3,8 @@ import type { DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
 import { BookmarkFilter } from '../components/Bookmark'
-import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
+import { wellKnownShare } from '../../../shared/progress'
+import { Chart, ProgressBar, Tile } from '../components/Charts'
 import { Button } from '../components/shadcn/button'
 import styles from '../css/Dashboard.module.css'
 import { CardContent } from '../components/CardContent'
@@ -251,7 +252,7 @@ export function Dashboard({
       )
     },
     progress: {
-      extra: <span className="muted">{knownShare(progress)}% learned</span>,
+      extra: <span className="muted">{wellKnownShare(progress)}% well known</span>,
       // below the bar: in a half-width section the header has no room for a button
       body: (
         <>
@@ -303,7 +304,7 @@ export function Dashboard({
         <>
           <div className="tiles">
             <Tile label="Cards" value={stats.total} />
-            <Tile label="Well known" value={stats.mature} tone="review" hint="Mature cards: the next review is 21 days or more away" />
+            <Tile label="Well known" value={stats.mature} tone="review" hint="Cards with 21 days or more between reviews" />
             <Tile label="Suspended" value={stats.suspended} />
             <Tile
               label="Retention (30 days)"

@@ -1,3 +1,7 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.base {
 .group {
   display: inline-flex;
   flex-wrap: wrap;
@@ -24,3 +28,4 @@
 .item[data-state='on'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .item:disabled { opacity: 0.5; cursor: not-allowed; }
+}

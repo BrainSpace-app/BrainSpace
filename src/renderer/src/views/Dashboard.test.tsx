@@ -219,6 +219,12 @@ describe('the start page of a new library', () => {
     expect(sectionTitles()).toEqual(['Statistics'])
   })
 
+  it('does not present a deck as known after its first session', async () => {
+    await showDecks([deck({ total: 7, progress: { new: 0, learning: 0, young: 7, mature: 0, suspended: 0 } })])
+    expect(host.querySelector('.deck-tile')?.textContent).toContain('0% well known')
+    expect(host.querySelector('.deck-tile [role="img"]')?.getAttribute('aria-label')).toBe('0% well known')
+  })
+
   it.each([
     ['a card in the Default deck', [deck({ total: 1 })]],
     ['a deck of their own', [deck(), deck({ id: 2, name: 'Biology', path: 'Biology' })]],

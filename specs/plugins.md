@@ -177,4 +177,4 @@ Events (main → window): `plugins:changed`, `plugins:notice` (`PluginNotice`), 
 
 `POST {mediaBase}/plugin/<id>/upload` forwards the body to the script's `upload(base64)` and answers with its
 JSON; `GET|DELETE {mediaBase}/plugin/<id>/files/<name>` serves / removes (script's `removeUpload(name)`) files of
-`<plugin data>/files/`.
+`<plugin data>/files/`. Uploads and removals from a page other than the app's window (by the `Origin` header) get 403.

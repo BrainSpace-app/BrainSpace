@@ -8,6 +8,7 @@ import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
 import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
+import { wellKnownShare } from '../shared/progress'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { downloadImage } from './imageDownload'
@@ -47,7 +48,7 @@ const deckSummary = (d: DeckInfo) => ({
   ...(d.description ? { description: d.description } : {}),
   cards: d.total,
   due_today: d.counts,
-  learned_percent: d.total ? Math.round(((d.progress.young + d.progress.mature) / d.total) * 100) : 0
+  well_known_percent: wellKnownShare(d.progress)
 })
 
 /** The card id of a batch entry that did not pass, when it has one. */

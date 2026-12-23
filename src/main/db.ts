@@ -269,8 +269,12 @@ const canonical = (file: string): string => {
 export class Store {
   private readonly db: SqliteDatabase
 
-  constructor(private readonly file: string) {
-    this.db = openDatabase(file)
+  private readonly file: string | null
+
+  /** `source`: the database file, or a database opened another way (the mobile app's, see mobile/src). */
+  constructor(source: string | SqliteDatabase) {
+    this.file = typeof source === 'string' ? source : null
+    this.db = typeof source === 'string' ? openDatabase(source) : source
     this.db.pragma('journal_mode = WAL')
     // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
     // answers, never corrupt the database
@@ -1770,7 +1774,7 @@ export class Store {
 
   backup(file: string): Promise<void> {
     // a backup first removes its target, which must not be the database itself
-    if (canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))
+    if (this.file !== null && canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))
     return this.db.backup(file)
   }
 
