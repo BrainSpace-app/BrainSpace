@@ -13,7 +13,7 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 
 | Tool | What it does |
 | ---- | ------------ |
-| `list_decks` | Lists all decks as a tree, with what is due today and how much is learned. |
+| `list_decks` | Lists all decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out). |
 | `create_deck` | Creates a deck, with a description and icon if wanted. `Semester 1::Math` creates both levels. |
 | `get_deck` | Shows a deck's description, icon, background image, study options and subdecks. |
 | `update_deck` | Changes a deck's name, place in the tree, description, icon, background image and study options. |

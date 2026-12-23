@@ -25,7 +25,7 @@ export function CreateButtons({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="xs" className={styles.trigger}>
+        <Button variant="ghost" size="xs" className={styles.trigger} data-tour="create">
           <Plus /> New
         </Button>
       </DropdownMenuTrigger>

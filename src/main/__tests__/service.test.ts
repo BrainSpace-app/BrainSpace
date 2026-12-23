@@ -833,7 +833,7 @@ describe('migration', () => {
     service.answer(card.id, 4)
     store.close()
     const raw = new Database(join(dir, 'test.db'))
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.pragma('user_version = 11')
     raw.close()
     store = new Store(join(dir, 'test.db'))
@@ -862,7 +862,7 @@ describe('migration', () => {
     const card = add('a')
     store.close()
     const raw = new Database(join(dir, 'test.db'))
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.close()
     store = new Store(join(dir, 'test.db'))
     service = new Service(store, () => now)
@@ -947,7 +947,7 @@ describe('migration', () => {
     s1.answer(card.id, 3)
     first.close()
     const raw = new Database(file)
-    raw.exec('ALTER TABLE revlog DROP COLUMN imported')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE revlog DROP COLUMN imported')
     raw.pragma('user_version = 5') // run the table rebuilds of versions 6 and 7 again
     raw.close()
     const again = new Store(file)
@@ -960,6 +960,7 @@ describe('migration', () => {
     new Store(file).close()
     const db = new Database(file)
     db.exec(`
+      DROP TRIGGER keep_answers_of_deleted_card;
       DROP TABLE decks;
       DROP TABLE settings;
       ALTER TABLE revlog DROP COLUMN taken_ms;
@@ -1191,6 +1192,151 @@ describe('daily limits and order, as in Anki v3', () => {
   })
 })
 
+describe('answers of deleted cards', () => {
+  const today = (deckId: number | null = null) => ({
+    stats: service.stats(deckId).reviewsToday,
+    heatmap: service.heatmap(deckId).today.count
+  })
+  const both = (n: number) => ({ stats: n, heatmap: n })
+  const keptAnswers = (file = join(dir, 'test.db')): number => {
+    const db = new Database(file, { readonly: true })
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM deleted_card_answers`).get() as { n: number }
+    db.close()
+    return row.n
+  }
+
+  it('still count today after the card is deleted, and once after the deletion is undone', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 1)
+    service.answer(a.id, 3, 5000)
+    service.answer(b.id, 3)
+    const before = { stats: service.stats(null), heatmap: service.heatmap(null), history: service.stats(1).history }
+
+    const token = service.deleteCards([a.id])
+    expect(today()).toEqual(both(3))
+    expect(today(1)).toEqual(both(3))
+    expect(service.heatmap(null)).toEqual(before.heatmap)
+    expect(service.stats(1).history).toEqual(before.history)
+
+    service.undoChange(token)
+    expect(service.stats(null)).toEqual(before.stats)
+    expect(service.heatmap(null)).toEqual(before.heatmap)
+    expect(keptAnswers()).toBe(0)
+
+    service.deleteCards([a.id])
+    expect(today()).toEqual(both(3))
+  })
+
+  it('still count after a deck with a subdeck is deleted, also in the deck above, and once after the undo', () => {
+    const top = service.createDeck('Top')
+    const middle = service.createDeck('Middle', top.id)
+    const leaf = service.createDeck('Leaf', middle.id)
+    const cards = [top, middle, leaf, leaf].map((d, i) => add(`q${i}`, 'x', d.id))
+    for (const c of cards) service.answer(c.id, 3)
+    service.deleteCards([cards[3].id])
+    expect(today(leaf.id)).toEqual(both(2))
+
+    const token = service.deleteDeck(middle.id)
+    expect(today()).toEqual(both(4))
+    expect(today(top.id)).toEqual(both(4))
+
+    service.undoChange(token)
+    expect(today()).toEqual(both(4))
+    expect(today(top.id)).toEqual(both(4))
+    expect(today(middle.id)).toEqual(both(3))
+    expect(today(leaf.id)).toEqual(both(2))
+    expect(keptAnswers()).toBe(1)
+
+    service.deleteDeck(top.id)
+    expect(today()).toEqual(both(4))
+    expect(today(1)).toEqual(both(0))
+  })
+
+  it('keep the place in the daily limits, unless the card was reset before', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2 })
+    const cards = ['a', 'b', 'c', 'd'].map((front) => add(front))
+    service.answer(cards[0].id, 4)
+    service.answer(cards[1].id, 4)
+    expect(service.study(1).counts.new).toBe(0)
+
+    service.deleteCards([cards[0].id])
+    expect(service.study(1).counts.new).toBe(0)
+    expect(service.decks()[0].counts.new).toBe(0)
+
+    service.resetCards([cards[1].id])
+    service.deleteCards([cards[1].id])
+    expect(service.study(1).counts.new).toBe(1)
+    expect(today()).toEqual(both(2))
+  })
+
+  it('leave the histories that FSRS is fitted to and the last answer to undo alone', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(b.id, 3)
+    service.answer(a.id, 3)
+    service.deleteCards([a.id])
+    expect(store.answerCount()).toBe(1)
+    expect([...store.reviewHistories().keys()]).toEqual([b.id])
+    expect([...store.studiedCardDecks().keys()]).toEqual([b.id])
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(b.id).kind).toBe('new')
+    expect(today()).toEqual(both(1))
+  })
+
+  it('go with the card when they were imported, so importing it again does not count them twice', () => {
+    const progress: ImportedProgress = {
+      state: { kind: 'new', position: 0 },
+      due: null,
+      reps: 0,
+      lastReview: null,
+      suspended: false,
+      reviews: [{ rating: 3, reviewedAt: now, kindBefore: 'new', due: now, takenMs: 1000 }]
+    }
+    const importIt = () => store.importCards([{ front: 'a', back: 'x', tags: '', deck: null, progress }], 1, now)
+    importIt()
+    expect(today()).toEqual(both(1))
+    service.deleteCards(store.allCardIds())
+    expect(today()).toEqual(both(0))
+    importIt()
+    expect(today()).toEqual(both(1))
+  })
+
+  it('are kept in a database from before they were, and in one an older version deletes from afterwards', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    service.answer(b.id, 3)
+    store.close()
+    const file = join(dir, 'test.db')
+    const old = new Database(file)
+    old.exec(`
+      DROP TRIGGER keep_answers_of_deleted_card; DROP TRIGGER drop_kept_answer_of_restored_card;
+      DROP TRIGGER keep_parent_of_deleted_deck; DROP TRIGGER drop_kept_parent_of_restored_deck;
+      DROP TABLE deleted_card_answers; DROP TABLE deleted_decks;
+    `)
+    old.close()
+
+    store = new Store(file)
+    service = new Service(store, () => now)
+    expect(today()).toEqual(both(2))
+    service.deleteCards([a.id])
+    expect(today()).toEqual(both(2))
+    store.close()
+
+    const downgraded = new Database(file)
+    downgraded.pragma('foreign_keys = ON')
+    downgraded.prepare(`DELETE FROM cards WHERE id = ?`).run(b.id)
+    expect(downgraded.prepare(`SELECT COUNT(*) AS n FROM revlog`).get()).toEqual({ n: 0 })
+    downgraded.close()
+
+    store = new Store(file)
+    service = new Service(store, () => now)
+    expect(today()).toEqual(both(2))
+    expect(store.integrity()).toBe('ok')
+  })
+})
+
 describe('review findings of PR #8', () => {
   const revlogCount = (cardId?: number): number => {
     const db = new Database(join(dir, 'test.db'), { readonly: true })
@@ -1231,7 +1377,7 @@ describe('review findings of PR #8', () => {
       DROP TABLE revlog_old;
       CREATE INDEX revlog_card ON revlog (card_id);
     `)
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.pragma('user_version = 10')
     raw.close()
     const again = new Store(file)

@@ -24,7 +24,7 @@ What is taken over:
 - **The fields of each note.** The first field becomes the front. All other fields are put together on the
   back, separated by an empty line.
 - **Tags.**
-- **Images** that the cards show. Each image can be up to 64 MB.
+- **Images** that the cards show. Each image can be up to 64 MB; a larger one is left out.
 - **Your learning progress:** whether a card is new, learning, in review or relearning, when it is due next,
   its interval and ease, and whether it is suspended.
 - **Your review history**, so the statistics and the activity heatmap include your Anki reviews.

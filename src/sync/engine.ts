@@ -1158,7 +1158,8 @@ export class SyncEngine {
 
     await this.registerMedia()
     let pushed = 0
-    for (const [docId, pending] of this.rows.pending(target)) {
+    const userDocLast = [...this.rows.pending(target)].sort(([a], [b]) => Number(a === USER_DOC) - Number(b === USER_DOC))
+    for (const [docId, pending] of userDocLast) {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
       if (transport.canWrite && !transport.canWrite(docId)) continue
@@ -1349,7 +1350,7 @@ export class SyncEngine {
   private async hash(name: string): Promise<string | null> {
     const known = this.hashes.get(name)
     if (known) return known
-    const data = this.media?.read(name)
+    const data = await this.media?.read(name)
     if (!data) return null
     const hash = await sha256(data)
     this.hashes.set(name, hash)
@@ -1411,6 +1412,8 @@ export class SyncEngine {
   /** Notes in each changed document which image (by its content's hash) its names stand for. */
   private async registerMedia(): Promise<void> {
     if (!this.media) return
+    // also for transferMedia, which runs after this
+    await this.media.refresh?.()
     for (const id of [...this.mediaStale]) {
       const loaded = this.docs.get(id)
       this.mediaStale.delete(id)
@@ -1466,7 +1469,7 @@ export class SyncEngine {
         for (const [name, hash] of send) {
           if (!has.get(hash) || corrupt(hash)) {
             if (!writable) continue
-            await transport.putMedia(loaded.id, hash, this.media.read(name)!)
+            await transport.putMedia(loaded.id, hash, (await this.media.read(name))!)
             has.set(hash, true)
           }
           this.uploaded.add(`${target}/${loaded.id}/${hash}`)
@@ -1477,7 +1480,7 @@ export class SyncEngine {
             waiting = true
             continue
           }
-          this.media.write(as, data)
+          await this.media.write(as, data)
           this.hashes.set(as, hash)
           this.uploaded.add(`${target}/${loaded.id}/${hash}`)
           if (as !== name) renamed.set(name, as)
@@ -1510,7 +1513,7 @@ export class SyncEngine {
     const hashes: string[] = []
     for (const [name, hash] of known.entries()) {
       if (!referenced.has(name)) continue
-      let data = this.media.has(name) && (await this.hash(name)) === hash ? this.media.read(name)! : null
+      let data = this.media.has(name) && (await this.hash(name)) === hash ? await this.media.read(name) : null
       if (!data) {
         const fetched = await transport.getMedia(doc, hash)
         if (!fetched || (await sha256(fetched)) !== hash) continue

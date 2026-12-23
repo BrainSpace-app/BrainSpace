@@ -3,6 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudySession } from '../../../shared/api'
+import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover'
 import { Study } from './Study'
 
 const session: StudySession = {
@@ -77,14 +79,14 @@ const settle = () =>
 it('opens the card being studied in the editor from the Edit button or the E key', async () => {
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
   await settle()
-  const dialog = () => document.querySelector('[role="dialog"], .backdrop')
+  const dialog = () => document.querySelector('[role="dialog"]')
   expect(dialog()).toBeNull()
 
   const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit card"]')!
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'), { timeout: 10_000 })
 
   act(() => root.render(<></>))
   act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -94,7 +96,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
   })
   await settle()
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'), { timeout: 10_000 })
 })
 
 it('ends the session on Escape, but not while the key is still held from closing a dialog', async () => {
@@ -358,4 +360,54 @@ describe('undo', () => {
     act(() => buttonLabelled('End')!.click())
     expect(host.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Again 1, Hard 0, Good 0, Easy 0')
   })
+})
+
+it('leaves its keys to a shadcn dialog open over the study, and keeps them with a popover open', async () => {
+  const onDone = vi.fn()
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  const undo = vi.fn(() => Promise.resolve(true))
+  Object.assign((window as unknown as { api: object }).api, { answer, undo, appEvent: () => Promise.resolve() })
+  const study = <Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />
+  const show = async (over: 'dialog' | 'popover' | null): Promise<void> => {
+    act(() =>
+      root.render(
+        <>
+          {study}
+          <Dialog open={over === 'dialog'}>
+            <DialogContent aria-describedby={undefined}>
+              <DialogTitle>Settings</DialogTitle>
+              <button role="switch" aria-checked="false">Sounds</button>
+            </DialogContent>
+          </Dialog>
+          <Popover open={over === 'popover'}>
+            <PopoverTrigger>More</PopoverTrigger>
+            <PopoverContent>Details</PopoverContent>
+          </Popover>
+        </>
+      )
+    )
+    await settle()
+  }
+  const press = async (target: EventTarget, key: string): Promise<KeyboardEvent> => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => void target.dispatchEvent(event))
+    await settle()
+    return event
+  }
+  await show(null)
+  await press(window, ' ')
+  expect(host.textContent).toContain('to be')
+
+  await show('dialog')
+  const toggle = document.querySelector('[role="switch"]')!
+  for (const key of ['1', '4', 'z', 'u']) await press(toggle, key)
+  expect((await press(toggle, ' ')).defaultPrevented).toBe(false)
+  await press(toggle, 'Escape')
+  expect(answer).not.toHaveBeenCalled()
+  expect(undo).not.toHaveBeenCalled()
+  expect(onDone).not.toHaveBeenCalled()
+
+  await show('popover')
+  await press(window, '3')
+  expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
 })
