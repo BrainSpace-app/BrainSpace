@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -8,7 +8,7 @@ import { strFromU8, zipSync, strToU8 } from 'fflate'
 import { AnkiPackageTooLargeError, NotAnAnkiPackageError, readApkg, readCollection, withoutWal } from '../apkg'
 import type { Store } from '../db'
 import { importApkgFile } from '../importApkg'
-import type { MediaStore } from '../media'
+import type { MediaFiles } from '../media'
 
 /** The parts of an Anki collection the importer reads (a new card unless the columns are set). */
 const ANKI_SCHEMA = `
@@ -133,14 +133,8 @@ test('a file that is no zip is not an Anki package', () => {
 })
 
 test('importing a file that is no Anki package names the file and says what to do', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-not-apkg-'))
-  try {
-    const file = join(dir, 'broken.apkg')
-    writeFileSync(file, 'just some text')
-    await expect(importApkgFile(file, {} as Store, {} as MediaStore, () => {})).rejects.toThrow('“broken.apkg” is not an Anki package, or it is damaged. Export it from Anki again.')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const importing = importApkgFile(strToU8('just some text'), {} as Store, {} as MediaFiles, () => {}, { name: 'broken.apkg' })
+  await expect(importing).rejects.toThrow('“broken.apkg” is not an Anki package, or it is damaged. Export it from Anki again.')
 })
 
 describe('broken and crafted packages (#193)', () => {
@@ -228,7 +222,7 @@ describe('broken and crafted packages (#193)', () => {
 
   test('stops unpacking a collection that expands to too much', () => {
     const zip = zipSync({ 'collection.anki21b': zstdBomb(2) })
-    expect(() => readCollection(zip, MB)).toThrow(new AnkiPackageTooLargeError('collection', MB))
+    expect(() => readCollection(zip, undefined, MB)).toThrow(new AnkiPackageTooLargeError('collection', MB))
   })
 
   test('stops unpacking a media list that expands to too much', () => {
@@ -265,16 +259,9 @@ describe('broken and crafted packages (#193)', () => {
   })
 
   test('names the file when it is too large or an image in it is damaged', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-limits-'))
-    try {
-      const file = join(dir, 'crafted.apkg')
-      const importIt = (): Promise<unknown> => importApkgFile(file, {} as Store, {} as MediaStore, () => {})
-      writeFileSync(file, withMediaList(zstdBomb(33)))
-      await expect(importIt()).rejects.toThrow('“crafted.apkg” is too large to import: its media list may take at most 32 MB.')
-      writeFileSync(file, zipSync({ 'collection.anki2': collection(), media: strToU8('{"0":"cat.png"}'), 0: zstd(strToU8('PNG')).slice(0, -3) }))
-      await expect(importIt()).rejects.toThrow('“crafted.apkg” is not an Anki package, or it is damaged.')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    const importIt = (data: Uint8Array): Promise<unknown> => importApkgFile(data, {} as Store, {} as MediaFiles, () => {}, { name: 'crafted.apkg' })
+    await expect(importIt(withMediaList(zstdBomb(33)))).rejects.toThrow('“crafted.apkg” is too large to import: its media list may take at most 32 MB.')
+    const damaged = zipSync({ 'collection.anki2': collection(), media: strToU8('{"0":"cat.png"}'), 0: zstd(strToU8('PNG')).slice(0, -3) })
+    await expect(importIt(damaged)).rejects.toThrow('“crafted.apkg” is not an Anki package, or it is damaged.')
   })
 })

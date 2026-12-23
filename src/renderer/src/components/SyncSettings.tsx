@@ -6,6 +6,7 @@ import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvi
 import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
+import { isMobile } from '../platform'
 import type { Notify } from '../util'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
@@ -72,7 +73,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         </AlertDescription>
       </Alert>
       <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
-      <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />
+      {!isMobile && <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />}
     </>
   )
 }
@@ -239,7 +240,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : status.target.kind === 'server' ? 'Server' : 'Sync target'}>
           <code className={`selectable ${styles.path}`}>
             {status.target.kind === 'folder'
-              ? status.target.path
+              ? (status.target.label ?? status.target.path)
               : status.target.kind === 'plugin'
                 ? `${status.target.label} (plug-in ${status.target.pluginName})`
                 : `${status.target.url} (${status.target.user})`}
@@ -430,7 +431,9 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
               both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
             }`
-          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it.'}
+          : `Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …)${
+              isMobile ? ' or a WebDAV server such as Nextcloud' : ', a WebDAV server such as Nextcloud, or a storage a plug-in provides'
+            }. BrainSpace works as before without it.`}
       </p>
       {place === 'cloud' && (
         <SettingRow label="Sync through">
@@ -483,7 +486,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </SettingRow>
       ) : kind === 'folder' ? (
         <SettingRow label="Folder">
-          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
+          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.label ?? found.target.path}</code>}
           <Button
             variant="outline"
               size="sm"
