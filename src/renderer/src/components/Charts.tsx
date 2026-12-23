@@ -1,4 +1,5 @@
 import type { CardProgress } from '../../../shared/api'
+import { wellKnownShare } from '../../../shared/progress'
 
 export function Tile({
   label,
@@ -72,7 +73,7 @@ export function ProgressBar({ progress, legend }: { progress: CardProgress; lege
   const total = parts.reduce((sum, [key]) => sum + progress[key], 0)
   return (
     <div className="progress-block">
-      <div className="progress-stack" role="img" aria-label={`${knownShare(progress)}% known`}>
+      <div className="progress-stack" role="img" aria-label={`${wellKnownShare(progress)}% well known`}>
         {total > 0 &&
           parts.map(
             ([key, label]) =>
@@ -92,10 +93,4 @@ export function ProgressBar({ progress, legend }: { progress: CardProgress; lege
       )}
     </div>
   )
-}
-
-/** Share of active cards that have been learned (young or mature), in percent. */
-export function knownShare(p: CardProgress): number {
-  const active = p.new + p.learning + p.young + p.mature
-  return active === 0 ? 0 : Math.round(((p.young + p.mature) / active) * 100)
 }
