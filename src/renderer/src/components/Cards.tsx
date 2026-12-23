@@ -173,8 +173,6 @@ export function CardList({
     return () => window.removeEventListener('keydown', onKey)
   }, [cards, selected.size])
   const chosen = cards.filter((c) => selected.has(c.id))
-  // a column for the card types, when a listed card has some
-  const showTypes = cardTypes.on && cards.some((c) => c.variants.length > 0)
   const allChosen = cards.length > 0 && chosen.length === cards.length
 
   /**
@@ -293,19 +291,13 @@ export function CardList({
                 <th className="col-num">#</th>
                 <th>Front</th>
                 <th>Back</th>
-                <th className="col-tags">Tags</th>
-                {showTypes && (
-                  <th className={typeStyles.colTypes} title="Other ways the card is asked while studying">
-                    Types
-                  </th>
-                )}
                 <th className="col-status">Status</th>
                 <th className="col-actions" />
               </tr>
             </thead>
             <tbody>
               {cards.map((c, i) => (
-                <CardRow key={c.id} card={c} index={i} selected={selected.has(c.id)} showTypes={showTypes} due={formatDue(c, now)} actions={rowActions} />
+                <CardRow key={c.id} card={c} index={i} selected={selected.has(c.id)} showTypes={cardTypes.on} due={formatDue(c, now)} actions={rowActions} />
               ))}
             </tbody>
           </table>
@@ -384,6 +376,8 @@ const CardRow = memo(function CardRow({
   due: string
   actions: RowActions
 }) {
+  const hasTags = parseTags(c.tags).length > 0
+  const hasTypes = showTypes && c.variants.length > 0
   return (
     <tr
       className={`${c.suspended ? 'suspended' : ''} ${selected ? 'selected' : ''}`}
@@ -397,22 +391,24 @@ const CardRow = memo(function CardRow({
       <td>
         {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
         <button type="button" className={styles.openCard}>
-          {previewText(c.front)}
+          <span className={styles.text}>{previewText(c.front)}</span>
         </button>
+        {(hasTags || hasTypes) && (
+          <div className={styles.details}>
+            {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
+            {hasTypes && <CardTypeIcons variants={c.variants} />}
+          </div>
+        )}
       </td>
-      <td>{previewText(c.back)}</td>
-      <td className="col-tags"><TagList tags={c.tags} onTag={actions.tag} /></td>
-      {showTypes && (
-        <td className={typeStyles.colTypes}>
-          <CardTypeIcons variants={c.variants} />
-        </td>
-      )}
       <td>
+        <span className={styles.text}>{previewText(c.back)}</span>
+      </td>
+      <td className={styles.status}>
         <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
           {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
         </span>
         {/* when it is due, for cards that have a date (not new, not suspended) */}
-        {!c.suspended && c.kind !== 'new' && <span className="due">{due}</span>}
+        {!c.suspended && c.kind !== 'new' && <span className={styles.due}>{due}</span>}
       </td>
       <td className="col-actions">
         <div className="row-buttons">
