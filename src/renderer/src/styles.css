@@ -544,9 +544,7 @@ table.cards tbody tr { cursor: pointer; transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
-table.cards th.col-status { width: 10.6667rem; }
-table.cards th.col-tags { width: 11rem; }
-table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
+table.cards th.col-status { width: 14.4rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
@@ -682,14 +680,12 @@ table.cards tbody tr.selected:hover { background: transparent; }
 .flashcard { min-height: 21.3333rem; }
 .table-wrap { overflow-x: auto; container-type: inline-size; }
 /* Front and back are what the list is for, so they keep room: in a narrower box (a half-width dashboard block) the
-   other columns give way first, the number and the tags (still on the card itself), then the hover buttons. Below
+   other columns give way first, the due date's place next to the status and the number, then the hover buttons. Below
    the table's minimum width the list scrolls sideways. */
 table.cards { min-width: 22rem; }
 @container (max-width: 52rem) {
-  /* the status alone; its due date would be cut off, and shows in the full list and on the card */
   .table-wrap table.cards th.col-status { width: 7.6rem; }
-  .table-wrap table.cards .due { display: none; }
-  .table-wrap table.cards .col-tags, .table-wrap table.cards .col-num { display: none; }
+  .table-wrap table.cards .col-num { display: none; }
 }
 @container (max-width: 30rem) {
   .table-wrap table.cards .col-actions { display: none; }
