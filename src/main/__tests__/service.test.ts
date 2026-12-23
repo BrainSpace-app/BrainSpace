@@ -1260,7 +1260,7 @@ describe('review findings of PR #8', () => {
     }
     for (let i = 0; i < 7; i++) lapse()
     now = service.getCard(card.id).due
-    expect(service.answer(card.id, 1)).toEqual({ reviewId: expect.any(Number), leech: true, suspended: true })
+    expect(service.answer(card.id, 1)).toEqual({ reviewId: expect.any(Number) as number, leech: true, suspended: true })
     expect(service.getCard(card.id)).toMatchObject({ suspended: true, tags: 'leech' })
     expect(service.undo()).toBe(true)
     // back in the study queue, without the tag the answer added

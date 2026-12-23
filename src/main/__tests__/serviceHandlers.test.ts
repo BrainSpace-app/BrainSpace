@@ -33,7 +33,7 @@ it('serves decks, cards, studying and settings by channel name', async () => {
   expect((await call<CardRecord[]>('cards:search', 'Cell', deck.id))[0].id).toBe(card.id)
   const session = await call<StudySession>('study:session', deck.id)
   expect(session.item?.card.id).toBe(card.id)
-  expect(await call('study:answer', card.id, 3, 1000)).toEqual({ reviewId: expect.any(Number), leech: false, suspended: false })
+  expect(await call('study:answer', card.id, 3, 1000)).toEqual({ reviewId: expect.any(Number) as number, leech: false, suspended: false })
   expect(await call('study:undo')).toBe(true)
   await call('settings:set', 'theme', 'dark')
   expect(await call<Record<string, unknown>>('settings:get')).toMatchObject({ theme: 'dark' })
