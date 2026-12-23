@@ -306,7 +306,16 @@ export class Store {
           UNION ALL
           SELECT d.id, p.path || '${PATH_SEPARATOR}' || d.name FROM decks d JOIN paths p ON d.parent_id = p.id
         )
-        SELECT id, path FROM paths
+        SELECT id, path FROM paths;
+      CREATE TEMP VIEW IF NOT EXISTS answers_of_deleted_cards AS
+        WITH RECURSIVE ancestors (deck_id, ancestor_id) AS (
+          SELECT id, parent_id FROM deleted_decks
+          UNION
+          SELECT a.deck_id, d.parent_id FROM ancestors a JOIN deleted_decks d ON d.id = a.ancestor_id
+        )
+        SELECT IFNULL(a.ancestor_id, k.deck_id) AS deck_id, k.rating, k.reviewed_at, k.kind, k.taken_ms, k.since_reset
+        FROM deleted_card_answers k
+        LEFT JOIN ancestors a ON a.deck_id = k.deck_id AND a.ancestor_id IN (SELECT id FROM decks)
     `)
   }
 
@@ -590,6 +599,45 @@ export class Store {
       })()
     }
     this.migrateSync(missing)
+    this.keepAnswersOfDeletedCards()
+  }
+
+  private keepAnswersOfDeletedCards(): void {
+    this.db.transaction(() => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS deleted_card_answers (
+          uid         TEXT    PRIMARY KEY,
+          deck_id     INTEGER NOT NULL,
+          rating      INTEGER NOT NULL,
+          reviewed_at INTEGER NOT NULL,
+          kind        TEXT    NOT NULL,
+          taken_ms    INTEGER NOT NULL,
+          since_reset INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS deleted_card_answers_at ON deleted_card_answers (reviewed_at);
+        CREATE TABLE IF NOT EXISTS deleted_decks (
+          id        INTEGER PRIMARY KEY,
+          parent_id INTEGER NOT NULL
+        );
+        DROP TRIGGER IF EXISTS keep_answers_of_deleted_card;
+        CREATE TRIGGER keep_answers_of_deleted_card BEFORE DELETE ON cards
+          BEGIN
+            INSERT OR REPLACE INTO deleted_card_answers (uid, deck_id, rating, reviewed_at, kind, taken_ms, since_reset)
+              SELECT r.uid, c.deck_id, r.rating, r.reviewed_at, IFNULL(json_extract(r.state_before, '$.kind'), 'new'), r.taken_ms, ${SINCE_RESET}
+              FROM revlog r JOIN cards c ON c.id = r.card_id
+              WHERE r.card_id = OLD.id AND r.imported = 0 AND r.uid IS NOT NULL;
+          END;
+        DROP TRIGGER IF EXISTS drop_kept_answer_of_restored_card;
+        CREATE TRIGGER drop_kept_answer_of_restored_card AFTER INSERT ON revlog WHEN NEW.uid IS NOT NULL
+          BEGIN DELETE FROM deleted_card_answers WHERE uid = NEW.uid; END;
+        DROP TRIGGER IF EXISTS keep_parent_of_deleted_deck;
+        CREATE TRIGGER keep_parent_of_deleted_deck AFTER DELETE ON decks WHEN OLD.parent_id IS NOT NULL
+          BEGIN INSERT OR REPLACE INTO deleted_decks (id, parent_id) VALUES (OLD.id, OLD.parent_id); END;
+        DROP TRIGGER IF EXISTS drop_kept_parent_of_restored_deck;
+        CREATE TRIGGER drop_kept_parent_of_restored_deck AFTER INSERT ON decks
+          BEGIN DELETE FROM deleted_decks WHERE id = NEW.id; END;
+      `)
+    })()
   }
 
   /**
@@ -1255,13 +1303,18 @@ export class Store {
   answeredToday(scope: string | null, todayStart: number): QueueData['answered'] {
     return this.db
       .prepare(
-        `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
-         FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
-           AND ${SINCE_RESET}
-         GROUP BY c.deck_id, json_extract(r.state_before, '$.kind')`
+        `SELECT deckId, kind, COUNT(*) AS n FROM (
+           SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind
+           FROM revlog r JOIN cards c ON c.id = r.card_id
+           WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
+             AND ${SINCE_RESET}
+           UNION ALL
+           SELECT deck_id, kind FROM answers_of_deleted_cards
+           WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ? AND since_reset = 1
+             AND deck_id IN (SELECT id FROM decks)
+         ) GROUP BY deckId, kind`
       )
-      .all(scope, scope, todayStart) as QueueData['answered']
+      .all(scope, scope, todayStart, scope, scope, todayStart) as QueueData['answered']
   }
 
   /**
@@ -1565,9 +1618,12 @@ export class Store {
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?`
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?
+         UNION ALL
+         SELECT reviewed_at, rating, kind FROM answers_of_deleted_cards
+         WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ?`
       )
-      .all(scope, scope, since) as ReviewStatRow[]
+      .all(scope, scope, since, scope, scope, since) as ReviewStatRow[]
     return rows
   }
 
@@ -1578,9 +1634,12 @@ export class Store {
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.taken_ms AS takenMs
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
+         UNION ALL
+         SELECT reviewed_at, taken_ms FROM answers_of_deleted_cards
+         WHERE (? IS NULL OR deck_id ${IN_SCOPE})`
       )
-      .all(scope, scope) as HeatmapRow[]
+      .all(scope, scope, scope, scope) as HeatmapRow[]
   }
 
   // --- the card graph's memory ---
