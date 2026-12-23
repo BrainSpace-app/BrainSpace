@@ -5,6 +5,7 @@ import { renameMediaRefs, type MediaFiles } from './media'
 
 const IMAGE_BATCH = 100
 const CARD_BATCH = 500
+const MAX_UNWRITTEN_IMAGE_BYTES = 64 * 1024 * 1024
 
 interface ImportOptions {
   open?: OpenCollection
@@ -58,9 +59,15 @@ async function importPackage(
   for (let i = 0; i < entries.length; i += IMAGE_BATCH) {
     const batch = new Map(entries.slice(i, i + IMAGE_BATCH))
     await beforeImages?.([...batch.values()])
+    let unwrittenBytes = 0
     for (const image of readMediaFiles(data, batch)) {
       const stored = media.save(image.name, image.data)
       if (stored !== image.name) renamed.set(image.name, stored)
+      unwrittenBytes += image.data.length
+      if (unwrittenBytes >= MAX_UNWRITTEN_IMAGE_BYTES) {
+        await afterImages?.()
+        unwrittenBytes = 0
+      }
     }
     await afterImages?.()
     onProgress({ phase: 'images', done: Math.min(i + IMAGE_BATCH, entries.length), total: entries.length })

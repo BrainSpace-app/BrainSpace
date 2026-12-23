@@ -241,6 +241,28 @@ describe('broken and crafted packages (#193)', () => {
     expect(readApkg(zip).media).toEqual(catPicture)
   })
 
+  test('hands over images for writing before many large ones pile up in memory', async () => {
+    const names = ['a.png', 'b.png', 'c.png', 'd.png']
+    const zip = zipSync({
+      'collection.anki2': collection(names.map((name) => `<img src="${name}">`).join('')),
+      media: strToU8(JSON.stringify(Object.fromEntries(names.map((name, i) => [i, name])))),
+      ...Object.fromEntries(names.map((_, i) => [i, zstdBomb(40)]))
+    })
+    let held = 0
+    let mostHeld = 0
+    const media = {
+      save: (name: string, data: Uint8Array) => {
+        held += data.length
+        mostHeld = Math.max(mostHeld, held)
+        return name
+      }
+    } as MediaFiles
+    const store = { importCards: () => ({ added: 1, updated: 0, duplicates: 0, decksCreated: 0 }) } as unknown as Store
+    await importApkgFile(zip, store, media, () => {}, { afterImages: () => Promise.resolve(void (held = 0)) })
+    expect(mostHeld).toBe(80 * MB)
+    expect(held).toBe(0)
+  })
+
   test('refuses a collection or media list by its declared size, before unpacking it', () => {
     const entries = { 'collection.anki2': collection(), media: strToU8('{"0":"cat.png"}') }
     expect(() => readApkg(zipDeclaring(entries, 'collection.anki2', 257 * MB))).toThrow(new AnkiPackageTooLargeError('collection', 256 * MB))
