@@ -829,6 +829,7 @@ export function App() {
         onUnspace={() => unspace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
+        onAddCards={setAddingTo}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}

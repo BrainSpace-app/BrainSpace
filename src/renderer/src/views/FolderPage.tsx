@@ -45,6 +45,7 @@ export function FolderPage({
   favorite = false,
   onFavorite = () => {},
   onStudyAll = () => {},
+  onAddCards = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
   reloadDecks = () => Promise.resolve(),
@@ -82,6 +83,7 @@ export function FolderPage({
   onFavorite?: (favorite: boolean) => void
   /** Studies these decks together. */
   onStudyAll?: (deckIds: number[]) => void
+  onAddCards?: (deckId: number) => void
   /** Studies the decks of a folder inside the space. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of these decks. */
@@ -212,6 +214,7 @@ export function FolderPage({
           favorite={favorite}
           onFavorite={onFavorite}
           onStudyAll={onStudyAll}
+          onAddCards={onAddCards}
           onStudyDeck={onStudy}
           onStudyFolder={onStudyFolder}
           onGraph={onGraph}

@@ -297,6 +297,7 @@ export function SpaceView({
   favorite = false,
   onFavorite = () => {},
   onStudyAll = () => {},
+  onAddCards = () => {},
   onForgetAll = () => {},
   onStudyDeck = () => {},
   onStudyFolder = () => {},
@@ -339,6 +340,7 @@ export function SpaceView({
   onFavorite?: (favorite: boolean) => void
   /** Studies all decks of the space together. */
   onStudyAll?: (deckIds: number[]) => void
+  onAddCards?: (deckId: number) => void
   /** Makes all cards of the space's decks new again. */
   onForgetAll?: (decks: DeckInfo[]) => void
   onStudyDeck?: (id: number) => void
@@ -1620,7 +1622,12 @@ export function SpaceView({
           </div>
         </div>
         <div className={styles.actions} role="toolbar" aria-label={`Space of ${name}`}>
-          {allDecks.length > 0 && (
+          {allDecks.length > 0 && cards === 0 && (
+            <Button onClick={() => onAddCards(allDecks[0].id)}>
+              <Plus /> Add cards
+            </Button>
+          )}
+          {cards > 0 && (
             <Button disabled={!due} onClick={() => onStudyAll(allDecks.map((d) => d.id))}>
               {due ? <><Play /> Study {plural(due, 'card')}</> : <><Check /> All caught up</>}
             </Button>
