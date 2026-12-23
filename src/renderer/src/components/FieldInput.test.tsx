@@ -123,6 +123,25 @@ describe('FieldInput toolbar menus', () => {
       expect(onClose).not.toHaveBeenCalled()
       unmount()
     })
+
+    it('goes back to the editor after switching from one open menu to another', async () => {
+      const { input, selected, unmount } = await setup(surround)
+      const click = async (button: HTMLElement): Promise<void> => {
+        act(() => void button.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, cancelable: true })))
+        await settle()
+      }
+      const alignment = trigger('Alignment')
+      for (const close of [() => press('Escape'), () => click(alignment)]) {
+        await click(trigger('Lists'))
+        await click(alignment)
+        expect(alignment.getAttribute('aria-expanded')).toBe('true')
+        await close()
+        expect(menu()).toBeNull()
+        expect(document.activeElement).toBe(input)
+        expect(selected()).toBe('hello')
+      }
+      unmount()
+    })
   })
 
   it('stays open for several formats and shows which are on', async () => {

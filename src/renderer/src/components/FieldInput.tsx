@@ -400,20 +400,22 @@ function ToolMenu({
   label,
   title,
   wide,
+  returnToEditor,
   children
 }: {
   label: ReactNode
   title: string
   wide?: boolean
+  returnToEditor: RefObject<boolean>
   children: ReactNode | ((runAfterClose: RunAfterClose) => ReactNode)
 }) {
   const [editor] = useLexicalComposerContext()
   const [open, setOpen] = useState(false)
-  const returnToEditor = useRef(false)
   const afterClose = useRef<(() => void) | null>(null)
 
   const onOpenChange = (next: boolean): void => {
-    if (next) returnToEditor.current = !!editor.getRootElement()?.contains(document.activeElement)
+    const comesFromAnotherMenu = !!document.activeElement?.closest('[role="menu"]')
+    if (next && !comesFromAnotherMenu) returnToEditor.current = !!editor.getRootElement()?.contains(document.activeElement)
     setOpen(next)
   }
 
@@ -511,6 +513,7 @@ function Toolbar({
   const [align, setAlign] = useState<ElementFormatType>('')
   const [block, setBlock] = useState<Block>('paragraph')
   const [inTable, setInTable] = useState(false)
+  const returnToEditor = useRef(false)
 
   useEffect(
     () =>
@@ -564,7 +567,7 @@ function Toolbar({
 
   return (
     <div className="editor-toolbar">
-      <ToolMenu label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
+      <ToolMenu returnToEditor={returnToEditor} label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
         {BLOCKS.map(([b, label]) => (
           <DropdownMenuItem
             key={b}
@@ -579,7 +582,7 @@ function Toolbar({
       </ToolMenu>
       <span className="sep" />
       {FORMATS.slice(0, 3).map(formatButton)}
-      <ToolMenu label="More" title="Strikethrough, highlight, subscript and superscript">
+      <ToolMenu returnToEditor={returnToEditor} label="More" title="Strikethrough, highlight, subscript and superscript">
         <div className={styles.row}>
           {FORMATS.slice(3).map(({ format, label, title }) => (
             <DropdownMenuItem
@@ -599,12 +602,12 @@ function Toolbar({
           ))}
         </div>
       </ToolMenu>
-      <ToolMenu label={<span className="tool-color">A</span>} title="Text and background color">
+      <ToolMenu returnToEditor={returnToEditor} label={<span className="tool-color">A</span>} title="Text and background color">
         <Swatches label="Text" none="Default" colors={TEXT_COLORS} onPick={(value) => color('color', value)} />
         <Swatches label="Background" none="None" colors={BACKGROUND_COLORS} onPick={(value) => color('background-color', value)} />
       </ToolMenu>
       <span className="sep" />
-      <ToolMenu label="• List" title="Lists">
+      <ToolMenu returnToEditor={returnToEditor} label="• List" title="Lists">
         <DropdownMenuItem className={styles.item} onSelect={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}>
           • Bulleted list
         </DropdownMenuItem>
@@ -612,7 +615,7 @@ function Toolbar({
           1. Numbered list
         </DropdownMenuItem>
       </ToolMenu>
-      <ToolMenu label={currentAlign[2]} title="Alignment">
+      <ToolMenu returnToEditor={returnToEditor} label={currentAlign[2]} title="Alignment">
         <div className={styles.row}>
           {ALIGNMENTS.map(([a, title, icon]) => (
             <DropdownMenuItem
@@ -630,7 +633,7 @@ function Toolbar({
         </div>
       </ToolMenu>
       <span className="sep" />
-      <ToolMenu label="+ Insert" title="Insert a table, formula, code block or image">
+      <ToolMenu returnToEditor={returnToEditor} label="+ Insert" title="Insert a table, formula, code block or image">
         {(runAfterClose) => (
           <>
             {[
@@ -662,7 +665,7 @@ function Toolbar({
         )}
       </ToolMenu>
       {inTable && (
-        <ToolMenu label="Table" title="Rows and columns of this table">
+        <ToolMenu returnToEditor={returnToEditor} label="Table" title="Rows and columns of this table">
           <DropdownMenuItem className={styles.item} onSelect={() => table(() => $insertTableRowAtSelection(true))}>
             Add row below
           </DropdownMenuItem>
