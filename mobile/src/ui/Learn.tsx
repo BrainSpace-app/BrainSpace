@@ -1,8 +1,7 @@
 import { CloudDownload, FileDown, Plus } from 'lucide-react'
 import type { Counts, DeckInfo } from '../../../src/shared/api'
 import { Button } from '../../../src/renderer/src/components/shadcn/button'
-import type { Notify } from '../../../src/renderer/src/util'
-import { useImport } from './importDeck'
+import { Spinner } from '../../../src/renderer/src/components/shadcn/spinner'
 import { Group, Page, Row } from './parts'
 import type { StudyTarget } from './Study'
 import styles from './css/Learn.module.css'
@@ -41,18 +40,17 @@ export function Learn({
   decks,
   onStudy,
   onAdd,
-  onImported,
-  onSync,
-  notify
+  onImport,
+  opening,
+  onSync
 }: {
   decks: DeckInfo[] | null
   onStudy: (target: StudyTarget) => void
   onAdd: () => void
-  onImported: () => Promise<void>
+  onImport: () => void
+  opening: boolean
   onSync: () => void
-  notify: Notify
 }) {
-  const { importDeck, dialog } = useImport(decks ?? [], notify, onImported)
   const top = (decks ?? []).filter((d) => d.parentId === null)
   const today = sum(top)
   const hasCards = (decks ?? []).some((d) => d.total > 0)
@@ -75,8 +73,8 @@ export function Learn({
           <Button className={styles.bigButton} onClick={onSync}>
             <CloudDownload size={20} /> Set up sync
           </Button>
-          <Button variant="outline" className={styles.bigButton} onClick={importDeck}>
-            <FileDown size={20} /> Import a deck
+          <Button variant="outline" className={styles.bigButton} disabled={opening} onClick={onImport}>
+            {opening ? <Spinner /> : <FileDown size={20} />} {opening ? 'Opening…' : 'Import a deck'}
           </Button>
           <Button variant="ghost" className={styles.bigButton} onClick={onAdd}>
             <Plus size={20} /> Write a card
@@ -118,7 +116,6 @@ export function Learn({
           </Group>
         </>
       )}
-      {dialog}
     </Page>
   )
 }

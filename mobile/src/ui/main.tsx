@@ -12,7 +12,13 @@ window.api = api
 // the desktop window's parts shown here (sync settings, the deck file import) have their phone layout under it
 document.documentElement.dataset.mobile = ''
 
-void Promise.all([api.mediaBase().then(setMediaBase), loadSettings()]).then(() =>
+const loadMediaBase = (): Promise<void> =>
+  api
+    .mediaBase()
+    .then(setMediaBase)
+    .catch((e: unknown) => console.error('finding the media folder', e))
+
+void Promise.all([loadMediaBase(), loadSettings()]).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

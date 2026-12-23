@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DeckInfo, Heatmap, Stats as StatsData } from '../../../src/shared/api'
-import { plural } from '../../../src/renderer/src/util'
+import { errorMessage, plural, type Notify } from '../../../src/renderer/src/util'
 import { Group, Page } from './parts'
 import styles from './css/Stats.module.css'
 
@@ -12,17 +12,19 @@ const dayLabel = (offset: number): string =>
   offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : new Date(Date.now() + offset * 86_400_000).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })
 
 /** The Statistics tab: the streak, today's work, how well cards are remembered, and what comes due in the next two weeks. */
-export function Stats({ decks }: { decks: DeckInfo[] | null }) {
+export function Stats({ decks, notify }: { decks: DeckInfo[] | null; notify: Notify }) {
   const [stats, setStats] = useState<StatsData | null>(null)
   const [heatmap, setHeatmap] = useState<Heatmap | null>(null)
   const [day, setDay] = useState(0)
 
   useEffect(() => {
-    void Promise.all([window.api.stats(null), window.api.heatmap(null)]).then(([s, h]) => {
-      setStats(s)
-      setHeatmap(h)
-    })
-  }, [decks])
+    Promise.all([window.api.stats(null), window.api.heatmap(null)])
+      .then(([s, h]) => {
+        setStats(s)
+        setHeatmap(h)
+      })
+      .catch((e: unknown) => notify(errorMessage(e), 'error'))
+  }, [decks, notify])
 
   if (!stats || !heatmap) return <Page title="Statistics">{null}</Page>
 
