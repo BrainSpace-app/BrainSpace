@@ -30,6 +30,8 @@
   --brain-lobe-l: 76%;
   --brain-neuron-s: 62%;
   --brain-neuron-l: 42%;
+  --graph-edge: 110 110 110;
+  --graph-topic-l: 52%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -45,6 +47,8 @@
     --brain-lobe-l: 34%;
     --brain-neuron-s: 78%;
     --brain-neuron-l: 70%;
+    --graph-edge: 236 232 246;
+    --graph-topic-l: 65%;
   }
 }
 :root[data-theme='dark'] {
@@ -60,6 +64,8 @@
   --brain-lobe-l: 34%;
   --brain-neuron-s: 78%;
   --brain-neuron-l: 70%;
+  --graph-edge: 236 232 246;
+  --graph-topic-l: 65%;
 }
 
 /* The interface works like a native app: labels, buttons and lists cannot be selected or copied.
