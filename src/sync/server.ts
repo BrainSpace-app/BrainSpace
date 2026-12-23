@@ -1,4 +1,3 @@
-import { refuseCredentials } from './address'
 import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
 import type { Pulled, SyncTransport } from './transport'
@@ -87,7 +86,6 @@ export function serverUrl(value: string): string {
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The address of the sync server must start with https://')
-  refuseCredentials(url)
   url.hash = ''
   url.search = ''
   return url.href.replace(/\/+$/, '')

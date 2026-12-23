@@ -1,4 +1,3 @@
-import { refuseCredentials } from './address'
 import { FileExists, safePath, type Files } from './files'
 
 // The files of a sync target on a WebDAV server (Nextcloud, ownCloud, a NAS, …), with fetch only, so it also runs
@@ -22,7 +21,6 @@ export function webdavUrl(value: string): string {
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The WebDAV address must start with https://')
-  refuseCredentials(url)
   url.hash = ''
   url.search = ''
   return url.href.replace(/\/+$/, '')
