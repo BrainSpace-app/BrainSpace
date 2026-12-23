@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudySession } from '../../../shared/api'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover'
@@ -305,6 +305,61 @@ it('tells plug-ins once that the session ended, with its latest decks, also when
   act(() => root.render(<></>))
   expect(appEvent).toHaveBeenCalledTimes(1)
   expect(appEvent).toHaveBeenCalledWith('study.ended', { deckId: null, deckIds: [1, 2], answered: 1 })
+})
+
+describe('undo', () => {
+  const press = async (key: string): Promise<void> => {
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+    await settle()
+  }
+  const answerWith = async (label: string): Promise<void> => {
+    act(() => buttonLabelled('Show answer space')!.click())
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click())
+    await settle()
+  }
+  const start = async (undone: (reviewId: number) => boolean) => {
+    const notify = vi.fn()
+    const undo = vi.fn((reviewId: number) => Promise.resolve(undone(reviewId)))
+    let reviewId = 40
+    Object.assign((window as unknown as { api: object }).api, {
+      answer: () => Promise.resolve({ reviewId: ++reviewId, leech: false, suspended: false }),
+      appEvent: () => Promise.resolve(),
+      undo
+    })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={notify} />))
+    await settle()
+    return { notify, undo }
+  }
+
+  it('does nothing before the first answer and keeps the shown answer on screen', async () => {
+    const { notify, undo } = await start(() => true)
+    act(() => buttonLabelled('Show answer space')!.click())
+    await press('z')
+    expect(undo).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('Nothing to undo')
+    expect(host.textContent).toContain('to be')
+  })
+
+  it('takes back the answers of this session by their review, latest first', async () => {
+    const { undo } = await start(() => true)
+    await answerWith('Good')
+    await answerWith('Again')
+    await press('z')
+    await press('u')
+    await press('z')
+    expect(undo.mock.calls).toEqual([[42], [41]])
+  })
+
+  it('says so when the card changed since, and still counts that answer', async () => {
+    const { notify } = await start((reviewId) => reviewId !== 42)
+    await answerWith('Good')
+    await answerWith('Again')
+    await press('z')
+    expect(notify).toHaveBeenLastCalledWith('The card has changed since that answer, so it was not undone')
+    await press('z')
+    act(() => buttonLabelled('End')!.click())
+    expect(host.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Again 1, Hard 0, Good 0, Easy 0')
+  })
 })
 
 it('leaves its keys to a shadcn dialog open over the study, and keeps them with a popover open', async () => {

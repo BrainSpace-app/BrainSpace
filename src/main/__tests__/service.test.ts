@@ -447,6 +447,78 @@ describe('studying', () => {
     expect(service.undo()).toBe(false)
   })
 
+  it('undoes the answer it is asked for, not a later one', () => {
+    const [a, b] = [add('a'), add('b')]
+    const { reviewId } = service.answer(a.id, 3)
+    now += MIN
+    service.answer(b.id, 3)
+    expect(service.undo(reviewId)).toBe(true)
+    expect(service.getCard(a.id)).toMatchObject({ kind: 'new', reps: 0 })
+    expect(service.getCard(b.id)).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(service.undo(reviewId)).toBe(false)
+  })
+
+  it('does not undo an answer when its card was answered again, reset or moved to another day since', () => {
+    const card = add('a')
+    const first = service.answer(card.id, 3)
+    const second = service.answer(card.id, 3)
+    expect(service.undo(first.reviewId)).toBe(false)
+    expect(service.getCard(card.id).reps).toBe(2)
+    expect(service.undo(second.reviewId)).toBe(true)
+    expect(service.undo(first.reviewId)).toBe(true)
+
+    now += MIN
+    const beforeReset = service.answer(card.id, 3)
+    now += MIN
+    service.resetCards([card.id])
+    const reset = service.getCard(card.id)
+    expect(service.undo(beforeReset.reviewId)).toBe(false)
+    expect(service.getCard(card.id)).toEqual(reset)
+
+    now += MIN
+    const moved = service.answer(card.id, 3)
+    store.connection().prepare('UPDATE cards SET due = due + 1 WHERE id = ?').run(card.id)
+    expect(service.undo(moved.reviewId)).toBe(false)
+  })
+
+  it('undoes an answer whose due date was adjusted', () => {
+    const card = add('a')
+    const { reviewId } = service.answer(card.id, 3)
+    service.adjustDue(card.id, now + 5 * DAY)
+    expect(service.undo(reviewId)).toBe(true)
+    expect(service.getCard(card.id)).toMatchObject({ kind: 'new', reps: 0 })
+  })
+
+  it('leaves out answers from before a reset when it undoes the last one', () => {
+    const [a, b] = [add('a'), add('b')]
+    service.answer(a.id, 3)
+    now += MIN
+    service.answer(b.id, 3)
+    now += MIN
+    service.resetCards([b.id])
+    const reset = service.getCard(b.id)
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(a.id)).toMatchObject({ kind: 'new', reps: 0 })
+    expect(service.getCard(b.id)).toEqual(reset)
+    expect(service.undo()).toBe(false)
+  })
+
+  it('leaves out answers from before it was known where they were made when it undoes the last one', () => {
+    const [a, b] = [add('a'), add('b')]
+    service.answer(a.id, 3)
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('ALTER TABLE revlog DROP COLUMN made_here')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.undo()).toBe(false)
+    expect(service.getCard(a.id).reps).toBe(1)
+    service.answer(b.id, 3)
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(b.id).reps).toBe(0)
+  })
+
   it('records every answer in the revlog', () => {
     const card = add('x')
     service.answer(card.id, 3)
@@ -1334,7 +1406,7 @@ describe('review findings of PR #8', () => {
     }
     for (let i = 0; i < 7; i++) lapse()
     now = service.getCard(card.id).due
-    expect(service.answer(card.id, 1)).toEqual({ leech: true, suspended: true })
+    expect(service.answer(card.id, 1)).toEqual({ reviewId: expect.any(Number) as number, leech: true, suspended: true })
     expect(service.getCard(card.id)).toMatchObject({ suspended: true, tags: 'leech' })
     expect(service.undo()).toBe(true)
     // back in the study queue, without the tag the answer added

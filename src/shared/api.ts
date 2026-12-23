@@ -251,6 +251,12 @@ export interface FsrsFitStatus {
 /** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
 export type GraphScope = number | readonly number[] | null
 
+export interface AnswerResult {
+  reviewId: number
+  leech: boolean
+  suspended: boolean
+}
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -482,9 +488,8 @@ export interface BrainSpaceApi {
   setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
-  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
-  /** Undo the most recent answer. Returns false when there is nothing to undo. */
-  undo(): Promise<boolean>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  undo(reviewId?: number): Promise<boolean>
 
   stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */

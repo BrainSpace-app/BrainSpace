@@ -299,6 +299,9 @@ While studying, **Undo** (or [[Z]] or [[U]]) takes back your most recent answer:
 to the state it had before, and it is shown again. Press it again to go back further, one answer at a
 time. If the answer had made the card a leech, the "leech" tag and the suspension are taken back too.
 
+Only answers of the current study session are taken back, not older ones or ones from another device. An
+answer stays when its card changed since, for example because it was reset or answered on another device.
+
 Undo while studying also takes back a card you just suspended or bookmarked there.
 
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
