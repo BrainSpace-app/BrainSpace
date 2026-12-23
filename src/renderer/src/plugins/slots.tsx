@@ -164,10 +164,9 @@ export function PluginPageView({ pluginId, pageId, params, onLeave }: { pluginId
   return <PluginView pluginId={pluginId} render={page.item.render} props={{ host: hostFor(pluginId), params }} />
 }
 
-/** The title of a plug-in's page, for the top bar. */
-export function usePluginPageTitle(pluginId: string, pageId: string): { title: string; icon: ReactNode } | null {
+export function usePluginPageInfo(pluginId: string, pageId: string): { title: string; icon: ReactNode; hidesPanel?: string } | null {
   const page = useContributions('page').find((p) => p.pluginId === pluginId && p.item.id === pageId)
-  return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} /> } : null
+  return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} />, hidesPanel: page.item.hidesPanel } : null
 }
 
 interface PluginNavProps {
@@ -209,9 +208,10 @@ export function PluginNavSection(props: PluginNavProps) {
   )
 }
 
-/** One button per registered panel among the top bar's actions. */
-export function PluginPanelToggles({ open, onToggle, className }: { open: { pluginId: string; panelId: string } | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
-  const panels = useContributions('panel')
+type PanelRef = Pick<OpenPanel, 'pluginId' | 'panelId'>
+
+export function PluginPanelToggles({ open, hidden, onToggle, className }: { open: PanelRef | null; hidden: PanelRef | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
+  const panels = useContributions('panel').filter(({ pluginId, item }) => hidden?.pluginId !== pluginId || hidden.panelId !== item.id)
   return (
     <>
       {panels.map(({ pluginId, item }) => {

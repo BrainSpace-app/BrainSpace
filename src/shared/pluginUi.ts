@@ -66,6 +66,7 @@ export interface PluginPage {
   id: string
   title: string
   icon?: ReactNode
+  hidesPanel?: string
   render(props: PageProps): ReactNode
 }
 

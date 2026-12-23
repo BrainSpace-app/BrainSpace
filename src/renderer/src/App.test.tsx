@@ -111,3 +111,21 @@ it('tells an open plug-in panel which page and space the user is in', async () =
   expect(view()).toMatchObject({ kind: 'note', path: 'Elsewhere.md', space: null })
   act(() => registry.clear())
 })
+
+it('hides the button of the panel that an open plug-in page stands in for, and no other', async () => {
+  act(() => {
+    const register = registrationsFor('chat', ['panel', 'page'], registry)
+    register.panel({ id: 'chat', title: 'Chat', icon: null, render: () => null })
+    register.panel({ id: 'timer', title: 'Timer', icon: null, render: () => null })
+    register.page({ id: 'chat', title: 'Chat', hidesPanel: 'chat', render: () => null })
+  })
+  const buttons = (): (string | null)[] => [...host.querySelectorAll('button[aria-pressed][aria-label^="Open "]')].map((b) => b.getAttribute('aria-label'))
+  expect(buttons()).toEqual(['Open Chat', 'Open Timer'])
+
+  await act(() => Promise.resolve(sidebar.onOpenPluginPage('chat', 'chat')))
+  expect(buttons()).toEqual(['Open Timer'])
+
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  expect(buttons()).toEqual(['Open Chat', 'Open Timer'])
+  act(() => registry.clear())
+})

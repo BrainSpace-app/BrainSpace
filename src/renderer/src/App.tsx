@@ -61,7 +61,7 @@ import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
 import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
-import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageInfo, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -632,7 +632,7 @@ export function App() {
 
   runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
 
-  const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
+  const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
   /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
@@ -935,6 +935,7 @@ export function App() {
                   <PluginPanelToggles
                     className={styles.companionToggle}
                     open={panel}
+                    hidden={route.page === 'plugin' && pluginPage?.hidesPanel ? { pluginId: route.pluginId, panelId: pluginPage.hidesPanel } : null}
                     onToggle={(pluginId, panelId) =>
                       panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
                     }
