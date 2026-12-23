@@ -1,15 +1,10 @@
 .trigger {
-  border-radius: 2rem;
-  height: 2.4rem;
-  font-size: .8rem;
-  background: var(--surface-2);
+  margin-block: -0.3rem;
+  color: var(--text);
+  font-size: 0.8rem;
 }
 
-.trigger:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.menu {
-  width: var(--radix-dropdown-menu-trigger-width);
+.trigger svg {
+  width: 0.9333rem;
+  height: 0.9333rem;
 }

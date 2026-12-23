@@ -1,7 +1,7 @@
 # Third-party licenses
 
 BrainSpace is free software under the GNU Affero General Public License 3.0. It is built with the open-source
-parts below, 383 in all, whose code is in the app. Each is listed with its license, and the license texts
+parts below, 385 in all, whose code is in the app. Each is listed with its license, and the license texts
 follow, each one once with the parts that come with it.
 
 <!-- Written by scripts/licenses.mjs (pnpm licenses); do not change it by hand. -->
@@ -15,6 +15,7 @@ follow, each one once with the parts that come with it.
 | @capacitor/core | 8.7.1 | MIT |
 | @capacitor/filesystem | 8.1.6 | MIT |
 | @capacitor/ios | 8.7.1 | MIT |
+| @capacitor/keyboard | 8.0.6 | MIT |
 | @capacitor/share | 8.0.3 | MIT |
 | @capacitor/synapse | 1.0.4 | ISC |
 | @codemirror/autocomplete | 6.20.4 | MIT |
@@ -177,6 +178,7 @@ follow, each one once with the parts that come with it.
 | character-entities-html4 | 2.1.0 | MIT |
 | character-entities-legacy | 3.0.0 | MIT |
 | character-reference-invalid | 2.0.1 | MIT |
+| cmdk | 1.1.1 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
 | commander | 8.3.0 | MIT |
 | content-disposition | 2.0.1 | MIT |
@@ -422,7 +424,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **@capacitor/app**, **@capacitor/share**:
+For **@capacitor/app**, **@capacitor/keyboard**, **@capacitor/share**:
 
 ```text
 Copyright 2020-present Ionic
@@ -1204,6 +1206,32 @@ For **call-bind-apply-helpers**, **call-bound**, **es-define-property**, **es-er
 MIT License
 
 Copyright (c) 2024 Jordan Harband
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **cmdk**:
+
+```text
+MIT License
+
+Copyright (c) 2022 Paco Coursey
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

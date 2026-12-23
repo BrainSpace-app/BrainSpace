@@ -23,7 +23,8 @@
     "mobile:build": "vite build -c mobile/vite.config.ts && cap sync",
     "mobile:android": "cap open android",
     "mobile:ios": "cap open ios",
-    "mobile:apk": "pnpm mobile:build && cd mobile/android && ./gradlew assembleDebug"
+    "mobile:apk": "pnpm mobile:build && cd mobile/android && ./gradlew assembleDebug",
+    "prepare": "husky"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",
@@ -37,6 +38,7 @@
     "@noble/hashes": "^2.4.0",
     "@scure/bip39": "2.4.0",
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "cmdk": "^1.1.1",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "hash-wasm": "4.13.0",
@@ -90,7 +92,9 @@
     "eslint": "^10.16.0",
     "happy-dom": "^21.0.4",
     "highlight.js": "^11.12.0",
+    "husky": "^9.1.7",
     "lexical": "^0.54.0",
+    "lint-staged": "^17.7.1",
     "marked": "^18.4.0",
     "mathjax-full": "^3.2.2",
     "pdfjs-dist": "^6.5.438",
