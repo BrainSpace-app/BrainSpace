@@ -396,6 +396,16 @@ follow, each one once with the parts that come with it.
 | zwitch | 2.0.4 | MIT |
 | Bun | the runtime of the app | MIT, with parts under other licenses (among them WebKit’s JavaScriptCore, LGPL-2.1) |
 
+## Sounds
+
+The introduction’s sounds come from Freesound and are in the public domain (Creative Commons 0).
+
+| Sound | By | Source |
+| --- | --- | --- |
+| Ambient Space 4 | DylanTheFish | https://freesound.org/s/442181/ |
+| quick woosh | florianreichelt | https://freesound.org/s/683101/ |
+| achievement-sparkle | SkySpeira | https://freesound.org/s/715067/ |
+
 ## The license texts
 
 For **@capacitor/android**, **@capacitor/core**, **@capacitor/ios**:
