@@ -31,4 +31,8 @@ describe('separate', () => {
     expect(separate(base, 'head\nmine\ntail\n', 'head\ntheirs\ntail\n').keepsMine).toBe(false)
     expect(separate(base, 'head\nmine\ntail\n', base).keepsMine).toBe(false)
   })
+
+  it('keeps a line that was added before the only one', () => {
+    expect(separate('one\n', 'zero\none\n', 'zero\none\ntwo\n')).toEqual({ text: 'zero\none\ntwo\n', keepsMine: true })
+  })
 })

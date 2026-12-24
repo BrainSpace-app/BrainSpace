@@ -76,8 +76,9 @@ const overlap = (a: Hunk, b: Hunk): boolean => (a.from < b.to && b.from < a.to) 
 const unixLines = (text: string): string => text.replaceAll('\r\n', '\n')
 
 export function mergeText(base: string, mine: string, theirs: string): string | null {
-  const merged = mergeUnixText(unixLines(base), unixLines(mine), unixLines(theirs))
-  if (merged === null) return null
+  const [before, own, other] = [base, mine, theirs].map((text) => `\n${unixLines(text)}`)
+  const merged = mergeUnixText(before, own, other)?.slice(1)
+  if (merged === undefined) return null
   if (merged === unixLines(mine)) return mine
   if (merged === unixLines(theirs)) return theirs
   return mine.includes('\r\n') ? merged.replaceAll('\n', '\r\n') : merged

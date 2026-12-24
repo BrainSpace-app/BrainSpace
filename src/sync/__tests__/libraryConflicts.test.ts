@@ -212,6 +212,10 @@ describe('one item changed on two devices at the same moment', () => {
     expect(Object.values(all).sort()).toEqual(['head\nFROM A\ntail\n', 'head\nFROM B\ntail\n'])
   })
 
+  it('merges a line before the first one with a line after the last one', async () => {
+    expect(await changedAtOnce('n.md', 'one\n', 'zero\none\n', 'one\ntwo\n')).toEqual({ 'n.md': 'zero\none\ntwo\n' })
+  })
+
   it('takes the same edit once', async () => {
     expect(await changedAtOnce('n.md', 'head\none\n', 'head\ntwo\n', 'head\ntwo\n')).toEqual({ 'n.md': 'head\ntwo\n' })
     expect(await changedAtOnce('n.md', 'one', 'two', 'two')).toEqual({ 'n.md': 'two' })

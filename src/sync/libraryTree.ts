@@ -70,8 +70,13 @@ export function setText(text: Y.Text, next: string): void {
   const starts = [0]
   for (const line of lines) starts.push(starts.at(-1)! + line.length)
   for (const { from, to, lines: added } of diffLines(lines, splitLines(next)).reverse()) {
-    if (to > from) text.delete(starts[from], starts[to] - starts[from])
-    if (added.length) text.insert(starts[from], added.join(''))
+    const [before, after] = [lines.slice(from, to).join(''), added.join('')]
+    if (before !== '' && after.endsWith(`\n${before}`)) text.insert(starts[from], after.slice(0, -before.length))
+    else if (after !== '' && before.endsWith(`\n${after}`)) text.delete(starts[from], before.length - after.length)
+    else {
+      if (to > from) text.delete(starts[from], starts[to] - starts[from])
+      if (after !== '') text.insert(starts[from], after)
+    }
   }
 }
 
