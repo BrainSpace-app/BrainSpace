@@ -142,6 +142,11 @@ Yjs updates.
   - `edits`: map of `<card uid>/<device>` → how often that device changed the card.
   - `gone`: map of a removed card's uid → the `edits` its remover had seen, `{ <device>: count }`; `deck/<deck uid>` for a
     deck that was deleted or moved out. A device whose own count is higher puts the card back.
+  - What a member keeps after a space ended for them holds other people's content. The `user` document and the decks'
+    documents that got it list the space in the map `released`: space document id → the folder's name in the `user`
+    document (`true` once the user agreed to send it), → 1 in a deck's document. A document that lists a space the user
+    has not agreed to is not written to a target without encryption. A deck that takes decks or cards of such a
+    document takes over its list.
   - A link to a PDF of the space in a card is `@<document id>/<path in the space>`.
   - In the `user` document, the value `shared/<document id>` is the uid of the folder the space is in, and a reference to
     something in a shared space is `<document id>:<reference>`. A deck is in the shared document or in its own, never in

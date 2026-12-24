@@ -8,6 +8,7 @@ import type { SyncPresence, SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SignInListener, type SyncLibrary, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
+import { KEEP_RELEASED } from '../sync/rows'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles } from '../sync/webdav'
 import type { Store } from './db'
@@ -46,6 +47,7 @@ export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
     db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING, SHARED_SPACES_SETTING)
+    db.exec(KEEP_RELEASED)
     db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; DELETE FROM sync_roots; DELETE FROM sync_images; DELETE FROM sync_mounts; DELETE FROM sync_names; DELETE FROM sync_homes; DELETE FROM sync_owners; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()

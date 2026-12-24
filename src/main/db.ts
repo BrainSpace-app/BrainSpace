@@ -792,6 +792,12 @@ export class Store {
           doc_id TEXT NOT NULL,
           PRIMARY KEY (kind, uid)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_released (
+          doc_id TEXT NOT NULL,
+          space  TEXT NOT NULL,
+          name   TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (doc_id, space)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_names (
           uid   TEXT PRIMARY KEY,
           here  TEXT NOT NULL,

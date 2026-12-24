@@ -452,6 +452,8 @@ class Tree {
 const GONE = 'gone'
 const OPTIONS = 'options'
 const OWNERS = 'owners'
+const RELEASED = 'released'
+const AGREED = true
 const EDITS = 'edits'
 const DECK_GONE = 'deck/'
 const stemOf = (uid: string): string => uid.replace(/-c\d+$/, '')
@@ -470,6 +472,7 @@ export class SyncEngine {
   private readonly undecided = new Set<string>()
   private doubled = new Set<string>()
   private owners = new Map<string, string>()
+  private releasedStale = false
   private readonly unclear = new Set<string>()
   private readonly leftOut = new Map<string, number>()
   private readonly rows: SyncRows
@@ -603,6 +606,9 @@ export class SyncEngine {
       const logged = origin === REMOTE ? this.incoming ?? update : wrapUpdate(this.author, update)
       loaded.lastLog = this.rows.logUpdate(id, logged, origin === REMOTE ? this.from : null)
       loaded.logged++
+    })
+    if (!isSharedDoc(id)) doc.getMap(RELEASED).observe(() => {
+      this.releasedStale = true
     })
     if (id === USER_DOC) {
       doc.getMap('reviews').observe((event, tx) => {
@@ -940,6 +946,7 @@ export class SyncEngine {
           const map = this.entries(loaded, kind)
           if (loaded.id === keep || !map.has(uid) || (isSharedDoc(loaded.id) && loaded.id !== owner)) continue
           if (isSharedDoc(loaded.id)) this.noteGone(loaded, kind, uid)
+          else if (keep && !isSharedDoc(keep)) loaded.doc.getMap(RELEASED).forEach((_, space) => this.docs.get(keep)!.doc.getMap(RELEASED).set(space, 1))
           map.delete(uid)
           moved = true
         }
@@ -1393,7 +1400,9 @@ export class SyncEngine {
           this.rows.setTracking(true)
           this.rows.takeDirty()
           this.write(this.rows.everything())
+          this.releaseAgain()
         } else this.write(this.rows.takeDirty())
+        this.settleReleased()
         return any
       })
     )
@@ -1954,6 +1963,7 @@ export class SyncEngine {
   private dissolve(mount: MountRow): KeptSpace {
     const loaded = this.docs.get(mount.doc)
     let kept: KeptSpace = { path: null, notDownloaded: [] }
+    const hadContent = this.hasContent(mount.doc)
     if (loaded) this.keepDecksOfLeftCards(loaded)
     this.transact(LOCAL, () => {
       if (loaded && this.library) kept = this.library.release(mount)
@@ -1970,11 +1980,13 @@ export class SyncEngine {
     this.owners = this.rows.owners()
     this.rows.dropMount(mount.doc)
     const isClaimed = (kind: 'decks' | 'cards') => (uid: string): boolean => isSharedDoc(this.find(kind, uid)?.loaded.id)
+    const here = held.decks.flatMap((uid) => this.rows.deck(uid)?.id ?? [])
     const { dirty: renamed, copies } = this.renameHere(
       held.decks.filter((uid) => isClaimed('decks')(uid) && this.rows.deck(uid)),
       held.cards.filter((uid) => isClaimed('cards')(uid) && this.rows.card(uid))
     )
     this.transact(LOCAL, () => this.keepPlaces(copies))
+    if (loaded && hadContent) this.holdBack(mount.doc, kept.path ?? '', here)
     for (const [kind, uid] of renamed) this.rows.markDirty(kind, uid)
     for (const uid of held.decks) {
       this.rows.dropName(uid)
@@ -1990,6 +2002,66 @@ export class SyncEngine {
       }
     }
     return kept
+  }
+
+  private holdBack(space: string, name: string, decks: readonly number[]): void {
+    const tree = new Tree(this.rows.decks())
+    const docs = new Set(decks.flatMap((id) => {
+      const deck = tree.id(id)
+      return deck ? [deckDocId(tree.root(deck).uid)] : []
+    }))
+    for (const doc of docs) this.ensure(doc)
+    this.transact(LOCAL, () => {
+      this.user.getMap(RELEASED).set(space, name)
+      for (const doc of docs) this.docs.get(doc)!.doc.getMap(RELEASED).set(space, 1)
+    })
+  }
+
+  private releaseAgain(): void {
+    const user = this.user.getMap(RELEASED)
+    this.transact(LOCAL, () => {
+      for (const { doc, space, name } of this.rows.released()) {
+        if (!user.get(space)) user.set(space, name)
+        if (doc !== USER_DOC) this.docs.get(doc)?.doc.getMap(RELEASED).set(space, 1)
+      }
+    })
+    this.releasedStale = true
+  }
+
+  private settleReleased(): void {
+    if (!this.releasedStale) return
+    this.releasedStale = false
+    const user = this.user.getMap(RELEASED)
+    const nameOf = (space: string): string => str(user.get(space), '')
+    const rows = [...this.docs.values()].filter((loaded) => !isSharedDoc(loaded.id)).flatMap((loaded) =>
+      [...loaded.doc.getMap(RELEASED).keys()].filter((space) => user.get(space) !== AGREED).map((space) => ({ doc: loaded.id, space, name: nameOf(space) }))
+    )
+    this.rows.setReleased(rows)
+  }
+
+  isHeldBack(doc: string): boolean {
+    return this.rows.released().some((row) => row.doc === doc)
+  }
+
+  heldBack(): string[] {
+    const names = new Map<string, string>()
+    for (const { space, name } of this.rows.released()) names.set(space, names.get(space) || name)
+    return [...names.values()].map((name) => name || 'Shared space').sort()
+  }
+
+  releaseHeldBack(): void {
+    if (!this.rows.tracking()) return this.rows.setReleased([])
+    this.open()
+    this.guarded(() =>
+      this.rows.transaction(() => {
+        const user = this.user.getMap(RELEASED)
+        this.transact(LOCAL, () => {
+          for (const { space } of this.rows.released()) user.set(space, AGREED)
+        })
+        this.releasedStale = true
+        this.settleReleased()
+      })
+    )
   }
 
   private obstacle(path: string): FolderObstacle | null {
@@ -2090,6 +2162,7 @@ export class SyncEngine {
           const kept = this.dissolve(mount)
           this.rows.applying(() => this.apply(this.changed))
           this.write(this.rows.takeDirty())
+          this.settleReleased()
           return kept
         })
       )
@@ -2132,6 +2205,7 @@ export class SyncEngine {
         }
         const any = this.rows.applying(() => this.apply(this.changed))
         this.write(this.rows.takeDirty())
+        this.settleReleased()
         return any
       })
     )
@@ -2202,6 +2276,9 @@ export class SyncEngine {
   /** Ends the sync on this device: the documents go, the data stays. */
   forget(): void {
     this.rows.transaction(() => {
+      const released = this.rows.released()
+      const ended = this.mounts().map(({ doc, path }) => ({ doc: USER_DOC, space: doc, name: path }))
+      this.rows.setReleased([...released.filter((row) => !ended.some((other) => other.doc === row.doc && other.space === row.space)), ...ended])
       for (const { doc } of this.rows.mounts()) this.library?.setPath(doc, null)
       this.rows.forget()
     })

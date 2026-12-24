@@ -1,9 +1,11 @@
-import { mkdirSync, existsSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import type { PdfAnnotation } from '../../shared/pdfs'
 import { SyncEngine, unwrapUpdate } from '../engine'
+import { FileTransport, plainCodec } from '../files'
+import { folderFiles } from '../folder'
 import { sha256 } from '../transport'
 import { contents, remove, rename, text, tree } from './libraryHarness'
 import { addDeck, decksOf, editCard, PeopleBench, placeDeck, spacesOf, type PersonDevice } from './spacesHarness'
@@ -564,6 +566,68 @@ describe('leaving', () => {
     expect(spacesOf(bob.engine)).toEqual(['Algebra 2'])
     expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['My ring'], 'Algebra 2/Rings (2)': ['What is a ring?'] })
     expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['What is a ring?'])
+  })
+})
+
+describe('what a space leaves behind and a cloud folder without encryption', () => {
+  const cloud = (d: PersonDevice): FileTransport => {
+    const transport = new FileTransport(folderFiles(join(people.bench.dir, 'cloud')), d.name, plainCodec)
+    transport.canWrite = (doc) => !doc.startsWith('s-') && !d.engine.isHeldBack(doc)
+    return transport
+  }
+  const read = (path: string): string => Buffer.from(path.endsWith('.yupd') ? unwrapUpdate(readFileSync(path).subarray(4, -32)).update : readFileSync(path)).toString('latin1')
+  const inCloud = (folder = join(people.bench.dir, 'cloud')): string =>
+    readdirSync(folder, { withFileTypes: true }).map((entry) => (entry.isDirectory() ? inCloud : read)(join(folder, entry.name))).join('\n')
+
+  it('keeps it out until the user agrees', async () => {
+    const doc = await joined()
+    addDeck(bob, 'Own', null, ['Own card'])
+    await people.sync(bob)
+    await bob.engine.sync(cloud(bob), 'cloud')
+    expect(inCloud()).toContain('Own card')
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(bob)
+    placeDeck(bob, addDeck(bob, 'Later', null, ['Later card']), null)
+    const laptop = people.person('bob', 'bob-two')
+    await people.settle(laptop, bob)
+    const left = inCloud()
+    for (const d of [bob, laptop]) {
+      await d.engine.sync(cloud(d), 'cloud')
+      expect(d.engine.heldBack()).toEqual(['Algebra'])
+      expect(d.engine.hasWork([{ target: 'cloud', canWrite: (id) => cloud(d).canWrite!(id) }])).toBe(false)
+    }
+    expect(left).not.toMatch(/Groups|a ring/)
+    expect(inCloud()).not.toMatch(/Groups|a ring/)
+    expect(inCloud()).toContain('Later card')
+
+    bob.engine.releaseHeldBack()
+    await people.settle(bob, laptop)
+    await laptop.engine.sync(cloud(laptop), 'cloud')
+    for (const d of [bob, laptop]) expect(d.engine.heldBack()).toEqual([])
+    expect(inCloud()).toMatch(/Groups/)
+    expect(inCloud()).toMatch(/a ring/)
+  })
+
+  it('remembers it when the deck goes into another one, and when the sync ends and starts again', async () => {
+    const doc = await joined()
+    await bob.engine.sharedSpaces.unmount(doc)
+    const own = addDeck(bob, 'Own', null, ['Own card'])
+    bob.service.moveDeck(bob.store.listDecks().find((deck) => deck.name === 'Rings')!.id, own)
+    await people.settle(bob)
+    await bob.engine.sync(cloud(bob), 'cloud')
+    expect(inCloud()).not.toMatch(/Groups|a ring/)
+    bob.engine.forget()
+    await bob.engine.sync(cloud(bob), 'cloud')
+    expect(bob.engine.heldBack()).toEqual(['Algebra'])
+    expect(inCloud()).not.toMatch(/Groups/)
+  })
+
+  it('holds back a space the user is still in when the sync ends', async () => {
+    await joined()
+    bob.engine.forget()
+    await bob.engine.sync(cloud(bob), 'cloud')
+    expect(bob.engine.heldBack()).toEqual(['Algebra'])
+    expect(inCloud()).not.toMatch(/Groups|a ring/)
   })
 })
 

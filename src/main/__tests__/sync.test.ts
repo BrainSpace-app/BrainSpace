@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -516,6 +516,24 @@ describe('sync in the app', () => {
     const locked = device('a')
     await locked.sync.now()
     expect(locked.statuses.map((s) => s.cloud.state)).not.toContain('syncing')
+  })
+
+  it('sends what a shared space left behind to an unencrypted folder only when the user agrees', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
+    const { uid } = a.store.connection().prepare('SELECT uid FROM decks WHERE id = 1').get() as { uid: string }
+    a.store.connection().prepare(`INSERT INTO sync_mounts (doc_id, uid) VALUES ('s-11111111', 'folder')`).run()
+    a.store.connection().prepare(`INSERT INTO sync_owners (kind, uid, doc_id) VALUES ('decks', ?, 's-11111111')`).run(uid)
+    const copy = join(dir, 'b.db')
+    await a.store.backup(copy)
+    scrubBackup(copy)
+    const b = device('b')
+    const { status } = await b.sync.connect({ target: folder(), password: null, unencrypted: true })
+    expect(status.library.heldBack).toEqual(['Shared space'])
+    const sent = (): string[] => readdirSync(join(folder().path, 'docs'))
+    expect(existsSync(join(folder().path, 'docs')) ? sent() : []).toEqual([])
+    expect((await b.sync.sendHeldBack()).library.heldBack).toBeUndefined()
+    expect(sent().sort()).toEqual([`d-${uid}`, 'user'])
   })
 
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {

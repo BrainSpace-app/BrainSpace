@@ -89,6 +89,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     syncConnect: call('sync:connect'),
     syncNow: call('sync:now'),
     syncSetFiles: call('sync:setFiles'),
+    syncSendHeldBack: call('sync:sendHeldBack'),
     syncChangePassword: call('sync:changePassword'),
     syncUnlock: call('sync:unlock'),
     syncDisconnect: call('sync:disconnect'),

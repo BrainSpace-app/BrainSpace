@@ -572,6 +572,7 @@ export interface BrainSpaceApi extends SharedSpacesApi {
   syncConnect(input: SyncConnect): Promise<SyncConnected>
   syncNow(): Promise<SyncStatus>
   syncSetFiles(on: boolean): Promise<SyncStatus>
+  syncSendHeldBack(): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
   syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
   /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */

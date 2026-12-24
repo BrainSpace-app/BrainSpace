@@ -86,6 +86,7 @@ export interface SyncLibraryStatus {
   folderMissing: boolean
   left: { path: string; reason: string }[]
   emptied?: { path: string; files: number }[]
+  heldBack?: string[]
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }

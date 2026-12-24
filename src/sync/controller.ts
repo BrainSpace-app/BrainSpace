@@ -542,11 +542,19 @@ export class SyncCore {
   status(): SyncStatus {
     const { missing, left, emptied } = this.engine.libraryStatus()
     const { library } = this.deps.platform
+    const { cloud } = this.config
+    const heldBack = cloud && !cloud.vault && !cloud.encrypted ? this.engine.heldBack() : []
     return {
       cloud: this.placeStatus('cloud'),
       server: this.placeStatus('server'),
-      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left, emptied }
+      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left, emptied, ...(heldBack.length ? { heldBack } : {}) }
     }
+  }
+
+  async sendHeldBack(): Promise<SyncStatus> {
+    await this.running
+    this.engine.releaseHeldBack()
+    return this.now()
   }
 
   async setFiles(on: boolean): Promise<SyncStatus> {
@@ -833,7 +841,7 @@ export class SyncCore {
       if (format) await upgradeFormat(files, format)
       const transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
       // other people's decks stay off storage that the cloud provider can read
-      if (!vault) transport.canWrite = (doc) => !this.config.othersDocs?.includes(doc)
+      if (!vault) transport.canWrite = (doc) => !isSharedDoc(doc) && !this.config.othersDocs?.includes(doc) && !this.engine.isHeldBack(doc)
       live.transport = transport
     }
     live.unwatch = live.transport.watch((kind, data) => {
