@@ -24,7 +24,10 @@ export interface ExamGoal {
   newPerDay: number
 }
 
-const shownLimit = (limit: number | null): string => (limit === null ? '∞' : String(limit))
+const shownLimit = (limit: number | null): string => (limit === null ? 'All' : String(limit))
+
+const limitsText = ({ newPerDay, reviewsPerDay }: FolderOptions): string =>
+  `${shownLimit(newPerDay)} new · ${shownLimit(reviewsPerDay).toLowerCase()} reviews`
 
 function Summary({ value, newCards, icon: Icon, name, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; playful: boolean }) {
   const effort = effortOf(value)
@@ -67,7 +70,7 @@ function Summary({ value, newCards, icon: Icon, name, playful }: { value: Folder
   )
 }
 
-function PaceCard({ icon: Icon, name, description, badge, chosen, disabled, onChoose }: { icon: LucideIcon; name: string; description: string; badge?: string; chosen: boolean; disabled: boolean; onChoose: () => void }) {
+function PaceCard({ icon: Icon, name, description, limits, badge, chosen, disabled, onChoose }: { icon: LucideIcon; name: string; description: string; limits: FolderOptions; badge?: string; chosen: boolean; disabled: boolean; onChoose: () => void }) {
   return (
     <Button type="button" variant="outline" className={styles.card} aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
       <span className={styles.icon}>
@@ -79,6 +82,7 @@ function PaceCard({ icon: Icon, name, description, badge, chosen, disabled, onCh
           {badge && <span className={styles.badge}>{badge}</span>}
         </span>
         <span className={styles.description}>{description}</span>
+        <span className={styles.limits}>{limitsText(limits)}</span>
       </span>
     </Button>
   )
@@ -141,6 +145,7 @@ export function StudyPacePicker({
             icon={GraduationCap}
             name="On time for the exam"
             description={`${plural(exam.newPerDay, 'new card')} a day starts them all before ${exam.title || 'the exam'}, in ${plural(exam.daysLeft, 'day')}.`}
+            limits={examOptions}
             badge="For you"
             chosen={forExam}
             disabled={disabled}
@@ -153,6 +158,7 @@ export function StudyPacePicker({
             icon={ICONS[id]}
             name={label}
             description={description}
+            limits={options}
             badge={id === 'steady' && !exam ? 'Good start' : undefined}
             chosen={pace?.id === id}
             disabled={disabled}

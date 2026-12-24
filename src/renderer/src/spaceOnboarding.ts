@@ -27,7 +27,7 @@ const STEPS: readonly SpaceStep[] = [
   { id: 'icon', label: 'Icon', title: 'Pick an icon', text: 'It marks the space in the sidebar, on its tile and at the top of its page.' },
   { id: 'look', label: 'Background', title: 'Choose a background', text: 'Every page in the space gets this background.' },
   { id: 'start', label: 'Start', title: 'What should it start with?', text: 'You can add, move and remove everything later.' },
-  { id: 'pace', label: 'Daily goal', title: 'How much a day?', text: 'It keeps your study days even. You can change it any time under Daily limits.' }
+  { id: 'pace', label: 'Daily goal', title: 'How much a day?', text: 'You can change it any time under Daily limits.' }
 ]
 
 export const stepsFor = (target: SpaceTarget): readonly SpaceStep[] => (target.kind === 'new' ? STEPS : STEPS.filter((step) => step.id !== 'name'))

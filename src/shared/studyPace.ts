@@ -12,12 +12,12 @@ export interface StudyPace {
 export const NO_LIMITS: FolderOptions = { newPerDay: null, reviewsPerDay: null }
 
 export const STUDY_PACES: readonly StudyPace[] = [
-  { id: 'gentle', name: 'Gentle', description: 'A little every day, beside everything else.', options: { newPerDay: 5, reviewsPerDay: 50 } },
-  { id: 'steady', name: 'Steady', description: 'A good pace for a whole semester.', options: { newPerDay: 10, reviewsPerDay: 100 } },
-  { id: 'focused', name: 'Focused', description: 'For a subject that matters right now.', options: { newPerDay: 20, reviewsPerDay: 200 } },
-  { id: 'sprint', name: 'Sprint', description: 'For the last weeks before an exam.', options: { newPerDay: 40, reviewsPerDay: 400 } },
-  { id: 'repeat', name: 'Only repeat', description: 'No new cards, to catch up on reviews.', options: { newPerDay: 0, reviewsPerDay: null } },
-  { id: 'free', name: 'No limit', description: 'Everything that is due, whenever you like.', options: NO_LIMITS }
+  { id: 'gentle', name: 'Gentle', description: 'A little every day', options: { newPerDay: 5, reviewsPerDay: 50 } },
+  { id: 'steady', name: 'Steady', description: 'For a whole semester', options: { newPerDay: 10, reviewsPerDay: 100 } },
+  { id: 'focused', name: 'Focused', description: 'When it matters now', options: { newPerDay: 20, reviewsPerDay: 200 } },
+  { id: 'sprint', name: 'Sprint', description: 'Shortly before an exam', options: { newPerDay: 40, reviewsPerDay: 400 } },
+  { id: 'repeat', name: 'Only repeat', description: 'To catch up on reviews', options: { newPerDay: 0, reviewsPerDay: null } },
+  { id: 'free', name: 'No limit', description: 'Everything that is due', options: NO_LIMITS }
 ]
 
 export const sameLimits = (a: FolderOptions, b: FolderOptions): boolean => a.newPerDay === b.newPerDay && a.reviewsPerDay === b.reviewsPerDay
