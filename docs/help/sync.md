@@ -23,8 +23,10 @@ editor. **Settings › Sync › Sync notes and files** turns this off on a devic
 - **iCloud Drive, Dropbox and the like**: when your notes folder is in one, the switch starts off, because that app
   already brings the files to your other computers. Turn it on to have them on devices without that app.
 - **The same note changed on two devices**: changes in different places are merged. When both changed the same place,
-  the note keeps one version and the other is a note beside it, named "… (conflict 2026-12-21)".
-- **Deleting**: what you delete on one device goes to the Trash on the others. If the notes folder is missing or
+  the note keeps one version and the other is a note beside it, named "… (conflict 2026-12-21)". The same happens
+  with a PDF or another file that changed on two devices.
+- **Deleting**: what you delete on one device goes to the Trash on the others. When another device changed, renamed or
+  moved it before it knew of the deletion, it comes back. If the notes folder is missing or
   suddenly empty, nothing is deleted anywhere.
 - **Links**: a linked folder or file is not synced. When another device has something with the same name, that stays
   there, and the settings list it.

@@ -116,8 +116,14 @@ Yjs updates.
   - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
     (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
     `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+    `v/text/<device>` and `v/place/<device>` are `{ n, seen }`: how often that device changed the content, or the name
+    or folder, of the entry, and the counts of all devices (`text/<device>` or `place/<device>` → `n`) it knew then.
+    A device writes only its own. Entries without these fields were not changed since they were made.
   - `aliases`: map of uid → uid. When two devices made the same folder, or a file with the same content, at the same
-    place, the one with the uid that sorts first stays; the other is removed and points to it here.
+    place, the one with the uid that sorts first stays; the other is removed and points to it here. The uid of a
+    deleted note or file that a device brought back points to its new entry.
+  - `deleted`: map of uid → the counts the deleting device knew of the entry. A device that knows a higher count has
+    a change the deletion did not know, and brings the item back under a new uid.
   - `values`: map of key → JSON text. `place/<deck uid>`: the reference of the deck's folder. `limit/<folder>`,
     `favorite/<folder>`: the folder's daily limits, and that it is a favorite. `space/<folder>`: the page's `color`,
     `pattern`, `icon` and `groups` (`id`, `title`, `collapsed`, `modules`: the ids in order).
@@ -134,9 +140,13 @@ what changed here. It first reads the documents, then takes in its own changes, 
 what two devices can do together, always in the order of the uids so that every device does the same: a parent that is
 missing or not a folder becomes the top, a circle of folders is cut, and two entries with one name (capitals do not
 matter) become one or get a number. When the entry of an item here became another one that way and the contents differ
-by now, the text or file here is kept as a conflict copy. A name with `/` or `\`, or that starts with a dot, is
-ignored. A change beats a deletion, also a change that was taken in but not sent yet, and what another device deleted
-goes to the Trash. A file's bytes are sent before the entry that names them.
+by now, the text or file here is kept as a conflict copy. When two devices changed a file, or the same passage of a note,
+without knowing of each other (neither `seen` has the other's count), both versions are kept, one as a conflict copy.
+A name with `/` or `\`, or that starts with a dot, is
+ignored. A change beats a deletion that was made without knowing it, also a change that was taken in but not sent yet,
+and what another device deleted goes to the Trash. A file's bytes are sent before the entry that names them.
+What a device had after its last sync is saved together with its own changes, and again with each file it moves or
+downloads, so an interrupted sync goes on from there.
 
 Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
 the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in
