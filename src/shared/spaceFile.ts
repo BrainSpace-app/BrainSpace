@@ -62,7 +62,7 @@ type FileModule = { id: string; w: number; collapsed: boolean } & (
   | { kind: 'image'; image: string | null; size: string }
   | { kind: Exclude<SpaceModule['kind'], 'deck' | 'folder' | 'note' | 'file' | 'image'>; [key: string]: unknown }
 )
-export interface FileSpace extends Omit<Space, 'groups'> {
+export interface FileSpace extends Omit<Space, 'groups' | 'seen'> {
   groups: { id: string; title: string; collapsed: boolean; modules: FileModule[] }[]
 }
 
@@ -74,8 +74,9 @@ export const below = (root: string, path: string): string | null => (isWithin(pa
  * pictures become the names `imageKey` gives them. Modules that point at something that is not in the file are left out.
  */
 export function toFileSpace(space: Space, root: string, deckIndex: ReadonlyMap<number, number>, imageKey: (image: string) => string | null): FileSpace {
+  const { seen: _seen, ...page } = space
   return {
-    ...space,
+    ...page,
     groups: space.groups.map((group) => ({
       ...group,
       modules: group.modules.flatMap((m): FileModule[] => {
@@ -120,7 +121,7 @@ export function fromFileSpace(raw: unknown, pathOf: (rel: string) => string | nu
     return { ...group, modules }
   })
   // readSpaces keeps only what it understands: colors, patterns, icon and the modules of the kinds it knows
-  return readSpaces({ at: { ...(raw), groups: converted } }).at ?? null
+  return readSpaces({ at: { ...(raw), seen: undefined, groups: converted } }).at ?? null
 }
 
 /** What importing a file into a folder made: the window says it, and takes it back with `undoToken` and `folder`. */
