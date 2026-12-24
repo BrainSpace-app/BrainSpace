@@ -23,11 +23,13 @@ function random(seed: number): () => number {
 class Play {
   readonly people = new PeopleBench()
   readonly ada = this.people.person('ada')
-  readonly laptop = this.people.person('ada', 'laptop')
   readonly bob = this.people.person('bob')
+  readonly mate: PersonDevice
+  readonly laptop: PersonDevice
   readonly eve = this.people.person('eve')
-  readonly all = [this.ada, this.laptop, this.bob, this.eve]
-  readonly writers = [this.ada, this.laptop, this.bob]
+  readonly all: PersonDevice[]
+  readonly writers: PersonDevice[]
+  readonly kept: { d: PersonDevice; words: string[] }[] = []
   readonly written = new Set<string>()
   readonly cards = new Set<string>()
   readonly history: string[] = []
@@ -37,13 +39,17 @@ class Play {
 
   constructor(seed: number) {
     this.next = random(seed)
+    this.mate = seed % 2 ? this.ada : this.bob
+    this.laptop = this.people.person(this.mate.user, 'laptop')
+    this.all = [this.ada, this.laptop, this.bob, this.eve]
+    this.writers = [this.ada, this.laptop, this.bob]
   }
 
   private pick<T>(from: readonly T[]): T | undefined {
     return from[Math.floor(this.next() * from.length)]
   }
 
-  private spaceOf(d: PersonDevice): string | null {
+  spaceOf(d: PersonDevice): string | null {
     const path = d.engine.sharedSpaces.mounts().find((mount) => mount.doc === this.doc)?.path
     return path !== undefined && existsSync(join(d.root, path)) ? path : null
   }
@@ -72,11 +78,12 @@ class Play {
     this.people.bench.put(this.ada, 'Algebra/Private/Secret0.md', 'Secret text\n')
     this.ada.service.setSetting('spaces', { Algebra: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'All', collapsed: false, modules: [] }] } })
     addDeck(this.ada, 'Deck0', 'Algebra', [this.card()])
-    await this.people.settle(this.ada, this.laptop)
+    await this.people.settle(this.ada)
     this.doc = await this.people.share(this.ada, 'Algebra')
     await this.people.sync(this.bob, this.eve)
     await this.people.join(this.bob, this.doc, 'Algebra')
     await this.people.join(this.eve, this.doc, 'Algebra', 'read')
+    await this.people.settle(this.mate, this.laptop)
   }
 
   private card(): string {
@@ -85,12 +92,40 @@ class Play {
     return card
   }
 
+  private async comeAndGo(d: PersonDevice, note: (what: string) => void): Promise<void> {
+    const members = this.people.server.members.get(this.doc)!
+    if (!members.has(d.user)) {
+      note('join again')
+      await this.people.join(d, this.doc, 'Algebra', d === this.eve ? 'read' : 'write')
+    } else if (this.next() < 0.5) {
+      note('is removed')
+      members.delete(d.user)
+    } else if (this.spaceOf(d) !== null) {
+      note('leave')
+      members.delete(d.user)
+      const { path } = await d.engine.sharedSpaces.unmount(this.doc)
+      const files = Object.entries(contents(d)).filter(([at]) => path !== null && at.startsWith(`${path}/`))
+      this.kept.push({ d, words: files.flatMap(([, content]) => content.match(/T\d+;/g) ?? []) })
+    }
+  }
+
+  async joinAll(): Promise<void> {
+    await this.people.settle(...this.all)
+    for (const d of [this.bob, this.eve]) {
+      const role = d === this.eve ? 'read' : 'write'
+      if (this.spaceOf(d) === null) await this.people.join(d, this.doc, 'Algebra', role)
+      else this.people.server.members.get(this.doc)!.set(d.user, role)
+      await this.people.settle(...this.all)
+    }
+  }
+
   async step(): Promise<void> {
     const d = this.pick(this.all)!
-    const roll = Math.floor(this.next() * 20)
+    const roll = Math.floor(this.next() * 21)
     const note = (what: string): void => void this.history.push(`${d.name}: ${what}`)
     const put = (path: string, content: string): void => this.people.bench.saveAsNewFile(d, path, content)
     const space = this.spaceOf(d)
+    if (roll === 20) return d.user === 'ada' ? undefined : this.comeAndGo(d, note)
     if (roll < 6 || space === null) {
       note('sync')
       return this.people.sync(d)
@@ -216,17 +251,22 @@ describe('several people in one space, at random', () => {
       try {
         await play.start()
         for (let i = 0; i < STEPS; i++) await play.step()
-        await play.people.settle(...play.all)
+        await play.joinAll()
         const now = play.shared(play.ada)
         const about = play.history.join('\n')
         for (const d of [play.laptop, play.bob, play.eve]) expect(play.shared(d), `${d.name}\n${about}`).toEqual(now)
-        expect(contents(play.laptop), about).toEqual(contents(play.ada))
+        expect(contents(play.laptop), about).toEqual(contents(play.mate))
         const all = play.everywhere()
         for (const word of play.written) expect(all.includes(word), `${word} is gone\n${about}`).toBe(true)
         const decks = JSON.stringify(play.all.map(decksOf))
         for (const card of play.cards) expect(decks.includes(card), `${card} is gone\n${about}`).toBe(true)
-        expect(decksOf(play.laptop), about).toEqual(decksOf(play.ada))
-        const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)!.replace(/ \(\d+\)$/, '')} ${cards.join(' ')}`).sort()
+        const plain = (d: PersonDevice): string[] => Object.entries(decksOf(d)).map(([path, cards]) => `${path.replace(/ \(\d+\)$/, '')} ${cards.join(' ')}`).sort()
+        expect(plain(play.laptop), about).toEqual(plain(play.mate))
+        for (const { d, words } of play.kept) {
+          const own = JSON.stringify(contents(d))
+          for (const word of words) if (play.written.has(word)) expect(own.includes(word), `${word}, kept by ${d.name}, is gone\n${about}`).toBe(true)
+        }
+        const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => path.startsWith(`${play.spaceOf(d)}/`) && !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)!.replace(/ \(\d+\)$/, '')} ${cards.join(' ')}`).sort()
         for (const d of [play.bob, play.eve]) expect(sharedDecks(d), `${d.name}\n${about}`).toEqual(sharedDecks(play.ada))
         expect(play.sharedText()).not.toContain('Secret')
         expect(play.all.flatMap((d) => d.engine.skipped())).toEqual([])

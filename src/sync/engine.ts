@@ -985,8 +985,9 @@ export class SyncEngine {
       this.rows.setName(uid, fields.name, there)
     } else if (other && other.uid !== uid) {
       if (isSharedDoc(this.holder(other.uid))) {
-        const name = this.freeName(parentId, fields.name)
-        this.rows.setName(other.uid, name, this.rows.nameThere(other.uid, other.name))
+        const known = this.rows.nameThere(other.uid, other.name)
+        const name = this.freeName(parentId, known)
+        this.rows.setName(other.uid, name, known)
         this.rows.updateDeck({ ...other, name })
       } else if (this.rows.untouched(other)) {
         this.rows.deleteDeck(other.id)
@@ -1118,7 +1119,7 @@ export class SyncEngine {
     }
     let deck = this.rows.deck(str(found.entry.get('deck')))
     let repaired = false
-    if (isSharedDoc(found.loaded.id) && (!deck || goneIds.has(deck.id) || this.holder(deck.uid) !== found.loaded.id)) return
+    if (isSharedDoc(found.loaded.id) && (!deck || goneIds.has(deck.id) || this.holder(deck.uid) === null)) return
     if (!deck || goneIds.has(deck.id)) {
       deck = fallback(found.loaded.id)
       repaired = true
@@ -1668,13 +1669,22 @@ export class SyncEngine {
       for (const row of all) dirty.push(['deck', row.uid])
       for (const card of this.rows.cardUidsIn(all.map((row) => row.id))) dirty.push(['card', card])
     }
+    const inside = allDecks.filter((uid) => !decks.includes(uid)).flatMap((uid) => this.rows.deck(uid)?.id ?? [])
+    for (const card of this.rows.cardUidsIn(inside)) if (!this.entries(shared, 'cards').has(card)) dirty.push(['card', card])
     this.transact(LOCAL, () => {
       const values = this.user.getMap(VALUES)
       for (const [uid, copy] of copies) {
         const place = values.get(PLACE + uid)
         if (place !== undefined && !values.has(PLACE + copy)) values.set(PLACE + copy, place)
       }
+      const renamed = new Map(copies)
       for (const loaded of own) {
+        for (const [kind, field] of [['decks', 'parent'], ['cards', 'deck']] as const) {
+          this.entries(loaded, kind).forEach((entry) => {
+            const copy = renamed.get(str(entry.get(field)))
+            if (copy) entry.set(field, copy)
+          })
+        }
         for (const uid of allDecks) this.entries(loaded, 'decks').delete(uid)
         for (const uid of allCards) this.entries(loaded, 'cards').delete(uid)
       }
@@ -1691,13 +1701,15 @@ export class SyncEngine {
       const deck = str(found?.entry.get('deck'))
       if (found && !isSharedDoc(found.loaded.id) && !this.entries(found.loaded, 'decks').has(deck) && this.holder(deck) !== null) this.rows.markDirty('card', uid)
     }
-    const left = new Set([...this.changed.decks, ...[...this.changed.cards].map((uid) => str(this.find('cards', uid)?.entry.get('deck')))].filter((uid) => this.holder(uid)?.startsWith('d-')))
-    for (const loaded of left.size ? this.deckDocs() : []) {
-      if (!isSharedDoc(loaded.id)) continue
-      const edits = loaded.doc.getMap(EDITS)
+    for (const { doc, readOnly } of this.rows.mounts()) {
+      const loaded = this.docs.get(doc)
+      if (!loaded || readOnly !== false) continue
+      const decks = this.entries(loaded, 'decks')
       this.entries(loaded, 'cards').forEach((card, uid) => {
         const deck = str(card.get('deck'))
-        if (left.has(deck) && !this.entries(loaded, 'decks').has(deck) && edits.has(`${uid}/${this.device}`) && this.rows.card(uid)) this.rows.markDirty('card', uid)
+        if (decks.has(deck) || !this.holder(deck)?.startsWith('d-') || !this.rows.deck(deck)) return
+        if (!this.rows.card(uid)) this.changed.cards.add(uid)
+        this.rows.markDirty('card', uid)
       })
     }
     for (const loaded of this.deckDocs()) {
