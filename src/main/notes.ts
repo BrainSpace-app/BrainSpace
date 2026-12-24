@@ -152,13 +152,15 @@ export class Notes {
     writeFileSafely(file, text)
   }
 
-  save(path: string, text: string, base: string): string {
+  save(path: string, text: string, base: string, onConflict: () => void = () => {}): string {
+    if (!existsSync(this.absolute(path))) throw new Error('This note was moved or deleted')
     const theirs = this.read(path)
     const merged = mergeText(base, text, theirs)
     if (merged === null) {
       const folder = parentPath(path)
       const other = conflictName(path.split('/').at(-1)!, Date.now(), (name) => existsSync(this.absolute(folder ? `${folder}/${name}` : name)))
       writeFileSync(this.absolute(folder ? `${folder}/${other}` : other), theirs, { encoding: 'utf8', flag: 'wx' })
+      onConflict()
     }
     const next = merged ?? text
     if (next !== theirs) this.write(path, next)
