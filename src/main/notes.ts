@@ -67,15 +67,20 @@ export class Notes {
     return this.list('')
   }
 
-  private list(folder: string): NoteEntry[] {
+  treeWithoutImageFolders(foldersInUse: readonly string[]): NoteEntry[] {
+    mkdirSync(this.root, { recursive: true })
+    return this.list('', (folder) => this.holdsOnlyNoteImages(folder) && !foldersInUse.some((used) => isWithin(used, folder)))
+  }
+
+  private list(folder: string, hidden: (folder: string) => boolean = () => false): NoteEntry[] {
     const folders: NoteEntry[] = []
     const notes: NoteEntry[] = []
     for (const item of readdirSync(this.absolute(folder), { withFileTypes: true })) {
       if (item.name.startsWith('.')) continue
       const path = folder ? `${folder}/${item.name}` : item.name
       if (item.isDirectory()) {
-        if (item.name === ATTACHMENTS && this.holdsOnlyNoteImages(path)) continue
-        folders.push({ kind: 'folder', path, name: item.name, children: this.list(path) })
+        if (item.name === ATTACHMENTS && hidden(path)) continue
+        folders.push({ kind: 'folder', path, name: item.name, children: this.list(path, hidden) })
       } else if (item.isFile() && item.name.toLowerCase().endsWith(NOTE_EXTENSION))
         notes.push({ kind: 'note', path, name: noteName(item.name) })
     }

@@ -266,6 +266,12 @@ export class Service {
     this.setSetting('deckFolders', folders)
   }
 
+  foldersInUse(): string[] {
+    const placed = this.deckFolders()
+    const deckFolders = this.store.listDecks().flatMap((deck) => placed[deck.id] ?? [])
+    return [...deckFolders, ...Object.keys(readSpaces(this.settings().spaces))]
+  }
+
   /** Put a deck and its subdecks in a shared notes folder, or back at the top level. */
   moveDeckToFolder(id: number, folder: string | null, notes: readonly NoteEntry[]): void {
     const deck = this.decks().find((d) => d.id === id)

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findFolder } from '../../shared/folders'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
 import { writeDeckFile } from '../deckFile'
@@ -95,6 +96,23 @@ function claimSize(zip: Uint8Array, name: string, size: number, field: 'packed' 
 }
 
 describe('packing and unpacking a space', () => {
+  it('packs a deck filed in the folder of the images, and keeps that folder in the window', () => {
+    a.notes.createFolder('Italian', 'attachments')
+    const deck = a.service.createDeck('Verbs').id
+    a.service.moveDeckToFolder(deck, 'Italian/attachments', a.notes.tree())
+    a.notes.createNote('Italian', 'Intro')
+    a.notes.saveImage('Italian/Intro.md', 'image/png', new Uint8Array([1]))
+    const attachments = (): unknown => findFolder(a.notes.treeWithoutImageFolders(a.service.foldersInUse()), 'Italian/attachments')
+    expect(packFolder({ service: a.service, media: a.media, notes: a.notes, root: 'Italian', app: 'test' }).manifest.decks).toBe(1)
+    expect(attachments()).toBeDefined()
+
+    a.service.moveDeckToFolder(deck, null, a.notes.tree())
+    expect(attachments()).toBeUndefined()
+
+    a.service.setSetting('spaces', { 'Italian/attachments': { color: 'mint', pattern: 'grid', groups: [] } })
+    expect(attachments()).toBeDefined()
+  })
+
   it('moves a space with its decks, notes, files, empty folders, pictures and page to another install', async () => {
     build()
     const { bytes, manifest } = packFolder({ ...a, root: 'Italian', app: '1.2.3', now: () => 5 })

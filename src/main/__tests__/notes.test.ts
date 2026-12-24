@@ -160,23 +160,35 @@ describe('images in notes', () => {
     expect(() => notes.saveImage('Neuro/Synapses.md', 'image/svg+xml', new Uint8Array([1]))).toThrow('Only PNG')
   })
 
-  it('leaves the folder of the images out of the tree', () => {
+  it('leaves the folder of the images out of the tree for the window, and keeps it in the full one', () => {
     notes.createNote('Neuro', 'Synapses')
     notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([1]))
-    expect(notes.tree()).toEqual([
+    expect(notes.treeWithoutImageFolders([])).toEqual([
       { kind: 'folder', path: 'Neuro', name: 'Neuro', children: [{ kind: 'note', path: 'Neuro/Synapses.md', name: 'Synapses' }] }
+    ])
+    expect(notes.tree()).toMatchObject([{ path: 'Neuro', children: [{ kind: 'folder', path: 'Neuro/attachments' }, { kind: 'note' }] }])
+  })
+
+  it('leaves out only the image folders that nothing is filed in', () => {
+    for (const folder of ['Neuro', 'Bio']) {
+      notes.createNote(folder, 'Synapses')
+      notes.saveImage(`${folder}/Synapses.md`, 'image/png', new Uint8Array([1]))
+    }
+    expect(notes.treeWithoutImageFolders(['Neuro', 'Neuro/attachments'])).toMatchObject([
+      { path: 'Bio', children: [{ path: 'Bio/Synapses.md' }] },
+      { path: 'Neuro', children: [{ path: 'Neuro/attachments' }, { path: 'Neuro/Synapses.md' }] }
     ])
   })
 
   it.each(['Reading.md', 'Slides.pdf'])('keeps a folder named attachments in the tree when it also holds %s', (file) => {
     notes.saveImage('Inbox.md', 'image/png', new Uint8Array([1]))
     writeFileSync(join(root, 'attachments', file), '')
-    expect(notes.tree()).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
   })
 
   it('keeps an empty folder named attachments in the tree', () => {
     notes.createFolder('', 'attachments')
-    expect(notes.tree()).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
   })
 
   it('resolves an address beside a note, inside the notes folder only', () => {
