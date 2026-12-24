@@ -8,8 +8,8 @@
 /* the name's click area covers the whole tile; the buttons stay above it */
 .open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .open:focus-visible::after { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
-.actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.3rem; margin-left: auto; }
-.footer :global(button) { position: relative; z-index: 1; }
+.actions { position: relative; z-index: 1; margin-left: auto; }
+.progress :global(button), .footer :global(button) { position: relative; z-index: 1; }
 .study {
   padding-inline: 1.067rem;
   font-weight: 600;
@@ -48,9 +48,21 @@
 }
 
 .progress {
-  display: grid;
-  gap: .53rem;
-  align-content: center;
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+}
+
+.progress > :first-child {
+  flex: 1;
+}
+
+:global(.deck-tiles:not(.list)) .tile:not(.recent) :global(.tile-body) {
+  grid-template-rows: 1fr auto;
+}
+
+.tile:not(.recent) .progress {
+  min-height: 2rem;
 }
 
 .counts,
