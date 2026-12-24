@@ -657,7 +657,8 @@ export function App() {
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
       }
     })
-  const crumbs: Crumb[] = []
+  const atHome = route.page === 'deck' && !deckOf(route.id)
+  const crumbs: Crumb[] = [{ label: 'Home', icon: <HouseIcon size={18} />, onClick: atHome ? undefined : () => open(null) }]
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'All spaces', icon: <LayoutGrid size={16} /> })
   else if (route.page === 'calendar') crumbs.push({ label: 'Calendar', icon: <CalendarDays size={16} /> })
@@ -673,7 +674,6 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'Home', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
