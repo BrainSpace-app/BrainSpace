@@ -289,7 +289,7 @@ kbd {
 .dash-section.w4.drop-after::before { left: 0; right: 0; bottom: -0.6667rem; height: 0.2667rem; }
 .dash-section:not(.w4).drop-before::before { top: 0; bottom: 0; left: -0.6667rem; width: 0.2667rem; }
 .dash-section:not(.w4).drop-after::before { top: 0; bottom: 0; right: -0.6667rem; width: 0.2667rem; }
-.section-head { display: flex; align-items: center; gap: 0.4rem; padding: 1rem 1rem 0.8rem 0.5rem; min-height: 3.8rem; }
+.section-head { display: flex; align-items: center; gap: 0.4rem; padding: 1rem var(--pad) 0.8rem 0.5rem; min-height: 3.8rem; }
 .drag-handle { width: 1.2rem; text-align: center; color: var(--muted); cursor: grab; opacity: 0; user-select: none; font-size: 1rem; transition: opacity 0.12s; }
 .dash-section:hover .drag-handle { opacity: 0.7; }
 .drag-handle:active { cursor: grabbing; }
@@ -901,7 +901,8 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 .block-grip:hover { color: var(--text); background: var(--surface-2); }
 .block-grip:active { cursor: grabbing; }
-.block-options { display: flex; flex-shrink: 0; align-items: center; margin-left: -0.2rem; }
+.block-options { display: flex; flex-shrink: 0; align-items: center; margin-left: auto; }
+.block-options + .section-extra { flex: 0 100000 auto; min-width: 3rem; }
 .block-options, .block-controls { opacity: 0; transition: opacity 0.12s; }
 .block-controls {
   position: absolute; top: 0.55rem; right: 0.55rem; z-index: 3; display: flex; align-items: center; padding: 0.1rem;
