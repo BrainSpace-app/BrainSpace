@@ -1727,3 +1727,13 @@ describe('a space without cards', () => {
     expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Add cards')).toBe(false)
   })
 })
+
+it('shows a space in a space as one button that opens it', async () => {
+  const onOpenFolder = vi.fn()
+  const groups = [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder' as const, path: 'Spanish/Week 1', w: 4, collapsed: false }] }]
+  await withSpace({ color: 'sky', pattern: 'dots', groups }, decks, { onOpenFolder, spaceFolders: new Set(['Spanish', 'Spanish/Week 1']) })
+  const widget = host.querySelector<HTMLElement>('[data-module="f"]')!
+  expect(widget.textContent).not.toContain('Verbs')
+  act(() => widget.querySelector<HTMLButtonElement>('[aria-label="Open the space Week 1"]')!.click())
+  expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Week 1')
+})
