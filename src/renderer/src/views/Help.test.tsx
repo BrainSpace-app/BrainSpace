@@ -11,6 +11,7 @@ let host: HTMLElement
 let opener: HTMLButtonElement
 const onOpen = vi.fn()
 const onClose = vi.fn()
+const onIntroduction = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -29,7 +30,7 @@ afterEach(() => {
 })
 
 async function show(to = 'getting-started'): Promise<void> {
-  await act(() => Promise.resolve(root.render(<Help to={to} onOpen={onOpen} onClose={onClose} />)))
+  await act(() => Promise.resolve(root.render(<Help to={to} onOpen={onOpen} onClose={onClose} onIntroduction={onIntroduction} />)))
 }
 
 it('opens as a modal dialog, switches topics, and closes on Escape or Close button', async () => {
@@ -49,6 +50,23 @@ it('opens as a modal dialog, switches topics, and closes on Escape or Close butt
   const closeButton = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close help"]')!
   act(() => closeButton.click())
   expect(onClose).toHaveBeenCalledTimes(2)
+})
+
+it('offers the introduction, on every page of the help', async () => {
+  await show('studying')
+  const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Watch the introduction')!
+  act(() => button.click())
+  expect(onIntroduction).toHaveBeenCalledOnce()
+})
+
+it('leaves the introduction out over an open dialog, which would cover the tour', async () => {
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  await show('studying#deck-options')
+  expect(document.querySelector('[aria-label="Close help"]')).not.toBeNull()
+  expect([...document.querySelectorAll('button')].map((b) => b.textContent.trim())).not.toContain('Watch the introduction')
+  dialog.remove()
 })
 
 it('names only the topic below the title of a search result', async () => {

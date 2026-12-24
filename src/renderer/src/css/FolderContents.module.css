@@ -7,6 +7,7 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   min-height: 2.4rem;
@@ -82,6 +83,10 @@
 button.chevron:hover {
   background: var(--border);
   color: var(--text);
+}
+
+.contents :global(.queue-counts > span:nth-child(n)) {
+  width: 3.9rem;
 }
 
 .cards {
