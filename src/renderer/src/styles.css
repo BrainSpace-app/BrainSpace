@@ -817,7 +817,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .modal-actions .step:disabled { opacity: 0.35; }
 .modal-actions .step svg { width: 1.0667rem; height: 1.0667rem; }
 .modal-actions .row-menu .icon-button { width: 2.2667rem; height: 2.2667rem; border-color: transparent; background: none; color: var(--muted); }
-.form-actions { display: flex; align-items: center; gap: 0.5333rem; padding-top: 0.2667rem; border-top: 1px solid var(--border); margin-top: 0.2667rem; padding-top: 0.9333rem; }
 
 /* text in the editor is centered unless aligned, as on the cards; lists stay left-aligned blocks */
 .editor-input { text-align: center; }
