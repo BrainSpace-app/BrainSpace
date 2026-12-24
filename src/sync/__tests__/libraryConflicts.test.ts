@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PdfAnnotations } from '../../main/pdfAnnotations'
 import { newGroup, newModule, readSpaces, type Space } from '../../shared/spaces'
 import { Bench, contents, HeldTransport, remove, rename, type Device } from './libraryHarness'
@@ -8,7 +8,10 @@ let bench: Bench
 beforeEach(() => {
   bench = new Bench()
 })
-afterEach(() => bench.close())
+afterEach(() => {
+  vi.restoreAllMocks()
+  bench.close()
+})
 
 describe('an item found again under the name another device gave it', () => {
   it('stays, when it was saved as a new file there', async () => {
@@ -151,4 +154,27 @@ describe('a deleted note that two devices bring back', () => {
       expect(new PdfAnnotations(d.notes).list('Math/s.pdf')).toMatchObject([{ comment: 'mine' }])
     }
   })
+})
+
+describe('two folders of one device that become one', () => {
+  for (const order of ['first', 'last']) {
+    it(`leave one folder that both devices go on syncing, with the kept id ${order}`, async () => {
+      let n = 0
+      vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `${String(order === 'first' ? ++n : 9000 - ++n).padStart(8, '0')}-0000-4000-8000-000000000000`)
+      const [a, b] = [bench.device('a'), bench.device('b')]
+      bench.put(a, 'Math/k.md', 'k')
+      await bench.settle(a, b)
+      bench.put(a, 'Week/x.md', 'x')
+      await bench.sync(a)
+      rename(b, 'Math', 'Week')
+      await bench.settle(b, a)
+      bench.put(b, 'Week/k.md', 'k later')
+      bench.put(b, 'Week/new.md', 'new')
+      await bench.settle(b, a)
+      for (const d of [a, b]) {
+        expect(contents(d)).toEqual({ 'Week/': '', 'Week/k.md': 'k later', 'Week/new.md': 'new', 'Week/x.md': 'x' })
+        expect(d.engine.libraryStatus().left).toEqual([])
+      }
+    })
+  }
 })

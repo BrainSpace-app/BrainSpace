@@ -50,7 +50,7 @@ export const same = (path: string): string => path.normalize('NFC').toLowerCase(
 export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
 export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
-function numbered(name: string, taken: (name: string) => boolean): string {
+export function numbered(name: string, taken: (name: string) => boolean): string {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
   for (let n = 2; ; n++) if (!taken(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`

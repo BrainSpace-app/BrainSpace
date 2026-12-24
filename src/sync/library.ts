@@ -5,7 +5,7 @@ import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
 import { decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, renameSpaceImages, type LocalValues, type Places, type Values } from './libraryValues'
-import { ALIASES, childKey, FILES, isName, joined, nameOf, same, setText, Tree, VALUES, versionOf, type ItemKind, type Node, type Version } from './libraryTree'
+import { ALIASES, childKey, FILES, isName, joined, nameOf, numbered, same, setText, Tree, VALUES, versionOf, type ItemKind, type Node, type Version } from './libraryTree'
 import type { FileRow, SyncRows } from './rows'
 import { sha256 } from './transport'
 
@@ -181,6 +181,7 @@ class Exchange {
   private readonly lostHere = new Set<string>()
   private readonly sentTo = new Map<string, string[] | null>()
   private readonly listed = new Set<string>()
+  private readonly spares: FileRow[] = []
   private readonly withFiles: boolean
 
   constructor(
@@ -202,7 +203,7 @@ class Exchange {
     const matches = await this.match(items, index)
     this.deps.transact(() => this.takeIn(matches, index))
     const tree = this.tree()
-    const gone = [...index.values()].filter((row) => !tree.nodes.has(row.uid) && this.current.has(row.uid))
+    const gone = [...index.values(), ...this.spares].filter((row) => !tree.nodes.has(row.uid) && this.current.has(row.uid))
     await this.trashGone(gone)
     const paths = tree.paths()
     const blocked = this.arrange(tree, paths)
@@ -357,16 +358,20 @@ class Exchange {
       return uid
     }
 
+    const holders = this.folderHolders(tree, matches)
     for (const { row, disk } of matches) {
       const { item } = disk
       const { path, kind } = item
       const name = nameOf(path)
-      if (row) {
+      if (row && !this.isRepeated(tree, row, disk)) {
         const node = tree.nodes.get(row.uid) ?? tree.nodes.get(tree.alias(row.uid))
         const uid = node?.uid ?? row.uid
         this.scanned.set(path, uid)
         if (kind === 'folder') folders.set(path, uid)
-        if (this.onDisk.has(uid)) continue
+        if (kind === 'folder' && holders.get(uid) !== item) {
+          this.setAside(row, disk)
+          continue
+        }
         this.matched.set(uid, disk)
         const wasIn = tree.alias(this.oldPaths.get(parentPath(row.path)) ?? '')
         const moved = nameOf(row.path) !== name || (parentPath(path) !== parentPath(row.path) && folders.get(parentPath(path)) !== wasIn)
@@ -400,6 +405,28 @@ class Exchange {
     }
     this.takeOut(tree, claimed, index)
     tree.repair()
+  }
+
+  private folderHolders(tree: Tree, matches: { row: FileRow | null; disk: OnDisk }[]): Map<string, LibraryItem> {
+    const paths = tree.paths()
+    const holders = new Map<string, LibraryItem>()
+    for (const { row, disk } of matches) {
+      if (!row || row.kind !== 'folder') continue
+      const uid = tree.alias(row.uid)
+      if (!holders.has(uid) || paths.get(uid) === disk.item.path) holders.set(uid, disk.item)
+    }
+    return holders
+  }
+
+  private isRepeated(tree: Tree, row: FileRow, disk: OnDisk): boolean {
+    return row.kind !== 'folder' && this.onDisk.has(tree.alias(row.uid)) && disk.frozen !== true
+  }
+
+  private setAside(row: FileRow, disk: OnDisk): void {
+    const uid = crypto.randomUUID()
+    this.spares.push({ ...row, uid })
+    this.matched.set(uid, disk)
+    this.current.set(uid, disk.item.path)
   }
 
   private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): void {
@@ -557,6 +584,7 @@ class Exchange {
       const before = open.size
       for (const node of [...open]) if (step(node)) open.delete(node)
       if (open.size < before) continue
+      if (this.clearTheWay(tree, [...open].map((node) => target(node.uid)), at)) continue
       const stuck = [...open].find((node) => this.current.has(node.uid))
       const from = stuck && this.pathNow(stuck.uid)
       if (!stuck || !from || nameOf(from).startsWith('moving-')) {
@@ -571,6 +599,24 @@ class Exchange {
       }
     }
     return blocked
+  }
+
+  private clearTheWay(tree: Tree, wanted: string[], at: (path: string) => string | undefined): boolean {
+    const inTheWay = wanted.map(at).find((uid) => uid !== undefined && !tree.nodes.has(uid))
+    if (inTheWay === undefined) return false
+    const from = this.pathNow(inTheWay)
+    try {
+      this.moveTo(inTheWay, this.freePath(from))
+      return true
+    } catch (e) {
+      this.failed.push({ path: from, reason: message(e) })
+      return false
+    }
+  }
+
+  private freePath(path: string): string {
+    const taken = (name: string): boolean => this.host.item(joined(parentPath(path), name)) !== null
+    return joined(parentPath(path), numbered(nameOf(path), taken))
   }
 
   private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>): Promise<void> {
