@@ -117,6 +117,10 @@ export class Tree {
     this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text, edits: new Map() })
   }
 
+  standFor(gone: string, uid: string): void {
+    this.aliases.set(gone, uid)
+  }
+
   noteEdit(uid: string, device: string): void {
     const node = this.nodes.get(uid)!
     const { [device]: mine = 0, ...seen } = versionOf(node)

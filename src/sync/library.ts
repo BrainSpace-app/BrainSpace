@@ -375,6 +375,10 @@ class Exchange {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
           if (row.kept || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
+          if (kind !== 'folder') {
+            this.bringBack(tree, row, disk, holder(parentPath(path)))
+            continue
+          }
           tree.add(uid, kind, holder(parentPath(path)), name, disk)
         } else if (moved) {
           tree.set(uid, { parent: holder(parentPath(path)), name })
@@ -396,6 +400,18 @@ class Exchange {
     }
     this.takeOut(tree, claimed, index)
     tree.repair()
+  }
+
+  private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): void {
+    const uid = crypto.randomUUID()
+    const { path, kind } = disk.item
+    this.current.delete(row.uid)
+    this.matched.delete(row.uid)
+    this.scanned.set(path, uid)
+    this.matched.set(uid, disk)
+    tree.add(uid, kind, parent, nameOf(path), disk)
+    tree.standFor(row.uid, uid)
+    this.place(tree, uid, disk, null, [])
   }
 
   private isUnsent(row: FileRow): boolean {
