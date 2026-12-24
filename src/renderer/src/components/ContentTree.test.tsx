@@ -572,7 +572,7 @@ describe('Note integration with ContentTree', () => {
 
   it('renames the note from its title, in the tree too', async () => {
     files.set('Inbox.md', 'See [[Synapses]]')
-    const onRenamed = vi.fn()
+    const onMoved = vi.fn()
     act(() => {
       root.render(
         <div className="content">
@@ -592,7 +592,7 @@ describe('Note integration with ContentTree', () => {
             newDeckRequest={0}
           />
           <main>
-            <Note path="Neuroscience/Synapses.md" name="Synapses" notify={vi.fn()} onOpenNote={vi.fn()} onRenamed={onRenamed} />
+            <Note path="Neuroscience/Synapses.md" name="Synapses" notify={vi.fn()} onOpenNote={vi.fn()} onMoved={onMoved} />
           </main>
         </div>
       )
@@ -606,7 +606,7 @@ describe('Note integration with ContentTree', () => {
       title.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
     })
     await settle()
-    expect(onRenamed).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Junctions.md')
+    expect(onMoved).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Junctions.md')
     expect(files.get('Inbox.md')).toBe('See [[Junctions]]')
     act(() => row('Neuroscience').click())
     expect(rows()).toContain('Junctions')
