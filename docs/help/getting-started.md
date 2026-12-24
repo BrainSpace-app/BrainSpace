@@ -17,7 +17,7 @@ A deck holds the cards for one topic, for example a subject or a language.
 
 The new deck opens right away. Its page is called the dashboard: it shows the deck's cards, its progress and what is due today.
 
-Decks can sit inside other decks. To make one inside a deck, hover over the deck in the sidebar and click its small **+**. There is more about this in [Nesting and moving decks](help:decks#nesting-and-moving-decks).
+Sort your decks into folders. To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**. There is more about this in [Sorting decks into folders](help:decks#sorting-decks-into-folders).
 
 ## Add cards
 
