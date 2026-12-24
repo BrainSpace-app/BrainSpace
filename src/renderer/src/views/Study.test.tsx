@@ -517,6 +517,37 @@ describe('Enter on a choice card', () => {
   })
 })
 
+it('goes to the next empty gap of a cloze on Enter, and checks once every gap is filled in', async () => {
+  const cloze = { ...session, item: { ...session.item!, presentation: { type: 'cloze', text: '{{Rome}} is in {{Italy}}, {{Paris}} in France' } } } as unknown as StudySession
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(cloze) })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const gap = (n: number): HTMLInputElement => host.querySelector<HTMLInputElement>(`input[aria-label="Gap ${n}"]`)!
+  await vi.waitFor(() => expect(gap(1)).toBeTruthy(), { timeout: 10_000 })
+  const fill = (n: number, text: string): void =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(gap(n), text)
+      gap(n).dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const enter = (target: EventTarget): void => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+
+  fill(2, 'Italy')
+  enter(gap(2))
+  expect(document.activeElement).toBe(gap(3))
+  fill(3, 'Paris')
+  enter(gap(3))
+  expect(document.activeElement).toBe(gap(1))
+  gap(1).blur()
+  enter(window)
+  expect(document.activeElement).toBe(gap(1))
+  expect(host.textContent).not.toContain('Right')
+
+  fill(1, 'Rome')
+  enter(gap(1))
+  await settle()
+  expect(host.textContent).toContain('Right')
+})
+
 it('reports the card, whether its answer is shown, and that the session is over', async () => {
   const onCard = vi.fn()
   const study = vi.fn(() => Promise.resolve(session))
