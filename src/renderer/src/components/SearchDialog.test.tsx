@@ -103,7 +103,7 @@ beforeEach(async () => {
   ;(window as unknown as { api: object }).api = {
     recentDecks: () => Promise.resolve([2]),
     noteTree: () => Promise.resolve(notes),
-    searchNotes: (query: string) => Promise.resolve(query === 'verb' ? [{ path: 'Spanish/Ser.md', name: 'Ser', line: 4, snippet: 'an irregular verb' }] : []),
+    searchNotes: (query: string) => Promise.resolve(query === 'verb' ? [{ path: 'Spanish/Ser.md', name: 'Ser', line: 4, snippet: 'an **irregular** verb, see [[Estar]]' }] : []),
     searchPdfs: () => Promise.resolve([]),
     searchCards
   }
@@ -176,4 +176,9 @@ it('closes on Escape, opens nothing and gives the focus back', async () => {
   expect(input()).toBeNull()
   expect(document.activeElement).toBe(opener)
   for (const open of Object.values(opened)) expect(open).not.toHaveBeenCalled()
+})
+
+it('shows the line found in a note without its Markdown', async () => {
+  await type('verb')
+  expect(document.querySelector('[data-value="note:Spanish/Ser.md"]')?.textContent).toContain('an irregular verb, see Estar')
 })

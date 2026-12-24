@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
-import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
+import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, plainLine, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
 import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
@@ -284,7 +284,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
           {backlinks.map((link) => (
             <button key={link.path} className={styles.backlink} title={link.path} onClick={() => onOpenNote(link.path)}>
               <span className={styles.backlinkName}>{link.name}</span>
-              <span className="muted small">{link.line}</span>
+              <span className="muted small">{plainLine(link.line)}</span>
             </button>
           ))}
         </section>
