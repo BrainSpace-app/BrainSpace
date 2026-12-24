@@ -29,6 +29,7 @@ const limitSummary = (limits: FolderOptions | null): string => {
 /** The page of a folder: everything in it, decks, notes and folders below it, as one tree. */
 export function FolderPage({
   decks,
+  decksLoaded,
   path,
   onOpenDeck,
   onOpenNote,
@@ -59,6 +60,7 @@ export function FolderPage({
   spaceFolders
 }: {
   decks: DeckInfo[]
+  decksLoaded?: boolean
   path: string
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
@@ -200,6 +202,7 @@ export function FolderPage({
           name={name}
           nodes={folder.children}
           decks={decks}
+          decksLoaded={decksLoaded}
           space={space}
           defaults={spaceDefaults}
           version={version}

@@ -8,6 +8,8 @@ import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { reviseSpace } from '../../shared/spaceAutoSort'
+import { hasSeenWithin } from '../../shared/spaceSeen'
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
 import { updateCalendar } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
@@ -209,6 +211,7 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const [decksLoaded, setDecksLoaded] = useState(false)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const folderRooms = useLoadedFolderRooms(version)
@@ -267,7 +270,10 @@ export function App() {
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
   }
 
-  const loadDecks = useCallback(async () => setDecks(unlessSame(await window.api.decks())), [])
+  const loadDecks = useCallback(async () => {
+    setDecks(unlessSame(await window.api.decks()))
+    setDecksLoaded(true)
+  }, [])
   const reload = useCallback(async () => {
     await loadDecks()
     setVersion((v) => v + 1)
@@ -578,7 +584,7 @@ export function App() {
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || hasSeenWithin(spaces[path], from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
@@ -817,6 +823,7 @@ export function App() {
       <FolderPage
         key={route.path}
         decks={decks}
+        decksLoaded={decksLoaded}
         path={route.path}
         onOpenDeck={open}
         onOpenNote={openNote}
@@ -833,7 +840,7 @@ export function App() {
             return next
           })
         }
-        onReviseSpace={(update) => setSpaces((now) => (now[route.path] ? { ...now, [route.path]: update(now[route.path]) } : now))}
+        onReviseSpace={(update) => setSpaces((now) => reviseSpace(now, route.path, update))}
         undoShortcut={undoShortcut}
         version={version}
         notify={notify}

@@ -281,6 +281,9 @@ export function Settings({
                 <Row label="Playful" description="New modules pop in, and a space cheers when nothing is due or a to-do list is done.">
                   <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />
                 </Row>
+                <Row label="Sort new items in" description="A new deck, folder, note or file goes straight into the group for its kind. Off, it waits under “New in this space”.">
+                  <SettingsSwitch checked={spaceDefaults.autoSort} onCheckedChange={(autoSort) => onSpaceDefaults({ ...spaceDefaults, autoSort })} />
+                </Row>
               </SettingsSection>
             )}
             {section === 'spaces' && (
