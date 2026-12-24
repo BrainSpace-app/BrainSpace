@@ -372,6 +372,10 @@ class Exchange {
       const { item } = disk
       const { path, kind } = item
       const name = nameOf(path)
+      if (row && this.isRepeated(tree, row, disk) && this.isAsBefore(row, disk) && this.isOutdated(tree, row)) {
+        this.setAside(row, disk)
+        continue
+      }
       if (row && !this.isRepeated(tree, row, disk)) {
         const node = tree.nodes.get(row.uid) ?? tree.nodes.get(tree.alias(row.uid))
         const uid = node?.uid ?? row.uid
@@ -431,6 +435,10 @@ class Exchange {
     return row.kind !== 'folder' && this.onDisk.has(tree.alias(row.uid)) && disk.frozen !== true
   }
 
+  private isAsBefore(row: FileRow, disk: OnDisk): boolean {
+    return row.path === disk.item.path && row.text === disk.text && row.hash === disk.hash
+  }
+
   private setAside(row: FileRow, disk: OnDisk): void {
     const uid = crypto.randomUUID()
     this.spares.push({ ...row, uid })
@@ -451,7 +459,7 @@ class Exchange {
   }
 
   private isOutdated(tree: Tree, row: FileRow): boolean {
-    return tree.wasDeleted(row.uid) && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version)
+    return (tree.wasDeleted(row.uid) || tree.alias(row.uid) !== row.uid) && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version)
   }
 
   private isUnsent(row: FileRow): boolean {
