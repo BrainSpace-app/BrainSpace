@@ -126,6 +126,19 @@ Yjs updates.
     look of new spaces. `mark/<file>/<id>`: a highlight in a PDF.
   - `media`: map of image file name → SHA-256, for the images on the pages of spaces.
 
+- `s-<uuid>`: a shared space, only on a sync server. It holds what a deck document holds, for every top-level deck in the
+  space, and `files`, `aliases` and `values` as in the `user` document, limited to the space's folder. That folder has no
+  entry of its own: `''` is the space's folder in `parent`, references and keys. Nothing in the folder `Private` at its
+  top is in the document, and a value that points there is left out.
+  - `space`: map with `format`, the version of this layout (1).
+  - `edits`: map of `<card uid>/<device>` → how often that device changed the card.
+  - `gone`: map of a removed card's uid → the `edits` its remover had seen, `{ <device>: count }`; `deck/<deck uid>` for a
+    deck that was deleted or moved out. A device whose own count is higher puts the card back.
+  - A link to a PDF of the space in a card is `@<document id>/<path in the space>`.
+  - In the `user` document, the value `shared/<document id>` is the uid of the folder the space is in, and a reference to
+    something in a shared space is `<document id>:<reference>`. A deck is in the shared document or in its own, never in
+    both; a device that finds it in both for two syncs in a row gives the own one a new uid (`<uid>-c2`).
+
 A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
 folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
 
