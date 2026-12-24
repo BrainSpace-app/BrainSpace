@@ -1,0 +1,178 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
+import { fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
+import { SYNC_FILES_SETTING } from '../../sync/controller'
+import { serverInfo, SHARED_SPACES_FEATURES } from '../../sync/server'
+import { Store } from '../db'
+import { DiskLibrary } from '../library'
+import { MediaStore } from '../media'
+import { Notes } from '../notes'
+import { Service } from '../service'
+import { SyncController } from '../sync'
+
+let server: TestServer
+let dir: string
+let devices: Device[]
+let able = false
+
+interface Device {
+  service: Service
+  sync: SyncController
+  store: Store
+  write(path: string, text: string): void
+  read(path: string): string | null
+}
+
+const ANY_LINK = { role: 'write', expiresInDays: 7, uses: null } as const
+
+async function device(user: string, name = user): Promise<Device> {
+  const store = new Store(join(dir, `${name}.db`))
+  const service = new Service(store)
+  const notes = new Notes(join(dir, `${name}-notes`))
+  mkdirSync(notes.root, { recursive: true })
+  service.setSetting(SYNC_FILES_SETTING, true)
+  const sync: SyncController = new SyncController({
+    store,
+    service,
+    media: new MediaStore(join(dir, `${name}-media`)),
+    backupDir: join(dir, `${name}-backups`),
+    emit: () => {},
+    changed: () => {},
+    openExternal: (page) => void fillInSignIn(page, user, `password of ${user}`).then((back) => fetch(back), () => sync.stopSignIn()),
+    library: new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
+  })
+  const { target } = await sync.signIn(server.url, 'browser')
+  await sync.connect({ target, password: `sync password of ${user}` })
+  const made: Device = {
+    service,
+    sync,
+    store,
+    write: (path, text) => {
+      const file = join(notes.root, path)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, text)
+    },
+    read: (path) => (existsSync(join(notes.root, path)) ? readFileSync(join(notes.root, path), 'utf8') : null)
+  }
+  devices.push(made)
+  return made
+}
+
+async function settle(): Promise<void> {
+  for (let round = 0; round < 3; round++) for (const { sync } of devices) expect((await sync.now()).server.error).toBeNull()
+}
+
+const fronts = (d: Device): string[] => d.service.searchCards('', null, 100).map((card) => card.front).sort()
+
+function addDeck(d: Device, name: string, folder: string, front: string): number {
+  const deck = d.service.createDeck(name, null)
+  d.service.setSetting('deckFolders', { ...(d.service.settings().deckFolders as object), [deck.id]: folder })
+  d.service.addCard({ deckId: deck.id, front, back: 'x', tags: '' })
+  return deck.id
+}
+
+async function sharedAlgebra(d: Device): Promise<string> {
+  d.write('Algebra/Groups.md', '# Groups\n')
+  d.service.setSetting('spaces', { Algebra: generateSpace([], DEFAULT_SPACE_DEFAULTS) })
+  addDeck(d, 'Rings', 'Algebra', 'What is a ring?')
+  expect(await d.sync.shareSpace('Algebra')).toMatchObject({ shared: true, reason: null, role: 'owner' })
+  return (await d.sync.sharedSpaceCreateLink('Algebra', ANY_LINK)).links[0].url!
+}
+
+describe.skip('shared spaces with BrainSpace\'s server', () => {
+  beforeAll(async () => {
+    server = await startTestServer(['ada', 'bob', 'eve'])
+    const { features } = await serverInfo(server.url)
+    able = SHARED_SPACES_FEATURES.every((feature) => features.includes(feature))
+  }, 180_000)
+  afterAll(async () => {
+    await server?.stop()
+  })
+  beforeEach(({ skip }) => {
+    skip(!able, 'this server cannot share spaces yet')
+    dir = mkdtempSync(join(tmpdir(), 'brainspace-shared-'))
+    devices = []
+  })
+  afterEach(async () => {
+    for (const { sync, store } of devices) {
+      await sync.stop()
+      store.close()
+    }
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('shares a space by link, brings changes both ways and ends it for who is removed', async () => {
+    const ada = await device('ada')
+    ada.write('Diary.md', 'mine')
+    ada.write('Algebra/Private/Draft.md', 'not yet')
+    const url = await sharedAlgebra(ada)
+    const bob = await device('bob')
+    expect(await bob.sync.sharedSpaceOpenLink(url)).toMatchObject({ next: 'join', name: 'Algebra', owner: 'ada', role: 'write' })
+    expect(await bob.sync.sharedSpaceJoin(url)).toMatchObject({ path: 'Algebra' })
+    await settle()
+    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n')
+    expect(bob.read('Diary.md')).toBeNull()
+    expect(bob.read('Algebra/Private/Draft.md')).toBeNull()
+    expect(fronts(bob)).toEqual(['What is a ring?'])
+
+    bob.write('Algebra/Groups.md', '# Groups\n\nFrom Bob\n')
+    bob.write('Algebra/Private/Own.md', 'only Bob')
+    addDeck(bob, 'Fields', 'Algebra', 'What is a field?')
+    await settle()
+    expect(ada.read('Algebra/Groups.md')).toBe('# Groups\n\nFrom Bob\n')
+    expect(ada.read('Algebra/Private/Own.md')).toBeNull()
+    expect(fronts(ada)).toEqual(['What is a field?', 'What is a ring?'])
+    expect((await ada.sync.sharedSpaceInfo('Algebra')).members).toMatchObject([{ name: 'ada', role: 'owner', me: true }, { name: 'bob', role: 'write' }])
+
+    expect(await ada.sync.sharedSpaceRemove('Algebra', 'bob')).toMatchObject({ links: [], pendingRemovals: [], members: [{ name: 'ada' }] })
+    ada.write('Algebra/Later.md', 'after Bob')
+    await settle()
+    expect(bob.read('Algebra/Later.md')).toBeNull()
+    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n\nFrom Bob\n')
+    expect(fronts(bob)).toEqual(['What is a field?', 'What is a ring?'])
+    expect(bob.sync.sharedSpaces()).toEqual([])
+    await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/does not work/)
+
+    const again = (await ada.sync.sharedSpaceCreateLink('Algebra', { role: 'read', expiresInDays: null, uses: 1 })).links[0].url!
+    const eve = await device('eve')
+    await eve.sync.sharedSpaceJoin(again)
+    await settle()
+    expect(eve.read('Algebra/Later.md')).toBe('after Bob')
+    eve.write('Algebra/Later.md', 'by a reader')
+    await settle()
+    expect(ada.read('Algebra/Later.md')).toBe('after Bob')
+  }, 60_000)
+
+  it('invites an account, tells who is here, and keeps everything for who leaves', async () => {
+    const eve = await device('eve')
+    const url = await sharedAlgebra(eve)
+    const bob = await device('bob')
+    const { fingerprint } = await eve.sync.sharePerson('bob')
+    expect((await eve.sync.sharedSpaceAdd('Algebra', 'bob', 'write', fingerprint)).members[1]).toMatchObject({ name: 'bob', state: 'invited' })
+    const [invitation] = await bob.sync.serverInvitations()
+    expect(invitation).toMatchObject({ owner: 'eve', deckName: 'Algebra' })
+    await bob.sync.acceptServerInvitation('eve', invitation.doc)
+    await settle()
+    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n')
+
+    await expect.poll(async () => {
+      await bob.sync.sharedSpaceHere('Algebra')
+      return eve.sync.sharedSpaces()[0].members.find((member) => member.name === 'bob')?.here
+    }, { timeout: 30_000, interval: 1000 }).toBe(true)
+
+    await bob.sync.sharedSpaceLeave('Algebra')
+    eve.write('Algebra/Later.md', 'after Bob')
+    await settle()
+    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n')
+    expect(fronts(bob)).toEqual(['What is a ring?'])
+    expect(bob.read('Algebra/Later.md')).toBeNull()
+    await eve.sync.sharedSpaceLeave('Algebra')
+    await settle()
+    expect(eve.read('Algebra/Later.md')).toBe('after Bob')
+    expect(fronts(eve)).toEqual(['What is a ring?'])
+    await expect(bob.sync.sharedSpaceOpenLink(url)).rejects.toThrow(/does not work/)
+  }, 60_000)
+})
