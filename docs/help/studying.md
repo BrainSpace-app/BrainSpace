@@ -171,7 +171,7 @@ A folder or a [space](help:spaces) can have daily limits of its own, so you need
 | **No limit** | no limit | no limit |
 
 With an exam in the calendar of the space, **On time for the exam** gives you as many new cards a day as it takes to
-start them all before it. You can also set your own numbers in **New cards per day** and **Max reviews per day**; a
+start them all before it. You can also set your own numbers in **New cards** and **Reviews**; a
 field left empty means no limit. The time a day is a rough guess: 20 seconds for a new card, 8 for a review, and about
 8 reviews a day for each new card a day.
 

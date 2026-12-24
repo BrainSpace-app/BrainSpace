@@ -63,14 +63,7 @@ export function FolderLimitsDialog({
       onClose={onClose}
       footer={<DialogButtons onCancel={onClose} onConfirm={save} disabled={options === null} />}
     >
-      {options && (
-        <div className={styles.body}>
-          <StudyPacePicker value={options} onChange={setOptions} newCards={newCards} exam={exam} playful={defaults.playful} />
-          <p className={styles.note}>
-            The limits count for all decks, subfolders and spaces in here together when you study them as one. Each deck keeps its own limits too.
-          </p>
-        </div>
-      )}
+      {options && <StudyPacePicker value={options} onChange={setOptions} newCards={newCards} exam={exam} playful={defaults.playful} />}
     </Modal>
   )
 }

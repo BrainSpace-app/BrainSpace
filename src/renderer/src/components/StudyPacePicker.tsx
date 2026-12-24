@@ -26,10 +26,11 @@ export interface ExamGoal {
 
 const shownLimit = (limit: number | null): string => (limit === null ? 'All' : String(limit))
 
-const limitsText = ({ newPerDay, reviewsPerDay }: FolderOptions): string =>
-  `${shownLimit(newPerDay)} new · ${shownLimit(reviewsPerDay).toLowerCase()} reviews`
+const shortLimit = (limit: number | null): string => (limit === null ? '∞' : String(limit))
 
-function Summary({ value, newCards, icon: Icon, name, description, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; description?: string; playful: boolean }) {
+const limitsText = ({ newPerDay, reviewsPerDay }: FolderOptions): string => `${shownLimit(newPerDay)} new, ${shownLimit(reviewsPerDay).toLowerCase()} reviews a day`
+
+function Summary({ value, newCards, icon: Icon, name, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; playful: boolean }) {
   const effort = effortOf(value)
   const minutes = minutesPerDay(value)
   const days = daysToStart(value, newCards)
@@ -43,7 +44,18 @@ function Summary({ value, newCards, icon: Icon, name, description, playful }: { 
         <span className={styles.reviews}>
           <strong key={shownLimit(value.reviewsPerDay)}>{shownLimit(value.reviewsPerDay)}</strong> reviews
         </span>
-        <span className={styles.aDay}>a day at most</span>
+        <span className={styles.facts}>
+          {minutes !== null && (
+            <span title="A rough guess: 20 seconds for a new card, 8 for a review, and about 8 reviews a day for each new card a day">
+              <Clock /> {minutes} min
+            </span>
+          )}
+          {days !== null && (
+            <span title={`${newCards === 1 ? 'The new card' : `All ${newCards} new cards`} started in ${plural(days, 'day')}`}>
+              <Flag /> {plural(days, 'day')}
+            </span>
+          )}
+        </span>
       </div>
       <div className={styles.track} aria-hidden="true" style={{ '--effort': effort } as CSSProperties}>
         {Array.from({ length: STONES }, (_, i) => (
@@ -53,44 +65,32 @@ function Summary({ value, newCards, icon: Icon, name, description, playful }: { 
           <Icon key={name} />
         </span>
       </div>
-      <p className={styles.facts}>
-        <strong>{name}</strong>
-        {minutes === null && days === null && description && <span>{description}</span>}
-        {minutes !== null && (
-          <span title="A rough guess: 20 seconds for a new card, 8 for a review, and about 8 reviews a day for each new card a day">
-            <Clock /> about {minutes} min a day
-          </span>
-        )}
-        {days !== null && (
-          <span>
-            <Flag /> {newCards === 1 ? 'the new card' : `all ${newCards} new cards`} started in {plural(days, 'day')}
-          </span>
-        )}
-      </p>
     </div>
   )
 }
 
 function PaceCard({ icon: Icon, name, description, limits, badge, chosen, disabled, onChoose }: { icon: LucideIcon; name: string; description: string; limits: FolderOptions; badge?: string; chosen: boolean; disabled: boolean; onChoose: () => void }) {
   return (
-    <Button type="button" variant="outline" className={styles.card} aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
+    <Button type="button" variant="outline" className={styles.card} title={`${description}: ${limitsText(limits)}`} aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
       <span className={styles.icon}>
         <Icon />
       </span>
       <span className={styles.text}>
         <strong>{name}</strong>
-        <span className={styles.description}>{description}</span>
-        <span className={styles.limits}>{limitsText(limits)}</span>
+        <span className={styles.limits} role="img" aria-label={limitsText(limits)}>
+          <span className={styles.fresh}>{shortLimit(limits.newPerDay)}</span>
+          <span className={styles.reviews}>{shortLimit(limits.reviewsPerDay)}</span>
+        </span>
       </span>
       {badge && <span className={styles.badge}>{badge}</span>}
     </Button>
   )
 }
 
-function LimitField({ label, value, step, disabled, onChange }: { label: string; value: number | null; step: number; disabled: boolean; onChange: (value: number | null) => void }) {
+function LimitField({ label, name, value, step, disabled, onChange }: { label: string; name: string; value: number | null; step: number; disabled: boolean; onChange: (value: number | null) => void }) {
   return (
     <div className={styles.field}>
-      <span>{label}</span>
+      <span>{name}</span>
       <div className={styles.stepper}>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={`Fewer: ${label}`} disabled={disabled || !value} onClick={() => onChange(Math.max(0, (value ?? 0) - step))}>
           <Minus />
@@ -98,7 +98,7 @@ function LimitField({ label, value, step, disabled, onChange }: { label: string;
         <Input
           inputMode="numeric"
           aria-label={label}
-          placeholder="No limit"
+          placeholder="∞"
           value={value ?? ''}
           disabled={disabled}
           onChange={(event) => {
@@ -137,15 +137,15 @@ export function StudyPacePicker({
   const icon = forExam ? GraduationCap : pace ? ICONS[pace.id] : SlidersHorizontal
   return (
     <div className={styles.picker}>
-      <Summary value={value} newCards={newCards} icon={icon} name={name} description={pace?.description} playful={playful} />
+      <Summary value={value} newCards={newCards} icon={icon} name={name} playful={playful} />
       <div className={styles.cards} role="group" aria-label="Pace">
         {exam && examOptions && (
           <PaceCard
             icon={GraduationCap}
             name="On time for the exam"
-            description={`${plural(exam.newPerDay, 'new card')} a day starts them all before ${exam.title || 'the exam'}, in ${plural(exam.daysLeft, 'day')}.`}
+            description={`Starts every new card before ${exam.title || 'the exam'}, in ${plural(exam.daysLeft, 'day')}`}
             limits={examOptions}
-            badge="For you"
+            badge={plural(exam.daysLeft, 'day')}
             chosen={forExam}
             disabled={disabled}
             onChoose={() => onChange(examOptions)}
@@ -166,8 +166,8 @@ export function StudyPacePicker({
         ))}
       </div>
       <div className={styles.fields}>
-        <LimitField label="New cards per day" value={value.newPerDay} step={5} disabled={disabled} onChange={(newPerDay) => onChange({ ...value, newPerDay })} />
-        <LimitField label="Max reviews per day" value={value.reviewsPerDay} step={10} disabled={disabled} onChange={(reviewsPerDay) => onChange({ ...value, reviewsPerDay })} />
+        <LimitField label="New cards per day" name="New cards" value={value.newPerDay} step={5} disabled={disabled} onChange={(newPerDay) => onChange({ ...value, newPerDay })} />
+        <LimitField label="Max reviews per day" name="Reviews" value={value.reviewsPerDay} step={10} disabled={disabled} onChange={(reviewsPerDay) => onChange({ ...value, reviewsPerDay })} />
       </div>
     </div>
   )

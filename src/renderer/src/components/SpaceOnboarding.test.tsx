@@ -242,7 +242,7 @@ describe('SpaceOnboarding', () => {
     await open({ kind: 'folder', path: 'Art' })
     await click(button('Step 4: Daily goal'))
     expect(dialog().querySelector<HTMLInputElement>('[aria-label="New cards per day"]')!.value).toBe('7')
-    expect(dialog().textContent).toContain('Your own pace')
+    expect(dialog().querySelector('[aria-label="Pace"] [aria-pressed="true"]')).toBeNull()
     await click(button('Create space'))
     expect(onCreate.mock.calls[0][2]).toBeNull()
   })
