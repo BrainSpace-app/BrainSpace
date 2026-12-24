@@ -89,6 +89,7 @@ export interface FileRow {
   text: string | null
   hash: string | null
   kept: boolean
+  sentTo: string[] | null
 }
 
 const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBufferLike)
@@ -312,20 +313,35 @@ export class SyncRows {
   }
 
   files(): FileRow[] {
-    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept FROM sync_files ORDER BY path`).all() as (Omit<FileRow, 'kept'> & { kept: number })[]
-    return rows.map((row) => ({ ...row, kept: row.kept === 1 }))
+    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept, sent_to AS sentTo FROM sync_files ORDER BY path`).all() as (Omit<FileRow, 'kept' | 'sentTo'> & { kept: number; sentTo: string | null })[]
+    return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]) }))
   }
 
   setFiles(next: readonly FileRow[]): void {
     const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(row)]))
-    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const remove = this.db.prepare(`DELETE FROM sync_files WHERE uid = ?`)
     this.transaction(() => {
-      for (const { uid, path, kind, fileId, modified, size, text, hash, kept } of next) {
-        if (before.get(uid) !== JSON.stringify({ uid, path, kind, fileId, modified, size, text, hash, kept })) put.run(uid, path, kind, fileId, modified, size, text, hash, kept ? 1 : 0)
+      for (const { uid, path, kind, fileId, modified, size, text, hash, kept, sentTo } of next) {
+        if (before.get(uid) !== JSON.stringify({ uid, path, kind, fileId, modified, size, text, hash, kept, sentTo })) put.run(uid, path, kind, fileId, modified, size, text, hash, kept ? 1 : 0, sentTo && JSON.stringify(sentTo))
         before.delete(uid)
       }
       for (const uid of before.keys()) remove.run(uid)
+    })
+  }
+
+  hasUnsentFiles(target: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM sync_files WHERE sent_to IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(sent_to) WHERE value = ?) LIMIT 1`).get(target) !== undefined
+  }
+
+  markFilesSent(target: string, targets: readonly string[]): void {
+    const put = this.db.prepare(`UPDATE sync_files SET sent_to = ? WHERE uid = ?`)
+    this.transaction(() => {
+      for (const { uid, sentTo } of this.files()) {
+        if (!sentTo || sentTo.includes(target)) continue
+        const next = [...sentTo, target]
+        put.run(targets.every((name) => next.includes(name)) ? null : JSON.stringify(next), uid)
+      }
     })
   }
 

@@ -1217,6 +1217,7 @@ export class SyncEngine {
         throw e
       }
     }
+    if (this.rows.hasUnsentFiles(target) && !this.rows.pending(target).has(USER_DOC)) this.rows.markFilesSent(target, this.targets())
     const fetched = await this.transferMedia(transport, target)
     let recovered = false
     for (const loaded of [...this.docs.values()]) {
@@ -1255,7 +1256,7 @@ export class SyncEngine {
       return data
     }
     try {
-      const changed = this.library.needsExchange() && (await this.library.exchange(fetch))
+      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target))
       await this.library.send(
         { has: (hashes) => transport.hasMedia(USER_DOC, hashes), put: (hash, data) => transport.putMedia(USER_DOC, hash, data) },
         (hash) => this.uploaded.has(key(hash)),

@@ -141,13 +141,13 @@ export class Library {
     }
   }
 
-  async exchange(fetch: Fetch): Promise<boolean> {
+  async exchange(fetch: Fetch, target: string): Promise<boolean> {
     const signature = this.deps.host.signature()
     this.stale = false
     this.unfinished = false
     this.failed = []
     try {
-      const run = new Exchange(this.deps, fetch)
+      const run = new Exchange(this.deps, fetch, target)
       const changed = await run.run()
       this.missing = run.missing
       this.left = run.left
@@ -177,11 +177,13 @@ class Exchange {
   private readonly kept = new Set<string>()
   private readonly matched = new Map<string, OnDisk>()
   private readonly lostHere = new Set<string>()
+  private readonly sentTo = new Map<string, string[] | null>()
   private readonly withFiles: boolean
 
   constructor(
     private readonly deps: LibraryDeps,
-    private readonly fetch: Fetch
+    private readonly fetch: Fetch,
+    private readonly target: string
   ) {
     this.rows = deps.rows
     this.host = deps.host
@@ -333,10 +335,10 @@ class Exchange {
         if (!node) {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
-          if (row.kept || (!moved && !edited)) continue
+          if (row.kept || (!moved && !edited && !this.isUnsent(row))) continue
           tree.add(uid, kind, holder(parentPath(path)), name, disk)
         } else if (moved) tree.set(uid, { parent: holder(parentPath(path)), name })
-        this.place(tree, uid, disk, row)
+        this.place(tree, uid, disk, uid === row.uid ? row : null, !node || moved || edited ? [] : row.sentTo)
         continue
       }
       const parent = folders.get(parentPath(path))!
@@ -346,13 +348,21 @@ class Exchange {
       this.scanned.set(path, uid)
       if (kind === 'folder') folders.set(path, uid)
       if (!adopted) tree.add(uid, kind, holder(parentPath(path)), name, disk)
-      this.place(tree, uid, disk, null)
+      this.place(tree, uid, disk, null, adopted && this.holds(tree.nodes.get(uid)!, disk) ? null : [])
     }
     this.takeOut(tree, claimed, index)
     tree.repair()
   }
 
-  private place(tree: Tree, uid: string, disk: OnDisk, row: FileRow | null): void {
+  private isUnsent(row: FileRow): boolean {
+    return row.sentTo !== null && !row.sentTo.includes(this.target)
+  }
+
+  private holds(node: Node, disk: OnDisk): boolean {
+    return node.kind === 'folder' || (node.kind === 'note' ? node.text!.toJSON() === disk.text : node.hash === disk.hash)
+  }
+
+  private place(tree: Tree, uid: string, disk: OnDisk, row: FileRow | null, sentTo: string[] | null): void {
     const node = tree.nodes.get(uid)!
     const conflict = node.kind === 'note' ? !this.mergeNote(node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk.hash!, row)
     let at = uid
@@ -360,6 +370,7 @@ class Exchange {
       at = crypto.randomUUID()
       tree.add(at, node.kind, node.parent, conflictName(node.name, this.deps.clock(), tree.taken(node.parent)), disk)
     }
+    this.sentTo.set(at, conflict ? [] : sentTo)
     this.onDisk.set(at, disk)
     this.current.set(at, disk.item.path)
   }
@@ -375,7 +386,7 @@ class Exchange {
   }
 
   private mergeFile(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
-    if (mine === node.hash || mine === row?.hash) return true
+    if (mine === node.hash || (mine === row?.hash && !this.isUnsent(row))) return true
     if (node.hash !== row?.hash) return false
     tree.set(node.uid, { hash: mine })
     return true
@@ -542,7 +553,7 @@ class Exchange {
       if (node && disk) {
         const { kind, fileId } = disk.item
         const { modified, size } = disk.frozen ? { modified: 0, size: 0 } : disk.item
-        rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false })
+        rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null })
       } else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
     }
     this.rows.setFiles(rows)

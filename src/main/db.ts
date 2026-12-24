@@ -750,7 +750,8 @@ export class Store {
           size     INTEGER NOT NULL,
           text     TEXT,
           hash     TEXT,
-          kept     INTEGER NOT NULL DEFAULT 0
+          kept     INTEGER NOT NULL DEFAULT 0,
+          sent_to  TEXT
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_values (
           key    TEXT PRIMARY KEY,
@@ -765,6 +766,7 @@ export class Store {
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
       // the unsent mark got the log entry it belongs to, to keep it when a send covers only earlier entries
+      if (missing('sync_files', 'sent_to')) this.db.exec(`ALTER TABLE sync_files ADD COLUMN sent_to TEXT;`)
       if (missing('sync_state', 'files_root')) this.db.exec(`ALTER TABLE sync_state ADD COLUMN files_root TEXT;`)
       if (missing('sync_unsent', 'log_id')) this.db.exec(`ALTER TABLE sync_unsent ADD COLUMN log_id INTEGER NOT NULL DEFAULT 0;`)
       // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
