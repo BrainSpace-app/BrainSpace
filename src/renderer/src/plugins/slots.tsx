@@ -3,6 +3,7 @@ import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { PluginCardRenderer } from '../../../shared/pluginUi'
 import { CompanionPanel } from '../components/CompanionPanel'
 import type { MenuItem } from '../components/RowMenu'
+import { Button } from '../components/shadcn/button'
 import styles from '../css/PluginSlots.module.css'
 import { useLoad } from '../hooks'
 import { errorMessage, type Notify } from '../util'
@@ -60,15 +61,15 @@ export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; not
       {actions
         .filter(({ item }) => ask(() => item.visible?.(deck), true))
         .map(({ pluginId, item }) => (
-          <button
+          <Button
             key={`${pluginId}/${item.id}`}
-            className="with-icon"
+            variant="outline"
             title={item.title}
             disabled={ask(() => item.disabled?.(deck), false)}
             onClick={() => attempt(pluginId, notify, () => item.onClick(deck, hostFor(pluginId)))}
           >
             <PluginNode pluginId={pluginId} node={item.icon} /> {item.label}
-          </button>
+          </Button>
         ))}
     </>
   )

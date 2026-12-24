@@ -8,13 +8,13 @@ import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { RowMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
 import { Button } from '../components/shadcn/button'
+import styles from '../css/DeckPage.module.css'
 import { exportCsv, importCsv } from '../data'
 import { dueOf } from '../decks'
 import { useRun } from '../hooks'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
 import { plural, type Notify } from '../util'
-import styles from '../css/DeckPage.module.css'
 
 /**
  * A deck: its cards to look through and edit, what is due, and its actions. Studying, the options, sharing,
@@ -87,7 +87,7 @@ export function DeckPage({
           </h1>
           <span className="muted">{plural(deck.total, 'card')}</span>
         </div>
-        <div className="row-actions dash-actions">
+        <div className={`row-actions dash-actions ${styles.actions}`}>
           <Button disabled={due === 0} title={due === 0 ? (deck.total === 0 ? 'Add cards to study them' : 'Nothing is due right now') : undefined} onClick={() => onStudy(deck.id)}>
             <GraduationCapIcon /> {due > 0 ? `Study ${plural(due, 'card')}` : 'Study'}
           </Button>
@@ -96,13 +96,13 @@ export function DeckPage({
           </Button>
           <PluginDeckActions deck={deck} notify={notify} />
           {deck.total > 1 && (
-            <button className="with-icon" onClick={() => onGraph(deck.id)} title="See which cards are alike, grouped into topics">
-              <NetworkIcon size={15} /> Graph
-            </button>
+            <Button variant="outline" onClick={() => onGraph(deck.id)} title="See which cards are alike, grouped into topics">
+              <NetworkIcon /> Graph
+            </Button>
           )}
-          <button className="with-icon" onClick={() => onShareDeck(deck)} title="Share the deck with other people through a BrainSpace sync server: they get every change">
-            <ShareIcon size={18} /> Share
-          </button>
+          <Button variant="outline" onClick={() => onShareDeck(deck)} title="Share the deck with other people through a BrainSpace sync server: they get every change">
+            <ShareIcon /> Share
+          </Button>
           <RowMenu items={menu} />
         </div>
       </header>
