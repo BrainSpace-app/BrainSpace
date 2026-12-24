@@ -158,3 +158,22 @@ describe('folders that changed places while another device was away', () => {
     }
   })
 })
+
+describe('a note that took the place of another one on two devices', () => {
+  it('leaves no second copy on a device that changed nothing', async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const [a, b, c] = await devices(round, { 'X.md': 'stays' }, ['a', 'b', 'c'])
+      rename(b, 'X.md', 'A.md')
+      bench.put(a, 'A.md', 'goes')
+      await bench.sync(a)
+      await bench.sync(c)
+      remove(a, 'A.md')
+      rename(a, 'X.md', 'A.md')
+      await bench.syncAtOnce(a, b)
+      await bench.settle(a, b, c)
+      expect(contents(c)).toEqual({ 'A.md': 'stays' })
+      expect(contents(a)).toEqual(contents(c))
+      expect(contents(b)).toEqual(contents(c))
+    }
+  })
+})
