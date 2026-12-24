@@ -1,8 +1,10 @@
 import { ChevronRight, Search } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
+import { searchHidesNewCard, type CardFaces } from '../../../shared/quickCard'
 import { updateSetting, useSetting } from '../settings'
 import { plural, type Notify } from '../util'
+import { AddCardRow } from './AddCardRow'
 import { BookmarkFilter } from './Bookmark'
 import { CardList } from './Cards'
 import { Button } from './shadcn/button'
@@ -42,8 +44,18 @@ export function DeckToggle({ deck, open, onToggle }: { deck: DeckInfo; open: boo
 export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
   const [query, setQuery] = useState('')
   const [count, setCount] = useState({ count: deck.total, more: false })
+  const panelRef = useRef<HTMLDivElement>(null)
+  const latestQuery = useRef(query)
+  latestQuery.current = query
+
+  const onAdded = (card: CardFaces): void => {
+    if (searchHidesNewCard(latestQuery.current, card)) notify('Card added. The filter hides it in this list.')
+    else panelRef.current?.querySelector('.table-scroll')?.scrollTo({ top: 0 })
+    onChanged()
+  }
+
   return (
-    <div className={styles.panel}>
+    <div ref={panelRef} className={styles.panel}>
       <div className={styles.head}>
         <label className={styles.search}>
           <Search aria-hidden="true" />
@@ -53,6 +65,7 @@ export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: D
         <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>
       <CardList compact decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      <AddCardRow deck={deck} notify={notify} onAdded={onAdded} onChanged={onChanged} />
     </div>
   )
 }

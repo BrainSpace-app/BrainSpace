@@ -6,6 +6,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type Keybo
 import { flushSync } from 'react-dom'
 import type { DeckInfo } from '../../../shared/api'
 import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
+import { addAiTypes } from '../data'
 import { useRun } from '../hooks'
 import { keys } from '../platform'
 import { usePluginProvides } from '../plugins/info'
@@ -92,11 +93,8 @@ export function AddCardsDialog({
    * changed: AI's types join what it has by then. Goes on if the dialog closes.
    */
   const generate = (card: Added): void => {
-    window.api
-      .suggestVariants(card.front, card.back, typesToGenerate(cardTypes.enabled))
-      .then(async (made) => {
-        // joined with the types the card has by now, in this dialog or in the card editor
-        const all = await window.api.addCardVariants(card.id, made)
+    addAiTypes(card, typesToGenerate(cardTypes.enabled))
+      .then(({ made, all }) => {
         update(card.id, all ? { variants: all, made, ai: 'done' } : { ai: 'failed' })
       })
       .catch((e) => {
