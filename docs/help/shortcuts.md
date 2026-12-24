@@ -18,6 +18,7 @@ Most things in BrainSpace can be done from the keyboard; here are the shortcuts 
 | [[E]] | Edit the current card |
 | [[M]] | Bookmark the current card, or take the bookmark off |
 | [[Esc]] | End the session and go back to the deck |
+| [[Enter]] | Leave the summary at the end of the session |
 
 ### In the dialog mode plug-in
 

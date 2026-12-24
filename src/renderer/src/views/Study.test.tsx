@@ -267,6 +267,55 @@ it('shows the summary on Esc after an answer, and leaves on a second Esc', async
   expect(onDone).toHaveBeenCalledTimes(1)
 })
 
+describe('the summary of a session without cards left', () => {
+  const press = (key: string, repeat = false) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })))
+
+  const finish = async (onDone: () => void, nextLearningAt: number | null = null) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const study = vi.fn().mockResolvedValueOnce(session).mockResolvedValue({ ...session, item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt })
+    Object.assign((window as unknown as { api: object }).api, { study })
+    await answerOneCard(onDone)
+    return clock
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('closes on the first Esc', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    expect(host.textContent).toContain('Session complete')
+    press('Escape')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on the first click on End', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    act(() => buttonLabelled('End')!.click())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on Enter, but not on the one that rated the last card', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone)
+    press('Enter')
+    clock.mockReturnValue(5_000)
+    press('Enter', true)
+    expect(onDone).not.toHaveBeenCalled()
+    press('Enter')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays on Enter while a learning card is about to come back', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone, 60_000)
+    expect(host.textContent).toContain('Short break')
+    clock.mockReturnValue(5_000)
+    press('Enter')
+    expect(onDone).not.toHaveBeenCalled()
+  })
+})
+
 it('leaves at once when a session is ended before any answer', async () => {
   const onDone = vi.fn()
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
