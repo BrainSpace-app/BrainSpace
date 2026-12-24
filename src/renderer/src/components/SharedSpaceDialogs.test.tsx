@@ -107,6 +107,7 @@ beforeEach(async () => {
     shareSpace: vi.fn(() => Promise.resolve(INFO)),
     sharedSpacePerson: vi.fn((name: string) => Promise.resolve({ name, fingerprint: 'seen-code', fingerprintWords: 'river stone', previous: null, previousWords: null, verified: false, changed: false })),
     sharedSpaceAdd: vi.fn(() => Promise.resolve(INFO)),
+    sharedSpaceSetRole: vi.fn(() => Promise.resolve(INFO)),
     sharedSpaceRemove: vi.fn(() => Promise.resolve(INFO)),
     sharedSpaceCreateLink: vi.fn(() => Promise.resolve({ ...INFO, links: [{ id: 'a', role: 'write', createdAt: 1, expiresAt: null, usesLeft: null, url: LINK }] })),
     sharedSpaceRevokeLink: vi.fn(() => Promise.resolve(INFO)),
@@ -183,6 +184,32 @@ describe('sharing', () => {
     answer({ name: 'cleo', fingerprint: 'x', fingerprintWords: 'river stone', previous: null, changed: false })
     await flush()
     expect(text()).not.toContain('river stone')
+  })
+
+  const openMenu = async (name: string): Promise<void> => {
+    act(() => void find(`Actions for ${name}`)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await flush()
+  }
+
+  it('changes a role, and says that the links for editing ended', async () => {
+    const links = [{ id: 'a', role: 'write' as const, createdAt: 1, expiresAt: null, usesLeft: null, url: LINK }]
+    await share({ links })
+    api.sharedSpaceSetRole.mockResolvedValue({ ...INFO, members: [INFO.members[0], member('bob', { role: 'read' })] })
+    await openMenu('bob')
+    await press('Can read')
+    expect(api.sharedSpaceSetRole).toHaveBeenCalledWith('Uni/Algebra', 'bob', 'read')
+    expect(notify).toHaveBeenCalledWith('bob: Can read. Links for editing stopped working.')
+    expect(find('Copy link: Can edit · no end')).toBeUndefined()
+  })
+
+  it('says nothing about links when none ended, and does nothing for the role someone has', async () => {
+    await share({ members: [INFO.members[0], member('bob', { role: 'read' })] })
+    await openMenu('bob')
+    await press('Can read')
+    expect(api.sharedSpaceSetRole).not.toHaveBeenCalled()
+    await openMenu('bob')
+    await press('Can edit')
+    expect(notify).toHaveBeenCalledWith('bob: Can edit')
   })
 
   it('asks before the owner stops sharing', async () => {

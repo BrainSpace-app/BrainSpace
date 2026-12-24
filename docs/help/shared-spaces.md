@@ -155,7 +155,8 @@ the space as a file, **Only for me** is in that file.
 - **Can edit:** changes, adds and deletes everything in the space, for everyone.
 - **Can read:** gets everything. What they change stays on their device, and the app says so.
 
-To change someone's role, remove them and invite them again.
+To change someone's role as the owner, open **Share** and choose `Can edit` or `Can read` in the menu next to their name.
+Changing it to `Can read` also ends the links with the role `Can edit`.
 
 ## Comparing words
 

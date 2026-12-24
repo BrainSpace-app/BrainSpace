@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, Link2, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, Ellipsis, Link2, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MemberRole, SharedSpaceInfo, SharedSpaceLink, SharedSpaceMember, SharedSpaceObstacle } from '../../../shared/sharedSpaces'
 import type { SyncPerson } from '../../../shared/sync'
@@ -12,7 +12,7 @@ import { MemberAvatar } from './MemberAvatars'
 import { Modal } from './Modal'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 import { Spinner } from './shadcn/spinner'
@@ -238,6 +238,14 @@ function AddPerson({ info, busy, work, onInfo, notify }: { info: SharedSpaceInfo
 function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSpaceMember; info: SharedSpaceInfo; busy: boolean; work: Work; onInfo: (info: SharedSpaceInfo) => void; notify: Notify }) {
   const [open, setOpen] = useState<'words' | 'remove' | null>(null)
   const manages = info.role === 'owner' && member.role !== 'owner' && !member.me
+  const changeRole = (role: MemberRole): void =>
+    work(async () => {
+      const next = await window.api.sharedSpaceSetRole(info.path, member.name, role)
+      const kept = new Set(next.links.map((link) => link.id))
+      const ended = info.links.some((link) => !kept.has(link.id))
+      onInfo(next)
+      notify(`${member.name}: ${ROLE_LABELS[role]}${ended ? '. Links for editing stopped working.' : ''}`)
+    })
   const status = member.state === 'invited' ? 'Invited' : member.here && !member.me ? 'Here now' : ''
   return (
     <li className={styles.member}>
@@ -260,6 +268,13 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Role</DropdownMenuLabel>
+              {ROLES.map(([role, label]) => (
+                <DropdownMenuItem key={role} disabled={busy} onSelect={() => role !== member.role && changeRole(role)}>
+                  {label} {role === member.role && <Check />}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
               {member.fingerprintWords && <DropdownMenuItem onSelect={() => setOpen('words')}>Compare words…</DropdownMenuItem>}
               <DropdownMenuItem variant="destructive" onSelect={() => setOpen('remove')}>
                 Remove…
