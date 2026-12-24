@@ -535,7 +535,7 @@ describe('leaving', () => {
     await bob.engine.sharedSpaces.mount(doc, 'Algebra')
     await people.settle(bob, ada)
     const learned = bob.store.connection().prepare(`SELECT d.name, c.reps, (SELECT COUNT(*) FROM revlog r WHERE r.card_id = c.id) AS reviews FROM cards c JOIN decks d ON d.id = c.deck_id ORDER BY d.name`).all()
-    expect(learned).toEqual([{ name: 'Rings', reps: 1, reviews: 0 }, { name: 'Rings (2)', reps: 1, reviews: 1 }])
+    expect(learned).toEqual([{ name: 'Rings', reps: 1, reviews: 1 }, { name: 'Rings (2)', reps: 1, reviews: 1 }])
   })
 
   it('and joining again keeps the copy next to the space', async () => {
@@ -611,6 +611,17 @@ describe('what other members send', () => {
     await people.settle(ada, bob, other)
     for (const d of [ada, other]) expect(decksOf(d)['Uni/Algebra/Private/Rings']).toEqual(['What is a ring?'])
     expect(decksOf(bob)['Algebra/Rings']).toEqual(['Back again'])
+  })
+
+  it('leaves the reviews with a private deck whose ids come back into the space', async () => {
+    await returned()
+    await people.settle(ada, bob)
+    const other = people.person('ada', 'ada-two')
+    await people.settle(other, ada)
+    for (const d of [ada, other]) {
+      const reviews = d.store.connection().prepare(`SELECT COUNT(r.id) AS n FROM cards c LEFT JOIN revlog r ON r.card_id = c.id WHERE c.front = 'What is a ring?'`).all()
+      expect(reviews).toEqual([{ n: 1 }])
+    }
   })
 
   it('writes nothing outside the space, and nothing over private files', async () => {

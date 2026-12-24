@@ -1735,7 +1735,7 @@ export class SyncEngine {
       for (const uid of cards) {
         const card = this.rows.card(uid)
         const copy = this.copyUid(uid)
-        if (card) this.rows.setCardUid(card.id, copy)
+        for (const review of card ? this.rows.setCardUid(card.id, copy) : []) dirty.push(['review', review])
         dirty.push(['card', copy], ['progress', copy])
       }
       for (const uid of decks) {

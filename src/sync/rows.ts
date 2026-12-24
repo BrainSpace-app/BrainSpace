@@ -391,9 +391,11 @@ export class SyncRows {
     this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`).run(uid, id)
   }
 
-  setCardUid(id: number, uid: string): void {
-    this.db.prepare(`DELETE FROM revlog WHERE card_id = ?`).run(id)
+  setCardUid(id: number, uid: string): string[] {
+    const suffix = /-c\d+$/.exec(uid)?.[0] ?? `-${uid}`
+    this.db.prepare(`UPDATE revlog SET uid = uid || ? WHERE card_id = ?`).run(suffix, id)
     this.db.prepare(`UPDATE cards SET uid = ? WHERE id = ?`).run(uid, id)
+    return this.reviewUidsOf(id)
   }
 
   dropDoc(docId: string): void {
