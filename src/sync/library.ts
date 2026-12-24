@@ -312,6 +312,12 @@ class Exchange {
     }
     for (const item of items) claim(item, byPath.get(same(item.path)))
     for (const item of items) if (item.fileId) claim(item, byFileId.get(`${item.kind}/${item.fileId}`))
+    const byItemPath = new Map(items.map((item) => [item.path, item]))
+    for (const item of [...items].sort((a, b) => depthOf(a.path) - depthOf(b.path))) {
+      const folder = byItemPath.get(parentPath(item.path))
+      const folderRow = folder && found.get(folder)
+      if (folderRow) claim(item, byPath.get(same(joined(folderRow.path, nameOf(item.path)))))
+    }
 
     const out: { row: FileRow | null; disk: OnDisk }[] = []
     const unknown: OnDisk[] = []

@@ -395,6 +395,23 @@ describe('an edit whose push failed, and a deletion on the other device', () => 
   })
 })
 
+describe('a note saved as a new file', () => {
+  it('stays the same note when its folder is renamed before the next sync', async () => {
+    const [a, b] = [device('a'), device('b')]
+    put(a, 'Math/Algebra/note.md', 'one')
+    await settle(a, b)
+    put(b, 'Math/Algebra/new.md', 'ONE')
+    rename(b, 'Math/Algebra/new.md', 'Math/Algebra/note.md')
+    rename(b, 'Math', 'Maths')
+    await settle(b, a)
+    for (const d of [a, b]) {
+      expect(tree(d)).toEqual(['Maths/', 'Maths/Algebra/', 'Maths/Algebra/note.md'])
+      expect(text(d, 'Maths/Algebra/note.md')).toBe('ONE')
+      expect(d.trashed).toEqual([])
+    }
+  })
+})
+
 describe('a file that could not be written', () => {
   it('arrives with a later sync', async () => {
     const [a, b] = [device('a'), device('b')]
