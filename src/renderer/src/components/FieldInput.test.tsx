@@ -82,6 +82,22 @@ describe('FieldInput toolbar menus', () => {
     ]
   ]
 
+  it('is one Tab stop, with the arrow keys moving between its buttons', async () => {
+    const { unmount } = await setup((field) => field)
+    const toolbar = document.querySelector<HTMLElement>('[role="toolbar"]')!
+    const tabStops = (): (string | null)[] => [...toolbar.querySelectorAll('button')].filter((b) => b.tabIndex === 0).map((b) => b.getAttribute('title'))
+    act(() => toolbar.focus())
+    expect(focused()).toBe('Paragraph style')
+    expect(tabStops()).toEqual(['Paragraph style'])
+    await press('ArrowRight')
+    expect(focused()).toMatch(/^Bold/)
+    expect(tabStops()).toEqual([focused()])
+    await press('ArrowLeft')
+    await press('ArrowLeft')
+    expect(focused()).toBe("Show and edit the field's HTML")
+    unmount()
+  })
+
   describe.each(surroundings)('in %s', (_, surround) => {
     it('opens, moves and chooses with the keyboard, for the text that was selected', async () => {
       const { input, onChange, selected, unmount } = await setup(surround)

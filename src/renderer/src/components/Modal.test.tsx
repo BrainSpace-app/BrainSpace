@@ -182,7 +182,7 @@ it('lets the help opened from it come to the front, close alone and give the foc
         <Modal title="Deck options" onClose={onClose} actions={<HelpLink to="studying#deck-options" />}>
           <input />
         </Modal>
-        {help && <Help to="studying#deck-options" onOpen={vi.fn()} onClose={() => setHelp(false)} />}
+        {help && <Help to="studying#deck-options" onOpen={vi.fn()} onClose={() => setHelp(false)} onIntroduction={vi.fn()} />}
       </HelpContext.Provider>
     )
   }

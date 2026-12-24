@@ -160,6 +160,8 @@
 .gap { width: 8em; padding: 0.1333rem 0.4rem; text-align: center; font: inherit; }
 .gapAnswer { color: var(--good); font-weight: 600; }
 .gapAnswer s { color: var(--again); font-weight: 400; }
+.gapAnswer.missed { color: var(--text); }
+.gapAnswer.missed u { text-decoration: underline dashed var(--again); text-underline-offset: 0.25em; }
 .steps { display: grid; gap: 0.4rem; width: min(100%, 32rem); margin: 0; padding: 0; list-style: none; text-align: left; }
 .steps li {
   display: flex; align-items: center; gap: 0.4rem;
@@ -178,7 +180,8 @@
 .verdictBox .wrong { color: var(--again); }
 .feedback { color: var(--text); font-weight: 400; }
 .nextButton { padding-inline: 1.3333rem; }
-.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.otherRatingRow { flex-basis: 100%; text-align: center; }
+.otherRating { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
 .otherRating:hover { color: var(--text); text-decoration: underline; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 

@@ -1,6 +1,7 @@
 import {
   Ellipsis,
   LayoutGrid,
+  LayoutTemplate,
   Play,
   SlidersHorizontal,
   ArrowDown,
@@ -8,11 +9,14 @@ import {
   ExternalLink,
   Check,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   File,
   GraduationCap,
   Import,
   Upload,
   RotateCcw,
+  Search,
   Paperclip,
   FileText,
   Folder,
@@ -35,25 +39,30 @@ import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/fo
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
-import { useSetting } from '../settings'
+import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
 import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
+import { useAutoSort } from '../useAutoSort'
+import { rememberShown } from '../../../shared/spaceSeen'
 import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '../undo'
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
 import { SpaceCalendar } from './SpaceCalendar'
+import { SpaceExam } from './SpaceExam'
+import { SpaceContinue } from './SpaceContinue'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
-import { isWithin, parentPath } from '../../../shared/notes'
+import { isWithin, noteExcerpt, noteName, parentPath, withoutTitle } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
   moveModule,
@@ -86,6 +95,9 @@ import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
+import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
+import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
+import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
@@ -168,7 +180,7 @@ export function SpaceLookFields({
   )
 }
 
-const NotePreview = memo(function NotePreview({ path }: { path: string }) {
+const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string; excerpt: boolean }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -181,7 +193,9 @@ const NotePreview = memo(function NotePreview({ path }: { path: string }) {
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
-  return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
+  const body = withoutTitle(text, noteName(path.split('/').at(-1)!))
+  if (!body.trim()) return <p className="muted small">Empty note. Open it to write.</p>
+  return excerpt ? <p className={`muted small ${styles.excerpt}`}>{noteExcerpt(body)}</p> : <Markdown text={body} />
 })
 
 /** A to-do list: tick items off, add them with Enter, take them out. */
@@ -284,6 +298,7 @@ export function SpaceView({
   name,
   nodes,
   decks,
+  decksLoaded = false,
   space,
   defaults,
   version,
@@ -298,6 +313,7 @@ export function SpaceView({
   onFavorite = () => {},
   onStudyAll = () => {},
   onAddCards = () => {},
+  onSearch = () => {},
   onForgetAll = () => {},
   onStudyDeck = () => {},
   onStudyFolder = () => {},
@@ -320,6 +336,7 @@ export function SpaceView({
   /** What is in the folder. */
   nodes: readonly ContentNode[]
   decks: DeckInfo[]
+  decksLoaded?: boolean
   space: Space
   defaults: SpaceDefaults
   version: number
@@ -341,6 +358,7 @@ export function SpaceView({
   /** Studies all decks of the space together. */
   onStudyAll?: (deckIds: number[]) => void
   onAddCards?: (deckId: number) => void
+  onSearch?: () => void
   /** Makes all cards of the space's decks new again. */
   onForgetAll?: (decks: DeckInfo[]) => void
   onStudyDeck?: (id: number) => void
@@ -386,6 +404,7 @@ export function SpaceView({
   const [fresh, setFresh] = useState<string | null>(null)
   const pluginBlocks = usePluginBlocks()
   const [adding, setAdding] = useState<{ group: string } | null>(null)
+  const [choosingTemplate, setChoosingTemplate] = useState(false)
   const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
 
   /** The files in the space's folder and the folders inside it; null until they are read. */
@@ -469,8 +488,9 @@ export function SpaceView({
     typed.current = key ? { key, at: Date.now(), entry, span } : null
   }
   /** Saves a change of the space; one that cannot be taken back (what it showed went to the Trash) stays out of the history. */
-  const change = (next: Space, undoable = true): void => {
+  const change = (changed: Space, undoable = true): void => {
     const before = known.current
+    const next = rememberShown(changed, before)
     known.current = next
     onChange(next)
     if (undoable) record(before, next)
@@ -512,6 +532,21 @@ export function SpaceView({
   const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
   const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
     setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
+  const canFold = (collapsed: boolean): boolean => groups.some((g) => g.collapsed !== collapsed)
+  const foldAll = (collapsed: boolean): void => {
+    const ids = groupsToFold(known.current, collapsed)
+    const withLoose = loose.length > 0 && folded.has(looseGroupKey) !== collapsed
+    if (ids.length) change(foldGroups(known.current, ids, collapsed))
+    if (withLoose) foldLoose(looseGroupKey, collapsed)
+    pushUndo({
+      label: collapsed ? 'Collapsed all groups' : 'Expanded all groups',
+      space: folder,
+      undo: () => {
+        if (ids.length) onRevise((now) => foldGroups(now, ids, !collapsed))
+        if (withLoose) updateSetting('spaceFoldedLoose', readStrings, (now) => [...now.filter((k) => k !== looseGroupKey), ...(collapsed ? [] : [looseGroupKey])])
+      }
+    })
+  }
   const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
   const firstGroup = (of: Space = space): { space: Space; id: string } => {
     if (of.groups.length) return { space: of, id: of.groups[0].id }
@@ -732,6 +767,12 @@ export function SpaceView({
         }
       }
     )
+  }
+  const startFromTemplate = async (template: SpaceTemplate): Promise<void> => {
+    setChoosingTemplate(false)
+    const next = applyTemplate(known.current, template, loose)
+    if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
+    await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
   const context = useContextMenu()
   const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
@@ -982,6 +1023,17 @@ export function SpaceView({
     }
   }
 
+  useAutoSort({
+    folder,
+    space,
+    nodes,
+    files: read,
+    loaded: decksLoaded && leaving.length === 0,
+    autoSort: defaults.autoSort,
+    isBusy: () => batch.current !== null || copying !== null || adding !== null || dragged !== null || lifted !== null,
+    onRevise
+  })
+
   const endDrag = (): void => {
     setDragged(null)
     setDrop(null)
@@ -1030,6 +1082,14 @@ export function SpaceView({
           <>
             <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
               <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : 'Rename list'}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {m.kind === 'stats' && (
+          <>
+            <DropdownMenuItem disabled={allDecks.every((d) => d.total === d.progress.new)} onSelect={() => setForgetting({ decks: allDecks, what: name })}>
+              <RotateCcw /> Forget & relearn…
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
@@ -1236,6 +1296,7 @@ export function SpaceView({
           const token = await window.api.deleteNote(path)
           also(async () => {
             if (typeof token !== 'number') throw new Error(`“${name}” is in the Trash: put it back from there`)
+            onRevise((space) => rememberShown(space, now))
             await window.api.restoreNote(token)
             for (const deck of decksInside) await window.api.moveDeckToFolder(deck.id, deck.folder)
             setLeaving((now) => now.filter((gone) => gone !== path))
@@ -1322,14 +1383,16 @@ export function SpaceView({
         return 'Bookmarked cards'
       case 'calendar':
         return 'Calendar'
+      case 'exam':
+        return m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
     }
   }
 
   const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
 
-  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
+  const body = (m: SpaceModule, group: SpaceGroup, list: boolean): ReactNode => {
     switch (m.kind) {
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
@@ -1441,7 +1504,7 @@ export function SpaceView({
             onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
             onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
           >
-            <NotePreview path={m.path} />
+            <NotePreview path={m.path} excerpt={list} />
           </div>
         )
       case 'text':
@@ -1459,7 +1522,7 @@ export function SpaceView({
       case 'stats':
         return (
           <>
-            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare />
             <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
           </>
         )
@@ -1486,6 +1549,8 @@ export function SpaceView({
       }
       case 'calendar':
         return <SpaceCalendar space={folder} notify={notify} />
+      case 'exam':
+        return <SpaceExam module={m} space={folder} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
@@ -1501,7 +1566,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
+          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
         )
     }
   }
@@ -1522,6 +1587,12 @@ export function SpaceView({
         <Button variant="outline" onClick={() => void newNote()}><FileText /> New note</Button>
         <Button variant="outline" onClick={() => void addFiles()}><Paperclip /> Add files</Button>
       </div>
+      {(!space.groups.length || onlyStarterGroup(space.groups)) && (
+        <>
+          <p>Or start from a template.</p>
+          <SpaceTemplateCards onChoose={(template) => void startFromTemplate(template)} />
+        </>
+      )}
     </section>
   )
   const toolbar = (
@@ -1544,6 +1615,9 @@ export function SpaceView({
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
+          <DropdownMenuItem disabled={read === null} onSelect={() => setChoosingTemplate(true)}><LayoutTemplate /> Apply a template…</DropdownMenuItem>
+          {showGroups && canFold(true) && <DropdownMenuItem onSelect={() => foldAll(true)}><ChevronsDownUp /> Collapse all</DropdownMenuItem>}
+          {showGroups && canFold(false) && <DropdownMenuItem onSelect={() => foldAll(false)}><ChevronsUpDown /> Expand all</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => importInto(folder)}><Import /> Import</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => exportFolder(folder)}><Upload /> Export</DropdownMenuItem>
           {cards > 1 && (
@@ -1633,9 +1707,15 @@ export function SpaceView({
               {due ? <><Play /> Study {plural(due, 'card')}</> : <><Check /> All caught up</>}
             </Button>
           )}
+          <SpaceContinue folder={folder} nodes={nodes} onOpenDeck={onOpenDeck} onOpenNote={onOpenNote} onOpenPdf={onOpenPdf} />
           {allDecks.length > 0 && (
             <Button variant="outline" onClick={onLimits}>
               <SlidersHorizontal /> Daily limits
+            </Button>
+          )}
+          {!empty && (
+            <Button variant="outline" onClick={onSearch} title="Search the cards, notes and PDFs of this space">
+              <Search /> Search
             </Button>
           )}
           {!empty && groups.length > 0 && toolbar}
@@ -1796,13 +1876,14 @@ export function SpaceView({
                           )
                         }
                       >
-                        {body(m, group)}
+                        {body(m, group, list)}
                         {editingModule === m.id && (
                           <Button size="sm" className="block-done" onClick={() => setEditingModule(null)}>
                             <Check /> Done
                           </Button>
                         )}
                       </DashboardBlock>
+                      {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )
                 })}
@@ -1851,6 +1932,8 @@ export function SpaceView({
         </PopoverContent>
       </Popover>
 
+      {choosingTemplate && <SpaceTemplateDialog onChoose={(template) => void startFromTemplate(template)} onClose={() => setChoosingTemplate(false)} />}
+
       {adding && (
         <SpaceAddDialog
           spaceName={name}
@@ -1867,7 +1950,7 @@ export function SpaceView({
             key: `${b.pluginId}/${b.id}`,
             icon: Puzzle,
             title: b.title,
-            description: 'A block of a plug-in',
+            description: 'A widget of a plug-in',
             add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
           }))}
           onGroup={(group) => setAdding({ group })}

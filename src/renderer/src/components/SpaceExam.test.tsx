@@ -1,0 +1,159 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { DeckInfo } from '../../../shared/api'
+import type { CalendarEvent } from '../../../shared/calendar'
+import type { SpaceModule } from '../../../shared/spaces'
+import { loadSettings } from '../settings'
+import { SpaceExam } from './SpaceExam'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const deck = (fresh: number, more: Partial<DeckInfo> = {}): DeckInfo => ({
+  id: 1,
+  name: 'Algebra',
+  parentId: null,
+  folderPath: 'Uni/Math',
+  path: 'Algebra',
+  depth: 0,
+  showQuestionWithAnswer: true,
+  icon: null,
+  cover: null,
+  description: '',
+  dashboard: null,
+  progress: { new: fresh, learning: 0, young: 4, mature: 0, suspended: 6 },
+  counts: { new: Math.min(fresh, 20), learning: 0, review: 3 },
+  total: fresh + 10,
+  ...more
+})
+
+let root: Root
+let host: HTMLElement
+let folderNew: number | null
+let calendar: CalendarEvent[]
+const onChange = vi.fn()
+const onLimitsChanged = vi.fn()
+const setFolderOptions = vi.fn(() => Promise.resolve())
+
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+async function render(date: string | null, decks: DeckInfo[] = [deck(100)], title = 'Analysis'): Promise<void> {
+  const module = { id: 'm', kind: 'exam', title, date, w: 2, collapsed: false } as Extract<SpaceModule, { kind: 'exam' }>
+  act(() =>
+    root.render(
+      <SpaceExam module={module} space="Uni/Math" decks={decks} allDecks={decks} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
+    )
+  )
+  await settle()
+}
+const button = (text: string): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text)
+const click = async (text: string): Promise<void> => {
+  act(() => button(text)!.click())
+  await settle()
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 24, 10))
+  vi.clearAllMocks()
+  folderNew = null
+  calendar = []
+  window.api = {
+    settings: () => Promise.resolve({ calendar: [] }),
+    setSetting: vi.fn((_key: string, value: unknown) => {
+      calendar = value as CalendarEvent[]
+      return Promise.resolve()
+    }),
+    getDeckOptions: () => Promise.resolve({ newPerDay: 20, reviewsPerDay: 200, learnSteps: [], relearnSteps: [] }),
+    getFolderOptions: (path: string) => Promise.resolve({ newPerDay: path === 'Uni/Math' ? folderNew : null, reviewsPerDay: null }),
+    setFolderOptions
+  } as unknown as typeof window.api
+  await loadSettings()
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.useRealTimers()
+})
+
+it('asks for the exam first, and saves the name once and not with every key', async () => {
+  await render(null, [deck(100)], '')
+  expect(host.textContent).toContain('Enter the date of your exam')
+  expect(button('Pick a date')).toBeDefined()
+  const input = host.querySelector('input')!
+  act(() => {
+    input.focus()
+    for (const value of ['A', 'An', 'Ana']) {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
+  expect(onChange).not.toHaveBeenCalled()
+  act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  expect(onChange.mock.calls).toEqual([[{ title: 'Ana' }]])
+})
+
+it('saves the picked day as a local date', async () => {
+  await render(null)
+  await click('Pick a date')
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('td:not([data-outside]) button')].find((b) => b.firstChild?.textContent === '31')!.click())
+  expect(onChange).toHaveBeenCalledWith({ date: '2026-12-31' })
+})
+
+it('shows the days left, the new cards a day and what is due today, without a warning when the limits suffice', async () => {
+  await render('2027-01-03')
+  expect(host.textContent).toContain('10 days left')
+  expect(host.textContent).toContain('10 new cards a day')
+  expect(host.textContent).toContain('all 100 new cards')
+  expect(host.textContent).toContain('Due today: 3 reviews.')
+  expect(host.textContent).not.toContain('too low')
+})
+
+it('says that the limit of the folder is too low, and changes it only in its dialog', async () => {
+  folderNew = 5
+  await render('2027-01-03')
+  expect(host.textContent).toContain('start only 65 of the 100 new cards before the exam, about 6 a day')
+  expect(setFolderOptions).not.toHaveBeenCalled()
+  await click('Daily limits of Math')
+  expect(document.querySelector('.modal')?.textContent).toContain('Daily limits of Math')
+  await click('Save')
+  expect(setFolderOptions).toHaveBeenCalledWith('Uni/Math', { newPerDay: 5, reviewsPerDay: null })
+  expect(onLimitsChanged).toHaveBeenCalledOnce()
+})
+
+it('points at the options of the deck when its own limit is too low', async () => {
+  await render('2026-12-26')
+  expect(host.textContent).toContain('start only 40 of the 100 new cards')
+  await click('Options of Algebra')
+  expect(document.querySelector('.modal')?.textContent).toContain('Deck options')
+})
+
+it('knows the exam day, a past exam, no new cards, no cards and no decks', async () => {
+  await render('2026-12-24')
+  expect(host.textContent).toContain('Exam today')
+  expect(host.textContent).not.toContain('a day')
+  await render('2026-12-23')
+  expect(host.textContent).toContain('The exam was yesterday')
+  await click('Set a new date')
+  expect(host.querySelector('input')).not.toBeNull()
+  await render('2026-12-30', [deck(0)])
+  expect(host.textContent).toContain('No new cards left to start')
+  await render('2026-12-30', [deck(0, { total: 0 })])
+  expect(host.textContent).toContain('have no cards yet')
+  await render('2026-12-30', [])
+  expect(host.textContent).toContain('This space has no decks yet')
+})
+
+it('puts the exam into the calendar once, and moves it there when the date changed', async () => {
+  await render('2027-01-03')
+  await click('Add to calendar')
+  expect(calendar).toEqual([{ id: 'exam-m', kind: 'exam', title: 'Analysis', date: '2027-01-03', time: null, room: '', space: 'Uni/Math' }])
+  expect(host.textContent).toContain('In the calendar')
+  await render('2027-01-05')
+  await click('Update calendar')
+  expect(calendar.map((e) => e.date)).toEqual(['2027-01-05'])
+})

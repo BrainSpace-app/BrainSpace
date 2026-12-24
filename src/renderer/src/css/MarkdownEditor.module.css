@@ -62,6 +62,7 @@
 .pdfImage:hover { outline-color: var(--accent); }
 
 .link, .wikiLink { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.18em; cursor: pointer; }
+.missingNote { color: var(--muted); text-decoration-style: dashed; text-decoration-color: currentColor; }
 .pdfLink {
   display: inline-block;
   padding: 0.04em 0.45em;
