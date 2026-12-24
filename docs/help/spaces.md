@@ -16,6 +16,10 @@ starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
 
+## Working together
+
+Click **Share** next to a space's name to work in it with others ([shared spaces](help:shared-spaces)).
+
 ## Templates
 
 A template gives a space its groups and widgets at once:
