@@ -1,0 +1,204 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NoteEntry } from '../../../shared/notes'
+import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
+import type { SpaceTarget } from '../spaceOnboarding'
+import { SpaceOnboarding } from './SpaceOnboarding'
+
+const notes: NoteEntry[] = [
+  { kind: 'folder', path: 'Art', name: 'Art', children: [{ kind: 'note', path: 'Art/Colors.md', name: 'Colors' }] },
+  { kind: 'folder', path: 'Uni', name: 'Uni', children: [{ kind: 'folder', path: 'Uni/Biology', name: 'Biology', children: [] }] }
+]
+
+let root: Root
+let host: HTMLElement
+const onCreate = vi.fn()
+const onClose = vi.fn()
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  ;(window as unknown as { api: object }).api = {
+    noteTree: () => Promise.resolve(notes),
+    pdfList: () => Promise.resolve([]),
+    noteFiles: () => Promise.resolve([])
+  }
+  onCreate.mockReset().mockResolvedValue(undefined)
+  onClose.mockReset()
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+const settle = (): Promise<void> =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+async function open(target: SpaceTarget = { kind: 'new', parent: '' }, defaults: SpaceDefaults = DEFAULT_SPACE_DEFAULTS): Promise<void> {
+  act(() => root.render(<SpaceOnboarding target={target} decks={[]} defaults={defaults} onCreate={onCreate} onClose={onClose} />))
+  await settle()
+}
+
+const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"]')!
+const button = (label: string): HTMLButtonElement =>
+  [...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
+const card = (name: string): HTMLButtonElement => [...dialog().querySelectorAll('button')].find((b) => b.querySelector('strong')?.textContent === name)!
+const nameInput = (): HTMLInputElement | null => dialog().querySelector('[aria-label="Space name"]')
+const currentStep = (): string | null => dialog().querySelector('[aria-current="step"]')!.getAttribute('aria-label')
+const alertText = (): string | null | undefined => dialog().querySelector('[role="alert"]')?.textContent
+
+async function click(element: HTMLElement): Promise<void> {
+  act(() => element.click())
+  await settle()
+}
+
+function type(input: HTMLInputElement, value: string): void {
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', value, input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+async function pressEnter(from: Element = document.activeElement!, init: KeyboardEventInit = {}): Promise<boolean> {
+  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })
+  act(() => void from.dispatchEvent(event))
+  await settle()
+  return event.defaultPrevented
+}
+
+async function submitName(name: string): Promise<void> {
+  type(nameInput()!, name)
+  act(() => void nameInput()!.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await settle()
+}
+
+describe('SpaceOnboarding', () => {
+  it('asks for the name, the icon, the background and the start, and creates the space with them', async () => {
+    await open()
+    expect(document.activeElement).toBe(nameInput())
+    await submitName(' Chemistry ')
+    expect(currentStep()).toBe('Step 2: Icon')
+    expect(document.activeElement?.textContent).toBe('Pick an icon')
+    await vi.waitFor(async () => {
+      await settle()
+      expect(button('Atom')).toBeDefined()
+    })
+    await click(button('Atom'))
+    await pressEnter(button('Atom'))
+    expect(currentStep()).toBe('Step 3: Background')
+    await click(button('Mint'))
+    await click(button('Grid'))
+    await click(button('Next'))
+    expect(currentStep()).toBe('Step 4: Start')
+    await click(card('Exam prep'))
+    expect(card('Exam prep').getAttribute('aria-pressed')).toBe('true')
+    expect(dialog().textContent).toContain('Bookmarks')
+    expect(onCreate).not.toHaveBeenCalled()
+    await click(button('Create space'))
+    expect(onCreate).toHaveBeenCalledOnce()
+    const [place, space] = onCreate.mock.calls[0]
+    expect(place).toEqual({ kind: 'new', parent: '', name: 'Chemistry' })
+    expect(space).toMatchObject({ icon: 'Atom', color: 'mint', pattern: 'grid' })
+    expect(space.groups.map((g: { title: string }) => g.title)).toEqual(['Exam', 'Progress', 'To-dos', 'Decks', 'Bookmarks'])
+  })
+
+  it('creates the space with the defaults right after the name', async () => {
+    await open({ kind: 'new', parent: 'Uni' }, { ...DEFAULT_SPACE_DEFAULTS, color: 'lilac', pattern: 'lines' })
+    type(nameInput()!, 'Physics')
+    await click(button('Skip and create'))
+    const [place, space] = onCreate.mock.calls[0]
+    expect(place).toEqual({ kind: 'new', parent: 'Uni', name: 'Physics' })
+    expect(space).toMatchObject({ color: 'lilac', pattern: 'lines', groups: [{ title: 'Overview' }] })
+    expect(space.icon).toBeUndefined()
+  })
+
+  it('creates nothing when it is cancelled at any step', async () => {
+    await open()
+    await click(button('Cancel'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await submitName('Physics')
+    await click(button('Close without creating'))
+    act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(onClose).toHaveBeenCalledTimes(3)
+    expect(onCreate).not.toHaveBeenCalled()
+  })
+
+  it('reports a name that is taken or not allowed at the name step', async () => {
+    await open()
+    await submitName('art')
+    expect(currentStep()).toBe('Step 1: Name')
+    expect(alertText()).toContain('“art” already exists here')
+    expect(nameInput()!.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(nameInput())
+    type(nameInput()!, 'a/b')
+    expect(alertText()).toBeUndefined()
+    await click(button('Skip and create'))
+    expect(alertText()).toContain('cannot contain')
+    await click(button('Step 3: Background'))
+    expect(currentStep()).toBe('Step 1: Name')
+    expect(onCreate).not.toHaveBeenCalled()
+  })
+
+  it('keeps every choice when the folder cannot be made, and says why at the name', async () => {
+    onCreate.mockRejectedValueOnce(new Error('“Physics” already exists'))
+    await open()
+    await submitName('Physics')
+    await click(button('Next'))
+    await click(button('Peach'))
+    await click(button('Skip and create'))
+    expect(currentStep()).toBe('Step 1: Name')
+    expect(alertText()).toBe('“Physics” already exists')
+    expect(document.activeElement).toBe(nameInput())
+    expect(nameInput()!.value).toBe('Physics')
+    await submitName('Physics 2')
+    await click(button('Skip and create'))
+    expect(onCreate).toHaveBeenLastCalledWith({ kind: 'new', parent: '', name: 'Physics 2' }, expect.objectContaining({ color: 'peach' }))
+  })
+
+  it('goes on with Enter, leaves a new choice to it first, and ignores a held key', async () => {
+    await open()
+    await submitName('Physics')
+    expect(await pressEnter(undefined, { repeat: true })).toBe(true)
+    expect(currentStep()).toBe('Step 2: Icon')
+    await pressEnter()
+    expect(currentStep()).toBe('Step 3: Background')
+    expect(await pressEnter(button('Sun'))).toBe(false)
+    expect(currentStep()).toBe('Step 3: Background')
+    expect(await pressEnter(button('Sky'))).toBe(true)
+    expect(currentStep()).toBe('Step 4: Start')
+    await click(button('Back'))
+    expect(currentStep()).toBe('Step 3: Background')
+  })
+
+  it('goes from the icon search to its first result with Enter', async () => {
+    await open()
+    await submitName('Physics')
+    const search = dialog().querySelector<HTMLInputElement>('[type="search"]')!
+    type(search, 'atom')
+    await vi.waitFor(async () => {
+      await settle()
+      expect(button('Atom')).toBeDefined()
+    })
+    await pressEnter(search)
+    expect(currentStep()).toBe('Step 2: Icon')
+    expect(document.activeElement?.getAttribute('role')).toBe('radio')
+  })
+
+  it('takes a folder as it is: no name to ask, and what is in it sorted into groups', async () => {
+    await open({ kind: 'folder', path: 'Art' })
+    expect(nameInput()).toBeNull()
+    expect(currentStep()).toBe('Step 1: Icon')
+    expect(dialog().textContent).toContain('Make “Art” a space')
+    await click(button('Skip and create'))
+    const [place, space] = onCreate.mock.calls[0]
+    expect(place).toEqual({ kind: 'folder', path: 'Art' })
+    expect(space.groups.map((g: { title: string }) => g.title)).toEqual(['Overview', 'Notes'])
+  })
+})

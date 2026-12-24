@@ -1,0 +1,226 @@
+.dialog.dialog {
+  --dialog-width: min(58rem, 94vw);
+  height: min(40rem, 90vh);
+  overflow: hidden;
+}
+
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.9rem 1rem;
+  padding: 1.3rem 1.6rem 0;
+}
+
+.heading {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.steps {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1;
+  min-width: 0;
+}
+
+.step {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  width: 100%;
+  height: auto;
+  padding: 0.35rem 0.25rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.step[aria-current='step'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bar {
+  width: 100%;
+  height: 0.28rem;
+  border-radius: 1rem;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat left / 0% 100%, color-mix(in srgb, var(--text) 14%, transparent);
+  transition: background-size 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reached .bar {
+  background-size: 100% 100%, auto;
+}
+
+.stepLabel {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
+  gap: 1.4rem;
+  min-height: 0;
+  padding: 1rem 1.6rem;
+}
+
+.panel {
+  min-width: 0;
+  min-height: 0;
+  margin: -0.25rem;
+  padding: 0.25rem;
+  overflow: hidden auto;
+}
+
+.content {
+  display: grid;
+  align-content: start;
+  gap: 1.2rem;
+}
+
+.forward {
+  --from: 1.6rem;
+  animation: arrive 340ms both cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.back {
+  --from: -1.6rem;
+  animation: arrive 340ms both cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
+.question {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.question h2 {
+  margin: 0;
+  font-family: var(--display-font);
+  font-size: 1.6rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  outline: none;
+}
+
+.question p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.location {
+  width: 100%;
+  min-width: 0;
+}
+
+.location span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem {
+  margin: 0;
+  color: var(--again);
+  overflow-wrap: anywhere;
+}
+
+.look {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+}
+
+.look [role='radio'] {
+  min-height: 2.6rem;
+}
+
+.look [role='radio'] > span {
+  width: 2rem;
+  height: 2rem;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.9rem 1.6rem 1.2rem;
+  border-top: 1px solid var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+@media (max-width: 48em), (max-height: 32em) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 1rem;
+    padding: 0.8rem 1rem;
+  }
+
+  .body > :last-child {
+    order: -1;
+  }
+
+  .header {
+    padding: 1rem 1rem 0;
+  }
+
+  .footer {
+    padding: 0.7rem 1rem 0.9rem;
+  }
+}
+
+@media (max-height: 32em) {
+  .heading > .hint,
+  .stepLabel {
+    display: none;
+  }
+}
