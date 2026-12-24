@@ -3,8 +3,10 @@ import styles from '../css/CardTypes.module.css'
 import type { LexicalEditor } from 'lexical'
 import { ArrowLeftIcon, CheckIcon, LoaderCircleIcon, RectangleHorizontalIcon, SlidersHorizontalIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import type { DeckInfo } from '../../../shared/api'
 import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
+import { addAiTypes } from '../data'
 import { useRun } from '../hooks'
 import { keys } from '../platform'
 import { usePluginProvides } from '../plugins/info'
@@ -16,6 +18,8 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
+import { Switch } from './shadcn/switch'
+import type { VariantsEditorHandle } from './VariantsEditor'
 
 // loaded when first shown: adding plain cards needs none of it
 const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
@@ -76,6 +80,7 @@ export function AddCardsDialog({
   /** The added card whose types are open to look at and change. */
   const [reviewing, setReviewing] = useState<number | null>(null)
   const frontRef = useRef<LexicalEditor | null>(null)
+  const typesRef = useRef<VariantsEditorHandle>(null)
   const run = useRun(notify)
   const ready = front.trim() !== '' && back.trim() !== ''
   // a card being written; the tags stay from card to card, so they alone are not one
@@ -88,11 +93,8 @@ export function AddCardsDialog({
    * changed: AI's types join what it has by then. Goes on if the dialog closes.
    */
   const generate = (card: Added): void => {
-    window.api
-      .suggestVariants(card.front, card.back, typesToGenerate(cardTypes.enabled))
-      .then(async (made) => {
-        // joined with the types the card has by now, in this dialog or in the card editor
-        const all = await window.api.addCardVariants(card.id, made)
+    addAiTypes(card, typesToGenerate(cardTypes.enabled))
+      .then(({ made, all }) => {
         update(card.id, all ? { variants: all, made, ai: 'done' } : { ai: 'failed' })
       })
       .catch((e) => {
@@ -104,15 +106,20 @@ export function AddCardsDialog({
   const submit = (e?: FormEvent): void => {
     e?.preventDefault()
     if (!ready) return
+    const types = typesRef.current ? typesRef.current.finish() : variants
+    const own = prefs.advanced && cardTypes.on ? types : []
+    if (!own) return
     void run(async () => {
-      const own = prefs.advanced && cardTypes.on ? variants : []
       const card = await window.api.addCard({ deckId, front, back, tags: prefs.advanced ? tags : '', variants: own })
       const entry: Added = { id: card.id, front, back, variants: own, ai: ai ? 'working' : 'off' }
       setAdded((list) => [entry, ...list].slice(0, 20))
       if (ai) generate(entry)
-      setFront('')
-      setBack('')
-      setVariants([])
+      // emptied before Front takes the focus: an import into the same editor would cancel a focus still pending
+      flushSync(() => {
+        setFront('')
+        setBack('')
+        setVariants([])
+      })
       onAdded()
       frontRef.current?.focus()
     })
@@ -172,8 +179,7 @@ export function AddCardsDialog({
           <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
             <SparklesIcon size={15} />
             Automatically add other card types
-            <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
-            <span className="switch-track" />
+            <Switch checked={ai} onCheckedChange={(autoAi) => changeCardTypes({ autoAi })} />
           </label>
         )}
       </div>
@@ -199,7 +205,8 @@ export function AddCardsDialog({
                   Card types <em className="hint">optional{ai ? ' · AI adds more when you add the card' : ''}</em>
                 </span>
                 <Suspense fallback={null}>
-                  <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+                  {/* a new one for each card: nothing left open or suggested goes on to the next */}
+                  <VariantsEditor key={added[0]?.id} ref={typesRef} front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
                 </Suspense>
               </div>
             )}
@@ -262,9 +269,14 @@ export function ReviewTypes({
   writing: boolean
 }) {
   const [variants, setVariants] = useState(card.variants)
+  const typesRef = useRef<VariantsEditorHandle>(null)
   // changed here, not by AI's types arriving
   const [changed, setChanged] = useState(false)
   const { close, question } = useDiscardQuestion(changed || writing, onClose, changed ? 'the changed card types' : 'the card you are writing')
+  const save = (): void => {
+    const all = typesRef.current ? typesRef.current.finish() : variants
+    if (all) onSave(all)
+  }
   // AI types that came before the review opened are already in card.variants
   const madeAtOpen = useRef(card.made)
   // AI finished while the review was open: its types join the list, after what was changed here
@@ -284,7 +296,7 @@ export function ReviewTypes({
             <ArrowLeftIcon size={14} /> Back to adding
           </button>
           <span className="spacer" />
-          <button type="button" className="primary" onClick={() => onSave(variants)}>
+          <button type="button" className="primary" onClick={save}>
             <CheckIcon size={14} /> Save types
           </button>
         </>
@@ -303,6 +315,7 @@ export function ReviewTypes({
       </div>
       <Suspense fallback={null}>
         <VariantsEditor
+          ref={typesRef}
           front={card.front}
           back={card.back}
           variants={variants}

@@ -1,0 +1,19 @@
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: none;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.indicator:hover { background: var(--surface-2); color: var(--text); }
+.indicator:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
+.failed { color: var(--again); font-weight: 600; }
+.locked, .partial { color: var(--hard); font-weight: 600; }
+.syncing svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

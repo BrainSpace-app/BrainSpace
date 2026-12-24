@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { createPortal } from 'react-dom'
-import type { CardRecord, DeckInfo, PrintTarget } from '../../../shared/api'
+import { mediaUrl, type CardRecord, type DeckInfo, type PrintTarget } from '../../../shared/api'
 import { loadHighlighter } from '../code'
 import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
@@ -168,8 +168,24 @@ function dropBlankLines(root: HTMLElement): void {
 
 const escape = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 
+const PRINT_SCRIPT = `document.querySelector('.sheet-banner button').addEventListener('click', () => print())`
+const PRINT_SCRIPT_HASH = 'sha256-1+iHy5qm5D7mOs4GqUEJqPKfuWOUMXpHECdw/jzLtW0='
+
+function sheetPolicy(): string {
+  const mediaServer = new URL(mediaUrl('')).origin
+  return [
+    "default-src 'none'",
+    `script-src '${PRINT_SCRIPT_HASH}'`,
+    "style-src 'unsafe-inline'",
+    'font-src data:',
+    `img-src data: ${mediaServer}`,
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join('; ')
+}
+
 /** The sheet as a whole HTML page, with the app's styles and a print button that is not printed. */
-function sheetPage(sheet: HTMLElement, title: string): string {
+export function sheetPage(sheet: HTMLElement, title: string): string {
   const css = [...document.styleSheets]
     .map((s) => {
       try {
@@ -195,10 +211,11 @@ function sheetPage(sheet: HTMLElement, title: string): string {
 @media print { .sheet-banner { display: none !important; } }`
   return `<!doctype html>
 <html lang="${document.documentElement.lang || 'en'}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
+<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${sheetPolicy()}"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
 <style>${css}${extra}</style></head>
 <body>
-<div class="sheet-banner"><span>Print this study sheet, or save it as a PDF</span><button onclick="print()">Print…</button></div>
+<div class="sheet-banner"><span>Print this study sheet, or save it as a PDF</span><button>Print…</button></div>
+<script>${PRINT_SCRIPT}</script>
 ${sheet.outerHTML}
 </body>
 </html>`

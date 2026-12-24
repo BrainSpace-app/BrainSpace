@@ -416,7 +416,7 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
   const discs = new Map<number, Disc>()
   for (const unit of units) {
     for (const m of unit.members) {
-      discs.set(m.key, { key: m.key, x: unit.x + m.x, y: unit.y + m.y, r: m.r, cards: prepared.members.get(m.key)!, group: unit.group })
+      discs.set(m.key, { key: m.key, x: unit.x + m.x, y: unit.y + m.y, r: m.r, nodes: prepared.members.get(m.key)!, group: unit.group })
     }
   }
   const cerebellumScale = Math.min(CEREBELLUM.most * scale, Math.max(CEREBELLUM.least * scale, cerebellumNeeds))
@@ -430,7 +430,7 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     cerebellum: brainPolygon('cerebellum').map(inCerebellum),
     cerebrum: outline.map((p) => ({ x: p.x * scale, y: p.y * scale }))
   }
-  if (loose) discs.set(LOOSE, { key: LOOSE, ...inCerebellum(cerebellumField.pole), r: looseRadius, cards: loose, group: null })
+  if (loose) discs.set(LOOSE, { key: LOOSE, ...inCerebellum(cerebellumField.pole), r: looseRadius, nodes: loose, group: null })
 
   const lobes: Lobe[] = units.map((unit) => ({ group: unit.group, topics: unit.members.map((m) => m.key), x: unit.x, y: unit.y, r: unit.r, cell: [] }))
   const lobeOf = new Map(lobes.flatMap((lobe, i) => lobe.topics.map((key) => [key, i] as const)))

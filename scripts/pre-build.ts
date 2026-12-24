@@ -10,7 +10,7 @@ execFileSync(process.execPath, [join(root, 'native/build.mjs')], { stdio: 'inher
 
 // macOS takes icons as .iconsets, made here from 1024 px PNGs: the app's (resources/icon.png), and the deck files'
 // (resources/deck-file.png), which iconutil turns into the .icns that Finder shows for .bsdeck files, and the space files'
-// (resources/space-file.png) for .bsspace files
+// (resources/space-file.png) for .bsspace files, and the plug-in files' (resources/plugin-file.png) for .bsplugin files
 function iconset(png: string, out: string): void {
   if (existsSync(out) && statSync(out).mtimeMs > statSync(png).mtimeMs) return
   mkdirSync(out, { recursive: true })
@@ -35,4 +35,8 @@ if (process.platform === 'darwin') {
   iconset(join(root, 'resources/space-file.png'), spaceFile)
   const spaceIcns = join(root, 'build/space-file.icns')
   if (!existsSync(spaceIcns) || statSync(spaceIcns).mtimeMs < statSync(spaceFile).mtimeMs) execFileSync('iconutil', ['-c', 'icns', spaceFile, '-o', spaceIcns])
+  const pluginFile = join(root, 'build/plugin-file.iconset')
+  iconset(join(root, 'resources/plugin-file.png'), pluginFile)
+  const pluginIcns = join(root, 'build/plugin-file.icns')
+  if (!existsSync(pluginIcns) || statSync(pluginIcns).mtimeMs < statSync(pluginFile).mtimeMs) execFileSync('iconutil', ['-c', 'icns', pluginFile, '-o', pluginIcns])
 }

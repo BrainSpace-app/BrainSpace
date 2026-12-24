@@ -1,6 +1,7 @@
 import type { CardGraph, CardGraphResult, GraphPositions } from '../../../shared/api'
 import type { Point } from '../edgeBundles'
-import type { Box } from '../graphLayout'
+import { LOOSE, type Box, type GraphLayout } from '../graphLayout'
+import { plural } from '../util'
 
 // The contract between the stage (stage.ts: canvas, camera, pointer) and a view, which lays the graph out and gives a scene.
 
@@ -16,7 +17,8 @@ export interface Size {
   height: number
 }
 
-export type Hit = { kind: 'card'; id: number } | { kind: 'topic'; key: number } | { kind: 'group'; id: number }
+type NodeHit = { kind: 'card'; id: number } | { kind: 'note'; path: string }
+export type Hit = NodeHit | { kind: 'topic'; key: number } | { kind: 'group'; id: number }
 
 /** A circle of the world to glide to, so that it fills most of the view, at most at zoom `most`. */
 export interface Target {
@@ -131,4 +133,55 @@ export interface GraphView<L = unknown> {
   layout(graph: CardGraph, remembered: GraphPositions, variant: number): Generator<void, L>
   positions(layout: L): GraphPositions
   scene(layout: L, graph: CardGraphResult, options: SceneOptions): Scene
+}
+
+export const nodeKey = (hit: NodeHit): string => hit.kind === 'card' ? `card:${hit.id}` : `note:${hit.path}`
+
+export function graphCounts(total: number, notes: number): string {
+  const cards = total - notes
+  return `${cards} ${cards === 1 ? 'card' : 'cards'} · ${notes} ${notes === 1 ? 'note' : 'notes'}`
+}
+
+export function sceneNodes(graph: CardGraph, layout: GraphLayout) {
+  const nodes = new Map(graph.nodes.map((n) => [n.key, n]))
+  const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
+  const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
+  const byTopic = new Map([...layout.discs].map(([key, disc]) => {
+    const cards: string[] = []
+    const notes: string[] = []
+    for (const id of disc.nodes) {
+      if (nodes.get(id)!.kind === 'card') cards.push(id)
+      else notes.push(id)
+    }
+    return [key, { cards, notes }]
+  }))
+  const looseNotes = byTopic.get(LOOSE)?.notes.length
+  const topicName = (key: number): string => key === LOOSE ? (looseNotes ? 'no similar cards or notes' : 'no similar cards') : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? '')
+  function counts(keys: number[]): string {
+    let cards = 0
+    let notes = 0
+    for (const key of keys) {
+      cards += byTopic.get(key)?.cards.length ?? 0
+      notes += byTopic.get(key)?.notes.length ?? 0
+    }
+    return notes ? graphCounts(cards + notes, notes) : plural(cards, 'card')
+  }
+  function describe(under: Hit): string {
+    if (under.kind === 'card' || under.kind === 'note') {
+      const node = nodes.get(nodeKey(under))
+      return node?.kind === 'note' ? node.name : node?.label || 'Card'
+    }
+    if (under.kind === 'group') {
+      const group = groupsById.get(under.id)
+      const topics = layout.groups.get(under.id)?.topics ?? []
+      return `${group?.words.join(', ') ?? ''} · ${plural(topics.length, 'topic')} · ${counts(topics)}`
+    }
+    const words = under.key === LOOSE ? (looseNotes ? 'No similar cards or notes' : 'Cards like no other card') : (topicsById.get(under.key)?.words.join(', ') ?? '')
+    return `${words} · ${counts([under.key])}`
+  }
+  function nodeHit(key: string): Hit {
+    const node = nodes.get(key)!
+    return node.kind === 'card' ? { kind: 'card', id: node.id } : { kind: 'note', path: node.path }
+  }
+  return { nodes, byTopic, groupsById, topicName, describe, nodeHit }
 }

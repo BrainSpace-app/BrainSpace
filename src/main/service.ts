@@ -1,4 +1,5 @@
 import type {
+  AnswerResult,
   GraphScope,
   SubdeckMigrationProgress,
   CardGraph,
@@ -22,24 +23,25 @@ import type {
   ImportResult,
   StudySession
 } from '../shared/api'
+import { CALENDAR_SETTING } from '../shared/calendar'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
-import { isReservedName } from './notes'
+import { isReservedName } from '../shared/notes'
 import { CARD_TYPE_SETTING, joinVariants, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { allocateFolderLimits, folderRooms, type FolderAnswers, type FolderRoom } from '../shared/folderLimits'
-import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
-import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
+import { PATH_SEPARATOR, Store, byDeckName, kindOf, limitCounts, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphDocument, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
-import type { MediaStore } from './media'
+import type { MediaFiles } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
@@ -160,6 +162,7 @@ export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
   private fitting = false
+  onCalendarChange?: () => void
   /** The plug-in card types (`pluginTypeKey`) that may be asked now; set by the app from the running plug-ins. */
   offeredCardTypes: () => ReadonlySet<string> = () => new Set()
 
@@ -174,53 +177,55 @@ export class Service {
   decks(): DeckInfo[] {
     const now = this.clock()
     const folders = this.deckFolders()
-    const children = new Map<number | null, DeckRow[]>()
-    for (const deck of this.store.listDecks()) {
-      children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
+    const decks = this.store.configuredDecks()
+    const children = new Map<number | null, typeof decks>()
+    for (const deck of decks) {
+      const siblings = children.get(deck.parentId)
+      if (siblings) siblings.push(deck)
+      else children.set(deck.parentId, [deck])
+    }
+    const own = this.store.progressByDeck(now)
+    const answered = new Map<number, { new: number; review: number }>()
+    for (const { deckId, kind, n } of this.store.answeredToday(null, dayStart(now, DEFAULT_CONFIG.rolloverHour))) {
+      if (kind !== 'new' && kind !== 'review') continue
+      const done = answered.get(deckId) ?? { new: 0, review: 0 }
+      done[kind] += n
+      answered.set(deckId, done)
     }
     const out: DeckInfo[] = []
-    // one read for all decks' counts
-    const tree = this.store.deckTree()
-    const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
-    const own = this.store.progressByDeck()
     const emptyProgress = { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 }
-    /** A deck's progress and card count with its subdecks'. */
-    const below = (id: number): { progress: CardProgress; total: number } => {
-      const sum = { progress: { ...emptyProgress }, total: 0 }
-      for (const sub of tree.subtree(id)) {
-        const mine = own.get(sub)
-        if (!mine) continue
-        sum.total += mine.total
-        for (const key of Object.keys(emptyProgress) as (keyof CardProgress)[]) sum.progress[key] += mine[key]
+    const keys = Object.keys(emptyProgress) as (keyof CardProgress)[]
+    const visit = (deck: (typeof decks)[number], parentPath: string, depth: number) => {
+      const { id, name, parentId, icon, cover, description, dashboard, config } = deck
+      const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
+      const mine = own.get(id)
+      const done = answered.get(id) ?? { new: 0, review: 0 }
+      const info: DeckInfo = {
+        id, name, parentId, path, depth, icon, cover, description,
+        folderPath: parentId === null ? (folders[id] ?? null) : null,
+        showQuestionWithAnswer: config.showQuestionWithAnswer,
+        dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
+        progress: mine?.progress ?? { ...emptyProgress },
+        counts: mine?.due ?? { new: 0, review: 0, learning: 0 },
+        total: mine?.total ?? 0
       }
-      return sum
-    }
-    const visit = (parentId: number | null, parentPath: string, depth: number): void => {
-      const siblings = (children.get(parentId) ?? []).sort((a, b) => byDeckName.compare(a.name, b.name))
-      for (const { id, name, icon, cover, description, dashboard } of siblings) {
-        const config = tree.config(id)
-        const sums = below(id)
-        const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
-        out.push({
-          id,
-          name,
-          parentId,
-          folderPath: parentId === null ? (folders[id] ?? null) : null,
-          path,
-          depth,
-          showQuestionWithAnswer: config.showQuestionWithAnswer,
-          icon,
-          cover,
-          description,
-          dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
-          progress: sums.progress,
-          counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
-          total: sums.total
-        })
-        visit(id, path, depth + 1)
+      out.push(info)
+      for (const child of children.get(id) ?? []) {
+        const sub = visit(child, path, depth + 1)
+        info.total += sub.info.total
+        for (const key of keys) info.progress[key] += sub.info.progress[key]
+        info.counts.new += sub.info.counts.new
+        info.counts.review += sub.info.counts.review
+        info.counts.learning += sub.info.counts.learning
+        done.new += sub.done.new
+        done.review += sub.done.review
       }
+      // A parent that cuts a child's reviews has no review room left for new cards either.
+      info.counts = limitCounts(info.counts, config, done.new, done.review)
+      return { info, done }
     }
-    visit(null, '', 0)
+    for (const siblings of children.values()) siblings.sort((a, b) => byDeckName.compare(a.name, b.name))
+    for (const root of children.get(null) ?? []) visit(root, '', 0)
     return out
   }
 
@@ -390,7 +395,7 @@ export class Service {
   setFolderOptions(path: string, options: FolderOptions): void {
     if (!path) throw new Error('Choose a folder')
     for (const [label, value] of [['New cards/day', options.newPerDay], ['Reviews/day', options.reviewsPerDay]] as const) {
-      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be 0 or more, or empty for no limit`)
+      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be a whole number, 0 or more, or empty for no limit`)
     }
     const limits = this.folderLimits()
     if (options.newPerDay === null && options.reviewsPerDay === null) delete limits[path]
@@ -446,9 +451,9 @@ export class Service {
   }
 
   setDeckOptions(id: number, o: DeckOptions): void {
-    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be 0 or more')
+    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be a whole number, 0 or more')
     if (!Number.isInteger(o.reviewsPerDay) || o.reviewsPerDay < 0)
-      throw new Error('Reviews/day must be 0 or more')
+      throw new Error('Reviews/day must be a whole number, 0 or more')
     if (!(o.desiredRetention >= 0.7 && o.desiredRetention <= 0.99))
       throw new Error('Desired retention must be between 70% and 99%')
     this.store.setDeckConfig(id, {
@@ -724,7 +729,7 @@ export class Service {
   }
 
   /** The newest cards matching `query`, at most `limit`. */
-  searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
+  searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
   }
@@ -1027,7 +1032,7 @@ export class Service {
    * `takenMs` is how long the answer took; like Anki, at most a minute counts. Returns whether the card just
    * became a leech: forgotten as often as the leech threshold (8, then every 4 more lapses), as in Anki.
    */
-  answer(cardId: number, rating: Rating, takenMs = 0): { leech: boolean; suspended: boolean } {
+  answer(cardId: number, rating: Rating, takenMs = 0): AnswerResult {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
@@ -1036,8 +1041,8 @@ export class Service {
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched
-    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
-    return { leech, suspended: leech && config.leechAction === 'suspend' }
+    const reviewId = this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
+    return { reviewId, leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
   /** Moves the due date of an answered card, for what a plug-in decided about the outcome. */
@@ -1067,8 +1072,8 @@ export class Service {
     return [label('again'), label('hard'), label('good'), label('easy')]
   }
 
-  undo(): boolean {
-    return this.store.undoLast() !== null
+  undo(reviewId?: number): boolean {
+    return reviewId === undefined ? this.store.undoLast() : this.store.undoAnswer(reviewId)
   }
 
   stats(deckId: GraphScope): Stats {
@@ -1096,7 +1101,7 @@ export class Service {
    * The graph of these cards, by their words or by embeddings from a plug-in. It pauses now and then, so the main
    * process keeps answering the window while thousands of cards are compared.
    */
-  buildGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
+  buildGraph(cards: readonly GraphDocument[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
     return buildCardGraphAsync(cards, options, embeddings, undefined, true, signal)
   }
 
@@ -1104,19 +1109,21 @@ export class Service {
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
    * (deck and method) was shown, with where they lay then in each view.
    */
-  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
-    const key = memoryKey(deckId, graph.method)
+  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }, folder?: string): CardGraphResult {
+    const noteScope = graph.nodes.some((node) => node.kind === 'note') ? folder : undefined
+    const key = memoryKey(deckId, graph.method, noteScope)
     // decks deleted since are forgotten here (not when deleting: that can be undone)
     this.store.pruneGraphMemory()
-    const kept = keepTopicIds(graph, this.store.graphMemory(key))
+    const previous = this.store.graphMemory(key) ?? (noteScope === undefined ? null : this.store.graphMemory(memoryKey(deckId, graph.method)))
+    const kept = keepTopicIds(graph, previous)
     this.store.setGraphMemory(key, kept.memory)
-    return { ...kept.graph, positions: kept.memory.positions }
+    return { ...kept.graph, noteScope, positions: kept.memory.positions }
   }
 
   /** Remembers where the window laid out the topics in one of its views, for the next time this graph is shown in it. */
-  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): void {
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string): void {
     if (!isViewId(view)) return
-    const key = memoryKey(deckId, method)
+    const key = memoryKey(deckId, method, noteScope)
     const memory = this.store.graphMemory(key)
     if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
   }
@@ -1167,6 +1174,7 @@ export class Service {
   setSetting(key: string, value: unknown): void {
     if (!/^[a-z][a-zA-Z]*$/.test(key)) throw new Error(`invalid setting ${key}`)
     this.store.setSetting(key, value)
+    if (key === CALENDAR_SETTING) this.onCalendarChange?.()
   }
 
   // --- import / export ---
@@ -1177,13 +1185,13 @@ export class Service {
   }
 
   /** The deck with its subdecks, or the chosen cards of it, as a deck file (see deckFile.ts). */
-  packDeck(media: MediaStore, deckId: number, options: DeckFileOptions, app: string): DeckFile {
+  packDeck(media: MediaFiles, deckId: number, options: DeckFileOptions, app: string): DeckFile {
     return packDeck(this.store, media, deckId, options, app, this.clock())
   }
 
   /** Imports a deck file; the result's token takes the whole import back with `undoChange`. */
   async importDeckFile(
-    media: MediaStore,
+    media: MediaFiles,
     file: DeckFile,
     choices: DeckFileChoices,
     onProgress?: (progress: ImportProgress) => void
@@ -1198,7 +1206,7 @@ export class Service {
    * the folder it is in (`stayed`).
    */
   async importDeckInto(
-    media: MediaStore,
+    media: MediaFiles,
     file: DeckFile,
     folder: string | null,
     notes: () => readonly NoteEntry[],

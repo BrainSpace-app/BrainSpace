@@ -1,6 +1,6 @@
 /** The tools BrainSpace's MCP server offers; the Settings page lists them too. */
 export const MCP_TOOLS = [
-  { name: 'list_decks', description: 'All decks as a tree, with what is due today and how much is learned.' },
+  { name: 'list_decks', description: 'All decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).' },
   { name: 'create_deck', description: 'Create a deck, with a description and icon if you like. To put it in a folder or space right away, use create_deck_in_folder.' },
   { name: 'get_deck', description: "A deck's details: description, icon, background image, study options and subdecks." },
   { name: 'update_deck', description: 'Change a deck: name, place in the tree, description, icon, background image and study options.' },
@@ -33,7 +33,7 @@ export const MCP_TOOLS = [
   { name: 'add_space_group', description: 'Add a group with a heading to a space.' },
   { name: 'update_space_group', description: 'Rename, fold or move a group of a space.' },
   { name: 'delete_space_group', description: 'Remove a group and its modules from a space.' },
-  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics or plug-in block in a space.' },
+  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics, bookmarked cards, calendar, exam countdown or plug-in block in a space.' },
   { name: 'update_space_module', description: "Change a module's width, fold, content or place." },
   { name: 'remove_space_module', description: 'Take a module off a space; what it shows stays.' },
   { name: 'show_unsorted_in_space', description: 'Add modules for everything in the folder that no module shows yet.' },
@@ -56,6 +56,11 @@ export const MCP_TOOLS = [
   { name: 'forget_in_space', description: 'Forget & relearn the decks of a folder, a space or a group of it; can be undone.' },
   { name: 'forget_decks', description: 'Forget & relearn these decks; can be undone.' },
   { name: 'undo_space_change', description: 'Take back a change of spaces by its undo token.' },
+  { name: 'list_calendar_events', description: 'The lectures, exams, deadlines, study blocks and other events of a date range, also of one space.' },
+  { name: 'add_calendar_event', description: 'Add a lecture, exam, deadline, study block or other event to the calendar.' },
+  { name: 'update_calendar_event', description: 'Change a calendar event.' },
+  { name: 'delete_calendar_event', description: 'Delete a calendar event, or one day of a weekly series.' },
+  { name: 'undo_calendar_change', description: 'Take back a change of the calendar by its undo token.' },
   { name: 'move_space_module', description: 'Move or copy a module to another space.' },
   { name: 'list_plugin_blocks', description: 'The plug-in blocks that can be put in a space.' },
   { name: 'export_csv', description: 'The cards of a deck or of all decks as CSV, or written to a .csv file.' },

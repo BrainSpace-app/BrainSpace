@@ -23,6 +23,7 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   version: '1.0.0',
   author: '',
   description: '',
+  icon: null,
   extends: ['page'],
   permissions: [],
   enabled: true,

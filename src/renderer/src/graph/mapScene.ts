@@ -17,6 +17,7 @@ import {
   type Pair
 } from '../graphLayout'
 import type { Camera, DrawContext, Grab, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
+import { sceneNodes, nodeKey } from './scene'
 
 // Zoomed out, each topic is a disc and the links between two topics one strand; a disc opens into its cards as it
 // grows on screen (graphLayout.ts).
@@ -40,8 +41,10 @@ function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
 const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
 
 /** Hues spread by the golden angle, so neighbouring topic ids differ clearly. */
-export const topicColor = (topic: number | null, alpha = 1): string =>
-  topic === null || topic === LOOSE ? `hsla(0, 0%, 55%, ${alpha})` : `hsla(${(topic * 137.508) % 360}, 65%, 52%, ${alpha})`
+const topicFill = (topic: number | null, lightness: string, alpha: number): string =>
+  topic === null || topic === LOOSE ? `hsl(0 0% 55% / ${alpha})` : `hsl(${(topic * 137.508) % 360} 65% ${lightness} / ${alpha})`
+
+export const topicColor = (topic: number | null): string => topicFill(topic, 'var(--graph-topic-l)', 1)
 
 const groupColor = (group: number, alpha: number): string => `hsla(${(group * 137.508 + 200) % 360}, 35%, 55%, ${alpha})`
 
@@ -53,11 +56,10 @@ export const meets = (a: Box, b: Box): boolean => a.left < b.right && a.right > 
 
 export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOptions): Scene {
   const discs = [...layout.discs.values()]
-  const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
-  const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
-  const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
-  const offsets = new Map<number, Map<number, Point>>()
-  const cardOffsets = (disc: Disc): Map<number, Point> => {
+  const { byTopic, groupsById, topicName, describe, nodeHit } = sceneNodes(graph, layout)
+  const bySize = [...discs].sort((a, b) => b.nodes.length - a.nodes.length || a.key - b.key)
+  const offsets = new Map<number, Map<string, Point>>()
+  const cardOffsets = (disc: Disc): Map<string, Point> => {
     let m = offsets.get(disc.key)
     if (!m) {
       m = layoutCards(disc, layout.inner.get(disc.key) ?? [])
@@ -65,13 +67,11 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     }
     return m
   }
-  const cardPoint = (id: number, open: number): Point => {
+  const cardPoint = (id: string, open: number): Point => {
     const disc = layout.discs.get(layout.keyOf.get(id)!)!
     if (open <= 0) return disc
     return lerp(disc, { x: disc.x + cardOffsets(disc).get(id)!.x, y: disc.y + cardOffsets(disc).get(id)!.y }, open)
   }
-  const topicName = (key: number): string => (key === LOOSE ? 'no similar cards' : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? ''))
-  const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
   const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
   const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
@@ -113,6 +113,9 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     const { width, height } = size
     const k = camera.k
     const bundled = options.bundled()
+    const topicLightness = theme.value('--graph-topic-l')
+    const edgeInk = theme.value('--graph-edge')
+    const edgeColor = (alpha: number): string => `rgb(${edgeInk} / ${alpha.toFixed(3)})`
     const path = (from: Point, to: Point, middles: Point[], strength: number): void => {
       context.moveTo(from.x, from.y)
       if (!bundled || !middles.length) context.lineTo(to.x, to.y)
@@ -155,7 +158,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
       if (!chosen) groupStrands++
       if (fade <= 0) continue
       const dim = focusGroup !== null && !chosen
-      context.strokeStyle = `rgba(110, 110, 110, ${(closed * fade * (dim ? 0.05 : 0.15 + 0.25 * Math.min(1, pair.links / 10))).toFixed(3)})`
+      context.strokeStyle = edgeColor(closed * fade * (dim ? 0.05 : 0.15 + 0.25 * Math.min(1, pair.links / 10)))
       context.lineWidth = strandWidth(pair.links) / k
       context.beginPath()
       context.moveTo(a.x, a.y)
@@ -166,7 +169,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     for (const disc of discs) {
       if (!inView(disc)) continue
       const o = open.get(disc.key)!
-      context.fillStyle = topicColor(disc.key, shown(disc.key) * (0.8 * (1 - o) + 0.08 * o))
+      context.fillStyle = topicFill(disc.key, topicLightness, shown(disc.key) * (0.8 * (1 - o) + 0.08 * o))
       context.beginPath()
       context.arc(disc.x, disc.y, Math.max(disc.r, 2 / k), 0, 2 * Math.PI)
       context.fill()
@@ -188,7 +191,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
       if (opened < 1 && !chosen) strands++
       if (opened < 1 && fade > 0) {
         const strength = shownHere * fade * (dim ? 0.05 : 0.15 + 0.25 * Math.min(1, pair.edges.length / 5))
-        context.strokeStyle = `rgba(110, 110, 110, ${(strength * (1 - opened)).toFixed(3)})`
+        context.strokeStyle = edgeColor(strength * (1 - opened))
         context.lineWidth = strandWidth(pair.edges.length) / k
         context.beginPath()
         // the strand starts and ends in the discs' middles, so it passes through the groups' middles only
@@ -200,7 +203,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
         links += pair.edges.length
         linksOf(pairLinks, pair, pair.edges).forEach((part, strength) => {
           if (!part.length) return
-          context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.08 + 0.3 * strengthOf(strength)) * opened * fade).toFixed(3)})`
+          context.strokeStyle = edgeColor((dim ? 0.04 : 0.08 + 0.3 * strengthOf(strength)) * opened * fade)
           context.beginPath()
           for (const e of part) {
             const [ds, dt] = layout.keyOf.get(e.source) === a.key ? [a, b] : [b, a]
@@ -222,20 +225,30 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
         const dim = focus !== null && disc.key !== focus
         linksOf(innerLinks, disc.key, inner).forEach((part, strength) => {
           if (!part.length) return
-          context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.12 + 0.4 * strengthOf(strength)) * o).toFixed(3)})`
+          context.strokeStyle = edgeColor((dim ? 0.04 : 0.12 + 0.4 * strengthOf(strength)) * o)
           context.beginPath()
           for (const e of part) path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
           context.stroke()
         })
       }
-      context.fillStyle = topicColor(disc.key, shown(disc.key) * o)
+      context.fillStyle = topicFill(disc.key, topicLightness, shown(disc.key) * o)
       context.beginPath()
-      for (const id of disc.cards) {
+      const { cards, notes } = byTopic.get(disc.key)!
+      for (const id of cards) {
         const p = cardPoint(id, o)
         context.moveTo(p.x + CARD_RADIUS, p.y)
         context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
       }
       context.fill()
+      if (notes.length) {
+        context.fillStyle = theme.value('--graph-note')
+        context.globalAlpha = shown(disc.key) * o
+        for (const key of notes) {
+          const p = cardPoint(key, o)
+          context.fillRect(p.x - CARD_RADIUS, p.y - CARD_RADIUS, CARD_RADIUS * 2, CARD_RADIUS * 2)
+        }
+        context.globalAlpha = 1
+      }
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
 
@@ -275,7 +288,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     context.font = `600 12px ${theme.font}`
     const order = focus === null ? bySize : [...bySize.filter((d) => d.key === focus), ...bySize.filter((d) => d.key !== focus)]
     for (const disc of order) {
-      if (disc.cards.length < MIN_NAMED_TOPIC && disc.key !== focus) continue
+      if (disc.nodes.length < MIN_NAMED_TOPIC && disc.key !== focus) continue
       const o = open.get(disc.key)!
       const at = screen({ x: disc.x, y: disc.y - disc.r * o })
       const inGroup = disc.group === null || disc.key === focus ? 1 : groupOpen.get(disc.group)!
@@ -299,27 +312,17 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     }
     const o = openness(disc.r, camera.k)
     if (o < 0.5) return { kind: 'topic', key: disc.key }
-    let best: { card: number; distance: number } | null = null
-    for (const id of disc.cards) {
+    let best: { card: string; distance: number } | null = null
+    for (const id of disc.nodes) {
       const p = cardPoint(id, o)
       const distance = Math.hypot(p.x - x, p.y - y)
       if (distance <= CARD_RADIUS + 3 / camera.k && (!best || distance < best.distance)) best = { card: id, distance }
     }
-    return best && { kind: 'card', id: best.card }
-  }
-
-  function describe(under: Hit): string {
-    if (under.kind === 'card') return cardsById.get(under.id)?.label || 'Card'
-    if (under.kind === 'group') {
-      const group = groupsById.get(under.id)
-      return `${group?.words.join(', ') ?? ''} · ${layout.groups.get(under.id)?.topics.length ?? 0} topics · ${group?.size ?? 0} cards`
-    }
-    const words = under.key === LOOSE ? 'Cards like no other card' : (topicsById.get(under.key)?.words.join(', ') ?? '')
-    return `${words} · ${layout.discs.get(under.key)?.cards.length ?? 0} cards`
+    return best && nodeHit(best.card)
   }
 
   function target(under: Hit): Target | null {
-    if (under.kind === 'card') return null
+    if (under.kind === 'card' || under.kind === 'note') return null
     if (under.kind === 'group') {
       const area: Area | undefined = layout.groups.get(under.id)
       // so that its topics show
@@ -331,7 +334,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
   }
 
   function grab(under: Hit, at: Point): Grab | null {
-    const keys = under.kind === 'group' ? (layout.groups.get(under.id)?.topics ?? []) : [under.kind === 'card' ? layout.keyOf.get(under.id)! : under.key]
+    const keys = under.kind === 'group' ? (layout.groups.get(under.id)?.topics ?? []) : [under.kind === 'card' || under.kind === 'note' ? layout.keyOf.get(nodeKey(under))! : under.key]
     const held = keys.flatMap((key) => {
       const disc = layout.discs.get(key)
       return disc ? [{ disc, x: disc.x - at.x, y: disc.y - at.y }] : []
@@ -362,7 +365,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     describe,
     target,
     grab,
-    topicColor: (topic) => topicColor(topic)
+    topicColor
   }
 }
 

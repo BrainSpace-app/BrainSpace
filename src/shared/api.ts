@@ -1,3 +1,4 @@
+import type { AppleRequest, AppleResult } from './appleCalendar'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
@@ -119,24 +120,22 @@ export interface CardRecord extends CardView {
   lapses: number
 }
 
-/** A card in the card graph. */
-export interface CardGraphNode {
-  id: number
-  deckId: number
-  /** The start of the card's front as plain text. */
+export type CardGraphNode = {
+  key: string
   label: string
-  /** The topic's id, or null for a card that is like no other. */
   topic: number | null
-}
+} & (
+  | { kind: 'card'; id: number; deckId: number }
+  | { kind: 'note'; path: string; name: string; hash: string }
+)
 
-/** Two similar cards (by card id), with their similarity from 0 to 1. */
 export interface CardGraphEdge {
-  source: number
-  target: number
+  source: string
+  target: string
   similarity: number
 }
 
-/** A group of similar cards, named by the words that set it apart from the other topics. */
+/** A group of similar cards and notes, named by the words that set it apart from the other topics. */
 export interface CardGraphTopic {
   /** The same as the last time the graph was shown, for a topic of mostly the same cards (main/graphMemory.ts). */
   id: number
@@ -151,7 +150,7 @@ export interface CardGraphGroup {
   /** The same as the last time the graph was shown, as far as its topics are (main/graphMemory.ts). */
   id: number
   words: string[]
-  /** Its cards. */
+  /** Total cards and notes. */
   size: number
   /** Its topics, at least two. */
   topics: number
@@ -167,6 +166,7 @@ export interface CardGraph {
 
 /** The card graph as the window gets it: with the method that made it, and why it is not the one asked for. */
 export interface CardGraphResult extends CardGraph {
+  noteScope?: string
   method: string
   /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
   notice: string | null
@@ -179,6 +179,8 @@ export type TopicSize = 'large' | 'medium' | 'small'
 
 /** What the window asks of the card graph besides the deck and method. */
 export interface GraphRequest {
+  showNotes?: boolean
+  folder?: string
   topicSize?: TopicSize
   /** Words to leave out, e.g. course names (the user's list): not in names, nor in comparing by words. */
   ignoredWords?: string[]
@@ -248,6 +250,12 @@ export interface FsrsFitStatus {
 
 /** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
 export type GraphScope = number | readonly number[] | null
+
+export interface AnswerResult {
+  reviewId: number
+  leech: boolean
+  suspended: boolean
+}
 
 export interface StudySession {
   item: StudyItem | null
@@ -425,6 +433,10 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Shows the study reminder as a system notification now, to see that notifications reach the user. */
+  testReminder(): Promise<void>
+  /** Says with a system notification that the reminder is on; on macOS the first one asks for permission. */
+  confirmReminder(time: string): Promise<void>
   /** Tells the plug-ins something that happened in the window: `deck.opened`, `folder.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
   appEvent(name: string, payload: unknown): Promise<void>
   /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
@@ -459,7 +471,7 @@ export interface BrainSpaceApi {
   /** `relocated`: cards that could not go back to their deck, because it was deleted meanwhile; they stay or go elsewhere. */
   undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
-  searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
+  searchCards(query: string, deckId: number | readonly number[] | null, limit?: number): Promise<CardRecord[]>
   /** Every card of the deck and its subdecks, oldest first. */
   printCards(deckIds: number | readonly number[]): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
@@ -476,9 +488,8 @@ export interface BrainSpaceApi {
   setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
-  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
-  /** Undo the most recent answer. Returns false when there is nothing to undo. */
-  undo(): Promise<boolean>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  undo(reviewId?: number): Promise<boolean>
 
   stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
@@ -491,7 +502,7 @@ export interface BrainSpaceApi {
   /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
   cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
   /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
-  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): Promise<void>
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */
@@ -509,6 +520,8 @@ export interface BrainSpaceApi {
   setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
   /** Forgets the fit: the default parameters are used until the next fit. */
   resetFsrsFit(): Promise<FsrsFitStatus>
+
+  appleCalendar(request: AppleRequest): Promise<AppleResult>
 
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
@@ -672,7 +685,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -692,7 +705,7 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */
@@ -789,6 +802,8 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+  /** The mobile app: called on Android's back button or gesture. Returns the unsubscribe function. */
+  onBack(handler: () => void): () => void
 }
 
 /** The running app's version, and the git commit of its source when started with `pnpm dev`. */

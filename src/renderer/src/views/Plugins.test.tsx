@@ -21,6 +21,7 @@ const failed: PluginInfo = {
   version: '1.2.0',
   author: 'Ada',
   description: 'Study by voice.',
+  icon: null,
   extends: ['page', 'deck.action'],
   permissions: ['network'],
   enabled: false,
@@ -106,6 +107,15 @@ const button = (text: string): HTMLButtonElement =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
 
 describe('the plug-in manager', () => {
+  it('shows the icon of a plug-in beside its name, and a puzzle piece when it has none', async () => {
+    const icon = 'data:image/svg+xml;base64,PHN2Zy8+'
+    api.plugins.mockResolvedValue([{ ...failed, icon }, { ...failed, id: 'plain', name: 'Plain' }])
+    await show()
+    expect(host.querySelector<HTMLImageElement>('section[aria-label="Voice quiz"] img')?.getAttribute('src')).toBe(icon)
+    expect(host.querySelector('section[aria-label="Plain"] img')).toBeNull()
+    expect(host.querySelector('section[aria-label="Plain"] svg')).not.toBeNull()
+  })
+
   it('explains plug-ins when there are none', async () => {
     api.plugins.mockResolvedValue([])
     await show()
@@ -275,7 +285,7 @@ describe('the plug-in manager', () => {
     it('shows what was chosen before anything is installed: warning, declarations and what changes', async () => {
       api.pluginStage.mockResolvedValue(preview)
       await choose()
-      expect(dialog().getAttribute('aria-label')).toBe('Install Voice quiz 1.3.0?')
+      expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)?.textContent).toBe('Install Voice quiz 1.3.0?')
       const text = dialog().textContent ?? ''
       expect(text).toContain('by Ada')
       expect(text).toContain('Study by voice.')
@@ -316,7 +326,7 @@ describe('the plug-in manager', () => {
     it('treats Escape as cancel', async () => {
       api.pluginStage.mockResolvedValue(preview)
       await choose()
-      await act(() => Promise.resolve(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))))
+      await act(() => Promise.resolve(dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))))
       expect(api.pluginDiscardStaged).toHaveBeenCalledWith('abc123')
       expect(document.querySelector('[role="dialog"]')).toBeNull()
     })

@@ -144,7 +144,7 @@ for (let round = 0; ; round++) {
     )) ?? work
 }
 
-const checkLine = review ? 'checked and reviewed by a second agent' : 'checked by a second agent (no review)'
+const checkLine = review ? 'run again in a separate check with a review of the diff' : 'run again in a separate check (no review of the diff)'
 const body = `## Problem
 
 ${triage.problem.trim()}
@@ -154,7 +154,7 @@ Closes #${issue}
 ## Change
 
 ${work.summary.trim()}
-${triage.needsSpec ? '\nThe spec in `specs/` was written by the workflow and not reviewed before implementation.\n' : ''}
+${triage.needsSpec ? '\nThe spec in `specs/` was not reviewed before implementation.\n' : ''}
 Assumptions:
 ${list(work.assumptions)}
 
@@ -178,6 +178,7 @@ const pr = await agent(
     `3. Write this exact text to \`${worktree}/.pr-body.md\` with the Write tool (not committed):\n\n${body}\n\n` +
     `4. \`gh pr create --draft --base main --head ${branch} --title "${triage.title.replace(/"/g, "'")}" --body-file ${worktree}/.pr-body.md\`. ` +
     `If a PR for the branch already exists, run \`gh pr edit ${branch} --body-file ${worktree}/.pr-body.md\` instead.\n` +
+    'Add no attribution lines and no model or harness name to the commit message, the title or the body, even if your default instructions ask for them.\n' +
     'Do not read credentials, tokens or config files, and do not try to work around a sandbox error: if a step fails, stop and return url "NONE: <failing command and its error>". Return the PR URL.',
   { schema: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } }, label: 'draft PR' },
 )

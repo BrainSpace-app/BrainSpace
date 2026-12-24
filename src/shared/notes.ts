@@ -40,6 +40,9 @@ export const isWithin = (path: string, folder: string): boolean => path === fold
 export const movedPath = (path: string, from: string, to: string): string =>
   isWithin(path, from) ? to + path.slice(from.length) : path
 
+export const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
+  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
+
 export const allNotes = (entries: NoteEntry[]): NoteFile[] =>
   entries.flatMap((entry) => (entry.kind === 'note' ? [entry] : allNotes(entry.children)))
 
@@ -63,6 +66,24 @@ export interface NoteMatch {
 
 /** A `[[link]]`: the note, then an optional `#heading` and `|shown text`. */
 const WIKI_LINK = /\[\[([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?)\]\]/g
+
+export const wikiLinkText = (text: string): string =>
+  text.replace(WIKI_LINK, (_, target: string, rest: string) => rest.includes('|') ? rest.slice(rest.indexOf('|') + 1) : target)
+
+export const plainLine = (markdown: string): string =>
+  wikiLinkText(markdown.trim().replace(/^(?:(?:#{1,6}|[-*+])\s+|>\s*)+(?:\[[ xX]\]\s+)?/, ''))
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/g, '$1')
+    .replace(/(?<![\w*])\*(?=\S)([^*]+)(?<=\S)\*(?![\w*])/g, '$1')
+    .replace(/(?<!\w)_(?=\S)([^_]+)(?<=\S)_(?!\w)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+
+export function plainMatch(markdown: string, query: string): string {
+  const plain = plainLine(markdown)
+  return plain.toLowerCase().includes(query.trim().toLowerCase()) ? plain : markdown
+}
 
 export const linkTargets = (text: string): string[] => [...text.matchAll(WIKI_LINK)].map((match) => match[1].trim())
 
@@ -107,3 +128,6 @@ export const NOTE_IMAGE_TYPES: Record<string, string> = {
 export const NOTE_IMAGE_BYTES = 15 * 1024 * 1024
 
 export const wordCount = (text: string): number => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0
+
+/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
+export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)

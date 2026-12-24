@@ -138,6 +138,8 @@ export interface PluginManifest {
   /** The module the window loads, and its styles. */
   ui?: string
   styles?: string
+  /** A picture of the plug-in for the plug-in manager: a PNG, SVG or WebP file in its folder, at most 256 KB. */
+  icon?: string
   /** What the plug-in hooks into. */
   extends: ExtensionPoint[]
   permissions: Permission[]
@@ -174,6 +176,8 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/
 const EXPORT_NAME = /^[a-zA-Z][\w.-]{0,63}$/
 const MAX_REQUIRES = 10
 const MAX_EXPORTS = 50
+const FILE_EXTENSION = /^[a-z0-9]+([._-][a-z0-9]+)*$/
+const MAX_FILE_EXTENSION = 32
 const MENU_ITEM_ID = /^[a-z][a-z0-9-]{0,39}$/
 const MAX_MENU_ITEMS = 20
 const MAX_MENU_LABEL = 60
@@ -187,6 +191,9 @@ export const GRAPH_VIEW_ID = CARD_TYPE_ID
 const MAX_GRAPH_VIEWS = 10
 const MAX_GRAPH_VIEW_LABEL = 40
 export const STATS_BLOCK_ID = /^[a-z][a-z0-9-]{0,39}$/
+export const PLUGIN_ICON_TYPES: Readonly<Record<string, string>> = { png: 'image/png', svg: 'image/svg+xml', webp: 'image/webp' }
+export const MAX_PLUGIN_ICON_BYTES = 256 * 1024
+
 const MAX_STATS_BLOCKS = 10
 const MAX_STATS_BLOCK_TITLE = 60
 
@@ -197,6 +204,14 @@ const relativePath = (value: unknown, what: string): string => {
     throw new Error(`plugin.json: the ${what} script must stay inside the plug-in’s folder`)
   }
   return value
+}
+
+const fileExtension = (value: string, format: string): string => {
+  const extension = value.replace(/^\./, '').toLowerCase()
+  if (extension.length > MAX_FILE_EXTENSION || !FILE_EXTENSION.test(extension)) {
+    throw new Error(`plugin.json: “${value}” of the format “${format}” is not a file extension (a-z and 0-9, with single . _ - between them, at most ${MAX_FILE_EXTENSION} characters)`)
+  }
+  return extension
 }
 
 /** The manifest, or an error saying what is wrong with it. */
@@ -212,6 +227,8 @@ export function parseManifest(json: unknown): PluginManifest {
   const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
   const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
   const styles = m.styles === undefined ? undefined : relativePath(m.styles, 'styles')
+  const icon = m.icon === undefined ? undefined : relativePath(m.icon, 'icon')
+  if (icon && !Object.hasOwn(PLUGIN_ICON_TYPES, icon.split('.').at(-1)!.toLowerCase())) throw new Error('plugin.json: the icon must be a .png, .svg or .webp file')
 
   const extendsList = list(m.extends, 'extends').map((point) => {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
@@ -239,13 +256,13 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !Array.isArray(raw.extensions) || !raw.extensions.every(isText)) {
       throw new Error('plugin.json: each import format needs an id, a label and extensions')
     }
-    return { id: raw.id, label: raw.label, extensions: raw.extensions.map((e) => e.replace(/^\./, '').toLowerCase()) }
+    return { id: raw.id, label: raw.label, extensions: raw.extensions.map((e) => fileExtension(e, raw.id as string)) }
   })
   const exportFormats = list(m.exportFormats, 'exportFormats').map((raw): ExportFormat => {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !isText(raw.extension)) {
       throw new Error('plugin.json: each export format needs an id, a label and an extension')
     }
-    return { id: raw.id, label: raw.label, extension: raw.extension.replace(/^\./, '').toLowerCase() }
+    return { id: raw.id, label: raw.label, extension: fileExtension(raw.extension, raw.id) }
   })
   const methods = list(m.methods, 'methods').map((raw): EmbeddingMethod => {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || raw.input !== 'text' || typeof raw.download !== 'number' || !(raw.download >= 0)) {
@@ -359,6 +376,7 @@ export function parseManifest(json: unknown): PluginManifest {
     main,
     ui,
     styles,
+    icon,
     extends: [...new Set([...extendsList, ...implied])],
     permissions: [...new Set(permissions)],
     mcpTools,
@@ -414,6 +432,8 @@ export interface PluginInfo {
   version: string
   author: string
   description: string
+  /** The plug-in's `icon` as a `data:` address, or null when it has none or the file cannot be shown. */
+  icon: string | null
   extends: ExtensionPoint[]
   permissions: Permission[]
   /** The user's switch. */

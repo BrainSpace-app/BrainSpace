@@ -295,8 +295,10 @@ export function DeleteDeckDialog({
       footer={
         <>
           <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="danger-solid" autoFocus onClick={onConfirm}>
+          <button autoFocus onClick={onClose}>
+            Cancel
+          </button>
+          <button className="danger-solid" onClick={onConfirm}>
             Delete
           </button>
         </>
@@ -334,8 +336,10 @@ export function ForgetDeckDialog({
       footer={
         <>
           <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="danger-solid" autoFocus onClick={onConfirm}>
+          <button autoFocus onClick={onClose}>
+            Cancel
+          </button>
+          <button className="danger-solid" onClick={onConfirm}>
             Forget and relearn
           </button>
         </>

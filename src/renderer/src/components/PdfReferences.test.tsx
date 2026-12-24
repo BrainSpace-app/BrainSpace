@@ -6,6 +6,7 @@ import { CardContent } from './CardContent'
 import { SendToDeckDialog, SendToNoteDialog } from './PdfReferenceDialogs'
 import { clearPdfClipboard, copyPdfSnippet, matchPdfClipboard } from '../pdfClipboard'
 import { onOpenPdfReference } from '../pdfSession'
+import { setOpenNote } from '../noteSession'
 import { contentTree } from '../../../shared/folders'
 import type { BrainSpaceApi, DeckInfo } from '../../../shared/api'
 
@@ -128,6 +129,30 @@ describe('PDFs in Folder Spaces', () => {
       '# Notes\n\n> Mitochondria generate ATP.\n\nCore concept\n\n[[pdf:Biology/Week 1.pdf#page=3&ann=ann-1|Week 1 · p. 3]]\n'
     )
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('makes no new note for a reference while the open note cannot be saved', async () => {
+    apiMock.createNote = vi.fn().mockResolvedValue('Biology/Week 1 Notes.md')
+    const notify = vi.fn()
+    const close = setOpenNote({ save: () => Promise.reject(new Error('“A” could not be saved, so nothing was changed.')), reread: () => Promise.resolve() })
+    try {
+      mount(
+        <SendToNoteDialog
+          payload={{ pdfPath: 'Biology/Week 1.pdf', page: 3, annotationId: null, quote: 'Quote', comment: '', image: null }}
+          onClose={() => {}}
+          onOpenNote={() => {}}
+          notify={notify}
+        />
+      )
+      await flush()
+      act(() => findByText('New note').click())
+      act(() => findByText('Add to note').click())
+      await flush()
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining('could not be saved'), 'error')
+      expect(apiMock.createNote).not.toHaveBeenCalled()
+    } finally {
+      close()
+    }
   })
 
   it('defaults to a deck in the same space/folder and supports swapping sides', async () => {

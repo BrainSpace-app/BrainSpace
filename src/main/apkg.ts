@@ -1,6 +1,5 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import { strFromU8, unzipSync } from 'fflate'
-import { decompress } from 'fzstd'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,22 +7,83 @@ import { fromAnkiCloze } from '../shared/cardTypes'
 import type { ImportRow } from '../shared/csv'
 import { progressFromAnki, type AnkiCard, type AnkiReview } from './ankiSchedule'
 import { mediaRefs, safeMediaName } from './media'
+import { isZstd, unzstd, ZstdOutputTooLargeError } from './zstd'
 
 export interface MediaFile {
   name: string
   data: Uint8Array
 }
 
-const MAX_MEDIA_FILE = 64 * 1024 * 1024
+const MB = 1024 * 1024
+const MAX_COLLECTION = 256 * MB
+const MAX_MEDIA_LIST = 32 * MB
+const MAX_MEDIA_FILE = 64 * MB
+const MAX_MEDIA_AT_ONCE = 64 * MB
+const COLLECTION_NAMES = ['collection.anki21b', 'collection.anki21', 'collection.anki2']
+const MIN_ZIP_DIRECTORY_ENTRY = 46
 
-const isZstd = (b: Uint8Array): boolean => b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd
+/** Anki's collection, a SQLite database, opened from its bytes; `close` frees what opening it took. */
+export type OpenCollection = (bytes: Uint8Array) => { db: SqliteDatabase; close: () => void }
 
-/** File names of `MediaEntries` (Anki's protobuf media list), in the order of the numbered zip entries. */
-function protobufMediaNames(buf: Uint8Array): string[] {
+/** On the desktop: from a temporary file, as bun:sqlite and better-sqlite3 open files. */
+const openFromTempFile: OpenCollection = (bytes) => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-'))
+  try {
+    const path = join(dir, 'collection.db')
+    writeFileSync(path, bytes)
+    const db = openDatabase(path, { readonly: true, fileMustExist: true })
+    return {
+      db,
+      close: () => {
+        db.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true })
+    throw e
+  }
+}
+
+export class AnkiPackageError extends Error {
+  constructor(private readonly problem: string, cause?: unknown) {
+    super(`This ${problem}`, { cause })
+  }
+
+  messageFor(fileName: string): string {
+    return `“${fileName}” ${this.problem}`
+  }
+}
+
+export class NotAnAnkiPackageError extends AnkiPackageError {
+  constructor(cause: unknown) {
+    super('is not an Anki package, or it is damaged. Export it from Anki again.', cause)
+  }
+}
+
+export class AnkiPackageTooLargeError extends AnkiPackageError {
+  constructor(part: string, maxBytes: number, cause?: unknown) {
+    super(`is too large to import: its ${part} may take at most ${maxBytes / MB} MB.`, cause)
+  }
+}
+
+function orNotAnAnkiPackage<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (e) {
+    if (e instanceof AnkiPackageError) throw e
+    throw new NotAnAnkiPackageError(e)
+  }
+}
+
+/** File names of `MediaEntries` (Anki's protobuf media list) -> the numbered zip entries, which are in the same order. */
+function protobufMediaEntries(buf: Uint8Array): Map<string, string> {
+  const invalid = (): Error => new Error('Invalid media list in Anki package.')
   let pos = 0
   const varint = (): number => {
     let result = 0
     for (let shift = 0; ; shift += 7) {
+      if (pos >= buf.length || shift > 53) throw invalid()
       const b = buf[pos++]
       result += (b & 0x7f) * 2 ** shift
       if (b < 0x80) return result
@@ -41,11 +101,14 @@ function protobufMediaNames(buf: Uint8Array): string[] {
         const len = varint()
         const start = pos
         pos += len
+        if (pos > end) throw invalid()
         onField(key >>> 3, start, pos)
-      } else throw new Error('Invalid media list in Anki package.')
+      } else throw invalid()
+      if (pos > end) throw invalid()
     }
   }
-  const names: string[] = []
+  const entries = new Map<string, string>()
+  let index = 0
   fields(buf.length, (field, start, end) => {
     if (field !== 1) return
     let name = ''
@@ -55,26 +118,40 @@ function protobufMediaNames(buf: Uint8Array): string[] {
       if (f === 1) name = strFromU8(buf.subarray(s, e))
     })
     pos = after
-    names.push(name)
+    entries.set(name, String(index++))
   })
-  return names
+  return entries
+}
+
+function jsonStart(bytes: Uint8Array): number {
+  const hasBom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+  let start = hasBom ? 3 : 0
+  while ([0x20, 0x09, 0x0a, 0x0d].includes(bytes[start])) start++
+  return start
+}
+
+function jsonMediaEntries(bytes: Uint8Array): Map<string, string> | undefined {
+  const start = jsonStart(bytes)
+  if (bytes[start] !== 0x7b) return undefined
+  try {
+    const legacy = JSON.parse(strFromU8(bytes.subarray(start))) as Record<string, string>
+    return new Map(Object.entries(legacy).map(([entry, name]) => [name, entry]))
+  } catch {
+    return undefined
+  }
 }
 
 /** Maps file names to the zip entries that hold them. */
 function mediaEntries(raw: Uint8Array | undefined): Map<string, string> {
   if (!raw) return new Map()
-  const bytes = isZstd(raw) ? decompress(raw) : raw
-  if (bytes[0] === 0x7b) {
-    const legacy = JSON.parse(strFromU8(bytes)) as Record<string, string>
-    return new Map(Object.entries(legacy).map(([entry, name]) => [name, entry]))
-  }
-  return new Map(protobufMediaNames(bytes).map((name, i) => [name, String(i)]))
+  const bytes = decoded(raw, 'media list', MAX_MEDIA_LIST)
+  return jsonMediaEntries(bytes) ?? orNotAnAnkiPackage(() => protobufMediaEntries(bytes))
 }
 
 /** Import text fields as cards with their learning progress and the images they show; Anki templates are not executed. */
-export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
-  const { rows, skipped, media } = readCollection(data)
-  return { rows, skipped, media: readMediaFiles(data, media) }
+export function readApkg(data: Uint8Array, open: OpenCollection = openFromTempFile): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
+  const { rows, skipped, media } = readCollection(data, open)
+  return { rows, skipped, media: [...readMediaFiles(data, media)] }
 }
 
 /**
@@ -90,28 +167,56 @@ export function withoutWal(bytes: Uint8Array): Uint8Array {
   return copy
 }
 
+function decoded(bytes: Uint8Array, part: string, maxBytes: number): Uint8Array {
+  if (!isZstd(bytes)) return bytes
+  return orNotAnAnkiPackage(() => {
+    try {
+      return unzstd(bytes, maxBytes)
+    } catch (e) {
+      if (e instanceof ZstdOutputTooLargeError) throw new AnkiPackageTooLargeError(part, maxBytes, e)
+      throw e
+    }
+  })
+}
+
+function entrySizes(data: Uint8Array): Map<string, number> {
+  const sizes = new Map<string, number>()
+  let count = 0
+  orNotAnAnkiPackage(() => unzipSync(data, { filter: (entry) => {
+    if (++count * MIN_ZIP_DIRECTORY_ENTRY > data.length) throw new Error('The zip file claims more entries than it can hold.')
+    if (!sizes.has(entry.name)) sizes.set(entry.name, entry.compression === 0 ? entry.size : entry.originalSize)
+    return false
+  } }))
+  return sizes
+}
+
+function unzipEntries(data: Uint8Array, names: Iterable<string>): Record<string, Uint8Array> {
+  const missing = new Set(names)
+  return orNotAnAnkiPackage(() => unzipSync(data, { filter: (entry) => missing.delete(entry.name) }))
+}
+
+function unzipPackage(data: Uint8Array, maxCollection: number): { collection: Uint8Array; mediaList: Uint8Array | undefined } {
+  const sizes = entrySizes(data)
+  const name = COLLECTION_NAMES.find((candidate) => sizes.has(candidate))
+  if (!name) throw new Error('This package does not contain an Anki collection.')
+  if (sizes.get(name)! > maxCollection) throw new AnkiPackageTooLargeError('collection', maxCollection)
+  if ((sizes.get('media') ?? 0) > MAX_MEDIA_LIST) throw new AnkiPackageTooLargeError('media list', MAX_MEDIA_LIST)
+  const entries = unzipEntries(data, [name, 'media'])
+  return { collection: decoded(entries[name], 'collection', maxCollection), mediaList: entries.media }
+}
+
 /**
  * The notes of a package as rows, and the images they show: zip entry -> file name.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
-export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
-  const entries = unzipSync(data, { filter: (entry) => {
-    if (entry.name === 'media') return true
-    if (!['collection.anki2', 'collection.anki21', 'collection.anki21b'].includes(entry.name)) return false
-    if (entry.originalSize > 256 * 1024 * 1024) throw new Error('Anki collection is too large (maximum 256 MB).')
-    return true
-  } })
-  const bytes = entries['collection.anki21b']
-    ? decompress(entries['collection.anki21b'])
-    : entries['collection.anki21'] ?? entries['collection.anki2']
-  if (!bytes) throw new Error('This package does not contain an Anki collection.')
-  if (bytes.length > 256 * 1024 * 1024) throw new Error('Anki collection is too large.')
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-'))
-  let db: SqliteDatabase | undefined
+export function readCollection(
+  data: Uint8Array,
+  open: OpenCollection = openFromTempFile,
+  maxCollection = MAX_COLLECTION
+): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
+  const { collection, mediaList } = unzipPackage(data, maxCollection)
+  const { db, close } = open(withoutWal(collection))
   try {
-    const path = join(dir, 'collection.db')
-    writeFileSync(path, withoutWal(bytes))
-    db = openDatabase(path, { readonly: true, fileMustExist: true })
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern
       ? Object.fromEntries((db.prepare('SELECT id, name FROM decks').all() as { id: number; name: string }[]).map(d => [String(d.id), { name: d.name.replaceAll('\x1f', '::') }]))
@@ -153,10 +258,9 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
         ...(cloze?.variants.length && { variants: cloze.variants })
       })
     }
-    return { rows, skipped, media: wantedMedia(entries.media, rows) }
+    return { rows, skipped, media: wantedMedia(mediaList, rows) }
   } finally {
-    db?.close()
-    rmSync(dir, { recursive: true, force: true })
+    close()
   }
 }
 
@@ -173,13 +277,32 @@ function wantedMedia(list: Uint8Array | undefined, rows: readonly ImportRow[]): 
   return wanted
 }
 
-/** Reads these image files (zip entry -> file name) from the package. */
-export function readMediaFiles(data: Uint8Array, wanted: ReadonlyMap<string, string>): MediaFile[] {
-  if (wanted.size === 0) return []
-  const files = unzipSync(data, { filter: (e) => wanted.has(e.name) && e.originalSize <= MAX_MEDIA_FILE })
-  return Object.entries(files).map(([entry, bytes]) => ({
-    name: wanted.get(entry)!,
-    // newer packages compress each media file with zstd
-    data: isZstd(bytes) ? decompress(bytes) : bytes
-  }))
+function batchesBySize(data: Uint8Array, wanted: ReadonlyMap<string, string>): string[][] {
+  const batches: string[][] = []
+  let batchBytes = Infinity
+  for (const [name, size] of entrySizes(data)) {
+    if (!wanted.has(name) || size > MAX_MEDIA_FILE) continue
+    if (batchBytes + size > MAX_MEDIA_AT_ONCE) {
+      batches.push([])
+      batchBytes = 0
+    }
+    batches[batches.length - 1].push(name)
+    batchBytes += size
+  }
+  return batches
+}
+
+/** Reads these image files (zip entry -> file name) from the package, leaving out those that are too large. */
+export function* readMediaFiles(data: Uint8Array, wanted: ReadonlyMap<string, string>): Generator<MediaFile> {
+  if (wanted.size === 0) return
+  for (const batch of batchesBySize(data, wanted)) {
+    for (const [entry, bytes] of Object.entries(unzipEntries(data, batch))) {
+      try {
+        // newer packages compress each media file with zstd
+        yield { name: wanted.get(entry)!, data: decoded(bytes, 'media file', MAX_MEDIA_FILE) }
+      } catch (e) {
+        if (!(e instanceof AnkiPackageTooLargeError)) throw e
+      }
+    }
+  }
 }

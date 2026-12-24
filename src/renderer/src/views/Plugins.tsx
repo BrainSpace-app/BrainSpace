@@ -131,11 +131,14 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
   return (
     <section className={`panel ${styles.plugin} ${plugin.enabled ? '' : styles.pluginOff}`} aria-label={plugin.name}>
       <div className={styles.head}>
-        <div className={styles.title}>
-          <h2 className={styles.name}>
-            {plugin.name} <span className={styles.version}>{plugin.version}</span>
-          </h2>
-          {plugin.author && <span className={styles.author}>by {plugin.author}</span>}
+        <div className={styles.identity}>
+          <span className={styles.icon}>{plugin.icon ? <img src={plugin.icon} alt="" /> : <PuzzleIcon />}</span>
+          <div className={styles.title}>
+            <h2 className={styles.name}>
+              {plugin.name} <span className={styles.version}>{plugin.version}</span>
+            </h2>
+            {plugin.author && <span className={styles.author}>by {plugin.author}</span>}
+          </div>
         </div>
         <div className={styles.controls}>
           <span className={`${styles.status} ${status.style}`}>

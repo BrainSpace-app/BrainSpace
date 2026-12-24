@@ -258,6 +258,52 @@ describe('studying', () => {
     expect(reviews(b)).toBe(0)
   })
 
+  it('undoes the answer made here, not one that was synced after it', async () => {
+    const [a, b] = await pair()
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await settle(a, b)
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 3)
+    now += MIN
+    b.service.answer(cardId(b, 'RNA'), 3)
+    await settle(a, b)
+
+    expect(a.service.undo()).toBe(true)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ kind: 'new', reps: 0 })
+    expect(a.service.getCard(cardId(a, 'RNA'))).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(a.service.undo()).toBe(false)
+    expect(a.service.undo(reviewId)).toBe(false)
+    expect(reviews(a)).toBe(1)
+  })
+
+  it('does not undo an answer when another device answered the card later', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 1)
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 4)
+    await settle(a, b)
+    const synced = a.service.getCard(cardId(a, 'DNA'))
+    expect(a.service.undo(reviewId)).toBe(false)
+    expect(a.service.undo()).toBe(false)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toEqual(synced)
+    expect(reviews(a)).toBe(2)
+  })
+
+  it('moves the due date of the newest answer, not of an older one that was synced after it', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 1)
+    b.engine.flush()
+    now += MIN
+    const { reviewId } = a.service.answer(cardId(a, 'DNA'), 4)
+    await settle(a, b)
+    const due = now + 9 * 24 * 60 * MIN
+    a.service.adjustDue(cardId(a, 'DNA'), due)
+    const moved = a.store.connection().prepare('SELECT id FROM revlog WHERE due = ?').all(due)
+    expect(moved).toEqual([{ id: reviewId }])
+  })
+
   it('keeps the reviews of both devices and the newer state when a card was studied on both', async () => {
     const [a, b] = await pair()
     now += MIN
@@ -352,6 +398,68 @@ describe('studying', () => {
     now += MIN
     a.service.answer(cardId(a, 'DNA'), 3)
     expect(a.store.answerCount()).toBe(1)
+  })
+})
+
+describe('answers of deleted cards', () => {
+  const today = (d: Device) => [d.service.stats(null).reviewsToday, d.service.heatmap(null).today.count]
+
+  it.each(['card', 'deck'] as const)('still count once on every device when a %s is deleted, and after the undo', async (what) => {
+    const [a, b] = await pair()
+    a.service.addCard({ deckId: 1, front: 'other', back: 'card', tags: '' })
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    b.service.answer(cardId(b, 'other'), 3)
+    await settle(a, b)
+    expect([today(a), today(b)]).toEqual([[3, 3], [3, 3]])
+
+    const token = what === 'card' ? a.service.deleteCards([cardId(a, 'DNA')]) : a.service.deleteDeck(deckId(a, 'Biology'))
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['other'])
+    expect([reviews(a), reviews(b)]).toEqual([1, 1])
+    expect([today(a), today(b)]).toEqual([[3, 3], [3, 3]])
+
+    a.service.undoChange(token)
+    await settle(a, b)
+    expect(cards(b)).toEqual(cards(a))
+    expect([reviews(a), reviews(b)]).toEqual([3, 3])
+    expect([today(a), today(b)]).toEqual([[3, 3], [3, 3]])
+    expect([count(a.file, 'deleted_card_answers'), count(b.file, 'deleted_card_answers')]).toEqual([0, 0])
+  })
+
+  it.each(['card', 'deck'] as const)('still count when another device syncs while the deletion of a %s is being sent', async (what) => {
+    const [a, b] = await pair()
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    if (what === 'card') a.service.deleteCards([cardId(a, 'DNA')])
+    else a.service.deleteDeck(deckId(a, 'Biology'))
+
+    const push = target.push.bind(target)
+    let pushes = 0
+    target.push = async (...args) => {
+      const result = await push(...args)
+      if (++pushes === 1) await b.sync()
+      return result
+    }
+    const reloaded = new SyncEngine({ store: a.store, device: 'a', clock: () => now, media: memoryMedia(a.media), layoutImages, renameLayoutImages })
+    await reloaded.sync(target)
+    expect(pushes).toBeGreaterThan(1)
+    await b.sync()
+    expect([today(a), today(b)]).toEqual([[1, 1], [1, 1]])
+  })
+
+  it('no longer count on any device when the answer itself is undone', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    a.service.undo()
+    await settle(a, b)
+    expect([today(a), today(b)]).toEqual([[0, 0], [0, 0]])
   })
 })
 

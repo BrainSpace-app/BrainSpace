@@ -1,5 +1,6 @@
-// What differs between macOS and Windows/Linux in the window.
+// What differs between macOS, Windows/Linux and the mobile app in the window.
 
+export const isMobile = import.meta.env.MODE === 'mobile'
 export const isMac = navigator.userAgent.includes('Mac')
 /** Linux has no application menu: the window handles the menu's shortcuts itself. */
 export const isLinux = !isMac && navigator.userAgent.includes('Linux')

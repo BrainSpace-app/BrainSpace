@@ -1,10 +1,11 @@
-import { closeSync, copyFileSync, constants, createWriteStream, existsSync, openSync, rmSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { closeSync, copyFileSync, constants, createWriteStream, existsSync, lstatSync, openSync, rmSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, relative, sep } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
 import {
   allNotes,
+  isReservedName,
   isWithin,
   linkedNote,
   linkTargets,
@@ -20,11 +21,9 @@ import {
   type NoteEntry,
   type NoteMatch
 } from '../shared/notes'
+import { writeFileSafely } from './safeWrite'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
-export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
 
 /** The name, or one like it that is allowed here: `checkName` takes it, and Windows can have a file of that name. */
 export function safeName(name: string, fallback = 'Untitled'): string {
@@ -57,9 +56,11 @@ export class Notes {
   absolute(path: string): string {
     if (path === '') return this.root
     const parts = path.split('/')
-    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\')))
+    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\') || part.includes('\0')))
       throw new Error(`Not a path in the notes folder: ${path}`)
-    return join(this.root, ...parts)
+    const file = join(this.root, ...parts)
+    if (!staysInside(file, this.root)) throw new Error(`Not a path in the notes folder: ${path}`)
+    return file
   }
 
   tree(): NoteEntry[] {
@@ -147,7 +148,7 @@ export class Notes {
   write(path: string, text: string): void {
     const file = this.absolute(path)
     if (!existsSync(file)) throw new Error('This note was moved or deleted')
-    writeFileSync(file, text, 'utf8')
+    writeFileSafely(file, text)
   }
 
   createNote(folder: string, name: string): string {
@@ -215,7 +216,7 @@ export class Notes {
       const file = this.absolute(note.path)
       const text = readFileSync(file, 'utf8')
       const next = relink(text, before, (path) => movedPath(path, from, to))
-      if (next !== text) writeFileSync(file, next, 'utf8')
+      if (next !== text) writeFileSafely(file, next)
     }
   }
 
@@ -232,10 +233,10 @@ export class Notes {
   }
 
   /** Notes whose name holds the query, then notes with a line that does; capitals do not matter. */
-  search(query: string, limit = 30): NoteMatch[] {
+  search(query: string, limit = 30, folder = ''): NoteMatch[] {
     const needle = query.trim().toLowerCase()
-    if (!needle) return []
-    const notes = allNotes(this.tree())
+    if (!needle || !existsSync(this.absolute(folder))) return []
+    const notes = allNotes(this.list(folder))
     const byName = notes.filter((note) => note.name.toLowerCase().includes(needle))
     const matches: NoteMatch[] = byName.map((note) => ({ path: note.path, name: note.name, line: null, snippet: '' }))
     for (const note of notes) {
@@ -275,4 +276,35 @@ function firstLineWith(text: string, needle: string): { line: number; snippet: s
   const at = line.toLowerCase().indexOf(needle)
   const from = Math.max(0, at - 40)
   return { line: index + 1, snippet: (from > 0 ? '…' : '') + line.slice(from, from + 160) }
+}
+
+function staysInside(file: string, root: string): boolean {
+  try {
+    return insideFolder(realPathOf(file), realPathOf(root))
+  } catch {
+    return false
+  }
+}
+
+function insideFolder(file: string, folder: string): boolean {
+  return file === folder || file.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+}
+
+function realPathOf(file: string): string {
+  let existing = file
+  while (!lstatExists(existing)) {
+    const parent = dirname(existing)
+    if (parent === existing) return file
+    existing = parent
+  }
+  return join(realpathSync(existing), relative(existing, file))
+}
+
+function lstatExists(file: string): boolean {
+  try {
+    lstatSync(file)
+    return true
+  } catch {
+    return false
+  }
 }

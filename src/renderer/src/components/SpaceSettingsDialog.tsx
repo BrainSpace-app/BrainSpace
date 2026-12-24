@@ -149,7 +149,7 @@ export function SpaceSettingsDialog({
             {section === 'space' && (
               <>
                 <SettingsSection title="In the sidebar">
-                  <Row label="Favorite" description="At the top of the sidebar, on the start page and in the Spaces menu.">
+                  <Row label="Starred" description="At the top of the sidebar, on Home and in the Spaces menu.">
                     <SettingsSwitch checked={favorite} onCheckedChange={onFavorite} />
                   </Row>
                 </SettingsSection>

@@ -1,13 +1,16 @@
+import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
-import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { DeckFileSession } from './deckFileSession'
 import { importApkgFile } from './importApkg'
 import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import { dialogFileTypes } from './fileDialog'
@@ -24,11 +27,14 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
-import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
+import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
+import { pathInFolder } from './savePath'
 import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
+import { sampleReminder } from './reminders'
+import { confirmationText, readReminder } from '../shared/reminders'
 
 /** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
 const ANKI_EXTENSIONS = ['apkg', 'colpkg']
@@ -91,7 +97,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
   })
   if (!folder) return null
   lastFolder = folder
-  return freePath(join(folder, fileName))
+  return freePath(pathInFolder(folder, fileName))
 }
 
 /** The app's version, written into deck files. */
@@ -139,7 +145,9 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
     importing = true
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      // shown before the file is read, which takes a while for a large package
+      send({ phase: 'reading', done: 0, total: 1 })
+      return await importApkgFile(await readFile(file), store, media, send, { name: basename(file) })
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
       importing = false
@@ -188,6 +196,8 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
+  handle('reminders:confirm', (time: string) => void Utils.showNotification(confirmationText(readReminder({ time }).time)))
+  handle('reminders:test', () => void Utils.showNotification(sampleReminder(service.decks())))
   handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
   handle('app:info', async (): Promise<VersionInfo> => {
     const [version, commit] = await Promise.all([appVersion(), devCommit()])
@@ -199,31 +209,33 @@ export function createHandlers(
 
   handle('cards:graph', (scope: GraphScope, method: string = WORDS, request: GraphRequest = {}) => {
     const deckId = graphScope(scope)
+    const folder = graphNoteScope(deckId, request.folder, request.showNotes)
     return graphMethods
       .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
         resolution: topicResolution(request.topicSize),
         ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
-      })
-      .then((graph) => service.rememberGraph(deckId, graph))
+      }, folder ?? null)
+      .then((graph) => service.rememberGraph(deckId, graph, folder))
   })
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
-    service.saveGraphPositions(graphScope(scope), method, view, positions)
-  )
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string) => {
+    const deckId = graphScope(scope)
+    service.saveGraphPositions(deckId, method, view, positions, graphNoteScope(deckId, noteScope, noteScope !== undefined))
+  })
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
   handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
     delete settings[SYNC_SETTING]
+    delete settings[APPLE_CALENDAR_SETTING]
     return settings
   })
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => {
-    // the sync's settings hold its secrets and are only changed through the sync channels
-    if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING) throw new Error('This setting cannot be changed from the window')
     service.setSetting(key, value)
   })
 
@@ -353,8 +365,7 @@ export function createHandlers(
   })
 
   // deck files (.bsdeck): opening one shows what importing it would do; the import then takes it from here
-  let opened: { token: number; file: DeckFile } | null = null
-  let lastToken = 0
+  const deckFile = new DeckFileSession<DeckFile>()
   const pack = async (deckId: number, options: DeckFileOptions): Promise<{ file: DeckFile; bytes: Uint8Array }> => {
     const file = service.packDeck(media, deckId, options, await appVersion())
     return { file, bytes: writeDeckFile(file) }
@@ -385,32 +396,12 @@ export function createHandlers(
     if (path.toLowerCase().endsWith(`.${SPACE_EXTENSION}`)) return { space: await importInto(path, '') }
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
-    const top = file.decks[0]
-    const cover = top.cover ? file.images.get(top.cover) : undefined
-    opened = { token: ++lastToken, file }
-    const m = file.manifest
-    return {
-      token: opened.token,
-      fileName: basename(path),
-      name: m.name,
-      icon: m.icon,
-      description: m.description,
-      author: m.author,
-      exportedAt: m.exportedAt,
-      decks: file.decks.length,
-      cards: file.cards.length,
-      progress: m.progress,
-      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
-      skipped,
-      plan: planImport(store, media, file)
-    }
+    const token = deckFile.open(file)
+    return deckFilePreview(token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {
-    if (!opened || opened.token !== token) throw new Error('Open the deck file again to import it')
-    const result = await service.importDeckFile(media, opened.file, choices, (progress) => emit('deckFile:progress', progress))
-    if (opened?.token === token) opened = null
-    return result
+    return deckFile.import(token, (file) => service.importDeckFile(media, file, choices, (progress) => emit('deckFile:progress', progress)))
   })
 
   handle('data:printTarget', async (name: string): Promise<PrintTarget | null> => {

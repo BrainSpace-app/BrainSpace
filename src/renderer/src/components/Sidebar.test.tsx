@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
+import { registrationsFor, registry } from '../plugins/registry'
 import { Sidebar } from './Sidebar'
 
 const notes: NoteEntry[] = [
@@ -22,10 +23,7 @@ let host: HTMLElement
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
-    searchPdfs: () => Promise.resolve([]),
     noteTree: () => Promise.resolve(notes),
-    searchCards: () => Promise.resolve([]),
-    searchNotes: () => Promise.resolve([]),
     getSetting: () => Promise.resolve(null),
     setSetting: () => Promise.resolve()
   }
@@ -37,20 +35,22 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
-it('finds folders by name or path, and opens their page', async () => {
-  const onOpenFolder = vi.fn()
+it('opens the search from its row', () => {
+  const onSearch = vi.fn()
   act(() =>
     root.render(
       <Sidebar
         decks={[]}
         activeId={null}
         onOpen={vi.fn()}
-        onOpenCard={vi.fn()}
+        onSearch={onSearch}
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -60,7 +60,7 @@ it('finds folders by name or path, and opens their page', async () => {
         activeNote={null}
         onOpenNote={vi.fn()}
         activeFolder={null}
-        onOpenFolder={onOpenFolder}
+        onOpenFolder={vi.fn()}
         onNoteMoved={vi.fn()}
         settingsOpen={false}
         activePluginPage={null}
@@ -70,98 +70,29 @@ it('finds folders by name or path, and opens their page', async () => {
         notify={vi.fn()}
         resizer={null}
         newDeckRequest={0}
-        searchRequest={0}
       />
     )
   )
-  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  expect(search.placeholder).toContain('folders')
-  vi.useFakeTimers()
-  act(() => {
-    Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'verb', search)
-    search.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(300)
-  })
-  vi.useRealTimers()
-  const labels = [...host.querySelectorAll('.tree-label')].map((el) => el.textContent)
-  expect(labels).toContain('Folders')
-  const result = [...host.querySelectorAll<HTMLButtonElement>('button.result')].find((b) => b.title === 'Spanish/Verbs')!
-  expect(result.textContent).toContain('Verbs')
-  act(() => result.click())
-  expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
+  const row = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.startsWith('Search'))!
+  act(() => row.click())
+  expect(onSearch).toHaveBeenCalledOnce()
 })
 
-it('finds spaces apart from folders, and opens them', async () => {
-  const onOpenFolder = vi.fn()
-  act(() =>
-    root.render(
-      <Sidebar
-        decks={[]}
-        activeId={null}
-        onOpen={vi.fn()}
-        onOpenCard={vi.fn()}
-        onGraph={vi.fn()}
-        graphOpen={false}
-        onSettings={vi.fn()}
-        onHelp={vi.fn()}
-        onDeleteDeck={vi.fn()}
-        onForgetDeck={vi.fn()}
-        onPrintDeck={vi.fn()}
-        onShareDeck={vi.fn()}
-        onExportDeck={vi.fn()}
-        activeNote={null}
-        onOpenNote={vi.fn()}
-        activeFolder={null}
-        onOpenFolder={onOpenFolder}
-        spaceFolders={new Set(['Spanish/Verbs'])}
-        onNoteMoved={vi.fn()}
-        settingsOpen={false}
-        activePluginPage={null}
-        onOpenPluginPage={vi.fn()}
-        helpOpen={false}
-        reload={() => Promise.resolve()}
-        notify={vi.fn()}
-        resizer={null}
-        newDeckRequest={0}
-        searchRequest={0}
-      />
-    )
-  )
-  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  expect(search.placeholder).toContain('spaces')
-  vi.useFakeTimers()
-  act(() => {
-    Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'verb', search)
-    search.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(300)
-  })
-  vi.useRealTimers()
-  const labels = [...host.querySelectorAll('.tree-label')].map((el) => el.textContent)
-  expect(labels).toContain('Spaces')
-  expect(labels).not.toContain('Folders')
-  const result = [...host.querySelectorAll<HTMLButtonElement>('button.result')].find((b) => b.title === 'Spanish/Verbs')!
-  expect(result.textContent).toContain('Verbs')
-  act(() => result.click())
-  expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
-})
-
-it('shows Spaces and the favorite spaces at the top', () => {
+it('shows All spaces, the calendar and the starred spaces at the top', () => {
   const onOpenFolder = vi.fn()
   const onSpaces = vi.fn()
+  const onCalendar = vi.fn()
   act(() =>
     root.render(
       <Sidebar
         decks={[]}
         activeId={null}
         onOpen={vi.fn()}
-        onOpenCard={vi.fn()}
+        onSearch={vi.fn()}
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -181,17 +112,20 @@ it('shows Spaces and the favorite spaces at the top', () => {
         notify={vi.fn()}
         resizer={null}
         newDeckRequest={0}
-        searchRequest={0}
+        spaceFolders={new Set(['Languages/Spanish'])}
         favoriteSpaces={['Languages/Spanish']}
         onSpaces={onSpaces}
+        onCalendar={onCalendar}
       />
     )
   )
   const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
-  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks000', 'Card graph', 'Spaces'])
+  expect(rows.map((r) => r.textContent?.trim()).slice(1, 5)).toEqual(['Home0', 'All spaces', 'Card graph', 'Calendar'])
   act(() => rows[2].click())
   expect(onSpaces).toHaveBeenCalled()
-  act(() => rows[3].click())
+  act(() => rows[4].click())
+  expect(onCalendar).toHaveBeenCalled()
+  act(() => rows[5].click())
   expect(onOpenFolder).toHaveBeenCalledWith('Languages/Spanish')
 })
 
@@ -207,10 +141,11 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
         decks={[]}
         activeId={null}
         onOpen={vi.fn()}
-        onOpenCard={vi.fn()}
+        onSearch={vi.fn()}
         onGraph={vi.fn()}
         graphOpen={false}
         onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
         onForgetDeck={vi.fn()}
@@ -231,14 +166,13 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
         notify={vi.fn()}
         resizer={null}
         newDeckRequest={0}
-        searchRequest={0}
         favoriteSpaces={['Spanish', 'Biology']}
         onReorderFavorites={onReorderFavorites}
         onFavoriteSpace={onFavoriteSpace}
       />
     )
   )
-  const favGroup = host.querySelector('[aria-label="Favorites"]')!
+  const favGroup = host.querySelector('[aria-label="Starred spaces"]')!
   const favButtons = [...favGroup.querySelectorAll<HTMLButtonElement>('button.tree-row')]
   expect(favButtons.map((b) => b.title)).toEqual(['Spanish', 'Biology'])
 
@@ -301,4 +235,60 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
     favHeader.dispatchEvent(dropSpace)
   })
   expect(onFavoriteSpace).toHaveBeenCalledWith('Physics', true)
+})
+
+it('shows a plug-in entry placed in main below Card graph, and the others in the Plug-ins section', () => {
+  const onOpenPluginPage = vi.fn()
+  registrationsFor('chat', ['nav'], registry).nav({ id: 'chat', label: 'Chat', pageId: 'chat', params: { from: 'sidebar' }, placement: 'main' })
+  registrationsFor('timer', ['nav'], registry).nav({ id: 'timer', label: 'Timer', pageId: 'timer' })
+  act(() =>
+    root.render(
+      <Sidebar
+        decks={[]}
+        activeId={null}
+        onOpen={vi.fn()}
+        onSearch={vi.fn()}
+        onGraph={vi.fn()}
+        graphOpen={false}
+        onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
+        onHelp={vi.fn()}
+        onDeleteDeck={vi.fn()}
+        onForgetDeck={vi.fn()}
+        onPrintDeck={vi.fn()}
+        onShareDeck={vi.fn()}
+        onExportDeck={vi.fn()}
+        activeNote={null}
+        onOpenNote={vi.fn()}
+        activeFolder={null}
+        onOpenFolder={vi.fn()}
+        onNoteMoved={vi.fn()}
+        settingsOpen={false}
+        activePluginPage={{ pluginId: 'chat', pageId: 'chat' }}
+        onOpenPluginPage={onOpenPluginPage}
+        helpOpen={false}
+        reload={() => Promise.resolve()}
+        notify={vi.fn()}
+        resizer={null}
+        newDeckRequest={0}
+      />
+    )
+  )
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
+  const names = rows.map((row) => row.querySelector('.tree-name')?.textContent)
+  const chat = names.indexOf('Chat')
+  expect(names[chat - 1]).toBe('Card graph')
+  expect(rows[chat].classList.contains('active')).toBe(true)
+  const section = () => host.querySelector('[aria-label="Plug-ins"]')
+  expect(section()?.textContent).toBe('Plug-insTimer')
+
+  act(() => rows[chat].click())
+  expect(onOpenPluginPage).toHaveBeenCalledWith('chat', 'chat', { from: 'sidebar' })
+
+  act(() => registry.removePlugin('timer'))
+  expect(section()).toBeNull()
+  expect(host.textContent).toContain('Chat')
+
+  act(() => registry.removePlugin('chat'))
+  expect(host.textContent).not.toContain('Chat')
 })

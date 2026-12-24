@@ -5,10 +5,10 @@
     <strong>Local-first spaced-repetition flashcards, Spaces, Markdown notes, and PDFs for macOS, Windows, and Linux.</strong>
   </p>
   <p>
-    <a href="https://github.com/BrainSpace-app/BrainSpace/releases"><img src="https://img.shields.io/github/v/release/BrainSpace-app/BrainSpace?style=flat-square&color=EF7D5F" alt="Latest Release" /></a>
+    <a href="https://github.com/BrainSpace-labs/BrainSpace/releases"><img src="https://img.shields.io/github/v/release/BrainSpace-labs/BrainSpace?style=flat-square&color=EF7D5F" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-4A62A8?style=flat-square" alt="License: AGPL-3.0-or-later" /></a>
     <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-1F2A47?style=flat-square" alt="Platforms: macOS, Windows, Linux" />
-    <a href="https://brainspace-app.github.io/BrainSpace/en/"><img src="https://img.shields.io/badge/website-brainspace-F9C74A?style=flat-square&labelColor=111729" alt="Website" /></a>
+    <a href="https://brainspace-labs.github.io/BrainSpace/en/"><img src="https://img.shields.io/badge/website-brainspace-F9C74A?style=flat-square&labelColor=111729" alt="Website" /></a>
   </p>
   <p>
     <a href="#download">Download</a> ·
@@ -22,7 +22,7 @@
 <br />
 
 <p align="center">
-  <img src="site/screenshots/home.webp" alt="BrainSpace home dashboard showing favorite Spaces, recently studied decks, and sidebar navigation" width="100%" />
+  <img src="site/screenshots/home.webp" alt="BrainSpace home dashboard showing a starred Space, recently studied decks, and sidebar navigation" width="100%" />
 </p>
 
 BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev), React, TypeScript, and SQLite. It uses Anki's v3 scheduler with **FSRS-6** (automatically fitted to your own review history once there are enough answers, and optional in Settings) or **SM-2**. Your data stays local on your machine, with optional end-to-end encrypted sync across devices.
@@ -38,7 +38,7 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
       <p align="center"><strong>Spaces &amp; Dashboards</strong><br /><sub>Organize decks, notes, PDFs, checklists, and stats for each subject.</sub></p>
     </td>
     <td width="50%">
-      <img src="site/screenshots/study.webp" alt="Studying a card with MathJax formulas and FSRS rating buttons" />
+      <img src="site/screenshots/study.webp" alt="An Algorithms card with a Bellman–Ford formula and four FSRS rating buttons" />
       <p align="center"><strong>Active Studying</strong><br /><sub>Adaptive FSRS-6 scheduling, 7 card types, and MathJax formulas.</sub></p>
     </td>
   </tr>
@@ -48,7 +48,7 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
       <p align="center"><strong>Markdown Notes</strong><br /><sub>Plain <code>.md</code> files with <code>[[wikilinks]]</code>, backlinks, and full-text search.</sub></p>
     </td>
     <td width="50%">
-      <img src="site/screenshots/card-graph.webp" alt="Visual card graph showing connected topics and memory strength" />
+      <img src="site/screenshots/card-graph.webp" alt="Brain view of the card graph with colored regions for related topics" />
       <p align="center"><strong>Card Graph</strong><br /><sub>Explore how cards connect across decks by words or meaning.</sub></p>
     </td>
   </tr>
@@ -72,7 +72,7 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
 ### Sharing, Import & Sync
 - **Deck & Space files:** Share decks as `.bsdeck` ([format](docs/deck-format.md); opens on double-click on macOS) or export an entire folder/space as `.bsspace` ([format](docs/space-format.md)). Import `.bsdeck`, `.bsspace`, or Anki `.apkg` files into any folder by dropping them there.
 - **Interoperability:** Anki `.apkg` and CSV/TSV import/export, database backups, and printable PDF study sheets.
-- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …), WebDAV, or a [sync server you run yourself](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md), encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
+- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …), WebDAV, or a [sync server you run yourself](https://github.com/BrainSpace-labs/BrainSpace-Server/blob/main/docs/self-hosting.md), encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
 - **Shared decks:** Share decks with other people on a sync server, at once or as an invitation they accept, with each other's key verified by comparing words, presence while editing, a restorable card history, and ownership that can be handed over; everyone keeps their own progress.
 
 ### Extensibility & Optional AI
@@ -85,7 +85,7 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
 
 ## Download
 
-Prebuilt packages for macOS, Windows, and Linux are available on the [GitHub Releases](https://github.com/BrainSpace-app/BrainSpace/releases) page:
+Prebuilt packages for macOS, Windows, and Linux are available on the [GitHub Releases](https://github.com/BrainSpace-labs/BrainSpace/releases) page:
 
 | Platform | Packages |
 | --- | --- |
@@ -151,6 +151,7 @@ pnpm lint         # run ESLint
 - [Usage guide](docs/usage.md)
 - [Contributing guidelines](CONTRIBUTING.md)
 - [Builds, packaging, CI, and source layout](docs/development.md)
+- [Mobile app for Android and iOS](docs/mobile.md) (Capacitor, installed by hand; not in the app stores)
 
 ---
 

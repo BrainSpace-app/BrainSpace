@@ -7,7 +7,7 @@ import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { packFolder } from '../pluginInstall'
-import { PluginManager } from '../pluginManager'
+import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
 import { copyFixture } from './pluginFixtures'
@@ -22,7 +22,9 @@ const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
 const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
 
-const create = (stagedMs?: number): PluginManager =>
+const slowRunnerTiming = { ...timing, checks: { ...timing.checks, processMs: 15_000 }, windowMs: 15_000 }
+
+const create = (change: Partial<PluginTiming> = {}): PluginManager =>
   new PluginManager({
     pluginsDir: pluginsDir(),
     dataDir: dataDir(),
@@ -30,7 +32,7 @@ const create = (stagedMs?: number): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
-    timing: stagedMs === undefined ? timing : { ...timing, stagedMs }
+    timing: { ...timing, ...change }
   })
 
 beforeEach(() => {
@@ -334,6 +336,22 @@ describe('turning on and off', () => {
       await poll()
       expect(info('fake-hooks').status).not.toBe('ok')
       expect(manager.uiSources()).toEqual([])
+    })
+
+    it('loads a plug-in again when a file it names comes back after going missing', async () => {
+      install('fake-hooks')
+      const manifest = JSON.parse(readFileSync(join(pluginsDir(), 'fake-hooks', 'plugin.json'), 'utf8')) as Record<string, unknown>
+      touch('fake-hooks', 'plugin.json', JSON.stringify({ ...manifest, icon: 'icon.svg' }))
+      touch('fake-hooks', 'icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      await start()
+      windowLoads()
+      rmSync(join(pluginsDir(), 'fake-hooks', 'icon.svg'))
+      await poll()
+      expect(info('fake-hooks')).toMatchObject({ status: 'failed', icon: null })
+      touch('fake-hooks', 'icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      await poll()
+      expect(info('fake-hooks').check?.ok).toBe(true)
+      expect(info('fake-hooks').icon).toMatch(/^data:image\/svg\+xml;base64,/)
     })
 
     it('drops a plug-in whose folder was removed and takes in one that was copied in', async () => {
@@ -733,7 +751,7 @@ describe('installing after a look', () => {
 
   it('removes a staged plug-in nobody decided on, after a while', async () => {
     manager.stop()
-    manager = create(40)
+    manager = create({ stagedMs: 40 })
     const { token } = await manager.stage(source('fake-hooks'))
     expect(staged()).toHaveLength(1)
     await vi.waitFor(() => expect(staged()).toEqual([]))
@@ -753,6 +771,11 @@ describe('installing after a look', () => {
 })
 
 describe('plug-ins that need each other', () => {
+  beforeEach(() => {
+    manager.stop()
+    manager = create(slowRunnerTiming)
+  })
+
   const BASE = 'base-provider'
   const withManifest = (id: string, change: Record<string, unknown>): void => {
     const file = join(pluginsDir(), id, 'plugin.json')

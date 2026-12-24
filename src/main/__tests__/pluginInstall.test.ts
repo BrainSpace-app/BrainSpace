@@ -319,3 +319,44 @@ describe('archive limits', () => {
     expect(staged.manifest.id).toBe('x')
   })
 })
+
+describe('the icon of a plug-in', () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'
+  const withIcon = (icon: string | undefined, file?: [string, string | Buffer]): string => {
+    const dir = copyFixture('fake-hooks', pluginsDir())
+    const manifest = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')) as Record<string, unknown>
+    writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...manifest, icon }))
+    if (file) writeFileSync(join(dir, file[0]), file[1])
+    return dir
+  }
+
+  it('is read from the manifest, and a file that is missing is refused', () => {
+    expect(readManifest(withIcon('icon.svg', ['icon.svg', SVG]))).toMatchObject({ icon: 'icon.svg' })
+    rmSync(join(pluginsDir(), 'fake-hooks'), { recursive: true })
+    expect(() => readManifest(withIcon('icon.svg'))).toThrow('The icon icon.svg is missing')
+  })
+
+  it('is refused when it is not a PNG, SVG or WebP file, or leaves the folder', () => {
+    expect(() => readManifest(withIcon('icon.gif', ['icon.gif', 'x']))).toThrow('.png, .svg or .webp')
+    rmSync(join(pluginsDir(), 'fake-hooks'), { recursive: true })
+    expect(() => readManifest(withIcon('../icon.png'))).toThrow('inside the plug-in')
+  })
+
+  it('shows in the list as a data address, and as null when there is none or it is too large', async () => {
+    withIcon('icon.svg', ['icon.svg', SVG])
+    await manager.start()
+    expect(manager.list().find((p) => p.id === 'fake-hooks')!.icon).toBe(`data:image/svg+xml;base64,${Buffer.from(SVG).toString('base64')}`)
+    manager.stop()
+
+    writeFileSync(join(pluginsDir(), 'fake-hooks', 'icon.svg'), Buffer.alloc(300 * 1024, 'a'))
+    manager = create()
+    await manager.start()
+    expect(manager.list().find((p) => p.id === 'fake-hooks')!.icon).toBeNull()
+  })
+
+  it('is null for a plug-in without one', async () => {
+    copyFixture('fake-hooks', pluginsDir())
+    await manager.start()
+    expect(manager.list().find((p) => p.id === 'fake-hooks')!.icon).toBeNull()
+  })
+})

@@ -315,9 +315,10 @@ of `themes`).
 - **Declare:** `themes: [{ "id": "…", "label": "…", "light": { … }, "dark": { … } }]`: at most 10 themes, `id` as for card
   types, `label` at most 60 characters, at least one of `light` and `dark`, and at most 60 entries in each. This adds
   the point `theme`.
-- **What a theme may set:** the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
-  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`, `--new`,
-  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy` and `--radius`. Colors are hex (`#rgb`, `#rgba`,
+- **What a theme may set:** the 18 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
+  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`,
+  `--accent-hover-mix` (mixed into the accent on hover: black for light text, white for dark), `--new`,
+  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy`, `--on-rating` (the text on the rating colors) and `--radius`. Colors are hex (`#rgb`, `#rgba`,
   `#rrggbb`, `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()`, `hsla()` with plain numbers; `--radius` is `0` or a number
   with `px`, `rem` or `em`. A value has at most 80 characters, so `url(`, `var(` and the like never pass. Anything else
   makes the manifest invalid.
@@ -447,7 +448,7 @@ declares and has been told to trust the source.
   add images. A notes editor tool works on the text of the open note.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
-- A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+- A theme sets only the 18 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
   is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
   its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
   same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network
@@ -483,11 +484,12 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `author`, `description` | no | shown in the manager |
 | `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
 | `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
+| `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
-| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
+| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
 | `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
@@ -513,8 +515,8 @@ when the app changes; keep such use small and in one place.
 
 | Point | Register with | What you give |
 | --- | --- | --- |
-| `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
-| `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
+| `page` | `register.page` | `{ id, title, icon?, hidesPanel?, render({ host, params }) }`; open it with `host.openPage(id, params)`; `hidesPanel` is the id of a panel of yours that shows the same, whose button is hidden while the page is open |
+| `nav` | `register.nav` | `{ id, label, icon?, pageId, params?, placement? }`: a sidebar entry that opens one of your pages; it goes into the sidebar's **Plug-ins** section, or below **Card graph** with `placement: 'main'` (for a page people open as often as the app's own) |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
 | `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
@@ -528,6 +530,18 @@ when the app changes; keep such use small and in one place.
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+
+`host.view` says where the user is, and changes as they move. A panel can use it to follow them:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `deck`, `folder`, `note`, `pdf`, or `other` for pages such as the calendar. Studying and the card graph count as the deck or folder they are for |
+| `deckId` | the deck, or null for all decks and for other kinds |
+| `path` | the path of the folder, note or PDF, else null |
+| `space` | the path of the space the page is in, else null; of a space within a space, the outer one |
+| `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
+
+It is missing in BrainSpace 0.4.0 and older.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -713,8 +727,11 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
-    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
-    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    `notes:createNote`, `notes:createFolder`. `study:answer` returns `{ reviewId, leech, suspended }`; pass that
+    `reviewId` to `study:undo` to take back exactly that answer. Without it, the last answer made on this device since
+    its card was reset is taken back. Both answer false when the card changed since. Other channels
+    (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
+    plug-in can ask the app, not a sandbox (section 2).
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string

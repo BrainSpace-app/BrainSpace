@@ -1,4 +1,5 @@
 import type { Point } from '../edgeBundles'
+import { prefersReducedMotion, watchReducedMotion } from '../motion'
 import { cameraOn, fitCamera, layerFor, layerPlace, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
 import type { Camera, Grab, Hit, Scene, Size, Target, Theme } from './scene'
 
@@ -40,6 +41,7 @@ const PAN_STEP = 60
 type GestureEvent = MouseEvent & { scale: number }
 
 export interface StageHost {
+  onOpenNote(path: string): void
   onOpenCard(id: number): void
   /** The tooltip element: the stage fills, moves and hides it. */
   tip: HTMLElement
@@ -76,7 +78,6 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   let origin: Point = { x: 0, y: 0 }
   let screenRatio = 1
   let animation = 0
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
   let theme: Theme | null = null
   const themeNow = (): Theme => {
@@ -122,7 +123,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   let overlayMs = 0
   let moving = false
   let ticking = 0
-  const mayMove = (): boolean => motion && !reduceMotion.matches
+  let reducedMotion = prefersReducedMotion()
+  const mayMove = (): boolean => motion && !reducedMotion
 
   function drawOverlay(now: number): void {
     overlayAt = now
@@ -248,13 +250,13 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     const from = { ...camera }
     const start = performance.now()
     const step = (now: number): void => {
-      const t = reduceMotion.matches ? 1 : Math.min(1, (now - start) / ms)
+      const t = reducedMotion ? 1 : Math.min(1, (now - start) / ms)
       camera = tweenCamera(from, to, t)
       render()
       if (t < 1) animation = requestAnimationFrame(step)
       else then?.()
     }
-    if (reduceMotion.matches) step(start)
+    if (reducedMotion) step(start)
     else animation = requestAnimationFrame(step)
   }
 
@@ -403,6 +405,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       wake()
     }
     if (found?.kind === 'card') host.onOpenCard(found.id)
+    else if (found?.kind === 'note') host.onOpenNote(found.path)
     else if (found) {
       const target = scene.target(found)
       if (target) glide(target)
@@ -465,7 +468,10 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   scheme.addEventListener('change', onTheme)
   document.addEventListener('visibilitychange', onSeen)
   window.addEventListener('focus', onSeen)
-  reduceMotion.addEventListener('change', onSeen)
+  const stopWatchingMotion = watchReducedMotion(() => {
+    reducedMotion = prefersReducedMotion()
+    onSeen()
+  })
 
   const listeners: [string, EventListener, AddEventListenerOptions?][] = [
     ['pointerdown', onDown as EventListener],
@@ -529,7 +535,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       scheme.removeEventListener('change', onTheme)
       document.removeEventListener('visibilitychange', onSeen)
       window.removeEventListener('focus', onSeen)
-      reduceMotion.removeEventListener('change', onSeen)
+      stopWatchingMotion()
       ratioQuery?.removeEventListener('change', onRatio)
       for (const [type, listener] of listeners) canvas.removeEventListener(type, listener)
       scene = null

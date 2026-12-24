@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { MathView } from './MathView'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { keys } from '../platform'
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -71,11 +71,15 @@ export function MathDialog({
   const [tex, setTex] = useState(initialTex)
   const [display, setDisplay] = useState(initialDisplay)
   const save = (): void => (tex.trim() ? onSave(tex.trim(), display) : onDelete())
+  const dirty = tex !== initialTex || display !== initialDisplay
+  const { close, question } = useDiscardQuestion(dirty, onCancel)
 
   return (
     <Modal
       title={isNew ? 'Insert formula' : 'Edit formula'}
-      onClose={onCancel}
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
       footer={
         <>
           {!isNew && (
@@ -84,7 +88,7 @@ export function MathDialog({
             </button>
           )}
           <span className="spacer" />
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={() => close()}>
             Cancel
           </button>
           <button type="button" className="primary" onClick={save}>

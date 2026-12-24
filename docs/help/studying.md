@@ -23,7 +23,7 @@ The sidebar is hidden while you study. Press [[⌘\]] to end the session and sho
 
 When you save an edited card, it is asked again from the question, with your changes.
 
-![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
+![An Algorithms card with its answer revealed. The counts, progress bar and study controls are above the card, and the four ratings and their intervals are below it.](screenshots/study.webp)
 
 By default the question stays on screen above the answer. If you prefer to see only the answer, turn
 this off in the [deck options](help:studying#deck-options).
@@ -39,8 +39,8 @@ this off in the [deck options](help:studying#deck-options).
   don't have to wait for it.
 
 If the next learning card is further away, you see **Waiting for the next card** with the time left.
-Stay on that screen and the card appears by itself when it is due. When everything is done, you see
-**All done for today**.
+Stay on that screen and the card appears by itself when it is due. When everything is done, a summary shows the cards you studied, the time it took, how many you
+remembered and how your answers were spread over Again, Hard, Good and Easy.
 
 A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
 
@@ -52,7 +52,10 @@ While studying, and next to every deck, you see three numbers:
   deck's "New cards per day".
 - **Learning**: cards you are learning or relearning right now, that are due within the next 20
   minutes. This includes cards you forgot in a review.
-- **Due**: reviews that are due today, up to the deck's "Max reviews per day".
+- **Reviews**: cards you have learned that come back today, up to the deck's "Max reviews per day".
+
+**Due** always means all three together: everything left to study today, new cards included, within the daily
+limits. It is the number on the **Study** buttons, in the sidebar and in **Due today**.
 
 While you study, the number of the queue the current card comes from is underlined.
 
@@ -69,6 +72,19 @@ learning step. For example, with the default learning steps of 1 and 10 minutes:
 So when you answer a learning card and it comes back in another step, the Learning count stays the
 same. That is expected. It only drops when a card graduates, or when its next step is more than 20
 minutes away.
+
+## How well your cards are known
+
+The progress bar of a deck or a space sorts its cards into four groups:
+
+- **New**: not studied yet.
+- **Learning**: in the learning or relearning steps.
+- **Familiar**: a review card whose next review is planned less than 21 days after the last one.
+- **Well known**: a review card with 21 days or more between the last review and the next one.
+
+The percentage, for example **40% well known**, is the share of well known cards. Suspended cards are left out.
+In a new deck it stays at 0% for the first weeks, because a card has to be remembered over longer and longer
+breaks before it counts. Until then, watch the familiar part of the bar grow.
 
 ## Card types
 
@@ -149,6 +165,8 @@ Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spa
   apply here.
 - Cards you studied today count everywhere. If you already did 15 new French cards, studying
   Languages afterwards gives you at most 5 more, all from Spanish.
+- Deleting a card you studied today does not give its place back. Your answers stay in the limits, the
+  statistics and the streaks. Only imported answers go with their card.
 
 New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
 reviews with "Max reviews per day".
@@ -168,7 +186,7 @@ subfolders and spaces inside it, in the same way as the limits of a parent deck 
 - New cards you study also use up the reviews limit.
 - A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
 - The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
-  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+  its page, or **Home** follows only each deck's own options, so the folder's limit can be exceeded that way.
 - A folder's day starts at 4 am, whatever hour a deck's own day starts at.
 
 The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
@@ -227,9 +245,9 @@ You can bookmark and remove the bookmark:
   once with **Bookmark** in the bar above the list.
 
 A bookmarked card shows a small bookmark in the study view, the preview and the list. To find your bookmarked cards
-again, press **Bookmarked** above a card list: it puts `is:bookmarked` in front of the search, so you can still
-add words to search only among the bookmarked cards. The same search works everywhere cards are searched, also
-for an [AI assistant](help:ai).
+again, add **Bookmarked cards** to a [space](help:spaces), or press **Bookmarked** above a card list: it puts
+`is:bookmarked` in front of the search, so you can still add words to search only among the bookmarked cards. The
+same search works everywhere cards are searched, also for an [AI assistant](help:ai).
 
 Bookmarks belong to you. They are kept in database backups and synced to your other devices, but they are
 left out when you share a deck, like your progress. Undo while studying takes back a bookmark, and the
@@ -281,8 +299,25 @@ While studying, **Undo** (or [[Z]] or [[U]]) takes back your most recent answer:
 to the state it had before, and it is shown again. Press it again to go back further, one answer at a
 time. If the answer had made the card a leech, the "leech" tag and the suspension are taken back too.
 
+Only answers of the current study session are taken back, not older ones or ones from another device. An
+answer stays when its card changed since, for example because it was reset or answered on another device.
+
 Undo while studying also takes back a card you just suspended or bookmarked there.
 
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
 bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.
+
+## Study reminders
+
+BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
+defaults › Reminders** and choose a time. Switching it on shows a first notification right away; on macOS,
+that is when the system asks whether BrainSpace may send notifications. Choose **Allow**. From that time on, once a day, a system notification says how
+many cards there are to review (learning cards and reviews, not new cards) and in how many decks. Nothing shows
+when there are none, even if new cards are left. On macOS, clicking the notification brings BrainSpace to the front.
+
+The reminder comes only while BrainSpace is open. If the app was closed or the computer was asleep at that
+time, the reminder comes when BrainSpace opens or wakes later that day.
+
+If no notification appears, click **Send a test notification**. When that does not show either, allow
+notifications for BrainSpace in your system settings (on macOS, **System Settings › Notifications**).
