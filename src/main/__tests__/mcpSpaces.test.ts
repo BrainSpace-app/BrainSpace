@@ -332,3 +332,15 @@ it('tells an assistant where the user is, so that what it makes goes into that s
   view = { kind: 'deck', deckId: deck.deck_id as number }
   expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'deck', deck: 'Verbs 2', folder: 'Italian', space: 'Italian' })
 })
+
+it('adds an exam countdown and changes its name and date, but takes no day that does not exist', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const { module_id } = call('add_space_module', { path: 'Math', module: { kind: 'exam', title: 'Analysis', date: '2027-02-10' } })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ kind: 'exam', name: 'Analysis', title: 'Analysis', date: '2027-02-10', width: 2 })
+  call('update_space_module', { path: 'Math', module_id, date: '2027-02-12' })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Analysis', date: '2027-02-12' })
+  call('update_space_module', { path: 'Math', module_id, title: 'Oral', date: null })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Oral', date: null })
+  expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-30' })).toThrow('real day')
+})

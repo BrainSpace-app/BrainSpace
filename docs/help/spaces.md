@@ -50,6 +50,12 @@ files that are in the folder but in no group yet go into the matching groups; fo
   the preview: the card then leaves the widget.
 - **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
   deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
+- **Exam countdown:** add an **Exam countdown** and enter the exam's name and date. It shows the days left and how many
+  new cards a day you need to have started every card of the space before the exam. Today counts as a study day, the
+  exam day does not, and suspended cards are left out. The reviews due today are listed next to it; later reviews come on
+  top and are not predicted. If your daily limits allow too few new cards, it says so and opens the limits of the folder or
+  deck that holds you back; it never changes them itself. The pencil changes the name and date. **Add to calendar** puts the exam into the
+  [calendar](help:calendar); if you change the date later, choose **Update calendar**.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
