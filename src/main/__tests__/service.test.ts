@@ -2259,6 +2259,14 @@ describe('a card with the same front', () => {
     expect(service.sameFront('Name this <img src="b.png">', 1, null)).toBeNull()
     expect(service.sameFront('name this <img alt="" src="a.png">', 1, null)?.id).toBe(card.id)
   })
+
+  it('tells pictures apart however an import wrote them', () => {
+    const quoted = add("Name this <img src='a.png'>")
+    const bare = add('Name this <img src=b.png>')
+    expect(service.sameFront('Name this', 1, null)).toBeNull()
+    expect(service.sameFront('Name this <img src="a.png">', 1, null)?.id).toBe(quoted.id)
+    expect(service.sameFront('Name this <img src="b.png">', 1, null)?.id).toBe(bare.id)
+  })
 })
 
 describe('the card graph of a space', () => {
