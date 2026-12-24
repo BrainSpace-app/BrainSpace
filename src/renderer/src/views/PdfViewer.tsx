@@ -24,7 +24,7 @@ import { copyPdfSnippet } from '../pdfClipboard'
 import { readPdfZoom, usePdfDocumentViewer } from '../pdfDocumentViewer'
 import { cropAround, renderPageImage } from '../pdfPageImage'
 import { PDF_PANELS, readPdfPanels, roomFor, visibleSides, type PdfPanels, type PdfRoom, type PdfSide } from '../pdfPanels'
-import { boundsOf, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
+import { boundsOf, isImageOnly, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
 import { flowingText } from '../pdfQuote'
 import { onPdfsChanged, pdfsChanged } from '../pdfSession'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
@@ -48,6 +48,8 @@ interface Snippet {
 const COMMENT_SAVE_DELAY = 400
 const VIEW_SAVE_DELAY = 400
 const PULSE_TIME = 2800
+const SCAN_HINT_TIME = 8000
+const DRAG_DISTANCE = 12
 
 const pageSnippet = (page: number): Snippet => ({ page, annotationId: null, quote: '', comment: '', rects: [] })
 
@@ -126,6 +128,7 @@ export function PdfViewer({
   const [annotationsLoaded, setAnnotationsLoaded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(initialAnnotationId)
   const [pulseId, setPulseId] = useState<string | null>(null)
+  const [scanHint, setScanHint] = useState(false)
   const [popover, setPopover] = useState<OpenPopover | null>(null)
   const [noteDialog, setNoteDialog] = useState<PdfSnippetPayload | null>(null)
   const [deckDialog, setDeckDialog] = useState<PdfSnippetPayload | null>(null)
@@ -181,6 +184,12 @@ export function PdfViewer({
     const timer = setTimeout(() => setPulseId(null), PULSE_TIME)
     return () => clearTimeout(timer)
   }, [pulseId])
+
+  useEffect(() => {
+    if (!scanHint) return
+    const timer = setTimeout(() => setScanHint(false), SCAN_HINT_TIME)
+    return () => clearTimeout(timer)
+  }, [scanHint])
 
   const revealAnnotation = useCallback(
     (id: string, pageNumber: number) => {
@@ -369,6 +378,7 @@ export function PdfViewer({
   const chooseTool = (next: PdfTool | null): void => {
     setTool(next)
     setPopover(null)
+    setScanHint(false)
     window.getSelection()?.removeAllRanges()
   }
 
@@ -379,7 +389,7 @@ export function PdfViewer({
   }, [annotations])
   const markedPages = useMemo(() => new Set(marksByPage.keys()), [marksByPage])
 
-  const readPointer = (e: MouseEvent): void => {
+  const readPointer = (e: MouseEvent, dragged: boolean): void => {
     const host = hostRef.current
     if (!host) return
     const selection = readTextSelection(window.getSelection(), host)
@@ -387,6 +397,7 @@ export function PdfViewer({
     const target = e.target instanceof Element ? e.target : null
     const pageDiv = target?.closest('.page[data-page-number]')
     if (!pageDiv || target?.closest('a')) return setSelectedId(null)
+    if (dragged && !tool && isImageOnly(pageDiv)) return setScanHint(true)
     const pageNumber = Number(pageDiv.getAttribute('data-page-number'))
     const hit = highlightAt(pageDiv, marksByPage.get(pageNumber) ?? [], e)
     if (hit) openAnnotation(hit, { page: pageNumber, rect: boundsOf(hit.rects), side: 'bottom' })
@@ -395,7 +406,13 @@ export function PdfViewer({
 
   const watchPointer = (e: ReactPointerEvent): void => {
     if (e.button !== 0) return
-    window.addEventListener('mouseup', (up) => setTimeout(() => readPointer(up)), { once: true })
+    setScanHint(false)
+    const { clientX, clientY } = e
+    window.addEventListener(
+      'mouseup',
+      (up) => setTimeout(() => readPointer(up, Math.hypot(up.clientX - clientX, up.clientY - clientY) > DRAG_DISTANCE)),
+      { once: true }
+    )
   }
 
   const focusAnnotation = (ann: PdfAnnotation): void => {
@@ -535,6 +552,15 @@ export function PdfViewer({
               <div className={styles.toolHint} role="status">
                 {tool === 'region' ? 'Drag a box over the page' : 'Click the page to drop a pin'}
                 <kbd>Esc</kbd>
+              </div>
+            )}
+
+            {scanHint && !tool && (
+              <div className={`${styles.toolHint} ${styles.scanHint}`} role="status">
+                This page is a picture without text
+                <Button size="xs" onClick={() => chooseTool('region')}>
+                  Mark a region
+                </Button>
               </div>
             )}
 

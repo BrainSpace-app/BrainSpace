@@ -27,7 +27,8 @@ mark what matters and turn it into notes and cards that link back to the page.
 
 - **Highlight:** select text and click a color. [[H]] highlights in the color you last used. A selection can go on over
   the next page. The same small bar adds a comment, sends the text to a note, makes a card or copies it.
-- **Region:** choose **Region** or press [[R]], then drag a box over a diagram or a formula.
+- **Region:** choose **Region** or press [[R]], then drag a box over a diagram or a formula. On a scanned
+  page, which is a picture without text to select, use a region instead of a highlight.
 - **Pin:** choose **Pin** or press [[P]], then click the page to comment on that spot.
 - **Changing one:** click a highlight, region or pin to write a comment, change its color or delete it. Undo brings a
   deleted one back.

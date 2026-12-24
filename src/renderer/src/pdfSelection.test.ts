@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mergeLineRects, readTextSelection } from './pdfSelection'
+import { isImageOnly, mergeLineRects, readTextSelection } from './pdfSelection'
 
 describe('mergeLineRects', () => {
   it('joins the words of a line and keeps lines and columns apart', () => {
@@ -48,6 +48,15 @@ describe('readTextSelection', () => {
     const selection = window.getSelection()!
     selection.setBaseAndExtent(textOf(1, 0), 0, textOf(1, 1), 6)
     expect(readTextSelection(selection, host)?.parts[0].quote).toBe('first 1 second')
+  })
+
+  it('tells a scanned page from one with text and one still loading', () => {
+    const [text, scan] = host.querySelectorAll('.page')
+    expect(isImageOnly(text)).toBe(false)
+    scan.querySelector('.textLayer')!.replaceChildren()
+    expect(isImageOnly(scan)).toBe(true)
+    scan.querySelector('.textLayer')!.remove()
+    expect(isImageOnly(scan)).toBe(false)
   })
 
   it('has nothing to offer without a selection', () => {

@@ -80,6 +80,8 @@ function selectedPart(range: Range, page: Element): SelectedPart | null {
   return rects.length > 0 && text ? { page: Number(page.getAttribute('data-page-number')), quote: text, rects: mergeLineRects(rects) } : null
 }
 
+export const isImageOnly = (page: Element): boolean => page.querySelector('.textLayer')?.textContent?.trim() === ''
+
 export function readTextSelection(selection: Selection | null, host: Element): PdfTextSelection | null {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null
   const range = selection.getRangeAt(0)

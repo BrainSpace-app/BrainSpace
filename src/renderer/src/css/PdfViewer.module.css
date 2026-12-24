@@ -484,6 +484,7 @@
   box-shadow: var(--shadow);
 }
 .toolHint kbd { margin: 0; }
+.scanHint { pointer-events: auto; white-space: nowrap; }
 
 .findBar {
   position: absolute;
