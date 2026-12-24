@@ -901,7 +901,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .block-grip:hover { color: var(--text); background: var(--surface-2); }
 .block-grip:active { cursor: grabbing; }
 .block-options { display: flex; flex-shrink: 0; align-items: center; margin-left: auto; }
-.block-options + .section-extra { flex: 0 1 auto; }
+.block-options + .section-extra { flex: 0 100000 auto; min-width: 3rem; }
 .block-options, .block-controls { opacity: 0; transition: opacity 0.12s; }
 .block-controls {
   position: absolute; top: 0.55rem; right: 0.55rem; z-index: 3; display: flex; align-items: center; padding: 0.1rem;
