@@ -474,7 +474,7 @@ export function Dashboard({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" className="add-block">
-                <PlusIcon size={16} /> Add a block
+                <PlusIcon size={16} /> Add widget
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -483,7 +483,7 @@ export function Dashboard({
               {offBoard.length > 0 && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuLabel>Sections</DropdownMenuLabel>
+                  <DropdownMenuLabel>Hidden widgets</DropdownMenuLabel>
                   {offBoard.map((b) => (
                     <DropdownMenuItem key={b.id} onSelect={() => add(b)}>{titleOf(b)}</DropdownMenuItem>
                   ))}

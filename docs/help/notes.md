@@ -37,7 +37,7 @@ afterwards moves the new note to the Trash and takes you back, unless you have w
 ## Finding and using notes
 
 - **Search:** the search ([[⌘K]]) finds notes as well as decks and cards.
-- **Dashboard:** All decks can show a **Notes** block with your notes. See
+- **Dashboard:** All decks can show a **Notes** widget with your notes. See
   [Decks and dashboards](help:decks).
 - **Spaces:** a folder of notes can become a page for its subject, with its decks and files. See
   [Spaces](help:spaces).

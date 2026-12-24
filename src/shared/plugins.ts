@@ -12,7 +12,7 @@ export const EXTENSION_POINTS = {
   page: 'A page of its own, for example a new study mode',
   nav: 'An entry in the sidebar',
   panel: 'A panel beside the page, opened from the top bar',
-  'dashboard.block': 'A block on the deck dashboard',
+  'dashboard.block': 'A widget on Home or in a space',
   'stats.block': 'A block among the statistics of a deck',
   'deck.action': 'A button on the deck dashboard',
   'deck.menu': 'An item in the menu of a deck',
