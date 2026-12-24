@@ -95,6 +95,7 @@ export interface FileRow {
   base: string | null
 }
 
+const PUT_FILE = `INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 const fileColumns = (row: FileRow): (string | number | null)[] => [
   row.uid,
   row.path,
@@ -336,9 +337,23 @@ export class SyncRows {
     return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
   }
 
+  addFiles(rows: readonly FileRow[]): void {
+    const put = this.db.prepare(PUT_FILE)
+    this.transaction(() => {
+      for (const row of rows) put.run(...fileColumns(row))
+    })
+  }
+
+  setFilePaths(paths: ReadonlyMap<string, string>): void {
+    const put = this.db.prepare(`UPDATE sync_files SET path = ? WHERE uid = ? AND path <> ?`)
+    this.transaction(() => {
+      for (const [uid, path] of paths) put.run(path, uid, path)
+    })
+  }
+
   setFiles(next: readonly FileRow[]): void {
     const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(fileColumns(row))]))
-    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const put = this.db.prepare(PUT_FILE)
     const remove = this.db.prepare(`DELETE FROM sync_files WHERE uid = ?`)
     this.transaction(() => {
       for (const row of next) {

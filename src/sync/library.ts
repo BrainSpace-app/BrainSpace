@@ -59,6 +59,7 @@ interface OnDisk {
 type Transact = (fn: () => void) => void
 type Fetch = (hash: string) => Promise<Uint8Array | null>
 
+const NOT_THERE_YET = 'the device that changed it has not sent the content yet'
 const NAME_TAKEN = 'something else has this name here'
 const depthOf = (path: string): number => path.split('/').length
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -204,14 +205,18 @@ class Exchange {
     if (index === null) return false
     const items = (listed ?? []).filter((item) => (this.withFiles || item.kind === 'folder') && this.nameFits(item))
     const matches = await this.match(items, index)
-    this.deps.transact(() => this.takeIn(matches, index))
+    this.rows.transaction(() => {
+      this.deps.transact(() => this.takeIn(matches, index))
+      this.remember(this.tree(), index)
+      this.rows.addFiles(this.spares)
+    })
     const tree = this.tree()
     const gone = [...index.values(), ...this.spares].filter((row) => !tree.nodes.has(row.uid) && this.current.has(row.uid))
     await this.trashGone(gone)
     const paths = tree.paths()
     const blocked = this.arrange(tree, paths)
     await this.trashEmptied(gone)
-    await this.fill(tree, paths, blocked)
+    await this.fill(tree, paths, blocked, index)
     this.remember(tree, index)
     if (listed && this.changedMeanwhile(listed)) this.waiting = true
     else this.exchangeValues()
@@ -543,6 +548,7 @@ class Exchange {
     this.host.move(from, to)
     this.changed = true
     for (const [other, path] of this.current) this.current.set(other, movedPath(path, from, to))
+    this.rows.setFilePaths(this.current)
   }
 
   private async trash(path: string): Promise<void> {
@@ -655,7 +661,7 @@ class Exchange {
     return joined(parentPath(path), numbered(nameOf(path), taken))
   }
 
-  private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>): Promise<void> {
+  private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>, index: Map<string, FileRow>): Promise<void> {
     if (!this.withFiles) return
     for (const node of tree.nodes.values()) {
       if (node.kind === 'folder' || blocked.has(node.uid) || blocked.has(node.parent)) continue
@@ -673,6 +679,7 @@ class Exchange {
       }
       try {
         const data = text !== null ? new TextEncoder().encode(text) : await this.fetch(node.hash)
+        if (!data) this.failed.push({ path, reason: NOT_THERE_YET })
         if (!data || !this.folderIsInPlace(node.parent)) {
           this.waiting = true
           continue
@@ -692,6 +699,7 @@ class Exchange {
         this.changed = true
         this.onDisk.set(node.uid, { item, text, hash: node.kind === 'file' ? node.hash : null })
         this.current.set(node.uid, path)
+        this.rows.addFiles([this.rowOf(node, this.onDisk.get(node.uid)!, path, index.get(node.uid) ?? null)])
       } catch (e) {
         this.failed.push({ path, reason: message(e) })
         this.waiting = true
@@ -704,16 +712,19 @@ class Exchange {
     for (const [uid, path] of this.current) {
       const node = tree.nodes.get(uid)
       const disk = this.onDisk.get(uid)
-      if (node && disk) {
-        const { kind, fileId } = disk.item
-        const { modified, size } = disk.frozen ? { modified: 0, size: 0 } : disk.item
-        const before = index.get(uid) ?? null
-        const version = this.holds(node, disk) ? this.versionHere(node, before) : { ...before?.version, ...this.ownEdits(node) }
-        rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null, version, base: this.baseOf(uid, before) })
-      } else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
+      if (node && disk) rows.push(this.rowOf(node, disk, path, index.get(uid) ?? null))
+      else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
     }
     this.rows.setFiles(rows)
     this.rows.setFilesRoot(this.host.rootId())
+  }
+
+  private rowOf(node: Node, disk: OnDisk, path: string, before: FileRow | null): FileRow {
+    const { uid } = node
+    const { kind, fileId } = disk.item
+    const { modified, size } = disk.frozen ? { modified: 0, size: 0 } : disk.item
+    const version = this.holds(node, disk) ? this.versionHere(node, before) : { ...before?.version, ...this.ownEdits(node) }
+    return { uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null, version, base: this.baseOf(uid, before) }
   }
 
   private versionHere(node: Node, before: FileRow | null): Version {
