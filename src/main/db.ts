@@ -772,7 +772,7 @@ export class Store {
           doc_id    TEXT PRIMARY KEY,
           uid       TEXT NOT NULL,
           file_id   TEXT NOT NULL DEFAULT '',
-          read_only INTEGER NOT NULL DEFAULT 0,
+          read_only INTEGER,
           joined    INTEGER NOT NULL DEFAULT 0,
           fresh     INTEGER NOT NULL DEFAULT 1
         ) WITHOUT ROWID;

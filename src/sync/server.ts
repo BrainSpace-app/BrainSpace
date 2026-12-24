@@ -426,6 +426,7 @@ const SNAPSHOT_AFTER = 100
 const SILENT_STREAM_MS = 60_000
 
 export class ServerTransport implements SyncTransport {
+  readonly decidesAccess = true
   /** Updates of the last sync that could not be opened; they are tried again the next time. */
   readonly problems: string[] = []
   private readonly roles = new Map<string, string>()

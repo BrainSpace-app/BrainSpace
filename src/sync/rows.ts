@@ -114,7 +114,7 @@ export interface MountRow {
   doc: string
   uid: string
   fileId: string
-  readOnly: boolean
+  readOnly: boolean | null
   joined: boolean
   fresh: boolean
 }
@@ -340,14 +340,14 @@ export class SyncRows {
   // --- the shared spaces ---
 
   mounts(): MountRow[] {
-    const rows = this.db.prepare(`SELECT doc_id AS doc, uid, file_id AS fileId, read_only AS readOnly, joined, fresh FROM sync_mounts ORDER BY doc_id`).all() as (Pick<MountRow, 'doc' | 'uid' | 'fileId'> & Record<'readOnly' | 'joined' | 'fresh', number>)[]
-    return rows.map((row) => ({ ...row, readOnly: row.readOnly === 1, joined: row.joined === 1, fresh: row.fresh === 1 }))
+    const rows = this.db.prepare(`SELECT doc_id AS doc, uid, file_id AS fileId, read_only AS readOnly, joined, fresh FROM sync_mounts ORDER BY doc_id`).all() as (Pick<MountRow, 'doc' | 'uid' | 'fileId'> & Record<'joined' | 'fresh', number> & { readOnly: number | null })[]
+    return rows.map((row) => ({ ...row, readOnly: row.readOnly === null ? null : row.readOnly === 1, joined: row.joined === 1, fresh: row.fresh === 1 }))
   }
 
   setMount(m: MountRow): void {
     this.db
       .prepare(`INSERT OR REPLACE INTO sync_mounts (doc_id, uid, file_id, read_only, joined, fresh) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(m.doc, m.uid, m.fileId, m.readOnly ? 1 : 0, m.joined ? 1 : 0, m.fresh ? 1 : 0)
+      .run(m.doc, m.uid, m.fileId, m.readOnly === null ? null : m.readOnly ? 1 : 0, m.joined ? 1 : 0, m.fresh ? 1 : 0)
   }
 
   dropMount(doc: string): void {

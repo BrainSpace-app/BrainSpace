@@ -291,7 +291,7 @@ export class Library {
     for (const { mount, path } of this.mounted()) {
       this.absorbRows(mount, path)
       const strays = own.children(mount.uid).filter((node) => !isPrivateIn(node.name))
-      if (!strays.length || !this.deps.hasContent(mount.doc)) continue
+      if (!strays.length || mount.readOnly === null || !this.deps.hasContent(mount.doc)) continue
       this.stale = true
       if (mount.readOnly) {
         const hidden = own.children(mount.uid).find((node) => node.kind === 'folder' && isPrivateIn(node.name))?.uid ?? crypto.randomUUID()
@@ -320,7 +320,7 @@ export class Library {
   register(doc: string, uid: string): void {
     const { rows } = this.deps
     const row = rows.scoped(USER_SCOPE).files().find((file) => file.uid === uid)
-    rows.setMount({ doc, uid, fileId: row?.fileId ?? '', readOnly: false, joined: false, fresh: true })
+    rows.setMount({ doc, uid, fileId: row?.fileId ?? '', readOnly: null, joined: false, fresh: true })
     if (row) this.setPath(doc, row.path)
     this.stale = true
   }
@@ -343,7 +343,7 @@ export class Library {
     const uid = crypto.randomUUID()
     const own = new Tree(this.deps.doc(USER_SCOPE), this.userRules())
     own.add(uid, 'folder', '', own.taken('')(name) ? numbered(name, own.taken('')) : name)
-    rows.setMount({ doc, uid, fileId: item.fileId, readOnly: false, joined: true, fresh: true })
+    rows.setMount({ doc, uid, fileId: item.fileId, readOnly: null, joined: true, fresh: true })
     const files = rows.scoped(USER_SCOPE)
     files.setFiles([...files.files(), { uid, path: name, kind: 'folder', fileId: item.fileId, modified: item.modified, size: 0, text: null, hash: null, kept: false, sentTo: [], version: {}, base: null }])
     this.setPath(doc, name)
@@ -535,7 +535,7 @@ export class Library {
           if (!shared) return mine.path(ref)
           const space = spaces.find(({ mount }) => mount.doc === shared[1])
           const at = space?.places.path(shared[2]) ?? null
-          return space && at !== null ? joined(space.path, at) : null
+          return space && at !== null ? under(space.path, at) : null
         }
       })
       const within = (space: (typeof spaces)[number], settled: boolean): Places => ({
@@ -551,7 +551,7 @@ export class Library {
         },
         path: (ref) => {
           const at = space.places.path(ref)
-          return at === null || isPrivateIn(at) || !at.split('/').every((name) => name === '' ? at === '' : isName(name)) ? null : joined(space.path, at)
+          return at === null || isPrivateIn(at) || !at.split('/').every((name) => name === '' ? at === '' : isName(name)) ? null : under(space.path, at)
         }
       })
       const ownPlaces = own.places()
@@ -638,14 +638,17 @@ export class Library {
       return
     }
     const base = this.deps.rows.scoped(scope).values()
-    for (const key of new Set([...here.keys(), ...base.keys()])) {
+    for (const key of [...new Set([...base.keys(), ...here.keys()])].sort((a, b) => Number(here.has(a)) - Number(here.has(b)))) {
       if (!withFiles && key.startsWith(MARK)) continue
       const mine = here.get(key)
       const known = base.get(key)
       const theirs = there.get(key)
       if (mine === (known?.local ?? undefined)) continue
       if (mine === undefined) {
-        if (theirs === known?.remote && (scope === USER_SCOPE || key !== SPACE)) shared.delete(key)
+        if (theirs === known?.remote && (scope === USER_SCOPE || key !== SPACE)) {
+          shared.delete(key)
+          there.delete(key)
+        }
       } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) shared.set(key, mine)
     }
   }
@@ -689,6 +692,8 @@ interface FilePlaces {
   ref(path: string, settled: boolean): string
   path(ref: string): string | null
 }
+
+const under = (space: string, inside: string): string => (inside === '' ? space : joined(space, inside))
 
 const refBy = (uidOf: (path: string) => string | null): ((path: string) => string) => {
   const ref = (path: string): string => (path === '' ? '' : (uidOf(path) ?? `${ref(parentPath(path))}/${nameOf(path)}`))

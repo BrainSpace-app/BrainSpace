@@ -23,6 +23,7 @@ export interface SyncTransport {
   push(doc: string, update: Uint8Array): Promise<void>
   /** Whether the user may change the document; false for one that is shared with them for reading only. */
   canWrite?(doc: string): boolean
+  decidesAccess?: boolean
   /** Whether the target would like the document's whole state, to replace many small updates. */
   wantsSnapshot?(doc: string): boolean
   /** Replaces the target's updates of the document by `state`; whether it was stored (false: read the document first). */

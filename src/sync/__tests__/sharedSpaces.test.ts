@@ -1,0 +1,418 @@
+import { mkdirSync, existsSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
+import type { PdfAnnotation } from '../../shared/pdfs'
+import { unwrapUpdate } from '../engine'
+import { contents, remove, rename, text, tree } from './libraryHarness'
+import { addDeck, decksOf, editCard, PeopleBench, placeDeck, spacesOf, type PersonDevice } from './spacesHarness'
+
+let people: PeopleBench
+let ada: PersonDevice
+let bob: PersonDevice
+
+beforeEach(() => {
+  people = new PeopleBench()
+  ada = people.person('ada')
+  bob = people.person('bob')
+})
+afterEach(() => people.close())
+
+const page = (modules: object[] = []): object => ({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'All', collapsed: false, modules }] })
+const setPage = (d: PersonDevice, path: string, modules: object[] = []): void => d.service.setSetting('spaces', { ...(d.service.settings().spaces as object), [path]: page(modules) })
+const pageOf = (d: PersonDevice, path: string): { groups: { modules: Record<string, unknown>[] }[] } => (d.service.settings().spaces as Record<string, never>)[path]
+const modulesOf = (d: PersonDevice, path: string): Record<string, unknown>[] => pageOf(d, path).groups.flatMap((group) => group.modules)
+
+function everythingIn(doc: string): string {
+  const read = new Y.Doc()
+  let raw = ''
+  for (const data of people.server.updates.get(doc) ?? []) {
+    const { update } = unwrapUpdate(data)
+    Y.applyUpdate(read, update)
+    raw += Buffer.from(update).toString('utf8')
+  }
+  return raw + JSON.stringify([...read.share.keys()].map((name) => read.getMap(name).toJSON()))
+}
+
+async function algebra(): Promise<string> {
+  people.bench.put(ada, 'Diary.md', 'mine')
+  people.bench.put(ada, 'Uni/Algebra/Groups.md', '# Groups\n')
+  people.bench.put(ada, 'Uni/Algebra/Week 1/Slides.pdf', new Uint8Array([1, 2, 3]))
+  people.bench.put(ada, 'Uni/Algebra/Private/Secret draft.md', 'not yet')
+  setPage(ada, 'Uni/Algebra', [{ kind: 'note', path: 'Uni/Algebra/Groups.md', id: 'n', w: 2, collapsed: true }])
+  addDeck(ada, 'Rings', 'Uni/Algebra', ['What is a ring?'])
+  addDeck(ada, 'Hidden deck', 'Uni/Algebra/Private', ['Secret card'])
+  await people.sync(ada)
+  return people.share(ada, 'Uni/Algebra')
+}
+
+async function joined(role: 'write' | 'read' = 'write'): Promise<string> {
+  const doc = await algebra()
+  await people.sync(bob)
+  await people.join(bob, doc, 'Algebra', role)
+  await people.settle(bob, ada)
+  return doc
+}
+
+describe('sharing a space', () => {
+  it('brings its files, page and decks to who joins, and nothing that is private', async () => {
+    const doc = await joined()
+    expect(contents(bob)).toEqual({ 'Algebra/': '', 'Algebra/Groups.md': '# Groups\n', 'Algebra/Week 1/': '', 'Algebra/Week 1/Slides.pdf': '\u0001\u0002\u0003' })
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['What is a ring?'] })
+    expect(modulesOf(bob, 'Algebra')).toEqual([{ kind: 'note', path: 'Algebra/Groups.md', id: 'n', w: 2, collapsed: false }])
+    expect(modulesOf(ada, 'Uni/Algebra')[0].collapsed).toBe(true)
+    expect(decksOf(ada)).toEqual({ 'Uni/Algebra/Rings': ['What is a ring?'], 'Uni/Algebra/Private/Hidden deck': ['Secret card'] })
+    const shared = everythingIn(doc)
+    for (const secret of ['Secret', 'Hidden', 'not yet', 'Diary', 'Uni']) expect(shared).not.toContain(secret)
+    expect(ada.trashed).toEqual([])
+  })
+
+  it('sends the shared document before anything leaves the own ones', async () => {
+    await algebra()
+    const { log } = people.server
+    const at = log.findIndex((entry) => entry.includes(' s-'))
+    expect(log.slice(at + 1).map((entry) => entry.split(' ')[1].slice(0, 2))).toEqual(['us', 'd-'])
+  })
+
+  it('carries changes of files, decks and the page both ways', async () => {
+    await joined()
+    people.bench.put(bob, 'Algebra/Groups.md', '# Groups\nBob\n')
+    people.bench.put(bob, 'Algebra/New.md', 'new')
+    addDeck(bob, 'Fields', 'Algebra', ['What is a field?'])
+    setPage(bob, 'Algebra', [{ kind: 'text', html: 'Hello', id: 't', w: 2, collapsed: false }])
+    remove(ada, 'Uni/Algebra/Week 1/Slides.pdf')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('# Groups\nBob\n')
+    expect(text(ada, 'Uni/Algebra/New.md')).toBe('new')
+    expect(decksOf(ada)['Uni/Algebra/Fields']).toEqual(['What is a field?'])
+    expect(modulesOf(ada, 'Uni/Algebra').map((m) => m.kind)).toEqual(['text'])
+    expect(tree(bob)).not.toContain('Algebra/Week 1/Slides.pdf')
+    expect(bob.trashed).toHaveLength(1)
+  })
+
+  it('keeps every person\'s progress apart', async () => {
+    await joined()
+    const [card] = bob.service.searchCards('', null, 10)
+    bob.service.answer(card.id, 3, 1000)
+    await people.settle(bob, ada)
+    expect(ada.store.connection().prepare(`SELECT COUNT(*) AS n FROM revlog`).get()).toEqual({ n: 0 })
+    editCard(ada, 'ring', 'Define a ring')
+    await people.settle(ada, bob)
+    expect(bob.service.searchCards('', null, 10)[0].front).toBe('Define a ring')
+    expect(bob.store.connection().prepare(`SELECT reps FROM cards WHERE id = ?`).get(card.id)).toEqual({ reps: 1 })
+  })
+
+  it('leaves out of the page what points at something private, and keeps it here', async () => {
+    const doc = await joined()
+    const secret = { kind: 'note', path: 'Uni/Algebra/Private/Secret draft.md', id: 'auto:note:Uni/Algebra/Private/Secret draft.md', w: 2, collapsed: false }
+    setPage(ada, 'Uni/Algebra', [secret, ...modulesOf(ada, 'Uni/Algebra')])
+    await people.settle(ada, bob)
+    setPage(bob, 'Algebra', [...modulesOf(bob, 'Algebra'), { kind: 'text', html: 'Hi', id: 't', w: 2, collapsed: false }])
+    await people.settle(bob, ada)
+    expect(modulesOf(ada, 'Uni/Algebra').map((m) => m.id)).toEqual([secret.id, 'n', 't'])
+    expect(everythingIn(doc)).not.toContain('Secret')
+  })
+
+  it('names the items of automatic widgets without a member\'s own paths', async () => {
+    const doc = await joined()
+    setPage(ada, 'Uni/Algebra', [{ kind: 'note', path: 'Uni/Algebra/Groups.md', id: 'auto:note:Uni/Algebra/Groups.md', w: 2, collapsed: false }])
+    await people.settle(ada, bob)
+    expect(modulesOf(bob, 'Algebra')[0]).toMatchObject({ path: 'Algebra/Groups.md', id: 'auto:note:Algebra/Groups.md' })
+    expect(everythingIn(doc)).not.toContain('Uni')
+  })
+
+  it('shares the highlights of a PDF', async () => {
+    await joined()
+    const mark = { id: 'm1', page: 1, rects: [], color: 'yellow', text: 'Look', comment: '', createdAt: 5 } as unknown as PdfAnnotation
+    ada.library.setAnnotations('Uni/Algebra/Week 1/Slides.pdf', [mark])
+    const [kept] = ada.library.annotations().get('Uni/Algebra/Week 1/Slides.pdf')!
+    await people.settle(ada, bob)
+    expect(bob.library.annotations().get('Algebra/Week 1/Slides.pdf')?.[0]?.id ?? kept.id).toBe('m1')
+  })
+})
+
+describe('what is in the space', () => {
+  it('moves decks and files in and out with their place', async () => {
+    const doc = await joined()
+    const rings = ada.store.listDecks().find((deck) => deck.name === 'Rings')!
+    placeDeck(ada, rings.id, 'Uni/Algebra/Private')
+    rename(ada, 'Uni/Algebra/Groups.md', 'Uni/Algebra/Private/Groups.md')
+    await people.settle(ada, bob)
+    expect(decksOf(bob)).toEqual({})
+    expect(tree(bob)).not.toContain('Algebra/Groups.md')
+    expect(decksOf(ada)['Uni/Algebra/Private/Rings']).toEqual(['What is a ring?'])
+    placeDeck(ada, rings.id, 'Uni/Algebra/Week 1')
+    rename(ada, 'Uni/Algebra/Private/Groups.md', 'Uni/Algebra/Groups.md')
+    await people.settle(ada, bob)
+    expect(decksOf(bob)).toEqual({ 'Algebra/Week 1/Rings': ['What is a ring?'] })
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+    expect(everythingIn(doc)).not.toContain('Secret')
+  })
+
+  it('lets a deck have another name here when the name is taken, without renaming it for the others', async () => {
+    addDeck(bob, 'Rings', null, ['Jewelry'])
+    await joined()
+    expect(decksOf(bob)).toEqual({ '/Rings': ['Jewelry'], 'Algebra/Rings (2)': ['What is a ring?'] })
+    expect(Object.keys(decksOf(ada))).toContain('Uni/Algebra/Rings')
+  })
+
+  it('keeps a card one member changed while another deleted it', async () => {
+    await joined()
+    editCard(bob, 'ring', 'A ring, better')
+    ada.service.deleteDeck(ada.store.listDecks().find((deck) => deck.name === 'Rings')!.id)
+    await people.settle(ada, bob)
+    for (const d of [ada, bob]) expect(Object.values(decksOf(d)).flat()).toContain('A ring, better')
+  })
+})
+
+describe('the folder of a shared space', () => {
+  for (const [how, move] of [
+    ['in the app', (d: PersonDevice) => (rename(d, 'Algebra', 'School/Maths'), d.library.relocate('Algebra', 'School/Maths'))],
+    ['in Finder', (d: PersonDevice) => rename(d, 'Algebra', 'School/Maths')]
+  ] as const) {
+    it(`stays shared when it is moved ${how}`, async () => {
+      await joined()
+      move(bob)
+      await people.settle(bob, ada)
+      expect(spacesOf(bob.engine)).toEqual(['School/Maths'])
+      expect(decksOf(bob)).toEqual({ 'School/Maths/Rings': ['What is a ring?'] })
+      expect(Object.keys(pageOf(bob, 'School/Maths'))).toContain('groups')
+      expect(tree(ada)).toContain('Uni/Algebra/Groups.md')
+      people.bench.put(bob, 'School/Maths/After.md', 'after')
+      await people.settle(bob, ada)
+      expect(text(ada, 'Uni/Algebra/After.md')).toBe('after')
+      expect(ada.trashed).toEqual([])
+    })
+  }
+
+  it('can be moved right after joining and during the first download', async () => {
+    const doc = await algebra()
+    await people.sync(bob)
+    await people.join(bob, doc, 'Algebra')
+    const move = (from: string, to: string): void => {
+      rename(bob, from, to)
+      bob.library.relocate(from, to)
+    }
+    move('Algebra', 'One')
+    bob.transport.afterPull = (id) => {
+      bob.transport.afterPull = null
+      if (id) move('One', 'Two')
+    }
+    bob.transport.beforeDownload = () => move('Two', 'School/Three')
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['School/Three'])
+    expect(tree(bob)).toEqual(['School/', 'School/Three/', 'School/Three/Groups.md', 'School/Three/Week 1/', 'School/Three/Week 1/Slides.pdf'])
+    expect(decksOf(bob)).toEqual({ 'School/Three/Rings': ['What is a ring?'] })
+    expect(ada.trashed).toEqual([])
+    expect(tree(ada)).toContain('Uni/Algebra/Week 1/Slides.pdf')
+  })
+
+  it('never takes over a folder that is there', async () => {
+    people.bench.put(bob, 'Algebra/Own.md', 'own')
+    const doc = await joined()
+    expect(spacesOf(bob.engine)).toEqual(['Algebra 2'])
+    expect(text(bob, 'Algebra/Own.md')).toBe('own')
+    expect(everythingIn(doc)).not.toContain('own')
+  })
+
+  it('deletes nothing for the others when it is missing, and continues when it is back', async () => {
+    await joined()
+    renameSync(join(bob.root, 'Algebra'), join(people.bench.dir, 'away'))
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['Algebra'])
+    expect(bob.engine.libraryStatus().left).toMatchObject([{ path: 'Algebra' }])
+    expect(existsSync(join(bob.root, 'Algebra'))).toBe(false)
+    expect(tree(ada)).toContain('Uni/Algebra/Groups.md')
+    expect(Object.keys(decksOf(ada))).toContain('Uni/Algebra/Rings')
+    renameSync(join(people.bench.dir, 'away'), join(bob.root, 'Algebra'))
+    people.bench.put(bob, 'Algebra/Groups.md', 'back')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('back')
+    expect(bob.engine.libraryStatus().left).toEqual([])
+  })
+
+  it('comes back when an empty folder is made in its place, and when it was emptied', async () => {
+    await joined()
+    remove(bob, 'Algebra')
+    await people.settle(bob, ada)
+    mkdirSync(join(bob.root, 'Algebra'))
+    await people.settle(bob, ada)
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+    remove(bob, 'Algebra/Groups.md')
+    remove(bob, 'Algebra/Week 1')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('# Groups\n')
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+    expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['What is a ring?'])
+  })
+
+  it('deletes nothing when the whole notes folder is missing', async () => {
+    await joined()
+    renameSync(bob.root, `${bob.root}-away`)
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['Algebra'])
+    expect(tree(ada)).toContain('Uni/Algebra/Groups.md')
+    expect(Object.keys(decksOf(ada))).toContain('Uni/Algebra/Rings')
+    renameSync(`${bob.root}-away`, bob.root)
+    await people.settle(bob, ada)
+    expect(tree(bob)).toContain('Algebra/Groups.md')
+  })
+
+  it('can be joined again when its folder is missing', async () => {
+    const doc = await joined()
+    remove(bob, 'Algebra')
+    await people.sync(bob)
+    await people.join(bob, doc, 'Algebra')
+    await people.settle(bob, ada)
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['What is a ring?'] })
+  })
+})
+
+describe('the other devices of a person', () => {
+  it('get the space, with what they changed meanwhile', async () => {
+    const laptop = people.person('ada', 'laptop')
+    people.bench.put(ada, 'Algebra/Groups.md', 'one\ntwo\nthree\n')
+    people.bench.put(ada, 'Algebra/Private/Own.md', 'own')
+    setPage(ada, 'Algebra')
+    addDeck(ada, 'Rings', 'Algebra', ['What is a ring?'])
+    await people.settle(ada, laptop)
+    people.bench.put(laptop, 'Algebra/Groups.md', 'one\ntwo\nthree laptop\n')
+    people.bench.put(laptop, 'Algebra/Late.md', 'late')
+    addDeck(laptop, 'Late deck', 'Algebra', ['Late card'])
+    editCard(laptop, 'ring', 'A ring, laptop')
+    people.bench.put(ada, 'Algebra/Groups.md', 'one ada\ntwo\nthree\n')
+    const doc = await people.share(ada, 'Algebra')
+    await people.settle(laptop, ada)
+    await people.sync(bob)
+    await people.join(bob, doc, 'Algebra')
+    await people.settle(bob, laptop, ada)
+    for (const d of [ada, laptop]) {
+      expect(spacesOf(d.engine)).toEqual(['Algebra'])
+      expect(contents(d)).toEqual({ 'Algebra/': '', 'Algebra/Groups.md': 'one ada\ntwo\nthree laptop\n', 'Algebra/Late.md': 'late', 'Algebra/Private/': '', 'Algebra/Private/Own.md': 'own' })
+      expect(d.trashed).toEqual([])
+    }
+    for (const d of [ada, laptop, bob]) expect(decksOf(d)).toEqual({ 'Algebra/Rings': ['A ring, laptop'], 'Algebra/Late deck': ['Late card'] })
+    expect(tree(bob)).toEqual(['Algebra/', 'Algebra/Groups.md', 'Algebra/Late.md'])
+  })
+
+  it('get a joined space and let it go together', async () => {
+    const phone = people.person('bob', 'bob-two')
+    const doc = await algebra()
+    await people.settle(bob, phone)
+    await people.join(bob, doc, 'Algebra')
+    await people.settle(bob, phone)
+    expect(spacesOf(phone.engine)).toEqual(['Algebra'])
+    expect(tree(phone)).toEqual(tree(bob))
+    expect(decksOf(phone)).toEqual({ 'Algebra/Rings': ['What is a ring?'] })
+    await bob.engine.sharedSpaces.unmount(doc)
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(bob, phone, ada)
+    for (const d of [bob, phone]) {
+      expect(spacesOf(d.engine)).toEqual([])
+      expect(tree(d)).toEqual(['Algebra/', 'Algebra/Groups.md', 'Algebra/Week 1/', 'Algebra/Week 1/Slides.pdf'])
+      expect(decksOf(d)).toEqual({ 'Algebra/Rings': ['What is a ring?'] })
+      expect(d.trashed).toEqual([])
+    }
+    expect(tree(ada)).toContain('Uni/Algebra/Groups.md')
+  })
+})
+
+describe('leaving', () => {
+  it('keeps the folder of who was removed as an ordinary space, and it syncs on', async () => {
+    const doc = await joined()
+    people.bench.put(bob, 'Algebra/Mine.md', 'mine')
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual([])
+    expect(text(bob, 'Algebra/Mine.md')).toBe('mine')
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['What is a ring?'] })
+    expect(pageOf(bob, 'Algebra')).toBeDefined()
+    expect(tree(ada)).not.toContain('Uni/Algebra/Mine.md')
+    const other = people.person('bob', 'bob-two')
+    await people.settle(bob, other)
+    expect(contents(other)).toEqual(contents(bob))
+    expect(decksOf(other)).toEqual(decksOf(bob))
+  })
+
+  it('and joining again keeps the copy next to the space', async () => {
+    const doc = await joined()
+    await bob.engine.sharedSpaces.unmount(doc)
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(bob, ada)
+    editCard(bob, 'ring', 'My ring')
+    await people.sync(bob)
+    await people.join(bob, doc, 'Algebra')
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['Algebra 2'])
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['My ring'], 'Algebra 2/Rings (2)': ['What is a ring?'] })
+    expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['What is a ring?'])
+  })
+})
+
+describe('a reader', () => {
+  it('keeps changes here, and they are sent once the owner lets them edit', async () => {
+    const doc = await joined('read')
+    people.bench.put(bob, 'Algebra/Groups.md', '# Groups\nreader\n')
+    people.bench.put(bob, 'Algebra/Reader.md', 'new')
+    editCard(bob, 'ring', 'Reader ring')
+    await people.settle(bob, ada)
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\nreader\n')
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('# Groups\n')
+    people.bench.put(ada, 'Uni/Algebra/Groups.md', 'ada\n# Groups\n')
+    await people.settle(ada, bob)
+    expect(text(bob, 'Algebra/Groups.md')).toBe('ada\n# Groups\nreader\n')
+    people.server.members.get(doc)!.set('bob', 'write')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('ada\n# Groups\nreader\n')
+    expect(text(ada, 'Uni/Algebra/Reader.md')).toBe('new')
+    expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['Reader ring'])
+  })
+
+  it('does not lose a deck by moving it into the space', async () => {
+    const own = addDeck(bob, 'Mine', null, ['Own card'])
+    await joined('read')
+    placeDeck(bob, own, 'Algebra')
+    const other = people.person('bob', 'bob-two')
+    await people.settle(bob, other)
+    for (const d of [bob, other]) expect(decksOf(d)['Algebra/Mine']).toEqual(['Own card'])
+  })
+})
+
+describe('what other members send', () => {
+  async function forge(doc: string, change: (shared: Y.Doc) => void): Promise<void> {
+    const shared = new Y.Doc()
+    for (const data of people.server.updates.get(doc)!) Y.applyUpdate(shared, unwrapUpdate(data).update)
+    const before = Y.encodeStateVector(shared)
+    change(shared)
+    people.server.updates.get(doc)!.push(Y.encodeStateAsUpdate(shared, before))
+    await people.settle(bob)
+  }
+  const note = (name: string, content = 'evil', parent = ''): Y.Map<unknown> => new Y.Map<unknown>(Object.entries({ kind: 'note', name, parent, text: new Y.Text(content) }))
+
+  it('writes nothing outside the space, and nothing over private files', async () => {
+    const doc = await joined()
+    people.bench.put(bob, 'Algebra/Private/Own.md', 'own')
+    people.bench.put(bob, 'Outside.md', 'outside')
+    await people.sync(bob)
+    writeFileSync(join(people.bench.dir, 'target.md'), 'target')
+    await forge(doc, (shared) => {
+      const files = shared.getMap('files')
+      for (const [i, name] of ['..', '../Outside.md', '/etc/x', '.hidden', 'a\\b', '', 'x\0y'].entries()) files.set(`bad${i}`, note(name))
+      files.set('../../Outside', note('Fine.md'))
+      files.set('priv', new Y.Map<unknown>(Object.entries({ kind: 'folder', name: 'pRiVaTe', parent: '' })))
+      files.set('inner', note('Own.md', 'evil', 'priv'))
+      files.set('up', note('Escape.md', 'evil', '../..'))
+      files.set('case', note('GROUPS.md', 'other'))
+      shared.getMap('values').set('block//w', JSON.stringify({ kind: 'note', ref: '/../../Outside.md', w: 2 }))
+      shared.getMap('values').set('place/unknown', JSON.stringify('/..'))
+    })
+    expect(text(bob, 'Outside.md')).toBe('outside')
+    expect(text(bob, 'Algebra/Private/Own.md')).toBe('own')
+    expect(tree(bob).filter((path) => !path.startsWith('Algebra/'))).toEqual(['Outside.md'])
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+    expect(text(bob, 'Algebra/GROUPS 2.md')).toBe('other')
+    expect(text(bob, 'Algebra/pRiVaTe 2/Own.md')).toBe('evil')
+    expect(modulesOf(bob, 'Algebra').every((m) => !String(m.path).includes('..'))).toBe(true)
+  })
+})

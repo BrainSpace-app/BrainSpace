@@ -1236,8 +1236,8 @@ export class SyncEngine {
         } finally {
           this.from = null
         }
-        this.noteAccess(transport, listed)
         this.settleMounts(ended, awaited)
+        this.noteAccess(transport, listed)
         this.followMovedCards()
         const any = this.rows.applying(() => this.apply(this.changed))
         this.placeDecks()
@@ -1400,7 +1400,7 @@ export class SyncEngine {
       const doc = folder ? this.library.ownerOf(folder) : null
       if (doc === held && held !== null) return held
       const mount = doc === null ? undefined : mounts.get(doc)
-      if (doc !== null && (!mount || mount.readOnly || !this.hasContent(doc) || isLost(doc) || (this.isSharedAlone(own) && this.docs.has(own)))) return held !== null && !isSharedDoc(held) ? held : own
+      if (doc !== null && (!mount || mount.readOnly !== false || !this.hasContent(doc) || isLost(doc) || (this.isSharedAlone(own) && this.docs.has(own)))) return held !== null && !isSharedDoc(held) ? held : own
       this.rows.setHome(root.uid, folder)
       return doc ?? own
     }
@@ -1516,6 +1516,7 @@ export class SyncEngine {
   }
 
   private noteAccess(transport: SyncTransport, listed: readonly string[]): void {
+    if (!transport.decidesAccess) return
     for (const mount of this.rows.mounts()) {
       const readOnly = !(transport.canWrite?.(mount.doc) ?? true)
       if (listed.includes(mount.doc) && readOnly !== mount.readOnly) this.rows.setMount({ ...mount, readOnly })
@@ -1530,7 +1531,7 @@ export class SyncEngine {
       if (mounts.has(doc) || ended.has(doc)) continue
       this.ensure(doc)
       if (this.library) this.library.register(doc, uid)
-      else this.rows.setMount({ doc, uid, fileId: '', readOnly: false, joined: false, fresh: true })
+      else this.rows.setMount({ doc, uid, fileId: '', readOnly: null, joined: false, fresh: true })
       this.arrived(doc)
     }
     for (const doc of awaited) if (this.docs.has(doc) && this.hasContent(doc)) this.arrived(doc)
