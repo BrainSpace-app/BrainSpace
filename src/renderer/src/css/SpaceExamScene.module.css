@@ -2,7 +2,8 @@
   --hue: var(--accent);
   --tone: light-dark(var(--hue), color-mix(in srgb, var(--hue) 62%, var(--text)));
   --paper: color-mix(in srgb, var(--tone) 11%, var(--surface));
-  --ink: color-mix(in srgb, var(--tone) 22%, transparent);
+  --pattern-ink: color-mix(in srgb, var(--tone) 22%, transparent);
+  --grid: 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -14,23 +15,14 @@
 }
 
 .color-sky { --hue: var(--tag-0); }
+.color-aqua { --hue: var(--tag-2); }
 .color-mint { --hue: var(--tag-5); }
 .color-sun { --hue: var(--hard); }
+.color-sand { --hue: color-mix(in srgb, var(--hard) 50%, var(--muted)); }
 .color-peach { --hue: var(--tag-3); }
+.color-rose { --hue: var(--tag-4); }
 .color-lilac { --hue: var(--tag-1); }
-
-.pattern-dots {
-  background-image: radial-gradient(var(--ink) 1.5px, transparent 1.6px);
-  background-size: 16px 16px;
-}
-.pattern-grid {
-  background-image: linear-gradient(var(--ink) 1px, transparent 1px), linear-gradient(90deg, var(--ink) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
-.pattern-lines {
-  background-image: linear-gradient(var(--ink) 1px, transparent 1px);
-  background-size: 100% 18px;
-}
+.color-slate { --hue: var(--muted); }
 
 .leaf {
   position: relative;
@@ -141,12 +133,25 @@
   border-color: var(--tone);
   background: var(--tone);
 }
-.pattern-grid .stone { border-radius: 0.12rem; }
-.pattern-lines .stone {
+.pattern-grid .stone,
+.pattern-checks .stone { border-radius: 0.12rem; }
+.pattern-diamonds .stone {
+  border-radius: 0.12rem;
+  rotate: 45deg;
+}
+.pattern-rings .stone { border-width: 3px; }
+.pattern-lines .stone,
+.pattern-waves .stone {
   width: 0.95rem;
   height: 0.35rem;
   border-radius: 1rem;
   rotate: calc(var(--slope) * 22deg);
+}
+.pattern-stripes .stone {
+  width: 0.35rem;
+  height: 0.9rem;
+  border-radius: 1rem;
+  rotate: 45deg;
 }
 .pattern-dots .stone {
   width: 0.45rem;

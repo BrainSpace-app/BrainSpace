@@ -37,5 +37,5 @@
 }
 .tiled {
   background-image: var(--own-tile);
-  background-size: var(--own-tile-size) var(--own-tile-size);
+  background-size: var(--own-tile-shown, var(--own-tile-size)) var(--own-tile-shown, var(--own-tile-size));
 }

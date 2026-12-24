@@ -1,6 +1,6 @@
 import { findFolder, type ContentNode } from '../../shared/folders'
 import { nameProblem, parentPath } from '../../shared/notes'
-import { generateSpace, unsorted, type Space, type SpaceColor, type SpaceDefaults, type SpacePattern } from '../../shared/spaces'
+import { generateSpace, lookOf, unsorted, withLook, type Space, type SpaceDefaults, type SpaceLook } from '../../shared/spaces'
 import { applyTemplate, type SpaceTemplate } from '../../shared/spaceTemplates'
 import type { NoteContents } from './noteContents'
 
@@ -8,10 +8,8 @@ export type SpaceTarget = { kind: 'new'; parent: string } | { kind: 'folder'; pa
 
 export type SpacePlace = { kind: 'new'; parent: string; name: string } | { kind: 'folder'; path: string }
 
-export interface SpaceDesign {
+export interface SpaceDesign extends SpaceLook {
   icon: string | undefined
-  color: SpaceColor
-  pattern: SpacePattern
   template: SpaceTemplate | null
 }
 
@@ -27,7 +25,7 @@ export interface SpaceStep {
 const STEPS: readonly SpaceStep[] = [
   { id: 'name', label: 'Name', title: 'What is it about?', text: 'Name the space after a subject, a course or an exam.' },
   { id: 'icon', label: 'Icon', title: 'Pick an icon', text: 'It marks the space in the sidebar, on its tile and at the top of its page.' },
-  { id: 'look', label: 'Background', title: 'Choose a background', text: 'Every page in the space gets this color and pattern.' },
+  { id: 'look', label: 'Background', title: 'Choose a background', text: 'Every page in the space gets this background.' },
   { id: 'start', label: 'Start', title: 'What should it start with?', text: 'You can add, move and remove everything later.' }
 ]
 
@@ -35,8 +33,7 @@ export const stepsFor = (target: SpaceTarget): readonly SpaceStep[] => (target.k
 
 export const startingDesign = (defaults: SpaceDefaults): SpaceDesign => ({
   icon: undefined,
-  color: defaults.color,
-  pattern: defaults.pattern,
+  ...lookOf(defaults),
   template: null
 })
 
@@ -55,8 +52,8 @@ export function spaceNameProblem(name: string, taken: readonly string[]): string
 }
 
 export function designedSpace(design: SpaceDesign, children: readonly ContentNode[], defaults: SpaceDefaults): Space {
-  const { icon, color, pattern, template } = design
-  const standard: Space = { ...generateSpace(children, { ...defaults, color, pattern }), ...(icon && { icon }) }
+  const { icon, template } = design
+  const standard: Space = { ...generateSpace(children, withLook(defaults, design)), ...(icon && { icon }) }
   if (!template) return standard
   const blank: Space = { ...standard, groups: [] }
   const files = children.flatMap((node) => (node.kind === 'pdf' || node.kind === 'file' ? [node.entry.path] : []))

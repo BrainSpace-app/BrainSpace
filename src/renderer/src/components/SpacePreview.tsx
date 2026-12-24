@@ -14,8 +14,9 @@ import {
 import type { CSSProperties } from 'react'
 import type { Space, SpaceModule } from '../../../shared/spaces'
 import styles from '../css/SpacePreview.module.css'
+import { useSpaceBackgrounds } from '../plugins/backgrounds'
+import { spaceSurface } from '../spaceLook'
 import { NamedIcon } from './SpaceIcon'
-import { spaceBackdrop } from './SpaceView'
 
 const SHOWN_GROUPS = 5
 const SHOWN_MODULES = 4
@@ -47,8 +48,9 @@ function PreviewModule({ module }: { module: SpaceModule }) {
 }
 
 export function SpacePreview({ name, space, start, playful }: { name: string; space: Space; start: string; playful: boolean }) {
+  const surface = spaceSurface(space, useSpaceBackgrounds())
   return (
-    <div className={`${styles.preview} ${spaceBackdrop(space)} ${playful ? styles.playful : ''}`} aria-hidden="true">
+    <div className={`${styles.preview} ${surface.className} ${playful ? styles.playful : ''}`} style={surface.style} aria-hidden="true">
       <div className={styles.header}>
         <span key={space.icon ?? ''} className={styles.icon}>
           <NamedIcon name={space.icon} />

@@ -7,7 +7,7 @@ import type { CalendarEvent } from '../../../shared/calendar'
 import type { SpaceModule } from '../../../shared/spaces'
 import { loadSettings } from '../settings'
 import { SpaceExam } from './SpaceExam'
-import type { SpaceLook } from './SpaceExamScene'
+import type { ExamLook } from './SpaceExamScene'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,7 +33,7 @@ let root: Root
 let host: HTMLElement
 let folderNew: number | null
 let calendar: CalendarEvent[]
-let look: SpaceLook
+let look: ExamLook
 const onChange = vi.fn()
 const onLimitsChanged = vi.fn()
 const setFolderOptions = vi.fn(() => Promise.resolve())
