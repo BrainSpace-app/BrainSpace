@@ -5,6 +5,7 @@ import { EventBus, FindState, PDFFindController, PDFLinkService, PDFViewer, Scro
 import 'pdfjs-dist/web/pdf_viewer.css'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { loadSections, type PdfSection } from './pdfOutline'
+import { PdfSupportFiles } from './pdfSupportFiles'
 import { errorMessage } from './util'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -251,7 +252,7 @@ export function usePdfDocumentViewer({
     setFind(IDLE_FIND)
     setSections([])
     forgetPlaces()
-    const task = getDocument({ url })
+    const task = getDocument({ url, BinaryDataFactory: PdfSupportFiles })
     task.promise.then(
       (doc) => {
         if (!active) return
