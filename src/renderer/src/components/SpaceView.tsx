@@ -89,6 +89,7 @@ import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
+import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
@@ -1823,6 +1824,7 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
+                      {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )
                 })}

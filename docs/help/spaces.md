@@ -34,7 +34,8 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
   deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
-  another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
+  another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
+  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
   lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's

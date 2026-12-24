@@ -101,6 +101,7 @@
 }
 
 .module {
+  position: relative;
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
@@ -119,9 +120,11 @@
 @container (max-width: 52rem) {
   .w1 { grid-column: span 2; }
   .w3 { grid-column: span 4; }
+  .module { --shown-widths: 2 4; }
 }
 @container (max-width: 32rem) {
   .w1, .w2, .w3 { grid-column: span 4; }
+  .module { --shown-widths: 4; --resizer-display: none; }
 }
 
 .dropHere {
