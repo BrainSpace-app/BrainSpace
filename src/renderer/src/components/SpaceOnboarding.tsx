@@ -288,16 +288,16 @@ export function SpaceOnboarding({
                   onChoose={(template) => setDesign({ ...design, template })}
                 />
               )}
-
-              {step.id !== 'name' && problem && (
-                <p role="alert" className={styles.problem}>
-                  {problem.text}
-                </p>
-              )}
             </div>
           </div>
           <SpacePreview name={shownName} space={space} start={design.template?.id ?? 'overview'} playful={defaults.playful} />
         </div>
+
+        {step.id !== 'name' && problem && (
+          <p role="alert" className={`${styles.problem} ${styles.failure}`}>
+            {problem.text}
+          </p>
+        )}
 
         <footer className={styles.footer}>
           {at === 0 ? (

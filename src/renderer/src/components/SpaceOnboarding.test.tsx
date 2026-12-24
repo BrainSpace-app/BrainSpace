@@ -3,8 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../../shared/notes'
-import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
-import type { SpaceTarget } from '../spaceOnboarding'
+import { DEFAULT_SPACE_DEFAULTS, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import type { SpacePlace, SpaceTarget } from '../spaceOnboarding'
 import { SpaceOnboarding } from './SpaceOnboarding'
 
 const notes: NoteEntry[] = [
@@ -14,7 +14,7 @@ const notes: NoteEntry[] = [
 
 let root: Root
 let host: HTMLElement
-const onCreate = vi.fn()
+const onCreate = vi.fn<(place: SpacePlace, space: Space) => Promise<void>>()
 const onClose = vi.fn()
 
 beforeEach(() => {
@@ -106,7 +106,7 @@ describe('SpaceOnboarding', () => {
     const [place, space] = onCreate.mock.calls[0]
     expect(place).toEqual({ kind: 'new', parent: '', name: 'Chemistry' })
     expect(space).toMatchObject({ icon: 'Atom', color: 'mint', pattern: 'grid' })
-    expect(space.groups.map((g: { title: string }) => g.title)).toEqual(['Exam', 'Progress', 'To-dos', 'Decks', 'Bookmarks'])
+    expect(space.groups.map((g) => g.title)).toEqual(['Exam', 'Progress', 'To-dos', 'Decks', 'Bookmarks'])
   })
 
   it('creates the space with the defaults right after the name', async () => {
@@ -199,6 +199,14 @@ describe('SpaceOnboarding', () => {
     await click(button('Skip and create'))
     const [place, space] = onCreate.mock.calls[0]
     expect(place).toEqual({ kind: 'folder', path: 'Art' })
-    expect(space.groups.map((g: { title: string }) => g.title)).toEqual(['Overview', 'Notes'])
+    expect(space.groups.map((g) => g.title)).toEqual(['Overview', 'Notes'])
+  })
+  it('says at the step it is on when a folder cannot be made a space', async () => {
+    onCreate.mockRejectedValueOnce(new Error('The settings could not be saved'))
+    await open({ kind: 'folder', path: 'Art' })
+    await click(button('Next'))
+    await click(button('Skip and create'))
+    expect(currentStep()).toBe('Step 2: Background')
+    expect(alertText()).toBe('The settings could not be saved')
   })
 })
