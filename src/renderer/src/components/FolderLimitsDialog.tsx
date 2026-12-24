@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FolderOptions } from '../../../shared/api'
 import { useRun } from '../hooks'
 import { isLimit } from '../limits'
@@ -11,8 +11,8 @@ import { DialogButtons } from './ui'
 const toText = (limit: number | null): string => (limit === null ? '' : String(limit))
 const toLimit = (text: string): number | null => (text.trim() === '' ? null : Number(text))
 
-const limitError = (limit: number | null): string | undefined =>
-  limit === null || isLimit(limit) ? undefined : 'Enter a whole number, 0 or more, or leave it empty'
+const limitError = (limit: number | null, input: HTMLInputElement | null): string | undefined =>
+  !input?.validity.badInput && (limit === null || isLimit(limit)) ? undefined : 'Enter a whole number, 0 or more, or leave it empty'
 
 /** The daily limits of a folder or space: all the decks in it, subfolders too, share them. */
 export function FolderLimitsDialog({
@@ -31,6 +31,8 @@ export function FolderLimitsDialog({
   const [fresh, setFresh] = useState<string | null>(null)
   const [reviews, setReviews] = useState('')
   const [errors, setErrors] = useState<{ fresh?: string; reviews?: string }>({})
+  const freshRef = useRef<HTMLInputElement>(null)
+  const reviewsRef = useRef<HTMLInputElement>(null)
   const run = useRun(notify)
 
   useEffect(() => {
@@ -43,7 +45,7 @@ export function FolderLimitsDialog({
 
   const save = async (): Promise<void> => {
     const options: FolderOptions = { newPerDay: toLimit(fresh ?? ''), reviewsPerDay: toLimit(reviews) }
-    const found = { fresh: limitError(options.newPerDay), reviews: limitError(options.reviewsPerDay) }
+    const found = { fresh: limitError(options.newPerDay, freshRef.current), reviews: limitError(options.reviewsPerDay, reviewsRef.current) }
     setErrors(found)
     if (found.fresh || found.reviews) return
     await run(async () => {
@@ -64,6 +66,7 @@ export function FolderLimitsDialog({
         <div className="form-grid">
           <div className="pair">
             <LabeledInput
+              ref={freshRef}
               label="New cards per day"
               type="number"
               min={0}
@@ -76,6 +79,7 @@ export function FolderLimitsDialog({
               }}
             />
             <LabeledInput
+              ref={reviewsRef}
               label="Max reviews per day"
               type="number"
               min={0}

@@ -129,3 +129,11 @@ it('shows a wrong daily limit of a folder at its field, and allows an empty one'
   expect(setFolderOptions).toHaveBeenCalledExactlyOnceWith('School', { newPerDay: null, reviewsPerDay: null })
   expect(notify).not.toHaveBeenCalled()
 })
+
+it('does not take text that is no number for an empty limit', async () => {
+  await show(<FolderLimitsDialog path="School" name="School" notify={notify} onClose={() => {}} onSaved={() => {}} />)
+  Object.defineProperty(field('New cards per day'), 'validity', { value: { badInput: true } })
+  await save()
+  expect(errorOf('New cards per day')).toBe('Enter a whole number, 0 or more, or leave it empty')
+  expect(setFolderOptions).not.toHaveBeenCalled()
+})
