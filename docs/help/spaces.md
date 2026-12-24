@@ -28,6 +28,9 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
   The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+- **Adding cards in place:** fold a deck of a folder widget open to see its cards, and type a new one in the row below
+  them: front, [[↵]], back, [[↵]]. The cursor goes back to the front for the next card, and [[Esc]] empties the row.
+  The same row is there on the page of a folder. For pictures, formatting or tags use **Add cards**.
 - **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
   card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
   the preview: the card then leaves the widget.
