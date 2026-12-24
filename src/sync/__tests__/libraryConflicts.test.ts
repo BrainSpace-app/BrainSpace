@@ -178,3 +178,71 @@ describe('two folders of one device that become one', () => {
     })
   }
 })
+
+describe('one item changed on two devices at the same moment', () => {
+  let pairs = 0
+  async function changedAtOnce(path: string, before: string, mine: string, theirs: string): Promise<Record<string, string>> {
+    const results: Record<string, string>[] = []
+    for (const round of [1, 2, 3, 4]) {
+      bench.target = new HeldTransport()
+      const [a, b] = [bench.device(`a${++pairs}`), bench.device(`b${pairs}`)]
+      bench.put(a, path, before)
+      await bench.settle(a, b)
+      bench.put(a, path, mine)
+      bench.put(b, path, theirs)
+      await (round % 2 ? bench.syncAtOnce(a, b) : bench.syncAtOnce(b, a))
+      await bench.settle(...(round > 2 ? [a, b] : [b, a]))
+      expect(contents(b)).toEqual(contents(a))
+      const all = contents(a)
+      results.push(all)
+      expect(Object.keys(all)).toEqual(Object.keys(results[0]))
+    }
+    return results[0]
+  }
+
+  it('keeps both versions of a file', async () => {
+    const all = await changedAtOnce('n.pdf', 'one', 'FROM A', 'FROM B')
+    expect(Object.keys(all)).toEqual(['n (conflict 2026-12-21).pdf', 'n.pdf'])
+    expect(Object.values(all).sort()).toEqual(['FROM A', 'FROM B'])
+  })
+
+  it('keeps both versions of a passage, each in its own note', async () => {
+    const all = await changedAtOnce('n.md', 'head\none\ntail\n', 'head\nFROM A\ntail\n', 'head\nFROM B\ntail\n')
+    expect(Object.keys(all)).toEqual(['n (conflict 2026-12-21).md', 'n.md'])
+    expect(Object.values(all).sort()).toEqual(['head\nFROM A\ntail\n', 'head\nFROM B\ntail\n'])
+  })
+
+  it('takes the same edit once', async () => {
+    expect(await changedAtOnce('n.md', 'head\none\n', 'head\ntwo\n', 'head\ntwo\n')).toEqual({ 'n.md': 'head\ntwo\n' })
+    expect(await changedAtOnce('n.md', 'one', 'two', 'two')).toEqual({ 'n.md': 'two' })
+  })
+
+  it('merges different passages', async () => {
+    expect(await changedAtOnce('n.md', 'one\ntwo\nthree\n', 'ONE\ntwo\nthree\n', 'one\ntwo\nTHREE\n')).toEqual({ 'n.md': 'ONE\ntwo\nTHREE\n' })
+  })
+
+  it('makes no copy of a file that one device renamed and the other changed', async () => {
+    const [a, b] = [bench.device('a'), bench.device('b')]
+    bench.put(a, 'n.pdf', 'one')
+    await bench.settle(a, b)
+    rename(a, 'n.pdf', 'm.pdf')
+    bench.put(b, 'n.pdf', 'two')
+    await bench.syncAtOnce(a, b)
+    await bench.settle(a, b)
+    for (const d of [a, b]) expect(contents(d)).toEqual({ 'm.pdf': 'two' })
+  })
+
+  it('keeps the other version also when the device goes on changing the file', async () => {
+    const [a, b] = [bench.device('a'), bench.device('b')]
+    bench.put(a, 'n.pdf', 'one')
+    await bench.settle(a, b)
+    bench.put(a, 'n.pdf', 'FROM A')
+    bench.put(b, 'n.pdf', 'FROM B')
+    await bench.syncAtOnce(a, b)
+    await bench.sync(a)
+    for (const path of Object.keys(contents(a))) bench.put(a, path, `${contents(a)[path]} AND MORE`)
+    await bench.settle(a, b)
+    expect(contents(b)).toEqual(contents(a))
+    expect(Object.values(contents(a)).join()).toMatch(/FROM A.*FROM B|FROM B.*FROM A/)
+  })
+})

@@ -28,11 +28,20 @@ export type Version = Record<string, number>
 type Entry = Y.Map<unknown>
 
 const EDIT = 'v/'
+const TEXT = 'text/'
+export type Change = 'place' | 'text'
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
 const objectOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? { ...value } : {})
 export const readVersion = (value: unknown): Version => Object.fromEntries(Object.entries(objectOf(value)).filter((entry): entry is [string, number] => isCount(entry[1])))
 export const versionOf = (node: Node): Version => Object.fromEntries([...node.edits].map(([device, { n }]) => [device, n]))
 export const isNewer = (version: Version, than: Version): boolean => Object.entries(version).some(([device, n]) => n > (than[device] ?? 0))
+
+export function unseenTexts(node: Node, known: Version, device: string): string[] {
+  const own = TEXT + device
+  const mine = node.edits.get(own)?.n
+  if (mine === undefined) return []
+  return [...node.edits].flatMap(([key, { n, seen }]) => (key.startsWith(TEXT) && key !== own && n > (known[key] ?? 0) && (seen[own] ?? 0) < mine ? [key] : []))
+}
 
 function editsOf(entry: Entry): Map<string, Edit> {
   const edits = new Map<string, Edit>()
@@ -121,12 +130,12 @@ export class Tree {
     this.aliases.set(gone, uid)
   }
 
-  noteEdit(uid: string, device: string): void {
+  noteEdit(uid: string, change: Change, device: string, seen: Version = versionOf(this.nodes.get(uid)!)): void {
     const node = this.nodes.get(uid)!
-    const { [device]: mine = 0, ...seen } = versionOf(node)
-    const edit = { n: mine + 1, seen }
-    node.edits.set(device, edit)
-    this.entries.get(uid)!.set(EDIT + device, edit)
+    const key = `${change}/${device}`
+    const edit = { n: (node.edits.get(key)?.n ?? 0) + 1, seen }
+    node.edits.set(key, edit)
+    this.entries.get(uid)!.set(EDIT + key, edit)
   }
 
   delete(uid: string): void {
