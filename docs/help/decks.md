@@ -6,7 +6,7 @@ Every deck has its own page, the dashboard. It shows what is due today, your pro
 
 Decks do not sit inside other decks. You sort them into folders, as deep as you like, together with your notes and PDFs. For example: a folder for the degree, in it one for the semester, and in that one a deck for each subject. **Study** on a folder's page studies all decks in it and in its subfolders.
 
-To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**, or right-click the folder. Type the name and press Enter, or press Escape to cancel. **New folder** is in the same menus. A name with two colons makes the folder as well: `Semester 1::Math` creates the folder "Semester 1" with the deck "Math" in it.
+To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**, or right-click the folder. Type the name and press Enter, or press Escape to cancel. **New folder** is in the same menus. For a deck outside your folders, a name with two colons makes a folder as well: `Semester 1::Math` creates the folder "Semester 1" with the deck "Math" in it.
 
 To move a deck, drag it onto a folder in the sidebar, or right-click it and choose **Move to…**.
 
