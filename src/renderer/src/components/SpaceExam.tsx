@@ -13,7 +13,7 @@ import { CalendarEventDialog, DatePickerButton } from './CalendarEventDialog'
 import { DeckOptionsModal } from './DeckDialogs'
 import { FolderLimitsDialog } from './FolderLimitsDialog'
 import { MenuButton } from './SharedMenu'
-import { SpaceExamScene, type SpaceLook } from './SpaceExamScene'
+import { SpaceExamScene, type ExamLook } from './SpaceExamScene'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
@@ -154,7 +154,7 @@ export function SpaceExam({
 }: {
   module: ExamModule
   space: string
-  look: SpaceLook
+  look: ExamLook
   decks: DeckInfo[]
   allDecks: DeckInfo[]
   version: number
