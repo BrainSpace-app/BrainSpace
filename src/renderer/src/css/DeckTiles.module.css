@@ -49,12 +49,14 @@
 
 .progress {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: .8rem;
 }
 
 .progress > :first-child {
-  flex: 1;
+  flex: 1 1 4rem;
 }
 
 :global(.deck-tiles:not(.list)) .tile:not(.recent) :global(.tile-body) {
