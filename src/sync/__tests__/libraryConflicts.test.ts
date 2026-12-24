@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Bench, contents, remove, rename } from './libraryHarness'
+import { Bench, contents, HeldTransport, remove, rename, type Device } from './libraryHarness'
 
 let bench: Bench
 
@@ -37,5 +37,75 @@ describe('an item found again under the name another device gave it', () => {
       expect(contents(d)).toEqual({ 'y.md': 'ONE\ntwo' })
       expect(d.trashed).toEqual([])
     }
+  })
+})
+
+describe('a change the deleting device had not seen', () => {
+  const ways = {
+    'an edit': (d: Device) => bench.put(d, 'n.md', 'one\nEDIT'),
+    'a new name': (d: Device) => rename(d, 'n.md', 'important.md'),
+    'a new folder': (d: Device) => rename(d, 'n.md', 'Keep/n.md')
+  }
+
+  for (const [name, change] of Object.entries(ways)) {
+    it(`beats the deletion at the same moment: ${name}`, async () => {
+      for (const deletedFirst of [true, false]) {
+        const [a, b] = [bench.device(`a${deletedFirst}`), bench.device(`b${deletedFirst}`)]
+        bench.target = new HeldTransport()
+        bench.put(a, 'n.md', 'one')
+        await bench.settle(a, b)
+        change(a)
+        remove(b, 'n.md')
+        if (deletedFirst) await bench.syncAtOnce(b, a)
+        else await bench.syncAtOnce(a, b)
+        await bench.settle(b, a)
+        expect(contents(b)).toEqual(contents(a))
+        expect(Object.values(contents(a)).join('')).toContain('one')
+        expect(a.trashed).toEqual([])
+      }
+    })
+
+    it(`beats a deletion made without knowing it: ${name}`, async () => {
+      const [a, b] = [bench.device('a'), bench.device('b')]
+      bench.put(a, 'n.md', 'one')
+      await bench.settle(a, b)
+      change(a)
+      await bench.sync(a)
+      remove(b, 'n.md')
+      await bench.settle(b, a)
+      expect(contents(b)).toEqual(contents(a))
+      expect(Object.values(contents(a)).join('')).toContain('one')
+    })
+  }
+
+  it('beats a deletion whose sending failed, with a file and a new note in a deleted folder', async () => {
+    const [a, b] = [bench.device('a'), bench.device('b')]
+    bench.put(a, 'F/n.md', 'one')
+    bench.put(a, 'F/p.pdf', 'P')
+    bench.put(a, 'F/rest.md', 'rest')
+    await bench.settle(a, b)
+    remove(b, 'F')
+    await bench.syncWithoutSending(b)
+    bench.put(a, 'F/n.md', 'one\nEDIT')
+    bench.put(a, 'F/p.pdf', 'P2')
+    bench.put(a, 'F/new.md', 'new')
+    await bench.sync(a)
+    await bench.settle(b, a)
+    expect(contents(b)).toEqual(contents(a))
+    expect(Object.values(contents(a)).sort()).toEqual(expect.arrayContaining(['P2', 'new', 'one\nEDIT']))
+    expect(Object.values(contents(a))).not.toContain('rest')
+  })
+
+  it('does not bring back an old version from a device that was away', async () => {
+    const [a, b, away] = [bench.device('a'), bench.device('b'), bench.device('c')]
+    bench.put(a, 'n.md', 'one')
+    await bench.settle(a, b, away)
+    bench.put(a, 'n.md', 'two')
+    await bench.settle(a, b)
+    remove(b, 'n.md')
+    await bench.settle(b, a)
+    await bench.settle(away, a, b)
+    for (const d of [a, b, away]) expect(contents(d)).toEqual({})
+    expect(away.trashed).toEqual(['n.md'])
   })
 })

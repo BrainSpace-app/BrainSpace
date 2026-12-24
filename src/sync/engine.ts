@@ -475,7 +475,7 @@ export class SyncEngine {
     this.clock = options.clock ?? Date.now
     this.media = options.media
     this.library = options.library
-      ? new Library({ rows: this.rows, host: options.library, doc: () => this.user, transact: (fn) => this.transact(LOCAL, fn), clock: this.clock })
+      ? new Library({ rows: this.rows, host: options.library, doc: () => this.user, transact: (fn) => this.transact(LOCAL, fn), clock: this.clock, device: this.device })
       : null
     this.layoutImages = options.layoutImages ?? (() => [])
     this.renameLayoutImages = options.renameLayoutImages ?? ((layout) => layout)

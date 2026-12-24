@@ -5,7 +5,7 @@ import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
 import { decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, renameSpaceImages, type LocalValues, type Places, type Values } from './libraryValues'
-import { ALIASES, childKey, FILES, isName, joined, nameOf, same, setText, Tree, VALUES, type ItemKind, type Node } from './libraryTree'
+import { ALIASES, childKey, FILES, isName, joined, nameOf, same, setText, Tree, VALUES, versionOf, type ItemKind, type Node, type Version } from './libraryTree'
 import type { FileRow, SyncRows } from './rows'
 import { sha256 } from './transport'
 
@@ -78,6 +78,7 @@ export interface LibraryDeps {
   doc: () => Y.Doc
   transact: Transact
   clock: () => number
+  device: string
 }
 
 export class Library {
@@ -373,9 +374,12 @@ class Exchange {
         if (!node) {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
-          if (row.kept || (!moved && !edited && !this.isUnsent(row))) continue
+          if (row.kept || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
           tree.add(uid, kind, holder(parentPath(path)), name, disk)
-        } else if (moved) tree.set(uid, { parent: holder(parentPath(path)), name })
+        } else if (moved) {
+          tree.set(uid, { parent: holder(parentPath(path)), name })
+          tree.noteEdit(uid, this.deps.device)
+        }
         this.place(tree, uid, disk, uid === row.uid ? row : null, !node || moved || edited ? [] : row.sentTo)
         continue
       }
@@ -404,7 +408,7 @@ class Exchange {
 
   private place(tree: Tree, uid: string, disk: OnDisk, row: FileRow | null, sentTo: string[] | null): void {
     const node = tree.nodes.get(uid)!
-    const conflict = node.kind === 'note' ? !this.mergeNote(node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk.hash!, row)
+    const conflict = node.kind === 'note' ? !this.mergeNote(tree, node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk.hash!, row)
     let at = uid
     if (conflict) {
       at = crypto.randomUUID()
@@ -415,13 +419,14 @@ class Exchange {
     this.current.set(at, disk.item.path)
   }
 
-  private mergeNote(node: Node, mine: string, row: FileRow | null): boolean {
+  private mergeNote(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
     const theirs = node.text!.toJSON()
     if (mine === theirs || mine === row?.text) return true
     const base = row?.text ?? null
     const merged = base !== null ? mergeText(base, mine, theirs) : theirs === '' ? mine : mine === '' ? theirs : null
     if (merged === null) return false
     setText(node.text!, merged)
+    tree.noteEdit(node.uid, this.deps.device)
     return true
   }
 
@@ -429,6 +434,7 @@ class Exchange {
     if (mine === node.hash || (mine === row?.hash && !this.isUnsent(row))) return true
     if (node.hash !== row?.hash) return false
     tree.set(node.uid, { hash: mine })
+    tree.noteEdit(node.uid, this.deps.device)
     return true
   }
 
@@ -438,10 +444,15 @@ class Exchange {
       const node = tree.nodes.get(row.uid)
       if (!node || this.hasUnlistedItem(row.path)) continue
       const unchanged = node.kind === 'folder' ? !tree.children(node.uid).length : node.kind === 'note' ? node.text!.toJSON() === row.text : node.hash === row.hash
-      if (!unchanged) continue
-      tree.remove(node.uid)
+      if (!unchanged || this.movedElsewhere(tree, node, row)) continue
+      tree.delete(node.uid)
       this.lostHere.add(row.uid)
     }
+  }
+
+  private movedElsewhere(tree: Tree, node: Node, row: FileRow): boolean {
+    if (node.kind === 'folder') return false
+    return node.name !== nameOf(row.path) || node.parent !== tree.alias(this.oldPaths.get(parentPath(row.path)) ?? '')
   }
 
   private pathNow(uid: string): string {
@@ -598,11 +609,17 @@ class Exchange {
       if (node && disk) {
         const { kind, fileId } = disk.item
         const { modified, size } = disk.frozen ? { modified: 0, size: 0 } : disk.item
-        rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null })
+        const version = this.holds(node, disk) ? versionOf(node) : { ...index.get(uid)?.version, ...this.ownEdits(node) }
+        rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null, version })
       } else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
     }
     this.rows.setFiles(rows)
     this.rows.setFilesRoot(this.host.rootId())
+  }
+
+  private ownEdits(node: Node): Version {
+    const n = node.edits.get(this.deps.device)?.n
+    return n === undefined ? {} : { [this.deps.device]: n }
   }
 
   private places(tree: Tree, paths: Map<string, string>): Places {
