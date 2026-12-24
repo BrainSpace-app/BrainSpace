@@ -58,6 +58,7 @@ export const joined = (folder: string, name: string): string => (folder ? `${fol
 export const same = (path: string): string => path.normalize('NFC').toLowerCase()
 export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
 export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+export const isUid = (uid: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(uid)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
 export function numbered(name: string, taken: (name: string) => boolean): string {
   const dot = name.lastIndexOf('.')
@@ -75,13 +76,23 @@ export function setText(text: Y.Text, next: string): void {
   }
 }
 
+export interface TreeRules {
+  pinned: ReadonlySet<string>
+  reserved: string | null
+}
+
+const NO_RULES: TreeRules = { pinned: new Set(), reserved: null }
+
 export class Tree {
   readonly nodes = new Map<string, Node>()
   private readonly entries: Y.Map<Entry>
   private readonly aliases: Y.Map<string>
   private readonly deleted: Y.Map<unknown>
 
-  constructor(private readonly doc: Y.Doc) {
+  constructor(
+    private readonly doc: Y.Doc,
+    private readonly rules: TreeRules = NO_RULES
+  ) {
     this.entries = doc.getMap<Entry>(FILES)
     this.aliases = doc.getMap<string>(ALIASES)
     this.deleted = doc.getMap(DELETED)
@@ -91,7 +102,7 @@ export class Tree {
   private read(): void {
     this.nodes.clear()
     this.entries.forEach((entry, uid) => {
-      if (!(entry instanceof Y.Map)) return
+      if (!(entry instanceof Y.Map) || !isUid(uid)) return
       const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
       if (!isKind(kind) || !isName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
       this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
@@ -158,7 +169,37 @@ export class Tree {
 
   taken(parent: string): (name: string) => boolean {
     const names = new Set(this.children(parent).map((node) => same(node.name)))
-    return (name) => names.has(same(name))
+    return (name) => names.has(same(name)) || this.isReserved(parent, name)
+  }
+
+  below(uid: string): Node[] {
+    return this.children(uid).flatMap((node) => [node, ...this.below(node.uid)])
+  }
+
+  private isReserved(parent: string, name: string): boolean {
+    return this.rules.reserved !== null && parent === '' && same(name) === same(this.rules.reserved)
+  }
+
+  private isInsidePinned(node: Node): boolean {
+    for (let at = this.nodes.get(node.parent); at; at = this.nodes.get(at.parent)) if (this.rules.pinned.has(at.uid)) return true
+    return false
+  }
+
+  isDeleted(uid: string): boolean {
+    return this.deleted.has(uid)
+  }
+
+  copy(node: Node, parent: string, content: { hash?: string } = {}): void {
+    this.add(node.uid, node.kind, parent, node.name, { text: node.text?.toJSON(), hash: node.hash, ...content })
+    for (const [key, edit] of node.edits) {
+      this.nodes.get(node.uid)!.edits.set(key, edit)
+      this.entries.get(node.uid)!.set(EDIT + key, edit)
+    }
+  }
+
+  adopt(from: Tree, node: Node, parent: string): void {
+    this.copy(node, parent)
+    from.remove(node.uid)
   }
 
   repair(): void {
@@ -169,6 +210,7 @@ export class Tree {
       if (next !== node.parent) this.set(node.uid, { parent: next })
     }
     for (const node of this.sorted()) this.untangle(node)
+    for (const node of this.sorted()) if (this.rules.pinned.has(node.uid) && this.isInsidePinned(node)) this.set(node.uid, { parent: '' })
     while (this.settleNames());
   }
 
@@ -190,6 +232,11 @@ export class Tree {
     let settled = false
     for (const node of this.sorted()) {
       const key = childKey(node.parent, node.name)
+      if (this.isReserved(node.parent, node.name)) {
+        this.set(node.uid, { name: numbered(node.name, this.taken(node.parent)) })
+        settled = true
+        continue
+      }
       const other = first.get(key)
       if (!other) {
         first.set(key, node)
@@ -203,7 +250,7 @@ export class Tree {
   }
 
   private sameContent(a: Node, b: Node): boolean {
-    if (a.kind !== b.kind) return false
+    if (a.kind !== b.kind || this.rules.pinned.has(a.uid) || this.rules.pinned.has(b.uid)) return false
     if (a.kind === 'folder') return true
     return a.kind === 'note' ? a.text!.toJSON() === b.text!.toJSON() : a.hash === b.hash
   }

@@ -106,6 +106,8 @@ export function readSharedSpaces(stored: unknown): SharedSpaceMount[] {
 
 const within = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`)
 
+const sameName = (a: string, b: string): boolean => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
+
 export const privateFolderOf = (space: string): string => `${space}/${PRIVATE_FOLDER}`
 
 export function sharedSpaceOf(mounts: readonly SharedSpaceMount[], path: string): SharedSpaceMount | null {
@@ -122,7 +124,7 @@ export function movesIntoShared(mounts: readonly SharedSpaceMount[], from: strin
 
 export function isPrivatePath(mounts: readonly SharedSpaceMount[], path: string): boolean {
   const mount = sharedSpaceOf(mounts, path)
-  return mount !== null && within(path, privateFolderOf(mount.path))
+  return mount !== null && path !== mount.path && sameName(path.slice(mount.path.length + 1).split('/')[0], PRIVATE_FOLDER)
 }
 
 export function sharedWith(mounts: readonly SharedSpaceMount[], path: string): SharedSpaceMount | null {

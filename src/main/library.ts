@@ -1,9 +1,11 @@
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
-import { CALENDAR_SETTING } from '../shared/calendar'
-import { NOTE_EXTENSION, parentPath } from '../shared/notes'
+import { CALENDAR_SETTING, readCalendarEvents, relocateCalendar } from '../shared/calendar'
+import { isWithin, movedPath, NOTE_EXTENSION, parentPath } from '../shared/notes'
 import type { PdfAnnotation } from '../shared/pdfs'
+import { SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
+import { readSpaces, relocateSpaces } from '../shared/spaces'
 import type { ItemKind, LibraryItem } from '../sync/library'
 import { safeName, type Notes } from './notes'
 import { PdfAnnotations } from './pdfAnnotations'
@@ -11,7 +13,7 @@ import { runProgram, type Run } from './runProgram'
 import type { Service } from './service'
 import { SYNC_FILES_SETTING, SYNC_SETTING, type SyncLibrary } from '../sync/controller'
 
-const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces']
+const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces', SHARED_SPACES_SETTING]
 
 const CLOUD_FOLDERS: [RegExp, string][] = [
   [/\/Library\/Mobile Documents\//, 'iCloud Drive'],
@@ -189,6 +191,20 @@ export class DiskLibrary implements SyncLibrary {
   async trash(path: string): Promise<void> {
     const file = this.file(path)
     if (basename(file) && existsSync(file)) await this.deps.trash(file)
+  }
+
+  relocate(from: string, to: string): void {
+    const { service, notes } = this.deps
+    service.relocateDeckFolders(from, to)
+    service.relocatePdfRefs(from, to)
+    const { spaces, favoriteSpaces, [CALENDAR_SETTING]: calendar } = service.settings()
+    if (spaces !== undefined) this.setSetting('spaces', relocateSpaces(readSpaces(spaces), from, to))
+    if (Array.isArray(favoriteSpaces)) this.setSetting('favoriteSpaces', favoriteSpaces.map((path: unknown) => (typeof path === 'string' && isWithin(path, from) ? movedPath(path, from, to) : path)))
+    if (calendar !== undefined) this.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(calendar), from, to))
+    const annotations = new PdfAnnotations(notes())
+    for (const [path, list] of annotations.all()) {
+      if (isWithin(path, from)) annotations.restore([{ path: movedPath(path, from, to), annotations: list }, { path, annotations: [] }])
+    }
   }
 
   settings(): Record<string, unknown> {
