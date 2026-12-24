@@ -8,13 +8,27 @@ of widgets, with to-do lists, texts, pictures and statistics next to them.
 Open a folder from the sidebar and choose **Make it a space**, or choose **New space** in **All spaces** to make a
 new folder and choose its **Location**. The current folder filter sets the initial location. A space starts with an **Overview** group for its statistics and a group
 each for its decks, its folders, its notes and its PDFs. A space with nothing in it yet offers **New deck**,
-**New note** and **Add files** right on its page.
+**New note** and **Add files** right on its page, and the templates to start from.
 
 **All spaces** in the sidebar ([[⇧⌘J]]) shows every space as a tile, with what is in it and how many cards are due.
 Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
 starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
+## Templates
+
+A template gives a space its groups and widgets at once:
+
+- **Lecture:** slides, decks, notes, to-dos and a calendar for the exam date.
+- **Language:** vocabulary, grammar and statistics.
+- **Exam prep:** progress, to-dos, decks and bookmarked cards.
+- **Empty:** one blank group to fill yourself.
+
+Pick one on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
+use. There it adds only the groups the space does not have yet, by their names, and removes nothing. Decks, notes and
+files that are in the folder but in no group yet go into the matching groups; folders stay under **New in this space**.
+**Undo** takes the whole template back.
 
 ## Groups and widgets
 

@@ -1,6 +1,7 @@
 import {
   Ellipsis,
   LayoutGrid,
+  LayoutTemplate,
   Play,
   SlidersHorizontal,
   ArrowDown,
@@ -86,6 +87,8 @@ import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
+import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
+import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
@@ -386,6 +389,7 @@ export function SpaceView({
   const [fresh, setFresh] = useState<string | null>(null)
   const pluginBlocks = usePluginBlocks()
   const [adding, setAdding] = useState<{ group: string } | null>(null)
+  const [choosingTemplate, setChoosingTemplate] = useState(false)
   const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
 
   /** The files in the space's folder and the folders inside it; null until they are read. */
@@ -732,6 +736,12 @@ export function SpaceView({
         }
       }
     )
+  }
+  const startFromTemplate = async (template: SpaceTemplate): Promise<void> => {
+    setChoosingTemplate(false)
+    const next = applyTemplate(known.current, template, loose)
+    if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
+    await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
   const context = useContextMenu()
   const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
@@ -1522,6 +1532,12 @@ export function SpaceView({
         <Button variant="outline" onClick={() => void newNote()}><FileText /> New note</Button>
         <Button variant="outline" onClick={() => void addFiles()}><Paperclip /> Add files</Button>
       </div>
+      {(!space.groups.length || onlyStarterGroup(space.groups)) && (
+        <>
+          <p>Or start from a template.</p>
+          <SpaceTemplateCards onChoose={(template) => void startFromTemplate(template)} />
+        </>
+      )}
     </section>
   )
   const toolbar = (
@@ -1544,6 +1560,7 @@ export function SpaceView({
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
+          <DropdownMenuItem disabled={read === null} onSelect={() => setChoosingTemplate(true)}><LayoutTemplate /> Apply a template…</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => importInto(folder)}><Import /> Import</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => exportFolder(folder)}><Upload /> Export</DropdownMenuItem>
           {cards > 1 && (
@@ -1850,6 +1867,8 @@ export function SpaceView({
           )}
         </PopoverContent>
       </Popover>
+
+      {choosingTemplate && <SpaceTemplateDialog onChoose={(template) => void startFromTemplate(template)} onClose={() => setChoosingTemplate(false)} />}
 
       {adding && (
         <SpaceAddDialog
