@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { NoteEntry } from '../../shared/notes'
 import type { PdfFile } from '../../shared/pdfs'
 import { isAttachmentPath } from './dragItem'
 import { notesChanged, onNotesChanged } from './noteSession'
+import { useSharedSpaces, withPlaceNames } from './sharedSpaces'
 
 export interface NoteContents {
   notes: NoteEntry[]
@@ -131,5 +132,6 @@ export function useNoteContents({ poll: polls = false } = {}): NoteContents | nu
       }
     }
   }, [polls])
-  return contents
+  const { spaces } = useSharedSpaces()
+  return useMemo(() => (contents && spaces.length ? { ...contents, notes: withPlaceNames(contents.notes, spaces) } : contents), [contents, spaces])
 }

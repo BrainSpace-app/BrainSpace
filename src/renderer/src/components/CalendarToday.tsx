@@ -2,16 +2,17 @@ import { CalendarDays } from 'lucide-react'
 import { appleSource, useAppleEvents } from '../appleCalendar'
 import { Checkbox } from './shadcn/checkbox'
 import { agenda, toLocalDate } from '../../../shared/calendar'
-import { noteName } from '../../../shared/notes'
 import { useCalendar, useCalendarNow } from '../calendarStore'
 import { KINDS, timeText, titleOf } from '../calendarText'
 import styles from '../css/CalendarToday.module.css'
+import { placeTitle, useSharedSpaces } from '../sharedSpaces'
 import type { Notify } from '../util'
 import { CalendarNext } from './CalendarNext'
 import { Button } from './shadcn/button'
 
 /** For the start page: what is planned today in every subject, and the next exam. */
 export function CalendarToday({ notify, onOpen }: { notify: Notify; onOpen: () => void }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const { events, save } = useCalendar(notify)
   const now = useCalendarNow()
   const today = toLocalDate(now)
@@ -40,7 +41,7 @@ export function CalendarToday({ notify, onOpen }: { notify: Notify; onOpen: () =
                   {titleOf(event)}
                 </span>
                 {source && <small className={styles.source}>Apple · {source.name}</small>}
-                {event.space && <span className="muted small">{noteName(event.space.split('/').at(-1) ?? event.space)}</span>}
+                {event.space && <span className="muted small">{placeTitle(sharedSpaces, event.space)}</span>}
               </li>
             )
           })}

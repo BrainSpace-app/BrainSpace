@@ -76,7 +76,7 @@ it('combines the starred and folder filters with a search', async () => {
 it('creates a first space by name', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined)
   act(() => root.render(<SpacesPage onStudy={vi.fn()} spaces={{}} decks={[]} favorites={[]} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={onCreate} />))
-  act(() => host.querySelector('button')!.click())
+  act(() => [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'New space')!.click())
   const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' Music ')

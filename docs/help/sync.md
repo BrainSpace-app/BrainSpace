@@ -51,8 +51,7 @@ With a sync server, open a deck's **Share** dialog (the button on its page, its 
 **Can read** or **Can edit**. They get the deck with its cards and images, and every change after that. Everyone
 keeps their own learning progress.
 
-Folders and spaces cannot be shared: to share a course, share each of its decks. The other person gets each deck at
-the top level; the space's page, notes and PDFs stay with you.
+To share a whole course with its notes and files, share its space instead ([shared spaces](help:shared-spaces)).
 
 To give someone a copy without a server, export it as a file instead ([deck files](help:data#deck-files)).
 

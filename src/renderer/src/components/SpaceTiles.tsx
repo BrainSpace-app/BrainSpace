@@ -4,6 +4,7 @@ import type { DeckInfo } from '../../../shared/api'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName } from '../../../shared/notes'
 import { useNoteContents } from '../noteContents'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { plural } from '../util'
 import styles from '../css/SpaceTiles.module.css'
 import type { Space } from '../../../shared/spaces'
@@ -12,6 +13,7 @@ import { useFolderRooms } from '../folderRooms'
 import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
 import { SpaceIcon } from './SpaceIcon'
+import { SharedBadge } from './SharedSpaceMarks'
 
 function useSpaceContents(decks: DeckInfo[]): ContentNode[] | null {
   const contents = useNoteContents()
@@ -36,6 +38,7 @@ export function SpaceTiles({
   onOpen: (path: string) => void
   onFavorite: (path: string, favorite: boolean) => void
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const rooms = useFolderRooms()
   const tree = useSpaceContents(decks)
   return (
@@ -46,7 +49,8 @@ export function SpaceTiles({
         const inside = folder ? decksBelow(folder.children) : []
         const due = dueIn(cappedCounts(inside, rooms))
         const favorite = favorites.includes(path)
-        const parts = path.split('/')
+        const shown = placePath(sharedSpaces, path)
+        const parts = shown.split('/')
         const name = noteName(parts.pop() ?? path)
         const widgets = spaces?.[path].groups.flatMap((group) => group.modules)
           .filter((m) => !('path' in m) && m.kind !== 'deck').length
@@ -62,7 +66,7 @@ export function SpaceTiles({
           <Card key={path} className={styles.tile}>
             <CardHeader className={styles.head}>
               <span className={styles.icon}><SpaceIcon path={path} size={20} /></span>
-              <div className={styles.label} title={path}>
+              <div className={styles.label} title={shown}>
                 <CardTitle className={styles.title}>{name}</CardTitle>
                 {parts.length > 0 && <p>{parts.join(' / ')}</p>}
               </div>
@@ -78,6 +82,7 @@ export function SpaceTiles({
               </Button>
             </CardHeader>
             <p>{summary || (tree ? 'Empty' : 'Loading…')}</p>
+            <SharedBadge path={path} />
             <CardFooter className={styles.footer}>
               {due > 0 ? (
                 <Button size="sm" variant="ghost" className={styles.due} aria-label={`Study ${name}, ${due} due`}

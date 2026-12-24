@@ -125,6 +125,33 @@ describe('packing and unpacking a space', () => {
     expect(readFileSync(b.media.path(image.image!)!)).toEqual(Buffer.from([1, 2, 3]))
   })
 
+  it('leaves out what is only for the user in a shared space, but packs that folder when it is chosen itself', () => {
+    build()
+    a.notes.createFolder('Italian', 'Private')
+    a.notes.createNote('Italian/Private', 'Diary')
+    writeFileSync(a.notes.absolute('Italian/Private/Exam.pdf'), 'mine too')
+    new PdfAnnotations(a.notes).add('Italian/Private/Exam.pdf', { page: 1, kind: 'highlight', color: 'yellow', rects: [{ x: 0, y: 0, w: 1, h: 0.1 }], quote: '', comment: 'mine' })
+    const kept = a.service.createDeck('Kept').id
+    a.service.moveDeckToFolder(kept, 'Italian/Private', a.notes.tree())
+    const spaces = readSpaces(a.service.settings().spaces)
+    spaces.Italian.groups[0].modules.push(
+      { id: 'p1', kind: 'note', path: 'Italian/Private/Diary.md', w: 1, collapsed: false },
+      { id: 'p2', kind: 'deck', deckId: kept, w: 1, collapsed: false }
+    )
+    a.service.setSetting('spaces', { ...spaces, 'Italian/Private': { ...spaces.Italian, groups: [] } })
+    expect(packFolder({ ...a, root: 'Italian', app: '' }).manifest).toMatchObject({ decks: 2, notes: 2, files: 2 })
+
+    a.service.setSetting('sharedSpaces', { 's-00000000': 'Italian' })
+    const { bytes, manifest } = packFolder({ ...a, root: 'Italian', app: '' })
+    expect(manifest).toMatchObject({ decks: 1, notes: 1, files: 1 })
+    const zip = unzipSync(bytes)
+    expect(Object.keys(zip).filter((name) => name.includes('Private'))).toEqual([])
+    for (const name of ['dirs.json', 'spaces.json', 'decks.json']) expect(strFromU8(zip[name])).not.toContain('Private')
+    expect(zip['annotations.json']).toBeUndefined()
+
+    expect(packFolder({ ...a, root: 'Italian/Private', app: '' }).manifest).toMatchObject({ decks: 1, notes: 1, files: 1 })
+  })
+
   it('imports twice side by side, the second under a free name', async () => {
     build()
     const { bytes } = packFolder({ ...a, root: 'Italian', app: '' })

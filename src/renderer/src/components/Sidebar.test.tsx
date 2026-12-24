@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
 import { registrationsFor, registry } from '../plugins/registry'
+import { SharedSpacesContext, type SharedSpacesState } from '../sharedSpaces'
 import { Sidebar } from './Sidebar'
 
 const notes: NoteEntry[] = [
@@ -135,8 +136,11 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
   const saveNoteFile = vi.fn(() => Promise.resolve('Spanish/Lecture.pdf'))
   const moveNote = vi.fn(() => Promise.resolve('Spanish/Inbox.md'))
   Object.assign((window as unknown as { api: object }).api, { saveNoteFile, moveNote })
+  const mayLeave = vi.fn(() => Promise.resolve(true))
+  const shared = { spaces: [], mayLeave, mayRemove: () => true } as unknown as SharedSpacesState
   act(() =>
     root.render(
+      <SharedSpacesContext.Provider value={shared}>
       <Sidebar
         decks={[]}
         activeId={null}
@@ -170,6 +174,7 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
         onReorderFavorites={onReorderFavorites}
         onFavoriteSpace={onFavoriteSpace}
       />
+      </SharedSpacesContext.Provider>
     )
   )
   const favGroup = host.querySelector('[aria-label="Starred spaces"]')!
@@ -203,6 +208,17 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
     favButtons[0].dispatchEvent(dropNote)
   })
   await vi.waitFor(() => expect(moveNote).toHaveBeenCalledWith('Inbox.md', 'Spanish'))
+  expect(mayLeave).toHaveBeenLastCalledWith({ name: 'Inbox', from: 'Inbox.md', to: 'Spanish' })
+
+  mayLeave.mockResolvedValue(false)
+  act(() => {
+    const again = new Event('drop', { bubbles: true, cancelable: true })
+    Object.assign(again, { dataTransfer: { types: [CARRY_TYPE], getData: () => JSON.stringify({ kind: 'note', path: 'Spanish/Private/Diary.md' }) } })
+    favButtons[0].dispatchEvent(again)
+  })
+  await act(async () => void (await Promise.resolve()))
+  expect(mayLeave).toHaveBeenLastCalledWith({ name: 'Diary', from: 'Spanish/Private/Diary.md', to: 'Spanish' })
+  expect(moveNote).toHaveBeenCalledTimes(1)
 
   favButtons[0].getBoundingClientRect = () => ({ top: 0, height: 32, bottom: 32, left: 0, right: 200, width: 200, x: 0, y: 0, toJSON: () => {} })
   const startFav = new Event('dragstart', { bubbles: true, cancelable: true })

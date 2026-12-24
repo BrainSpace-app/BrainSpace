@@ -1,0 +1,39 @@
+.stack { display: inline-flex; align-items: center; }
+.stack .avatar:not(:first-child) { margin-left: -0.4rem; }
+
+.avatar {
+  --tone: var(--muted);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.8667rem;
+  height: 1.8667rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 18%, var(--surface));
+  color: color-mix(in srgb, var(--tone) 55%, var(--text));
+  box-shadow: 0 0 0 2px var(--surface);
+  font-size: 0.7333rem;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.tone-0 { --tone: var(--tag-0); }
+.tone-1 { --tone: var(--tag-1); }
+.tone-2 { --tone: var(--tag-2); }
+.tone-3 { --tone: var(--tag-3); }
+.tone-4 { --tone: var(--tag-4); }
+.tone-5 { --tone: var(--tag-5); }
+.invited { opacity: 0.55; }
+
+.here {
+  position: absolute;
+  right: -0.0667rem;
+  bottom: -0.0667rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--good);
+  z-index: 1;
+}

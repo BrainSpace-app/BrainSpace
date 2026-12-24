@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
+import { SharedSpacesContext, type SharedSpacesState } from '../sharedSpaces'
 import { SearchDialog } from './SearchDialog'
 
 const deck = (id: number, name: string, folderPath: string | null = null, parentId: number | null = null): DeckInfo => ({
@@ -274,4 +275,27 @@ it('hides hits from elsewhere at once when it is limited to the space', async ()
   act(() => button('Only in Verbs')!.click())
   expect(headings()).not.toContain('Cards')
   expect(document.body.textContent).not.toContain('No results')
+})
+
+it('finds “Only for me” of a shared space by that name, and by the name on disk', async () => {
+  const shared = { spaces: [{ doc: 's-00000000', path: 'Spanish', role: 'write', owner: 'ada', members: [] }] } as unknown as SharedSpacesState
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () =>
+      Promise.resolve([{ kind: 'folder', path: 'Spanish', name: 'Spanish', children: [{ kind: 'folder', path: 'Spanish/Private', name: 'Private', children: [{ kind: 'folder', path: 'Spanish/Private/Exam', name: 'Exam', children: [] }] }] }])
+  })
+  act(() => root.unmount())
+  root = createRoot(host)
+  act(() =>
+    root.render(
+      <SharedSpacesContext.Provider value={shared}>
+        <Harness />
+      </SharedSpacesContext.Provider>
+    )
+  )
+  await settle(10)
+  const results = (): (string | null)[] => [...document.querySelectorAll('[cmdk-item]')].map((el) => el.textContent)
+  await type('only for me')
+  expect(results()).toEqual(['Only for meSpanish', 'ExamSpanish/Only for me'])
+  await type('private')
+  expect(results()).toEqual(['Only for meSpanish', 'ExamSpanish/Only for me'])
 })

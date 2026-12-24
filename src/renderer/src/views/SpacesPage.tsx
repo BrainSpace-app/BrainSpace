@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Space } from '../../../shared/spaces'
@@ -9,6 +9,8 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from '../components/
 import styles from '../css/SpacesPage.module.css'
 import { foldersIn } from '../../../shared/notes'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/shadcn/select'
+import { isMobile } from '../platform'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, plural } from '../util'
 
 export function SpacesPage({
@@ -47,18 +49,21 @@ export function SpacesPage({
     )
     return () => { current = false }
   }, [open])
+  const { spaces: sharedSpaces, join } = useSharedSpaces()
   const paths = Object.keys(spaces)
+  const shared = new Set(sharedSpaces.map((space) => space.path).filter((path) => path in spaces))
   const folders = [...new Set(paths.filter((path) => path.includes('/')).map((path) => path.split('/')[0]))].sort()
   const filters = [
     { id: 'all', label: `All (${paths.length})` },
     { id: 'starred', label: `Starred (${favorites.length})` },
+    ...(shared.size ? [{ id: 'shared', label: `Shared (${shared.size})` }] : []),
     ...folders.map((label) => ({ id: label + '/', label }))
   ]
   const active = filters.some(({ id }) => id === filter) ? filter : 'all'
   const search = query.trim().toLowerCase()
   const visible = paths
-    .filter((path) => active === 'all' || (active === 'starred' ? favorites.includes(path) : path.startsWith(active)))
-    .filter((path) => path.toLowerCase().includes(search))
+    .filter((path) => active === 'all' || (active === 'starred' ? favorites.includes(path) : active === 'shared' ? shared.has(path) : path.startsWith(active)))
+    .filter((path) => placePath(sharedSpaces, path).toLowerCase().includes(search))
     .sort((a, b) => Number(favorites.includes(b)) - Number(favorites.includes(a)) || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
 
   return (
@@ -68,11 +73,18 @@ export function SpacesPage({
           <h1>All spaces</h1>
           <p>{plural(paths.length, 'space')} · {favorites.length} starred in sidebar</p>
         </div>
-        <Button className={styles.create} onClick={() => {
-          setParent(active.endsWith('/') ? active.slice(0, -1) : '')
-          setName('')
-          setError('')
-        }}><Plus /> New space</Button>
+        <div className={styles.headerActions}>
+          {!isMobile && (
+            <Button variant="outline" className={styles.create} onClick={join}>
+              <Users /> Join a shared space…
+            </Button>
+          )}
+          <Button className={styles.create} onClick={() => {
+            setParent(active.endsWith('/') ? active.slice(0, -1) : '')
+            setName('')
+            setError('')
+          }}><Plus /> New space</Button>
+        </div>
       </header>
       <Dialog open={open} onOpenChange={(open) => !open && !creating && setName(null)}>
         <DialogContent aria-describedby={undefined}>
@@ -101,7 +113,7 @@ export function SpacesPage({
                 <SelectTrigger aria-label="Location"><SelectValue /></SelectTrigger>
                 <SelectContent position="popper">
                   <SelectItem value="/">Top level</SelectItem>
-                  {locations.map((path) => <SelectItem key={path} value={path}>{path}</SelectItem>)}
+                  {locations.map((path) => <SelectItem key={path} value={path}>{placePath(sharedSpaces, path)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

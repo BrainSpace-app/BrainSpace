@@ -17,6 +17,7 @@ import {
   type OpenPane,
   type SplitLayout
 } from '../splitView'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import styles from '../css/SplitView.module.css'
 
@@ -57,6 +58,7 @@ export function SplitView({
   /** The main area. */
   children: ReactNode
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const [layout, setLayout] = useState(loadSplitLayout)
   const [preview, setPreview] = useState<DropPreview | null>(null)
   const [activePane, setActivePane] = useState<PaneName>('main')
@@ -239,7 +241,7 @@ export function SplitView({
             onDragEnd={() => (movingPane.current = false)}
           >
             <PaneIcon pane={pane} />
-            <span className={styles.title} title={pane.path}>
+            <span className={styles.title} title={placePath(sharedSpaces, pane.path)}>
               {titleOf(pane)}
             </span>
             <Button size="icon-xs" variant="ghost" className={styles.close} aria-label="Close split view" title="Close split view" onClick={() => onChange(null)}>
