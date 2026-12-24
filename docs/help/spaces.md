@@ -56,7 +56,7 @@ space. Each device remembers its own place.
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
+  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -64,7 +64,8 @@ space. Each device remembers its own place.
   progress bar can each be a widget of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
-  The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+  The Study button shows the due count, **Nothing due**, or **No decks in this group**. **Forget & relearn…** in the **⋯** menu
+  of the **Statistics** widget does the same for every deck in the space.
 - **Adding cards in place:** fold a deck of a folder widget open to see its cards, and type a new one in the row below
   them: front, [[↵]], back, [[↵]]. The cursor goes back to the front for the next card, and [[Esc]] empties the row.
   The same row is there on the page of a folder. For pictures, formatting or tags use **Add cards**.
@@ -85,8 +86,9 @@ space. Each device remembers its own place.
   You can still drop decks, notes and files onto it.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
-  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
-  earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
+  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %). Below
+  the first group, a group with only decks, or only notes and files, is a list; choosing a width there turns it into
+  tiles. The menu also moves the widget earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
   lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
   arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also

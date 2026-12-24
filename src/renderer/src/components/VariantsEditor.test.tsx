@@ -77,3 +77,15 @@ it('adds matching pairs without the empty one, but not a half-filled one', () =>
     { type: 'matching', prompt: '', pairs: [{ left: 'a', right: '1' }, { left: 'b', right: '2' }] }
   ])
 })
+
+it('scrolls each card type that is opened into view, but not while typing in it', () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
+  click('Multiple choice')
+  expect(scroll).toHaveBeenCalledTimes(1)
+  fill('Option 1', 'Rome')
+  fill('Option 2', 'Milan')
+  expect(scroll).toHaveBeenCalledTimes(1)
+  click('Matching')
+  expect(scroll).toHaveBeenCalledTimes(2)
+  scroll.mockRestore()
+})

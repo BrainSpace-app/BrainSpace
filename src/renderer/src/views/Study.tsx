@@ -522,9 +522,11 @@ export function Study({
                 <span>Rate {BUTTONS[suggested - 1].label} · Next</span>
                 <kbd>↵</kbd>
               </button>
-              <button className={styles.otherRating} onClick={() => setAllRatingsFor(item.card.id)}>
-                Other rating
-              </button>
+              <div className={styles.otherRatingRow}>
+                <button className={styles.otherRating} onClick={() => setAllRatingsFor(item.card.id)}>
+                  Other rating
+                </button>
+              </div>
             </div>
           ) : revealed ? (
             <div className="answer-buttons">
@@ -555,6 +557,7 @@ export function Study({
           ratings={ratings.current}
           elapsedMs={(stoppedAt ?? startedAt) - startedAt}
           nextLearningAt={ended ? null : session.nextLearningAt}
+          cardsLeft={ended ? left : 0}
           scope={`“${deckName}”`}
           onDone={onDone}
         />

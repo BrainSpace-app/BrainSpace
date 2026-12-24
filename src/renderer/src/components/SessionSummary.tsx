@@ -1,7 +1,7 @@
 import { CheckIcon, ClockIcon, PartyPopper } from 'lucide-react'
 import type { Rating } from '../../../shared/scheduler'
 import styles from '../css/SessionSummary.module.css'
-import { formatIn } from '../util'
+import { formatIn, plural } from '../util'
 import { Button } from './shadcn/button'
 import { formatElapsed } from './StudyTimer'
 
@@ -28,12 +28,14 @@ export function SessionSummary({
   ratings,
   elapsedMs,
   nextLearningAt,
+  cardsLeft = 0,
   scope,
   onDone
 }: {
   ratings: readonly Rating[]
   elapsedMs: number
   nextLearningAt: number | null
+  cardsLeft?: number
   /** what was studied, as the learner calls it: "this deck", "these decks" */
   scope: string
   onDone: () => void
@@ -41,20 +43,24 @@ export function SessionSummary({
   const answered = ratings.length
   const share = rememberedShare(ratings)
   const waiting = nextLearningAt !== null
-  const title = waiting ? 'Short break' : answered > 0 ? 'Session complete!' : 'Nothing to study right now'
-  const Icon = waiting ? ClockIcon : answered > 0 ? PartyPopper : CheckIcon
+  const endedEarly = cardsLeft > 0
+  const complete = answered > 0 && !waiting && !endedEarly
+  const title = waiting ? 'Short break' : endedEarly ? 'Session ended' : complete ? 'Session complete!' : 'Nothing to study right now'
+  const Icon = waiting ? ClockIcon : complete ? PartyPopper : CheckIcon
   return (
     <section className={styles.summary} aria-live="polite">
-      <div className={`${styles.icon} ${answered > 0 && !waiting ? styles.celebrate : ''}`}>
+      <div className={`${styles.icon} ${complete ? styles.celebrate : ''}`}>
         <Icon size={30} aria-hidden="true" />
       </div>
       <h2 className={styles.title}>{title}</h2>
       <p className={styles.lead}>
         {waiting
           ? `The next card in ${scope} is due in ${formatIn(nextLearningAt - Date.now())}.`
-          : answered > 0
-            ? cheer(share)
-            : `No cards in ${scope} are available to study right now.`}
+          : endedEarly
+            ? `${plural(cardsLeft, 'card')} left to study in ${scope}.`
+            : complete
+              ? cheer(share)
+              : `No cards in ${scope} are available to study right now.`}
       </p>
       {answered > 0 && (
         <>

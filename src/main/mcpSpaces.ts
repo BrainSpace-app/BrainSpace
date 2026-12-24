@@ -128,7 +128,7 @@ export function registerSpaceTools(
     changed({ summary, undoToken })
     return describeSpace(path, next)
   }
-  const tree = () => contentTree(service.decks(), access.notes().tree())
+  const tree = () => contentTree(service.decks(), access.notes().treeWithoutImageFolders(service.foldersInUse()))
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
   /** A note, file or folder that exists, also when a note's path is given without ".md". */

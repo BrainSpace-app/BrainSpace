@@ -20,6 +20,7 @@ vi.mock('./components/Sidebar', () => ({
 }))
 vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>()), startPluginLoader: () => {} }))
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
+vi.mock('./views/SpacesPage', () => ({ SpacesPage: () => null }))
 vi.mock('./views/Note', () => ({ Note: () => null }))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
@@ -85,6 +86,21 @@ it('takes an imported space back with one undo and the folder, also from what th
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
   expect([...sidebar.spaceFolders!]).toEqual(['Old'])
   expect(Object.keys(stored.spaces as object)).toEqual(['Old'])
+})
+
+it('starts the breadcrumbs of notes and of all spaces with a link to Home', async () => {
+  const crumbs = (): (string | null)[] => [...host.querySelectorAll('.crumb')].map((c) => c.querySelector('button, [aria-current]')!.textContent)
+  const homeLink = (): HTMLButtonElement | null => host.querySelector('.crumb:first-child button')
+  expect(crumbs()).toEqual(['Home'])
+  expect(homeLink()).toBeNull()
+
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  expect(crumbs()).toEqual(['Home', 'Old', 'Cells'])
+  await act(() => Promise.resolve(sidebar.onSpaces!()))
+  expect(crumbs()).toEqual(['Home', 'All spaces'])
+
+  act(() => homeLink()!.click())
+  expect(crumbs()).toEqual(['Home'])
 })
 
 it('keeps typing kept after a failed save with its note when a folder it is in is renamed', async () => {

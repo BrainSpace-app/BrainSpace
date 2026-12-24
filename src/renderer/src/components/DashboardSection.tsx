@@ -244,8 +244,8 @@ export function DashboardBlock({
           ) : (
             <h2 className="section-title">{title}</h2>
           )}
-          <div className="section-extra">{!collapsed && extra}</div>
           <div className="block-options">{grip}{options}</div>
+          {!collapsed && extra && <div className="section-extra">{extra}</div>}
         </div>
       )}
       {!collapsed && <div className="section-body">{children}</div>}

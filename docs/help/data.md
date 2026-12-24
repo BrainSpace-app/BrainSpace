@@ -20,7 +20,8 @@ are read. When it is done, a short message tells you how many cards were added, 
 
 What is taken over:
 
-- **Decks and subdecks**, with the same names and nesting as in Anki. Missing decks are created.
+- **Decks**, with the same names as in Anki. An Anki deck with subdecks becomes a folder with those decks in it.
+  Missing decks are created.
 - **The fields of each note.** The first field becomes the front. All other fields are put together on the
   back, separated by an empty line.
 - **Tags.**
@@ -72,7 +73,7 @@ Imported cards are new cards. A CSV file has no learning progress.
 
 ### Exporting as CSV
 
-- To export one deck with its subdecks: **Export CSV…** in the deck's **⋯** menu, or **File › Export
+- To export one deck: **Export CSV…** in the deck's **⋯** menu, or **File › Export
   Current Deck as CSV…** ([[⌘E]]).
 - To export every card: **File › Export All Cards as CSV…** ([[⇧⌘E]]), or **Settings › Your data ›
   Export all cards (CSV)**.
@@ -88,7 +89,7 @@ images. For a full copy, see [Backing up](help:data#backing-up).
 
 ## Deck files
 
-A deck file ends in `.bsdeck`. It holds a deck with its subdecks, cards, images and options. Use it to give a
+A deck file ends in `.bsdeck`. It holds a deck with its cards, images and options. Use it to give a
 deck to someone else, or to move it to another device.
 
 ### Exporting a deck file
@@ -162,7 +163,7 @@ message after the import says how many decks stayed where they are. The page of 
 
 ## Printing as PDF
 
-You can turn a deck, with its subdecks, into a study sheet to print or read on a tablet. Choose
+You can turn a deck into a study sheet to print or read on a tablet. Choose
 **Print as PDF…** in the deck's **⋯** menu, in its right-click menu in the sidebar, or use
 **File › Print Current Deck as PDF…** ([[⌘P]]).
 
@@ -174,14 +175,14 @@ In the dialog you choose:
 
 - **A design:** Playful (colorful and cheerful), Clean (white, fine lines), Notebook (ruled paper,
   highlighter) or Classic (serif, like a book).
-- **Answers:** below each question, or at the end of each topic to test yourself.
+- **Answers:** below each question, or at the end to test yourself.
 - **Colors:** color, or black and white to save ink.
 
 ![The Print dialog with four designs, choices for answer placement, card format and colors, and Save as PDF….](screenshots/print.webp)
 
 BrainSpace remembers your choice for next time.
 
-The sheet starts with a cover page that lists the topics (the subdecks). Then come all the cards, each with
+The sheet starts with a cover page. Then come all the cards, each with
 three small boxes to tick off when you knew it. The pages are A4, with the deck name and page numbers at the
 bottom. Images are scaled down to print size.
 

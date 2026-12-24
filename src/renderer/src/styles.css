@@ -139,7 +139,7 @@ main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 
   transition: background 0.1s; user-select: none;
 }
 .tree-row:hover { background: var(--surface-2); }
-.tree-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tree-row.active { background: var(--accent-soft); color: var(--accent-on-soft); font-weight: 600; }
 .tree-row:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: -0.1333rem; }
 .tree-row.dragging { opacity: 0.4; }
 .tree-row.drop-into { background: var(--accent-soft); box-shadow: inset 0 0 0 0.1333rem var(--accent); }
@@ -289,7 +289,7 @@ kbd {
 .dash-section.w4.drop-after::before { left: 0; right: 0; bottom: -0.6667rem; height: 0.2667rem; }
 .dash-section:not(.w4).drop-before::before { top: 0; bottom: 0; left: -0.6667rem; width: 0.2667rem; }
 .dash-section:not(.w4).drop-after::before { top: 0; bottom: 0; right: -0.6667rem; width: 0.2667rem; }
-.section-head { display: flex; align-items: center; gap: 0.4rem; padding: 1rem 1rem 0.8rem 0.5rem; min-height: 3.8rem; }
+.section-head { display: flex; align-items: center; gap: 0.4rem; padding: 1rem var(--pad) 0.8rem 0.5rem; min-height: 3.8rem; }
 .drag-handle { width: 1.2rem; text-align: center; color: var(--muted); cursor: grab; opacity: 0; user-select: none; font-size: 1rem; transition: opacity 0.12s; }
 .dash-section:hover .drag-handle { opacity: 0.7; }
 .drag-handle:active { cursor: grabbing; }
@@ -643,8 +643,8 @@ table.cards tbody tr.selected:hover { background: transparent; }
 .crumb-link:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .crumb-current { font-weight: 650; color: var(--text); }
 /* a space in the path: its own icon on an accent tint */
-.crumb-link.crumb-space, .crumb-current.crumb-space { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.crumb-link.crumb-space:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.crumb-link.crumb-space, .crumb-current.crumb-space { background: var(--accent-soft); color: var(--accent-on-soft); font-weight: 650; }
+.crumb-link.crumb-space:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent-on-soft); }
 .crumb-link > span, .crumb-current > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }
@@ -819,7 +819,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .modal-actions .step:disabled { opacity: 0.35; }
 .modal-actions .step svg { width: 1.0667rem; height: 1.0667rem; }
 .modal-actions .row-menu .icon-button { width: 2.2667rem; height: 2.2667rem; border-color: transparent; background: none; color: var(--muted); }
-.form-actions { display: flex; align-items: center; gap: 0.5333rem; padding-top: 0.2667rem; border-top: 1px solid var(--border); margin-top: 0.2667rem; padding-top: 0.9333rem; }
 
 /* text in the editor is centered unless aligned, as on the cards; lists stay left-aligned blocks */
 .editor-input { text-align: center; }
@@ -902,7 +901,8 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 }
 .block-grip:hover { color: var(--text); background: var(--surface-2); }
 .block-grip:active { cursor: grabbing; }
-.block-options { display: flex; flex-shrink: 0; align-items: center; margin-left: -0.2rem; }
+.block-options { display: flex; flex-shrink: 0; align-items: center; margin-left: auto; }
+.block-options + .section-extra { flex: 0 100000 auto; min-width: 3rem; }
 .block-options, .block-controls { opacity: 0; transition: opacity 0.12s; }
 .block-controls {
   position: absolute; top: 0.55rem; right: 0.55rem; z-index: 3; display: flex; align-items: center; padding: 0.1rem;

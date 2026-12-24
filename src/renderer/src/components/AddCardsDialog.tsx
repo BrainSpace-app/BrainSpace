@@ -17,6 +17,7 @@ import { CardTypeIcon } from './CardTypeIcon'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
+import { SameFrontNote } from './SameFrontNote'
 import { TagInput } from './TagInput'
 import { Switch } from './shadcn/switch'
 import type { VariantsEditorHandle } from './VariantsEditor'
@@ -190,6 +191,7 @@ export function AddCardsDialog({
           <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
         </label>
         <FieldInput label="Front" value={front} onChange={setFront} notify={notify} editorRef={frontRef} autoFocus />
+        <SameFrontNote key={added[0]?.id} front={front} deckId={deckId} />
         <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
         {prefs.advanced && (
           <>

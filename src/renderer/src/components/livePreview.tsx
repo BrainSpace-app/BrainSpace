@@ -109,6 +109,7 @@ class Formula extends WidgetType {
 }
 
 const setFocus = StateEffect.define<boolean>()
+export const notesListed = StateEffect.define<null>()
 const focused = StateField.define<boolean>({
   create: () => false,
   update: (value, tr) => tr.effects.find((e) => e.is(setFocus))?.value ?? value
@@ -197,7 +198,7 @@ const headingLines = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: 
  * Obsidian's live preview: the note reads formatted, and the Markdown around the caret shows as source.
  * Block marks (`#`, `>`) show on the caret's line; inline marks (`**`, links) when the caret is inside them.
  */
-function decorate(state: EditorState, imageSrc: (address: string) => string): DecorationSet {
+function decorate(state: EditorState, imageSrc: (address: string) => string, noteExists: (link: string) => boolean): DecorationSet {
   const decorations: Range<Decoration>[] = []
   const caret = state.field(focused) ? state.selection.ranges : []
   const touches = (from: number, to: number): boolean => caret.some((r) => r.from <= to && r.to >= from)
@@ -310,7 +311,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
             })
           } else {
             const target = rawTarget.split('#')[0].trim()
-            mark(active ? node.from + 2 : shownFrom, node.to - 2, { class: styles.wikiLink, attributes: { 'data-note': target } })
+            const missing = target !== '' && !noteExists(target)
+            mark(active ? node.from + 2 : shownFrom, node.to - 2, {
+              class: missing ? `${styles.wikiLink} ${styles.missingNote}` : styles.wikiLink,
+              attributes: { 'data-note': target, ...(missing && { title: `There is no note “${target}” yet` }) }
+            })
           }
           if (!active) {
             hide(node.from, shownFrom)
@@ -387,13 +392,17 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
 }
 
 /** `imageSrc` gives where an image's address in the note loads from ('' when it may not load). */
-export function livePreview(onOpenNote: (name: string) => void, imageSrc: (address: string) => string = safeHref): Extension {
+export function livePreview(
+  onOpenNote: (name: string) => void,
+  imageSrc: (address: string) => string = safeHref,
+  noteExists: (link: string) => boolean = () => true
+): Extension {
   const preview = StateField.define<DecorationSet>({
-    create: (state) => decorate(state, imageSrc),
+    create: (state) => decorate(state, imageSrc, noteExists),
     update(value, tr) {
-      const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus)) ||
+      const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus) || e.is(notesListed)) ||
         syntaxTree(tr.state) !== syntaxTree(tr.startState)
-      return changed ? decorate(tr.state, imageSrc) : value
+      return changed ? decorate(tr.state, imageSrc, noteExists) : value
     },
     provide: (field) => EditorView.decorations.from(field)
   })
