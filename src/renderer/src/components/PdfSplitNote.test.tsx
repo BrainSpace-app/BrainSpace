@@ -37,7 +37,7 @@ afterEach(() => {
 
 const show = (onSelectNote: (path: string | null) => void) =>
   act(() => {
-    root.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={onSelectNote} onOpenFullNote={() => {}} onClose={() => {}} notify={() => {}} />)
+    root.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={onSelectNote} onOpenFullNote={() => {}} notify={() => {}} />)
     return Promise.resolve()
   })
 

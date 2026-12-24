@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { ExternalLinkIcon, FilePlus2Icon, XIcon } from 'lucide-react'
+import { ExternalLinkIcon, FilePlus2Icon } from 'lucide-react'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
 import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
@@ -32,10 +32,9 @@ export const PdfSplitNote = forwardRef<
     notePath: string | null
     onSelectNote: (path: string | null) => void
     onOpenFullNote: (path: string) => void
-    onClose: () => void
     notify: Notify
   }
->(function PdfSplitNote({ pdfPath, notePath, onSelectNote, onOpenFullNote, onClose, notify }, ref) {
+>(function PdfSplitNote({ pdfPath, notePath, onSelectNote, onOpenFullNote, notify }, ref) {
   const [listed, setListed] = useState<NoteFile[] | null>(null)
   const notes = listed ?? []
   const noteExists = useCallback((link: string): boolean => !listed || !!linkedNote(listed, link), [listed])
@@ -219,7 +218,7 @@ export const PdfSplitNote = forwardRef<
   const words = wordCount(text ?? '')
 
   return (
-    <aside className={styles.panel} aria-label="Study note">
+    <div className={styles.panel}>
       <div className={styles.header}>
         <select
           className={styles.select}
@@ -253,9 +252,6 @@ export const PdfSplitNote = forwardRef<
             <ExternalLinkIcon size={14} />
           </Button>
         )}
-        <Button size="icon-sm" variant="ghost" title="Close split note (N)" onClick={onClose}>
-          <XIcon size={14} />
-        </Button>
       </div>
 
       {notePath && text !== null ? (
@@ -290,6 +286,6 @@ export const PdfSplitNote = forwardRef<
           </Button>
         </div>
       )}
-    </aside>
+    </div>
   )
 })

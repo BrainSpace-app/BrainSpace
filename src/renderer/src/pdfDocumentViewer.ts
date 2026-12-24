@@ -4,6 +4,7 @@ import { AnnotationEditorType, AnnotationMode, GlobalWorkerOptions, getDocument,
 import { EventBus, FindState, PDFFindController, PDFLinkService, PDFViewer, ScrollMode } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { loadSections, type PdfSection } from './pdfOutline'
 import { errorMessage } from './util'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -35,6 +36,30 @@ const WHEEL_ZOOM_CAP = 20
 
 const PRESETS: ReadonlySet<string> = new Set<PdfZoomPreset>(['auto', 'page-fit', 'page-width', 'page-actual'])
 
+const isPreset = (zoom: unknown): zoom is PdfZoomPreset => typeof zoom === 'string' && PRESETS.has(zoom)
+
+export const readPdfZoom = (stored: unknown): PdfZoom =>
+  isPreset(stored) || (typeof stored === 'number' && stored >= 0.1 && stored <= 10) ? stored : 'auto'
+
+interface Place {
+  page: number
+  offset: number
+}
+
+function placeOf(viewer: PDFViewer, container: HTMLElement): Place {
+  const page = viewer.currentPageNumber
+  const box = pageDivOf(viewer, page).getBoundingClientRect()
+  return { page, offset: (container.getBoundingClientRect().top - box.top) / box.height }
+}
+
+function showPlace(viewer: PDFViewer, container: HTMLElement, { page, offset }: Place): void {
+  viewer.currentPageNumber = page
+  const box = pageDivOf(viewer, page).getBoundingClientRect()
+  container.scrollTop += box.top - container.getBoundingClientRect().top + offset * box.height
+}
+
+const pageDivOf = (viewer: PDFViewer, page: number): HTMLDivElement => (viewer.getPageView(page - 1) as { div: HTMLDivElement }).div
+
 interface PageHost {
   page: number
   host: HTMLDivElement
@@ -48,6 +73,8 @@ export function usePdfDocumentViewer({
   hostRef,
   url,
   initialPage,
+  initialZoom,
+  initialLayout,
   containerClass,
   overlayClass,
   onExternalLink
@@ -55,6 +82,8 @@ export function usePdfDocumentViewer({
   hostRef: RefObject<HTMLDivElement | null>
   url: string
   initialPage: number
+  initialZoom: PdfZoom
+  initialLayout: PdfLayout
   containerClass: string
   overlayClass: string
   onExternalLink: (href: string) => void
@@ -64,16 +93,42 @@ export function usePdfDocumentViewer({
   const [load, setLoad] = useState<PdfLoadState>({ kind: 'loading' })
   const [page, setPage] = useState(initialPage)
   const [scale, setScale] = useState(1)
-  const [layout, setLayoutState] = useState<PdfLayout>('continuous')
+  const [zoom, setZoomState] = useState<PdfZoom>(initialZoom)
+  const [sections, setSections] = useState<PdfSection[]>([])
+  const [backPage, setBackPage] = useState<number | null>(null)
+  const placesRef = useRef<Place[]>([])
+  const linksRef = useRef<PDFLinkService | null>(null)
+  const [layout, setLayoutState] = useState<PdfLayout>(initialLayout)
   const [pageHosts, setPageHosts] = useState<PageHost[]>([])
   const [find, setFind] = useState<PdfFindResult>(IDLE_FIND)
 
-  const initialPageRef = useRef(initialPage)
+  const initialViewRef = useRef({ page: initialPage, zoom: initialZoom, layout: initialLayout })
   const externalLinkRef = useRef(onExternalLink)
   useEffect(() => {
-    initialPageRef.current = initialPage
+    initialViewRef.current = { page: initialPage, zoom: initialZoom, layout: initialLayout }
     externalLinkRef.current = onExternalLink
-  }, [initialPage, onExternalLink])
+  }, [initialPage, initialZoom, initialLayout, onExternalLink])
+
+  const rememberPlace = useCallback((nextPage: number) => {
+    const viewer = viewerRef.current
+    if (!viewer?.pdfDocument || viewer.currentPageNumber === nextPage) return
+    const place = placeOf(viewer, viewer.container)
+    placesRef.current.push(place)
+    setBackPage(place.page)
+  }, [])
+
+  const goBack = useCallback(() => {
+    const viewer = viewerRef.current
+    const place = placesRef.current.pop()
+    if (!viewer || !place) return
+    setBackPage(placesRef.current.at(-1)?.page ?? null)
+    showPlace(viewer, viewer.container, place)
+  }, [])
+
+  const forgetPlaces = useCallback(() => {
+    placesRef.current = []
+    setBackPage(null)
+  }, [])
 
   useEffect(() => {
     const host = hostRef.current
@@ -87,7 +142,7 @@ export function usePdfDocumentViewer({
     host.append(container)
 
     const eventBus = new EventBus()
-    const linkService = new PDFLinkService({ eventBus })
+    const linkService = new PDFLinkService({ eventBus, ignoreDestinationZoom: true })
     const findController = new PDFFindController({ eventBus, linkService })
     const viewer = new PDFViewer({
       container,
@@ -99,18 +154,29 @@ export function usePdfDocumentViewer({
       annotationEditorMode: AnnotationEditorType.DISABLE
     })
     linkService.setViewer(viewer)
+    linkService.setHistory({
+      pushCurrentPosition: () => {},
+      push: ({ pageNumber }: { pageNumber: number }) => rememberPlace(pageNumber),
+      pushPage: rememberPlace,
+      back: goBack,
+      forward: () => {}
+    })
+    linksRef.current = linkService
     viewerRef.current = viewer
     busRef.current = eventBus
 
     const observers: MutationObserver[] = []
     eventBus.on('pagesinit', () => {
-      viewer.currentScaleValue = 'auto'
-      viewer.currentPageNumber = Math.min(Math.max(1, initialPageRef.current), viewer.pagesCount)
+      const initial = initialViewRef.current
+      if (initial.layout === 'single') viewer.scrollMode = ScrollMode.PAGE
+      viewer.currentScaleValue = String(initial.zoom)
+      viewer.currentPageNumber = Math.min(Math.max(1, initial.page), viewer.pagesCount)
       const hosts: PageHost[] = []
       for (let i = 0; i < viewer.pagesCount; i++) {
         const pageDiv = (viewer.getPageView(i) as { div: HTMLDivElement }).div
         const overlay = document.createElement('div')
         overlay.className = overlayClass
+        overlay.dataset.pdfOverlay = ''
         pageDiv.append(overlay)
         // pdf.js clears a page's foreign children whenever it redraws it
         const keepAttached = new MutationObserver(() => {
@@ -122,8 +188,16 @@ export function usePdfDocumentViewer({
       }
       setPageHosts(hosts)
     })
-    eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => setPage(pageNumber))
-    eventBus.on('scalechanging', ({ scale: next }: { scale: number }) => setScale(next))
+    eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
+      setPage(pageNumber)
+      const places = placesRef.current
+      while (places.at(-1)?.page === pageNumber) places.pop()
+      setBackPage(places.at(-1)?.page ?? null)
+    })
+    eventBus.on('scalechanging', ({ scale: next, presetValue }: { scale: number; presetValue?: string }) => {
+      setScale(next)
+      setZoomState(isPreset(presetValue) ? presetValue : next)
+    })
     eventBus.on('updatefindmatchescount', ({ matchesCount }: { matchesCount: { current: number; total: number } }) =>
       setFind((prev) => ({ ...prev, current: matchesCount.current, total: matchesCount.total }))
     )
@@ -175,6 +249,8 @@ export function usePdfDocumentViewer({
     setLoad({ kind: 'loading' })
     setPageHosts([])
     setFind(IDLE_FIND)
+    setSections([])
+    forgetPlaces()
     const task = getDocument({ url })
     task.promise.then(
       (doc) => {
@@ -182,6 +258,7 @@ export function usePdfDocumentViewer({
         viewer.setDocument(doc)
         linkService.setDocument(doc)
         setLoad({ kind: 'ready', doc })
+        loadSections(doc).then((list) => active && setSections(list), () => {})
       },
       (e: unknown) => active && setLoad({ kind: 'error', message: errorMessage(e) })
     )
@@ -193,11 +270,12 @@ export function usePdfDocumentViewer({
       viewer.setDocument(null)
       linkService.setDocument(null)
       viewerRef.current = null
+      linksRef.current = null
       busRef.current = null
       container.remove()
       void task.destroy()
     }
-  }, [hostRef, url, containerClass, overlayClass])
+  }, [hostRef, url, containerClass, overlayClass, rememberPlace, goBack, forgetPlaces])
 
   const goToPage = useCallback((pageNumber: number) => {
     const viewer = viewerRef.current
@@ -214,6 +292,11 @@ export function usePdfDocumentViewer({
 
   const zoomIn = useCallback(() => viewerRef.current?.increaseScale(), [])
   const zoomOut = useCallback(() => viewerRef.current?.decreaseScale(), [])
+
+  const openSection = useCallback((section: PdfSection) => {
+    if (section.url) externalLinkRef.current(section.url)
+    else if (section.dest) void linksRef.current?.goToDestination(section.dest)
+  }, [])
 
   const setLayout = useCallback((next: PdfLayout) => {
     const viewer = viewerRef.current
@@ -248,10 +331,17 @@ export function usePdfDocumentViewer({
     numPages,
     page,
     scale,
+    zoom,
     layout,
+    sections,
+    backPage,
     pageHosts,
     find,
     goToPage,
+    openSection,
+    rememberPlace,
+    goBack,
+    forgetPlaces,
     setZoom,
     zoomIn,
     zoomOut,
