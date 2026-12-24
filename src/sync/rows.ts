@@ -95,6 +95,7 @@ export interface FileRow {
   base: string | null
 }
 
+const PUT_FILE = `INSERT OR REPLACE INTO sync_files (scope, uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 const fileColumns = (row: FileRow): (string | number | null)[] => [
   row.uid,
   row.path,
@@ -574,19 +575,28 @@ export class ScopedRows {
     return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
   }
 
-  putFile(row: FileRow): void {
-    this.db
-      .prepare(`INSERT OR REPLACE INTO sync_files (scope, uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(this.scope, ...fileColumns(row))
+  addFiles(rows: readonly FileRow[]): void {
+    const put = this.db.prepare(PUT_FILE)
+    this.transaction(() => {
+      for (const row of rows) put.run(this.scope, ...fileColumns(row))
+    })
+  }
+
+  setFilePaths(paths: ReadonlyMap<string, string>): void {
+    const put = this.db.prepare(`UPDATE sync_files SET path = ? WHERE scope = ? AND uid = ? AND path <> ?`)
+    this.transaction(() => {
+      for (const [uid, path] of paths) put.run(path, this.scope, uid, path)
+    })
   }
 
   setFiles(next: readonly FileRow[]): void {
     const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(fileColumns(row))]))
+    const put = this.db.prepare(PUT_FILE)
     const remove = this.db.prepare(`DELETE FROM sync_files WHERE scope = ? AND uid = ?`)
     this.all.transaction(() => {
       for (const row of next) {
         const columns = fileColumns(row)
-        if (before.get(row.uid) !== JSON.stringify(columns)) this.putFile(row)
+        if (before.get(row.uid) !== JSON.stringify(columns)) put.run(this.scope, ...columns)
         before.delete(row.uid)
       }
       for (const uid of before.keys()) remove.run(this.scope, uid)

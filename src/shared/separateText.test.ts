@@ -21,6 +21,12 @@ describe('separate', () => {
     expect(separate('one', 'one\nmine', 'one\ntheirs\nmine')).toEqual({ text: 'one\ntheirs\nmine', keepsMine: true })
   })
 
+  it('leaves edits of neighbouring lines as they were merged, on both devices', () => {
+    const three = 'one\ntwo\nthree\n'
+    for (const mine of ['ONE\nTWO\nthree\n', 'one\ntwo\nTHREE\n']) expect(separate(three, mine, 'ONE\nTWO\nTHREE\n')).toEqual({ text: 'ONE\nTWO\nTHREE\n', keepsMine: true })
+    for (const mine of ['B\na\n', 'a\nB\n']) expect(separate('a\na\n', mine, 'B\nB\n')).toEqual({ text: 'B\nB\n', keepsMine: true })
+  })
+
   it('says when an edit is not in the merged text', () => {
     expect(separate(base, 'head\nmine\ntail\n', 'head\ntheirs\ntail\n').keepsMine).toBe(false)
     expect(separate(base, 'head\nmine\ntail\n', base).keepsMine).toBe(false)

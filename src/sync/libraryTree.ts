@@ -154,9 +154,13 @@ export class Tree {
     this.entries.get(uid)!.set(EDIT + key, edit)
   }
 
-  delete(uid: string): void {
-    this.deleted.set(uid, versionOf(this.nodes.get(uid)!))
+  delete(uid: string, seen: Version): void {
+    this.deleted.set(uid, seen)
     this.remove(uid)
+  }
+
+  wasDeleted(uid: string): boolean {
+    return this.deleted.has(uid)
   }
 
   deletedUnseen(uid: string, version: Version): boolean {
@@ -188,10 +192,6 @@ export class Tree {
   private isInsidePinned(node: Node): boolean {
     for (let at = this.nodes.get(node.parent); at; at = this.nodes.get(at.parent)) if (this.rules.pinned.has(at.uid)) return true
     return false
-  }
-
-  isDeleted(uid: string): boolean {
-    return this.deleted.has(uid)
   }
 
   copy(node: Node, parent: string, content: { hash?: string } = {}): void {
