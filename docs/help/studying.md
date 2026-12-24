@@ -41,6 +41,7 @@ this off in the [deck options](help:studying#deck-options).
 If the next learning card is further away, you see **Waiting for the next card** with the time left.
 Stay on that screen and the card appears by itself when it is due. When everything is done, a summary shows the cards you studied, the time it took, how many you
 remembered and how your answers were spread over Again, Hard, Good and Easy.
+If you end a session early, the summary says how many cards are left.
 
 A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
 
