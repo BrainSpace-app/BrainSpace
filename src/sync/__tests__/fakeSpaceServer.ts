@@ -49,6 +49,7 @@ export class FakeSpaceServer {
   readonly requests: { user: string; line: string }[] = []
   readonly presence: { user: string; doc: string }[] = []
   features = [...REQUIRED_FEATURES, ...SHARED_SPACES_FEATURES]
+  readonly ownCopies = new Set<string>()
   offline = false
   fail: (line: string) => 'before' | 'after' | null = () => null
   beforeJoin: () => void = () => {}
@@ -101,7 +102,8 @@ export class FakeSpaceServer {
   }
 
   private list(user: string): Response {
-    return reply(200, [...this.docs].flatMap(([id, doc]) => (this.has(id, user) ? [{ id: id.replace(/\/.*/, ''), role: doc.members.get(user)!.role, owner: doc.owner, seq: 0 }] : [])))
+    const own = [...this.ownCopies].filter((copy) => copy.startsWith(`${user} `)).map((copy) => ({ id: copy.split(' ')[1], role: 'owner', owner: user, seq: 1 }))
+    return reply(200, own.concat([...this.docs].flatMap(([id, doc]) => (this.has(id, user) ? [{ id: id.replace(/\/.*/, ''), role: doc.members.get(user)!.role, owner: doc.owner, seq: 0 }] : []))))
   }
 
   private doc(method: string, [, given, part, name]: string[], user: string, init: RequestInit, query: URLSearchParams): Response {
@@ -152,7 +154,7 @@ export class FakeSpaceServer {
       const body = JSON.parse(text(init.body)) as { role: Role; keys: { id: string; wrapped: string }[]; deckName?: string }
       const before = doc.members.get(name)
       if (before?.role === 'write' && body.role === 'read') for (const [link, { doc: of, role }] of this.links) if (of === id && role === 'write') this.links.delete(link)
-      doc.members.set(name, { role: body.role, state: before?.state ?? 'invited', deckName: body.deckName ?? '' })
+      doc.members.set(name, { role: body.role, state: before?.state ?? (query.get('invite') ? 'invited' : 'member'), deckName: body.deckName ?? '' })
       for (const { id: key, wrapped } of body.keys) doc.keys.find((known) => known.id === key)?.wrapped.set(name, wrapped)
       return before?.state === 'member' ? reply(204) : reply(202, { state: 'invited' })
     }
@@ -173,6 +175,7 @@ export class FakeSpaceServer {
     if (!link || link.usesLeft === 0 || createHash('sha256').update(proof).digest('hex') !== link.proofHash) return reply(404, { error: 'not found' })
     const doc = this.docs.get(link.doc)!
     if (!body) return reply(200, { doc: link.doc, owner: doc.owner, role: link.role, expiresAt: link.expiresAt, data: link.data, member: this.has(link.doc, user) })
+    if (this.ownCopies.has(`${user} ${link.doc}`)) return reply(409, {})
     if (!body.keys.some((key) => key.id === doc.keys.at(-1)!.id)) return reply(409, {})
     if (!this.has(link.doc, user)) {
       doc.members.set(user, { role: link.role, state: 'member', deckName: '' })

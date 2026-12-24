@@ -386,7 +386,7 @@ export function serverVault(client: ServerClient): VaultStore {
 }
 
 /** The documents' keys on the server: each member has their own wrapped copies, the newest first. */
-export function serverKeys(client: ServerClient, user: string): KeyStore {
+export function serverKeys(client: ServerClient, user: string, mayMakeKey: (doc: string) => boolean = () => true): KeyStore {
   const known = new Map<string, Map<string, Uint8Array>>()
   const fetchKeys = async (doc: string): Promise<Map<string, Uint8Array>> => {
     const list = (await client.json<{ id: string; wrapped: string }[]>('GET', `/docs/${doc}/keys`, undefined, [404])) ?? []
@@ -398,12 +398,28 @@ export function serverKeys(client: ServerClient, user: string): KeyStore {
     list: async (doc) => [...(await fetchKeys(doc)).keys()],
     read: async (doc, id) => known.get(doc)?.get(id) ?? (await fetchKeys(doc)).get(id) ?? null,
     write: async (doc, id, wrapped) => {
+      if (!mayMakeKey(doc)) throw new NoLongerMember()
       await client.json('PUT', `/docs/${doc}/keys/${id}`, { [user]: base64(wrapped) })
     }
   }
 }
 
 // --- the transport ---
+
+export interface SpaceGuard {
+  user: string
+  ownerOf(doc: string): string | null
+  mayCreate(doc: string): boolean
+}
+
+export class NoLongerMember extends Error {
+  constructor() {
+    super('You are no longer a member of this shared space. What you have of it stays on this device.')
+    this.name = 'NoLongerMember'
+  }
+}
+
+const OWNER_KNOWN_MS = 5_000
 
 /** A document holds this many updates on the server before a device replaces them by a snapshot. */
 const SNAPSHOT_AFTER = 100
@@ -418,8 +434,12 @@ export class ServerTransport implements SyncTransport {
 
   constructor(
     private readonly client: ServerClient,
-    private readonly codec: EncryptedCodec
+    private readonly codec: EncryptedCodec,
+    private readonly guard: SpaceGuard | null = null
   ) {}
+
+  private readonly ended = new Set<string>()
+  private listedAt = 0
 
   /** The documents whose keys were read again in this sync, before the first write. */
   private readonly keysRead = new Set<string>()
@@ -436,16 +456,50 @@ export class ServerTransport implements SyncTransport {
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
     this.keysRead.clear()
-    const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
+    await this.readRoles()
+    return [...this.roles.keys()]
+  }
+
+  private async readRoles(): Promise<void> {
+    const docs = (await this.client.json<{ id: string; role: string; owner?: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
-    for (const doc of docs) this.roles.set(doc.id, doc.role)
+    for (const doc of docs) {
+      if (this.isImpostor(doc.id, doc.owner)) this.ended.add(doc.id)
+      else {
+        this.ended.delete(doc.id)
+        this.roles.set(doc.id, doc.role)
+      }
+    }
+    this.listedAt = performance.now()
     this.wasListed = true
-    return docs.map((d) => d.id)
+  }
+
+  private isImpostor(doc: string, owner: string | undefined): boolean {
+    const expected = this.othersSpace(doc)
+    return expected !== null && owner !== expected
+  }
+
+  private othersSpace(doc: string): string | null {
+    if (!this.guard || !isSharedDoc(doc)) return null
+    const owner = this.guard.ownerOf(doc)
+    return owner === this.guard.user ? null : owner
+  }
+
+  endedSpaces(docs: readonly string[]): string[] {
+    return this.wasListed ? docs.filter((doc) => this.othersSpace(doc) !== null && !this.roles.has(doc)) : []
+  }
+
+  private async stillMember(doc: string): Promise<void> {
+    if (this.othersSpace(doc) === null) return
+    if (performance.now() - this.listedAt > OWNER_KNOWN_MS) await this.readRoles()
+    if (!this.canWrite(doc)) throw new NoLongerMember()
   }
 
   /** Whether the user may change the document: not one that is shared with them for reading. */
   canWrite(doc: string): boolean {
-    return this.roles.get(doc) !== 'read'
+    const role = this.roles.get(doc)
+    if (role === undefined && this.guard && isSharedDoc(doc)) return this.othersSpace(doc) === null && this.guard.mayCreate(doc)
+    return role !== 'read'
   }
 
   /** Whether the documents were listed in this session, so that their roles are known. */
@@ -471,6 +525,10 @@ export class ServerTransport implements SyncTransport {
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
+    if (this.ended.has(doc)) {
+      this.codec.forget(doc)
+      return { updates: [], cursor, gone: cursor !== null, sources: [] }
+    }
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
     const sources: string[] = []
@@ -506,10 +564,22 @@ export class ServerTransport implements SyncTransport {
   }
 
   async push(doc: string, update: Uint8Array): Promise<void> {
-    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.sealFresh(doc, 'update', update) })
+    const body = await this.sealFresh(doc, 'update', update)
+    await this.stillMember(doc)
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
+    if (this.othersSpace(doc) !== null && (await this.startedAnew(doc, response))) {
+      this.ended.add(doc)
+      this.roles.delete(doc)
+      throw new NoLongerMember()
+    }
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
+  }
+
+  private async startedAnew(doc: string, response: Response): Promise<boolean> {
+    const answer = (await response.json().catch(() => null)) as { seq?: unknown } | null
+    return typeof answer?.seq === 'number' && answer.seq <= (this.read.get(doc)?.seq ?? 0)
   }
 
   /** Deletes one update of the document (the owner only): the server no longer hands it out. */
@@ -585,7 +655,9 @@ export class ServerTransport implements SyncTransport {
     // changes nothing, so with no free id the image stays marked until a new document key gives one
     const id = (await this.codec.mediaIds(doc, hash)).find((candidate) => !bad?.has(candidate))
     if (!id) return
-    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.sealFresh(doc, 'media', data) })
+    const body = await this.sealFresh(doc, 'media', data)
+    await this.stillMember(doc)
+    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
@@ -785,6 +857,17 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
 
 export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
   return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
+}
+
+export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, names: readonly string[], check: KeyCheck): Promise<void> {
+  const [newest] = await codec.rawKeys(doc)
+  const copies: Record<string, string> = {}
+  for (const name of names) {
+    const { publicKey } = await lookUp(client, name)
+    await check(name, publicKey)
+    copies[name] = base64(await wrapForUser(publicKey, doc, newest.id, newest.raw))
+  }
+  if (names.length) await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, copies)
 }
 
 export async function changeRole(client: ServerClient, doc: string, name: string, role: 'read' | 'write'): Promise<void> {

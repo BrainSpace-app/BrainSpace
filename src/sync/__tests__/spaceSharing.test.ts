@@ -165,8 +165,7 @@ describe('sharing a space', () => {
     const deck = ada.service.createDeck('Rings', null)
     ada.service.setSetting('deckFolders', { [deck.id]: 'Uni/Algebra' })
     await ada.sync.now()
-    const deckDoc = [...server.docs.keys()].find((id) => id.startsWith('d-'))!
-    server.docs.get(deckDoc)!.members.set('bob', { role: 'read', state: 'member', deckName: '' })
+    for (const [id, doc] of server.docs) if (id.startsWith('d-')) doc.members.set('bob', { role: 'read', state: 'member', deckName: '' })
     expect((await ada.sync.shareSpace('Uni/Algebra')).reason).toEqual({ kind: 'deck-shared', deck: 'Rings' })
     expect(ada.mounts()).toEqual({})
     ada.service.setSetting('deckFolders', { [deck.id]: 'Uni/Algebra/Private' })
@@ -373,6 +372,64 @@ describe('sharing a space', () => {
     server.fail = () => null
     expect(await ada.sync.sharedSpaceRemove('Algebra', 'eve')).toMatchObject({ pendingRemovals: [], members: [{ name: 'ada' }] })
     expect(await ada.sync.sharedSpaceRemove('Algebra', 'eve')).toMatchObject({ pendingRemovals: [], canLink: true })
+  })
+
+  it('takes a space of its own that a late change made for a removed member as the end of the shared one', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    const bob = await device('bob')
+    await bob.sync.sharedSpaceJoin(url)
+    server.docs.get(doc)!.members.delete('bob')
+    const real = server.docs.get(doc)!
+    server.docs.delete(doc)
+    server.create(doc, 'bob')
+    await bob.sync.now()
+    expect(bob.mounts()).toEqual({})
+    expect(bob.sync.sharedSpaces()).toEqual([])
+    expect(server.docs.get(doc)!.updates).toEqual([])
+    server.docs.set(doc, real)
+  })
+
+  it('ends a space that it was removed from before the first download', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    const bob = await device('bob')
+    server.fail = (line) => {
+      if (line === 'GET /docs' && server.has(doc, 'bob')) server.docs.get(doc)!.members.delete('bob')
+      return null
+    }
+    await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/taken away/)
+    expect(bob.mounts()).toEqual({})
+  })
+
+  it('joins no space whose id its account has a document of', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    const bob = await device('bob')
+    let joins = 0
+    server.fail = (line) => {
+      if (line.endsWith('/join')) joins++
+      return null
+    }
+    server.ownCopies.add(`bob ${doc}`)
+    await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/document of its own/)
+    expect(joins).toBe(1)
+    expect(bob.mounts()).toEqual({})
+  })
+
+  it('gives a member who joined around a new key that key', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const bob = await device('bob')
+    await bob.sync.sharedSpaceJoin(await linkOf(ada))
+    const [key] = server.docs.get(doc)!.keys
+    key.wrapped.delete('bob')
+    await ada.sync.now()
+    await ada.sync.sharedSpaceInfo('Algebra')
+    expect([...key.wrapped.keys()].sort()).toEqual(['ada', 'bob'])
   })
 
   it('changes what a member may do', async () => {

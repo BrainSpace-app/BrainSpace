@@ -45,6 +45,7 @@ export interface KnownSpace {
   role: SyncRole
   owner: string
   members: { name: string; role: SyncRole; state: 'member' | 'invited' }[]
+  keyed?: { id: string; names: string[] }
 }
 
 export interface SpacesState {
@@ -91,6 +92,7 @@ export interface SpaceSharingHost {
   invite(server: SpaceServer, doc: string, name: string, role: MemberRole, confirmed: string, title: string): Promise<void>
   verify(server: SpaceServer, name: string, verified: boolean, shown: string | null): Promise<void>
   removeMember(doc: string, name: string): Promise<void>
+  giveNewestKey(server: SpaceServer, doc: string, names: string[]): Promise<void>
   pendingRemovals(doc: string): string[]
   forgetRemoval(doc: string): void
   emit(spaces: SharedSpaceSummary[]): void
@@ -109,6 +111,7 @@ const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 const SERVER_TOO_OLD = 'This sync server cannot share spaces yet. Ask whoever runs it to update it.'
 const FILES_OFF = 'Turn on the sync of notes and files in Settings › Sync first: a shared space consists of them.'
+const OWN_COPY = 'Your account on the sync server already has a document of its own for this space, so it cannot join. Ask whoever sent the link to share the space anew, or whoever runs the server for help.'
 const NOT_ARRIVED = 'This space has not reached the sync server yet.'
 
 export const emptySpacesState = (fromBefore: string[] = []): SpacesState => ({ known: {}, sharing: [], joining: {}, fromBefore })
@@ -160,6 +163,7 @@ export class SpaceSharing {
   async share(path: string): Promise<SharedSpaceInfo> {
     const mounts = this.requireMounts()
     if (this.mounted().some((mount) => mount.path === path)) {
+      await this.sendAgain(path)
       const problem = await this.host.syncServer()
       return this.withProblem(await this.info(path), problem)
     }
@@ -179,6 +183,14 @@ export class SpaceSharing {
     const unsent = await this.host.syncServer()
     this.tell()
     return this.withProblem(await this.info(path), unsent)
+  }
+
+  private async sendAgain(path: string): Promise<void> {
+    const { doc } = this.requireMount(path)
+    const { known, sharing } = this.host.state()
+    if (!this.host.account() || known[doc] || sharing.includes(doc)) return
+    const { client } = await this.server()
+    if (!(await joinedDocs(client)).has(doc)) this.change((state) => ({ ...state, sharing: [...state.sharing, doc] }))
   }
 
   async add(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo> {
@@ -260,15 +272,22 @@ export class SpaceSharing {
       try {
         return await this.joinOnce(link)
       } catch (e) {
-        if (!(e instanceof LinkOutdated) || tries === JOIN_TRIES) throw e
+        if (!(e instanceof LinkOutdated)) throw e
+        if (await this.hasOwnCopy(link)) throw new Error(OWN_COPY, { cause: e })
+        if (tries === JOIN_TRIES) throw e
       }
     }
   }
 
-  async accepting(doc: string, name: string | null, accept: () => Promise<void>): Promise<SharedSpaceMount> {
+  private async hasOwnCopy(link: ParsedLink): Promise<boolean> {
+    const { server, opened } = await this.look(link)
+    return !opened.member && (await joinedDocs(server.client)).has(opened.doc)
+  }
+
+  async accepting(doc: string, from: { owner: string; role: SyncRole }, name: string | null, accept: () => Promise<void>): Promise<SharedSpaceMount> {
     this.requireMounts()
     if (!this.host.filesOn()) throw new Error(FILES_OFF)
-    return this.taking(doc, spaceName(name), accept)
+    return this.taking(doc, from, spaceName(name), accept)
   }
 
   async leave(path: string): Promise<void> {
@@ -340,9 +359,10 @@ export class SpaceSharing {
   }
 
   async afterSync(): Promise<void> {
+    await this.releaseEnded()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
-    for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc)) this.forget(doc)
+    for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
     const stale = [...mounted].filter((doc) => !this.fresh.has(doc))
     if (stale.length) {
       try {
@@ -354,6 +374,26 @@ export class SpaceSharing {
       }
     }
     this.tell()
+  }
+
+  ownerOf(doc: string): string | null {
+    return this.host.state().known[doc]?.owner || null
+  }
+
+  mayCreate(doc: string): boolean {
+    const { known, sharing } = this.host.state()
+    return sharing.includes(doc) || known[doc]?.owner === this.me
+  }
+
+  private async releaseEnded(): Promise<void> {
+    const mounts = this.host.mounts()
+    if (!mounts || !this.host.account() || this.host.locked()) return
+    try {
+      const { transport } = await this.host.open()
+      for (const doc of transport.endedSpaces(this.mounted().map((mount) => mount.doc))) if (!this.joiningNow.has(doc)) await mounts.unmount(doc)
+    } catch {
+      return
+    }
   }
 
   tell(): void {
@@ -422,18 +462,18 @@ export class SpaceSharing {
     const { server, keys, opened, content } = await this.look(link)
     const mount = this.mountOf(opened.doc)
     if (mount) return mount
-    return this.taking(opened.doc, content.name, async () => {
+    return this.taking(opened.doc, opened, content.name, async () => {
       if (!opened.member) await joinLink(server.client, link.id, keys.proof, await server.codec.wrapKeys(opened.doc, content.keys))
       server.codec.forget(opened.doc)
     })
   }
 
-  private async taking(doc: string, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
+  private async taking(doc: string, { owner, role }: { owner: string; role: SyncRole }, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
     const mounts = this.requireMounts()
     this.joiningNow.add(doc)
     try {
       this.host.keepOutOfOpenStorage(doc)
-      this.change((state) => ({ ...state, joining: { ...state.joining, [doc]: name } }))
+      this.change((state) => ({ ...state, known: { ...state.known, [doc]: { role: owner === this.me ? 'owner' : role, owner, members: [] } }, joining: { ...state.joining, [doc]: name } }))
       await become()
       await this.host.betweenSyncs(async () => {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
@@ -490,10 +530,29 @@ export class SpaceSharing {
     }
     this.fresh.add(doc)
     const { known, sharing } = this.host.state()
+    space.keyed = mine.role === 'owner' ? await this.keyMembers(server, doc, list, known[doc]?.keyed) : undefined
     if (sharing.includes(doc) || JSON.stringify(known[doc]) !== JSON.stringify(space)) {
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: space }, sharing: state.sharing.filter((other) => other !== doc) }))
     }
     return list
+  }
+
+  private async keyMembers(server: SpaceServer, doc: string, list: Member[], keyed: KnownSpace['keyed']): Promise<KnownSpace['keyed']> {
+    if (this.host.pendingRemovals(doc).length) return keyed
+    const others = list.filter((member) => member.name !== server.user).map((member) => member.name)
+    if (!others.length) return undefined
+    try {
+      const [newest] = await server.codec.rawKeys(doc)
+      const have = keyed?.id === newest.id ? keyed.names : []
+      const names = have.filter((name) => others.includes(name))
+      for (const name of others.filter((other) => !have.includes(other))) {
+        await this.host.giveNewestKey(server, doc, [name]).then(() => names.push(name), () => this.fresh.delete(doc))
+      }
+      return { id: newest.id, names: names.sort() }
+    } catch {
+      this.fresh.delete(doc)
+      return keyed
+    }
   }
 
   private unshared(path: string, reason: SharedSpaceObstacle | null): SharedSpaceInfo {

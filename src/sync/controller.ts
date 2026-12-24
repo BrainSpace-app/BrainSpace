@@ -12,7 +12,7 @@ import { SyncEngine, type SyncResult } from './engine'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
@@ -815,12 +815,12 @@ export class SyncCore {
       const client = this.client(target.url, tokens)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
-      const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
+      const codec = new EncryptedCodec(serverKeys(client, target.user, (doc) => !isSharedDoc(doc) || this.spaces.mayCreate(doc)), key, pair)
       const { features } = await serverInfo(target.url, this.deps.fetch)
       const old = tooOld(features)
       if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
-      const transport = new ServerTransport(client, codec)
+      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) })
       // a document whose rekey after a removal is not finished is not written to until the rekey is done
       const roles = transport.canWrite.bind(transport)
       transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc]
@@ -1211,7 +1211,7 @@ export class SyncCore {
     const side = await this.serverSide()
     if (isSharedDoc(doc) && !this.sharedMounts().some((mount) => mount.doc === doc)) {
       const invitation = (await this.openInvitations(side)).find((one) => one.doc === doc && one.owner === owner)
-      if (invitation) await this.spaces.accepting(doc, invitation.deckName, () => acceptInvitation(side.client, owner, doc))
+      if (invitation) await this.spaces.accepting(doc, invitation, invitation.deckName, () => acceptInvitation(side.client, owner, doc))
       return this.openInvitations(side)
     }
     await acceptInvitation(side.client, owner, doc)
@@ -1525,6 +1525,7 @@ export class SyncCore {
       invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
       verify: async (_server, name, verified, shown) => this.markVerified(await this.serverSide(), name, verified, shown),
       removeMember: (doc, name) => this.removeMember(doc, name),
+      giveNewestKey: (server, doc, names) => giveNewestKey(server.client, server.codec, doc, names, this.samePin),
       pendingRemovals: (doc) => Object.entries(this.pendingRekeys()).filter(([pending]) => pending === doc).map(([, name]) => name),
       forgetRemoval: (doc) => this.setRekeyPending(doc, null),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
