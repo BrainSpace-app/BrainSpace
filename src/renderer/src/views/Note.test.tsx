@@ -396,10 +396,11 @@ it('shows which links lead to no note, and follows the notes that come and go', 
   expect(missing()).toEqual(['B'])
 })
 
-it('makes the note of a link, and undo puts it in the Trash and goes back', async () => {
+const followLinkToMissingNote = async (readNew: () => Promise<string>) => {
   onDisk = 'See [[C]].'
   const deleteNote = vi.fn(() => Promise.resolve(1))
-  Object.assign(window.api, { noteTree: () => Promise.resolve(treeOf('A')), createNote: () => Promise.resolve('C.md'), deleteNote })
+  const readNote = (path: string): Promise<string> => (path === 'C.md' ? readNew() : Promise.resolve(onDisk))
+  Object.assign(window.api, { noteTree: () => Promise.resolve(treeOf('A')), createNote: () => Promise.resolve('C.md'), readNote, deleteNote })
   const notify = vi.fn<(message: string, kind?: string, undo?: () => Promise<void>) => void>()
   const onOpenNote = vi.fn()
   const onMoved = vi.fn()
@@ -408,11 +409,24 @@ it('makes the note of a link, and undo puts it in the Trash and goes back', asyn
     linkTo('C').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
-  expect(onOpenNote).toHaveBeenCalledExactlyOnceWith('C.md')
   const [message, , undo] = notify.mock.lastCall!
+  return { message, undo: undo!, deleteNote, onOpenNote, onMoved }
+}
+
+it('makes the note of a link, and undo puts it in the Trash and goes back', async () => {
+  const { message, undo, deleteNote, onOpenNote, onMoved } = await followLinkToMissingNote(() => Promise.resolve(''))
+  expect(onOpenNote).toHaveBeenCalledExactlyOnceWith('C.md')
   expect(message).toBe('Created the note “C”')
-  await act(() => undo!())
+  await act(() => undo())
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('C.md')
   expect(onMoved).toHaveBeenCalledExactlyOnceWith('C.md', null)
   expect(onOpenNote).toHaveBeenLastCalledWith('A.md')
+})
+
+it('keeps the note of a link on undo once something is written in it', async () => {
+  const { undo, deleteNote, onOpenNote, onMoved } = await followLinkToMissingNote(() => Promise.resolve('My text'))
+  await expect(undo()).rejects.toThrow('“C” has text in it now, so it stays')
+  expect(deleteNote).not.toHaveBeenCalled()
+  expect(onMoved).not.toHaveBeenCalled()
+  expect(onOpenNote).toHaveBeenCalledExactlyOnceWith('C.md')
 })

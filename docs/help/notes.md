@@ -32,7 +32,7 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 **Linked from**.
 
 A link to a note that does not exist yet is grey with a dashed line. Click it to make the note. **Undo** in the message
-afterwards moves the new note to the Trash and takes you back.
+afterwards moves the new note to the Trash and takes you back, unless you have written something in it.
 
 ## Finding and using notes
 

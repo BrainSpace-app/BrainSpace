@@ -7,6 +7,7 @@ import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, p
 import { safeHref } from '../markdown'
 import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, onNotesChanged, savedNote, saveOpenNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
+import { removeMadeNote } from '../undoFiles'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -201,7 +202,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       notesChanged()
       notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`, 'ok', async () => {
         await saveOpenNote()
-        await window.api.deleteNote(created)
+        await removeMadeNote(created)
         notesChanged()
         onMoved(created, null)
         onOpenNote(path)
