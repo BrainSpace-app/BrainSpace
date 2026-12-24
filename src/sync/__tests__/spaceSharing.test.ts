@@ -13,7 +13,7 @@ import { HERE_FOR_MS, readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceS
 import { isWithin } from '../../shared/notes'
 import { SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
 import { createVault } from '../crypto'
-import { ServerClient, serverVault } from '../server'
+import { MEMBER_PROOF_FEATURE, ServerClient, serverVault } from '../server'
 import { FakeSpaceServer } from './fakeSpaceServer'
 
 const COST = { memory: 64, iterations: 1, parallelism: 1 }
@@ -31,6 +31,7 @@ interface Device {
   told: SharedSpaceSummary[][]
   secrets: Map<string, string>
   notes: string
+  vault: string
   mounts(): Record<string, string>
 }
 
@@ -40,18 +41,20 @@ const keychain = (kept: Map<string, string>): SecretStore => ({
   delete: (name) => Promise.resolve(void kept.delete(name))
 })
 
-async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string } = {}): Promise<Device> {
+async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string; vault?: string } = {}): Promise<Device> {
   const name = options.name ?? user
   const store = new Store(join(dir, `${name}.db`))
   const service = new Service(store)
   const notes = new Notes(join(dir, `${name}-notes`))
   mkdirSync(notes.root, { recursive: true })
   const saved = service.settings()
+  let vault = options.vault ?? ''
   if (!(SYNC_FILES_SETTING in saved)) service.setSetting(SYNC_FILES_SETTING, true)
   if (options.connected !== false && !saved[SYNC_SETTING]) {
     const tokens = { access: user, refresh: `renew ${user}` }
-    const vault = await createVault(serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch })), 'a sync password', COST, { keyPair: true })
-    service.setSetting(SYNC_SETTING, { device: name, cloud: null, server: { target: { kind: 'server', url: options.url ?? server.url, user }, vault: Buffer.from(vault).toString('base64'), tokens, lastSync: null, encrypted: true } })
+    const where = serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch }))
+    vault ||= Buffer.from(await createVault(where, 'a sync password', COST, { keyPair: true })).toString('base64')
+    service.setSetting(SYNC_SETTING, { device: name, cloud: null, server: { target: { kind: 'server', url: options.url ?? server.url, user }, vault, tokens, lastSync: null, encrypted: true } })
   }
   const mounts = (): Record<string, string> => (service.settings()[SHARED_SPACES_SETTING] ?? {}) as Record<string, string>
   const setMounts = (next: Record<string, string>): void => service.setSetting(SHARED_SPACES_SETTING, next)
@@ -98,7 +101,7 @@ async function device(user: string, options: { connected?: boolean; url?: string
       isSent: () => true
     }
   })
-  const made = { service, sync, store, told, secrets, notes: notes.root, mounts }
+  const made = { service, sync, store, told, secrets, notes: notes.root, vault, mounts }
   devices.push(made)
   return made
 }
@@ -325,11 +328,14 @@ describe('sharing a space', () => {
     const eve = await device('eve')
     await eve.sync.sharedSpaceJoin(url)
     const zoe = await device('zoe')
+    await zoe.sync.sharedSpaceJoin(url)
+    const zoes = server.docs.get(doc)!.members.get('zoe')!
+    server.docs.get(doc)!.members.delete('zoe')
     let joined = false
     server.fail = (line) => {
       if (line === `DELETE /docs/${doc}/members/bob` && !joined) {
         joined = true
-        server.docs.get(doc)!.members.set('zoe', { role: 'read', state: 'member', deckName: '' })
+        server.docs.get(doc)!.members.set('zoe', zoes)
       }
       return null
     }
@@ -420,16 +426,63 @@ describe('sharing a space', () => {
     expect(bob.mounts()).toEqual({})
   })
 
-  it('gives a member who joined around a new key that key', async () => {
+  it('gives no key to a member the server made up, and shows them as unconfirmed until the words were compared', async () => {
     const ada = await device('ada')
     const doc = await shared(ada)
-    const bob = await device('bob')
-    await bob.sync.sharedSpaceJoin(await linkOf(ada))
-    const [key] = server.docs.get(doc)!.keys
-    key.wrapped.delete('bob')
+    const url = await linkOf(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(url)
+    await (await device('eve')).sync.sharedSpaceJoin(url)
+    await device('mallory')
+    const bobs = server.docs.get(doc)!.members.get('bob')!.proof
+    server.docs.get(doc)!.members.set('mallory', { role: 'write', state: 'member', deckName: '', proof: bobs })
+    const holders = (): string[] => server.docs.get(doc)!.keys.flatMap((key) => [...key.wrapped.keys()]).filter((name) => name === 'mallory')
     await ada.sync.now()
-    await ada.sync.sharedSpaceInfo('Algebra')
-    expect([...key.wrapped.keys()].sort()).toEqual(['ada', 'bob'])
+    expect((await ada.sync.sharedSpaceInfo('Algebra')).members.map(({ name, unconfirmed }) => [name, unconfirmed ?? false])).toEqual([['ada', false], ['bob', false], ['eve', false], ['mallory', true]])
+    expect(holders()).toEqual([])
+
+    await ada.sync.sharedSpaceRemove('Algebra', 'bob')
+    const { keys } = server.docs.get(doc)!
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve'])
+    server.docs.get(doc)!.members.set('bob', { role: 'write', state: 'member', deckName: '', proof: bobs })
+    await ada.sync.now()
+    const { members } = await ada.sync.sharedSpaceInfo('Algebra')
+    expect(members.filter((member) => member.unconfirmed).map(({ name }) => name).sort()).toEqual(['bob', 'mallory'])
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve'])
+
+    const mallory = members.find(({ name }) => name === 'mallory')!
+    const { members: after } = await ada.sync.sharedSpaceVerify('Algebra', 'mallory', true, mallory.fingerprint)
+    expect(after.find(({ name }) => name === 'mallory')).toMatchObject({ verified: true })
+    expect(after.filter((member) => member.unconfirmed).map(({ name }) => name)).toEqual(['bob'])
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve', 'mallory'])
+  })
+
+  it('knows on every device of the owner who came through a link or was added, also after a new key', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(await linkOf(ada))
+    await device('eve')
+    await device('zoe')
+    for (const name of ['eve', 'zoe']) await ada.sync.sharedSpaceAdd('Algebra', name, 'read', (await ada.sync.sharePerson(name)).fingerprint)
+    await ada.sync.sharedSpaceRemove('Algebra', 'zoe')
+    const second = await device('ada', { name: 'second', vault: ada.vault })
+    second.service.setSetting(SHARED_SPACES_SETTING, { [doc]: 'Algebra' })
+    expect((await second.sync.sharedSpaceInfo('Algebra')).members.map(({ name, unconfirmed }) => [name, unconfirmed ?? false])).toEqual([['ada', false], ['bob', false], ['eve', false]])
+  })
+
+  it('shows who joined on a server without proofs as unconfirmed, and keeps the ones it added', async () => {
+    server.features = server.features.filter((feature) => feature !== MEMBER_PROOF_FEATURE)
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(await linkOf(ada))
+    await device('eve')
+    await device('zoe')
+    for (const name of ['eve', 'zoe']) await ada.sync.sharedSpaceAdd('Algebra', name, 'read', (await ada.sync.sharePerson(name)).fingerprint)
+    const info = await ada.sync.sharedSpaceInfo('Algebra')
+    expect(info.members.filter((member) => member.unconfirmed).map(({ name }) => name)).toEqual(['bob'])
+    await ada.sync.sharedSpaceVerify('Algebra', 'bob', true, info.members[1].fingerprint)
+    await ada.sync.sharedSpaceRemove('Algebra', 'zoe')
+    expect([...server.docs.get(doc)!.keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'bob', 'eve'])
+    expect(server.requests.some(({ line }) => line.endsWith('/proof'))).toBe(false)
   })
 
   it('changes what a member may do', async () => {

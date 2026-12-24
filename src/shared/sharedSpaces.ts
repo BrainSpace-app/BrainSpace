@@ -21,6 +21,7 @@ export interface SharedSpaceMember {
   fingerprint: string | null
   verified: boolean
   keyChanged: boolean
+  unconfirmed?: boolean
 }
 
 export interface SharedSpaceLink {

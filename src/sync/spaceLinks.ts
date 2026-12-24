@@ -89,6 +89,12 @@ export async function linkKeys(link: Pick<ParsedLink, 'id' | 'secret'>): Promise
   return { proof, proofHash: await sha256(text.encode(proof)), key: await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']) }
 }
 
+export async function memberProof(docKey: Uint8Array, doc: string, member: { name: string; publicKey: string }): Promise<string> {
+  const material = await crypto.subtle.importKey('raw', own(docKey), 'HKDF', false, ['deriveKey'])
+  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: text.encode(doc), info: text.encode('brainspace-member-proof') }, material, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
+  return toBase64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, text.encode(`brainspace-member\n${doc}\n${member.publicKey}\n${member.name}`))))
+}
+
 const boundTo = (doc: string, id: string): Uint8Array<ArrayBuffer> => text.encode(`brainspace-link\n${doc}\n${id}`)
 
 export async function sealLink(key: CryptoKey, doc: string, id: string, content: LinkContent): Promise<Uint8Array> {

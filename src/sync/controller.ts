@@ -12,7 +12,7 @@ import { SyncEngine, type SyncResult } from './engine'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Rekeying, type Tokens } from './server'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
@@ -1087,7 +1087,7 @@ export class SyncCore {
     return this.shareInfo(deckId)
   }
 
-  private async markVerified(side: ServerSide, name: string, verified: boolean, shown: string | null): Promise<void> {
+  private async markVerified(side: ServerSide, name: string, verified: boolean, shown: string | null): Promise<{ name: string; publicKey: string } | null> {
     const vault = this.config.server?.vault
     if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
     const where = serverVault(side.client)
@@ -1099,12 +1099,14 @@ export class SyncCore {
       const keyVersion = person.keyVersion ?? 0
       const record: VerifiedUser = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
       await writeVerified(where, key, (records) => ({ ...records, [person.name]: record }))
+      return { name: person.name, publicKey: person.publicKey }
     } else {
       await writeVerified(where, key, (records) => {
         const next = { ...records }
         delete next[name]
         return next
       })
+      return null
     }
   }
 
@@ -1272,6 +1274,14 @@ export class SyncCore {
     return Promise.resolve()
   }
 
+  private readonly deckRekeying: Rekeying = {
+    mayHave: async (member, publicKey) => {
+      await this.samePin(member.name, publicKey)
+      return true
+    },
+    storing: () => {}
+  }
+
   /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. With `invite`, they are invited first and get nothing until they accept. */
   async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite = false): Promise<SyncShare> {
     const found = await this.sharing(deckId)
@@ -1320,7 +1330,7 @@ export class SyncCore {
     this.rekeying.add(doc)
     try {
       const side = await this.serverSide()
-      await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
+      await unshare(side.client, side.codec, side.user, doc, name, isSharedDoc(doc) ? await this.spaces.rekeying(side.codec, doc) : this.deckRekeying)
       this.sharedAlone.delete(doc)
       // everything again under the new key, in place of what the removed user could read
       if (pushFirst) await this.now(['server'])
@@ -1544,7 +1554,10 @@ export class SyncCore {
       invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
       verify: async (_server, name, verified, shown) => this.markVerified(await this.serverSide(), name, verified, shown),
       removeMember: (doc, name) => this.removeMember(doc, name),
-      giveNewestKey: (server, doc, names) => giveNewestKey(server.client, server.codec, doc, names, this.samePin),
+      giveNewestKey: (server, doc, member) => giveNewestKey(server.client, server.codec, doc, member),
+      pinIfNew: (name, publicKey) => {
+        if (!this.config.server?.pins?.[name]) this.pin(name, publicKey)
+      },
       pendingRemovals: (doc) => Object.entries(this.pendingRekeys()).filter(([pending]) => pending === doc).map(([, name]) => name),
       forgetRemoval: (doc) => this.setRekeyPending(doc, null),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)

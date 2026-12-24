@@ -377,6 +377,10 @@ export class EncryptedCodec implements Codec {
     this.vault = aesKey(vault)
   }
 
+  get publicKey(): string | null {
+    return this.keyPair?.publicKey ?? null
+  }
+
   private async unwrap(doc: string, id: string, blob: Uint8Array): Promise<Bytes | null> {
     if (startsWith(blob, KEY_MAGIC)) {
       const nonce = blob.subarray(KEY_MAGIC.length, KEY_MAGIC.length + NONCE_BYTES)
