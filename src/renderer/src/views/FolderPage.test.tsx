@@ -1771,6 +1771,26 @@ it('shows no "Show it in the space" switch when a pasted link goes into a folder
   expect(space.get()!.groups[0].modules).toEqual([])
 })
 
+it('puts a pasted link into the folder when the pointer is on an icon of the folder', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  week.appendChild(icon)
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(icon)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
 it('leaves pasting alone outside the space and for text that is not a link', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
   pasteText('https://example.org')

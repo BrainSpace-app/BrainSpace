@@ -900,7 +900,7 @@ export function SpaceView({
    * Where a drop at the pointer goes: into the folder under it, or into the group under it, before the module the
    * pointer is ahead of (left of the middle of a module in its row, or above a row), else at the group's end.
    */
-  const dropPlace = (target: HTMLElement, x: number, y: number): { into?: string; group?: string; before?: string } => {
+  const dropPlace = (target: Element, x: number, y: number): { into?: string; group?: string; before?: string } => {
     const into = target.closest<HTMLElement>('[data-folder]')?.dataset.folder
     if (into !== undefined) return { into }
     const groupEl = target.closest<HTMLElement>('[data-group]')
@@ -1054,7 +1054,7 @@ export function SpaceView({
     if (!files.length && !url) return
     e.preventDefault()
     const under = document.elementFromPoint(at.x, at.y)
-    const place = under instanceof HTMLElement ? dropPlace(under, at.x, at.y) : {}
+    const place = under ? dropPlace(under, at.x, at.y) : {}
     setPasting({ url, files, place, name: url ? suggestedLinkName(url) : '', embed: true })
   }
   useEffect(() => {
