@@ -28,6 +28,7 @@ import {
   type SpaceModule,
   type SpaceModuleKind
 } from '../shared/spaces'
+import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -112,7 +113,8 @@ export function registerSpaceTools(
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
   const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
   const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
-    const next = change(spaceAt(path))
+    const before = spaceAt(path)
+    const next = rememberShown(change(before), before)
     saveSpaces({ ...spaces(), [path]: next })
     changed({ summary, undoToken })
     return describeSpace(path, next)
@@ -349,7 +351,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards, a calendar, an exam countdown or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards, a calendar, an exam countdown or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. If the app sorted the same thing in by itself, that module goes. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,
@@ -363,7 +365,8 @@ export function registerSpaceTools(
       const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
       return text({
         module_id: made.id,
-        ...edit(p, `Added a module to "${p}"`, (s) => {
+        ...edit(p, `Added a module to "${p}"`, (current) => {
+          const s = withoutAutomatic(current, made, group_id)
           let groups = s.groups
           let into = group_id ?? groups[0]?.id
           if (group_title !== undefined || !into) {
@@ -663,20 +666,20 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space_defaults',
-    { description: 'What every new space starts with: color, pattern, and whether it is playful (pop-in, cheering statistics).', annotations: read.annotations },
+    { description: 'What every new space starts with: color, pattern, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
     () => text(readSpaceDefaults(service.settings()[DEFAULTS]))
   )
 
   server.registerTool(
     'update_space_defaults',
     {
-      description: 'Change what new spaces start with; spaces that exist keep theirs. Only what you give changes.',
-      inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional() },
+      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes.',
+      inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional(), autoSort: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
-    ({ color: c, pattern: pt, playful }) => {
+    ({ color: c, pattern: pt, playful, autoSort }) => {
       const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
-      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful }
+      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
       service.setSetting(DEFAULTS, next)
       changed({ summary: 'Changed what new spaces start with' })
       return text(next)
@@ -846,7 +849,7 @@ export function registerSpaceTools(
       const { id: _id, w, collapsed, ...kind } = found
       const copied: SpaceModule = { ...newModule(kind), w, collapsed }
       let after = spaces()[from]
-      if (!copy) after = { ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }
+      if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]
       const into = group_id ? target.groups.find((g) => g.id === group_id) : undefined
       if (group_id && !into) throw new Error(`There is no group ${group_id}`)

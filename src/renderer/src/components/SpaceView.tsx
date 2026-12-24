@@ -48,6 +48,8 @@ import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
 import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
+import { useAutoSort } from '../useAutoSort'
+import { rememberShown } from '../../../shared/spaceSeen'
 import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '../undo'
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
@@ -294,6 +296,7 @@ export function SpaceView({
   name,
   nodes,
   decks,
+  decksLoaded = false,
   space,
   defaults,
   version,
@@ -331,6 +334,7 @@ export function SpaceView({
   /** What is in the folder. */
   nodes: readonly ContentNode[]
   decks: DeckInfo[]
+  decksLoaded?: boolean
   space: Space
   defaults: SpaceDefaults
   version: number
@@ -482,8 +486,9 @@ export function SpaceView({
     typed.current = key ? { key, at: Date.now(), entry, span } : null
   }
   /** Saves a change of the space; one that cannot be taken back (what it showed went to the Trash) stays out of the history. */
-  const change = (next: Space, undoable = true): void => {
+  const change = (changed: Space, undoable = true): void => {
     const before = known.current
+    const next = rememberShown(changed, before)
     known.current = next
     onChange(next)
     if (undoable) record(before, next)
@@ -1016,6 +1021,17 @@ export function SpaceView({
     }
   }
 
+  useAutoSort({
+    folder,
+    space,
+    nodes,
+    files: read,
+    loaded: decksLoaded && leaving.length === 0,
+    autoSort: defaults.autoSort,
+    isBusy: () => batch.current !== null || copying !== null || adding !== null || dragged !== null || lifted !== null,
+    onRevise
+  })
+
   const endDrag = (): void => {
     setDragged(null)
     setDrop(null)
@@ -1270,6 +1286,7 @@ export function SpaceView({
           const token = await window.api.deleteNote(path)
           also(async () => {
             if (typeof token !== 'number') throw new Error(`“${name}” is in the Trash: put it back from there`)
+            onRevise((space) => rememberShown(space, now))
             await window.api.restoreNote(token)
             for (const deck of decksInside) await window.api.moveDeckToFolder(deck.id, deck.folder)
             setLeaving((now) => now.filter((gone) => gone !== path))

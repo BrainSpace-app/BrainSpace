@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
+import { sortNewIn } from '../../shared/spaceAutoSort'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -176,8 +177,8 @@ it('copies files from this computer into a folder and shows them in its space', 
 
 it('reads and changes what new spaces start with', () => {
   expect(call('get_space_defaults')).toMatchObject({ color: 'sky', pattern: 'dots', playful: true })
-  call('update_space_defaults', { color: 'sun', playful: false })
-  expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'dots', playful: false })
+  call('update_space_defaults', { color: 'sun', playful: false, autoSort: false })
+  expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'dots', playful: false, autoSort: false })
   notes.createFolder('', 'Math')
   expect(call('create_space', { path: 'Math', empty: true })).toMatchObject({ color: 'sun', pattern: 'dots' })
 })
@@ -356,4 +357,20 @@ it('adds an exam countdown and changes its name and date, but takes no day that 
   call('update_space_module', { path: 'Math', module_id, title: 'Oral', date: null })
   expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Oral', date: null })
   expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-30' })).toThrow('real day')
+})
+
+it('remembers what an assistant removed, and takes over what the app sorted in by itself', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math' })
+  const path = notes.createNote('Math', 'Intro')
+  const { Math: made } = readSpaces(service.settings().spaces)
+  service.setSetting('spaces', { Math: sortNewIn(made, [{ kind: 'note', entry: { kind: 'note', path, name: 'Intro' } }], [], true) })
+  const { module_id } = call('add_space_module', { path: 'Math', group_title: 'Reading', module: { kind: 'note', path } })
+  expect(groupsOf('Math').map((g) => [g.title, g.modules.map((m) => m.id)])).toEqual([
+    ['Overview', [expect.any(String)]],
+    ['Reading', [module_id]]
+  ])
+  service.setSetting('spaces', { Math: { ...readSpaces(service.settings().spaces).Math, seen: [] } })
+  call('remove_space_module', { path: 'Math', module_id })
+  expect(readSpaces(service.settings().spaces).Math.seen).toEqual([`note:${path}`])
 })

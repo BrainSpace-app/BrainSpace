@@ -71,8 +71,12 @@ space. Each device remembers its own place.
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
   arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also
   **New in this space**. Widgets themselves don't fold.
+- **New items:** a deck, folder, note or file that is new in the folder goes into a group by itself: into **Decks**,
+  **Folders**, **Notes** or **PDFs** (for all other files too), else into **Vocabulary**, **Grammar** or **Slides**, else into the
+  group that mostly holds things of its kind, else into a new group of that name. Turn this off for all spaces in **Settings › Spaces › Sort new items in**.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
-  **Sort into…**, or by dragging it into a group by its handle.
+  **Sort into…**, or by dragging it into a group by its handle. What you remove from the space waits here and does not
+  go back into a group by itself.
 
 ## Files and folders
 
