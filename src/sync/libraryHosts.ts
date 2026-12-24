@@ -66,6 +66,10 @@ abstract class AreaHost implements LibraryHost {
     await this.all.trash(this.outer(path))
   }
 
+  holdsMore(path: string): boolean {
+    return this.all.holdsMore(this.outer(path))
+  }
+
   relocate(from: string, to: string): void {
     this.all.relocate(this.outer(from), this.outer(to))
   }

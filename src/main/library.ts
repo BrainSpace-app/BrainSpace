@@ -15,6 +15,8 @@ import { SYNC_FILES_SETTING, SYNC_SETTING, type SyncLibrary } from '../sync/cont
 
 const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces', SHARED_SPACES_SETTING]
 
+const SYSTEM_FILES = new Set(['.DS_Store', '.localized', '.directory'])
+
 const CLOUD_FOLDERS: [RegExp, string][] = [
   [/\/Library\/Mobile Documents\//, 'iCloud Drive'],
   [/\/Dropbox[^/]*\//i, 'Dropbox'],
@@ -191,6 +193,16 @@ export class DiskLibrary implements SyncLibrary {
   async trash(path: string): Promise<void> {
     const file = this.file(path)
     if (basename(file) && existsSync(file)) await this.deps.trash(file)
+  }
+
+  holdsMore(path: string): boolean {
+    const folder = this.file(path)
+    if (folder === this.syncFolder()) return true
+    return readdirSync(folder, { withFileTypes: true }).some((entry) => {
+      if (entry.isSymbolicLink()) return true
+      if (entry.name.startsWith('.')) return !SYSTEM_FILES.has(entry.name) && !entry.name.startsWith('._')
+      return entry.isDirectory() && this.holdsMore(`${path}/${entry.name}`)
+    })
   }
 
   relocate(from: string, to: string): void {
