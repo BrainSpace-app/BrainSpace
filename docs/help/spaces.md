@@ -68,6 +68,14 @@ files that are in the folder but in no group yet go into the matching groups; fo
 - **Taking out:** **Save a copy…** in the right-click menu copies a file, note or folder into a folder you choose.
   Dragging a file out of the window onto Finder does not copy it.
 
+## Searching in a space
+
+**Search** at the top of a space finds only what is in it: its cards, decks, folders, notes and PDFs, with everything in
+the folders and spaces inside it. PDFs are found by name and by the text of their highlights and comments, not by the
+text on their pages. The space shows as a chip in the search: click it, or press [[Backspace]] in the empty field, to
+search everything. The search opened with [[⌘K]] covers everything; while a space is open, **Only in …** next to the
+field limits it to that space.
+
 ## Finding spaces
 
 The search ([[⌘K]]) lists matching spaces under their own heading, before the folders. On macOS and Windows the

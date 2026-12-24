@@ -378,7 +378,7 @@ export function App() {
 
   // the menu bar; its shortcuts (⌘N, ⌘K, ⌘[, …) arrive here too
   const [newDeckRequest, setNewDeckRequest] = useState(0)
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState<'everything' | 'space' | null>(null)
   const run = useRun(notify)
   const ankiImported = useCallback(
     async (result: ImportResult): Promise<void> => {
@@ -437,7 +437,7 @@ export function App() {
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
-        if (searchOpen || !dialogOpen()) setSearchOpen(!searchOpen)
+        if (searchOpen || !dialogOpen()) setSearchOpen(searchOpen ? null : 'everything')
       },
       study: () => (current === null && route.page !== 'deck' ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
@@ -843,6 +843,7 @@ export function App() {
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
         onAddCards={setAddingTo}
+        onSearch={() => setSearchOpen('space')}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
@@ -873,7 +874,7 @@ export function App() {
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
           onOpen={open}
-          onSearch={() => setSearchOpen(true)}
+          onSearch={() => setSearchOpen('everything')}
           onGraph={() => go({ page: 'graph', id: null })}
           graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
@@ -964,7 +965,9 @@ export function App() {
           <SearchDialog
             decks={decks}
             spaceFolders={spaceFolders}
-            onClose={() => setSearchOpen(false)}
+            openSpace={pageSpace}
+            startInSpace={searchOpen === 'space'}
+            onClose={() => setSearchOpen(null)}
             onOpenDeck={open}
             onOpenFolder={openFolder}
             onOpenNote={openNote}
