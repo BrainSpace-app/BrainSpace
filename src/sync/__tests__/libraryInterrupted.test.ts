@@ -143,3 +143,18 @@ describe('a file whose content is not at the target', () => {
     expect(b.engine.libraryStatus().left).toEqual([])
   })
 })
+
+describe('folders that changed places while another device was away', () => {
+  it('get there when one goes into the folder that takes its name', async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const [a, b] = await devices(round, { 'One/n.md': 'one', 'Two/x.md': 'two' })
+      rename(a, 'One', 'Two/F')
+      await bench.sync(a)
+      rename(a, 'Two', 'One')
+      await bench.settle(a, b)
+      expect(contents(b)).toEqual({ 'One/': '', 'One/F/': '', 'One/F/n.md': 'one', 'One/x.md': 'two' })
+      expect(contents(a)).toEqual(contents(b))
+      expect(b.engine.libraryStatus().left).toEqual([])
+    }
+  })
+})

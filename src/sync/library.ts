@@ -628,9 +628,9 @@ class Exchange {
       for (const node of [...open]) if (step(node)) open.delete(node)
       if (open.size < before) continue
       if (this.clearTheWay(tree, [...open].map((node) => target(node.uid)), at)) continue
-      const stuck = [...open].find((node) => this.current.has(node.uid))
-      const from = stuck && this.pathNow(stuck.uid)
-      if (!stuck || !from || nameOf(from).startsWith('moving-')) {
+      const wantedPaths = new Map([...open].map((node) => [same(target(node.uid)), node.uid]))
+      const stuck = [...open].find((node) => this.current.has(node.uid) && (wantedPaths.get(same(this.pathNow(node.uid))) ?? node.uid) !== node.uid)
+      if (!stuck) {
         for (const node of open) block(node.uid, NAME_TAKEN)
         break
       }
