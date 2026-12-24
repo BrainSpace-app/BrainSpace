@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { PlayIcon, SearchIcon, X } from 'lucide-react'
+import { dialogOpen } from '../dialogLayers'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
 import { Button } from '../components/shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/shadcn/dialog'
@@ -29,6 +30,7 @@ export function Help({
   onIntroduction: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [openedOverDialog] = useState(dialogOpen)
   // opened again at another place, by a "?" or the menu: that place, not the search results
   const [shown, setShown] = useState(to)
   if (shown !== to) {
@@ -76,9 +78,11 @@ export function Help({
             <DialogDescription className={styles.subtitle}>How BrainSpace works, with a search across all topics</DialogDescription>
           </div>
           <div className={styles.headerActions}>
-            <Button variant="ghost" size="sm" onClick={onIntroduction}>
-              <PlayIcon /> Watch the introduction
-            </Button>
+            {!openedOverDialog && (
+              <Button variant="ghost" size="sm" onClick={onIntroduction}>
+                <PlayIcon /> Watch the introduction
+              </Button>
+            )}
             <DialogClose asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Close help">
                 <X size={18} />

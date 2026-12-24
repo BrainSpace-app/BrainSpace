@@ -59,6 +59,16 @@ it('offers the introduction, on every page of the help', async () => {
   expect(onIntroduction).toHaveBeenCalledOnce()
 })
 
+it('leaves the introduction out over an open dialog, which would cover the tour', async () => {
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  await show('studying#deck-options')
+  expect(document.querySelector('[aria-label="Close help"]')).not.toBeNull()
+  expect([...document.querySelectorAll('button')].map((b) => b.textContent.trim())).not.toContain('Watch the introduction')
+  dialog.remove()
+})
+
 it('names only the topic below the title of a search result', async () => {
   await show()
   const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
