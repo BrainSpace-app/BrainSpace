@@ -43,7 +43,8 @@ While studying, BrainSpace picks at random how a card is asked: as the plain car
 small icon at the bottom left of the card shows the type.
 
 1. Answer the question, then click **Check** or press [[↵]].
-   For a typed answer or a cloze you don't know, leave it empty and click **Don't know**: it counts as not right.
+   If you don't know the answer, leave the question empty and click **Don't know**: it counts as not right. An
+   ordering card has **Don't know** next to **Check**.
 2. BrainSpace shows what was right and the card's back, and suggests a rating: right → **Good**, partly right
    → **Hard**, wrong → **Again**.
 3. Click **Rate … · Next** or press [[↵]]. **Other rating** shows all four buttons, and [[1]] to [[4]] still
