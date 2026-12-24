@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CalendarDays, CornerDownLeft, FileTextIcon, Folder as FolderIcon, House, LayoutGrid, NetworkIcon, Presentation, WalletCards } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import { foldersIn, parentPath, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import { foldersIn, parentPath, plainMatch, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
 import { useLoad } from '../hooks'
@@ -175,7 +175,7 @@ export function SearchDialog({
                     value={`note:${note.path}`}
                     icon={<FileTextIcon />}
                     name={note.name}
-                    detail={note.snippet}
+                    detail={plainMatch(note.snippet, found.query)}
                     onSelect={choose(() => onOpenNote(note.path, note.line ?? undefined))}
                   />
                 ))}

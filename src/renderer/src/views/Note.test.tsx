@@ -355,3 +355,10 @@ it('saves one text after another, so an older one never lands after a newer one'
   await act(() => Promise.all([first, second]).then(() => {}))
   expect(onDisk).toBe('first one two')
 })
+
+it('lists the notes that link here with their line as plain text', async () => {
+  window.api.noteBacklinks = () => Promise.resolve([{ path: 'B.md', name: 'B', line: '- needs **non-negative** weights, see [[A]]' }])
+  await open()
+  expect(host.querySelector('[aria-label="Linked from"]')?.textContent).toContain('needs non-negative weights, see A')
+  expect(host.querySelector('[aria-label="Linked from"]')?.textContent).not.toContain('*')
+})
