@@ -48,7 +48,7 @@ export function QueueCountsHeader() {
     <span className="queue-counts head">
       {QUEUES.map(({ key, label, title }) => (
         <span key={key} className={key} title={title}>
-          {label === 'Learning' ? 'Learn' : label}
+          {label}
         </span>
       ))}
     </span>
