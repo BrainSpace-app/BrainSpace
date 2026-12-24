@@ -9,6 +9,8 @@ import {
   ExternalLink,
   Check,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   File,
   GraduationCap,
   Import,
@@ -37,12 +39,13 @@ import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/fo
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
-import { useSetting } from '../settings'
+import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
 import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
 import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '../undo'
@@ -91,6 +94,7 @@ import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
 import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
+import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
@@ -520,6 +524,21 @@ export function SpaceView({
   const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
   const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
     setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
+  const canFold = (collapsed: boolean): boolean => groups.some((g) => g.collapsed !== collapsed)
+  const foldAll = (collapsed: boolean): void => {
+    const ids = groupsToFold(known.current, collapsed)
+    const withLoose = loose.length > 0 && folded.has(looseGroupKey) !== collapsed
+    if (ids.length) change(foldGroups(known.current, ids, collapsed))
+    if (withLoose) foldLoose(looseGroupKey, collapsed)
+    pushUndo({
+      label: collapsed ? 'Collapsed all groups' : 'Expanded all groups',
+      space: folder,
+      undo: () => {
+        if (ids.length) onRevise((now) => foldGroups(now, ids, !collapsed))
+        if (withLoose) updateSetting('spaceFoldedLoose', readStrings, (now) => [...now.filter((k) => k !== looseGroupKey), ...(collapsed ? [] : [looseGroupKey])])
+      }
+    })
+  }
   const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
   const firstGroup = (of: Space = space): { space: Space; id: string } => {
     if (of.groups.length) return { space: of, id: of.groups[0].id }
@@ -1569,6 +1588,8 @@ export function SpaceView({
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
           <DropdownMenuItem disabled={read === null} onSelect={() => setChoosingTemplate(true)}><LayoutTemplate /> Apply a template…</DropdownMenuItem>
+          {showGroups && canFold(true) && <DropdownMenuItem onSelect={() => foldAll(true)}><ChevronsDownUp /> Collapse all</DropdownMenuItem>}
+          {showGroups && canFold(false) && <DropdownMenuItem onSelect={() => foldAll(false)}><ChevronsUpDown /> Expand all</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => importInto(folder)}><Import /> Import</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => exportFolder(folder)}><Upload /> Export</DropdownMenuItem>
           {cards > 1 && (
@@ -1833,6 +1854,7 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
+                      {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )
                 })}

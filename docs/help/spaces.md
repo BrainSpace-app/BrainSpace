@@ -57,11 +57,13 @@ files that are in the folder but in no group yet go into the matching groups; fo
   deck that holds you back; it never changes them itself. The pencil changes the name and date. **Add to calendar** puts the exam into the
   [calendar](help:calendar); if you change the date later, choose **Update calendar**.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
-  another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
+  another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
+  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
   lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
-  arrow to fold it. Widgets themselves don't fold.
+  arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also
+  **New in this space**. Widgets themselves don't fold.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
   **Sort into…**, or by dragging it into a group by its handle.
 
@@ -94,7 +96,7 @@ for each folder that holds spaces, by the folders' paths.
 ## Undo
 
 [[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a widget added, moved, resized or
-removed, a group added, renamed, moved or deleted, something dragged into a folder, files copied in, a deck, note or
+removed, a group added, renamed, moved or deleted, all groups collapsed or expanded, something dragged into a folder, files copied in, a deck, note or
 folder made. What was made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
 deleted in the space comes back out of the Trash on macOS and Linux, with its decks and widgets, unless the Trash was emptied
 or something of that name is there again; on Windows, put it back from the Recycle Bin yourself. Set another shortcut in
