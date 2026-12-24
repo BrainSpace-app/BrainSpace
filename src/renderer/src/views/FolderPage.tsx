@@ -111,7 +111,7 @@ export function FolderPage({
   const loadLimits = useCallback(() => {
     void window.api.getFolderOptions(path).then(setLimits, () => setLimits(null))
   }, [path])
-  useEffect(loadLimits, [loadLimits])
+  useEffect(loadLimits, [loadLimits, version])
 
   const folder = useMemo(
     () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
@@ -191,7 +191,7 @@ export function FolderPage({
           </div>
         </header>
       )}
-      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={loadLimits} />}
+      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}

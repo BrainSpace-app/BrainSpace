@@ -49,6 +49,7 @@ import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
 import { SpaceCalendar } from './SpaceCalendar'
+import { SpaceExam } from './SpaceExam'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
@@ -1322,6 +1323,8 @@ export function SpaceView({
         return 'Bookmarked cards'
       case 'calendar':
         return 'Calendar'
+      case 'exam':
+        return m.title || 'Exam'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
     }
@@ -1486,6 +1489,8 @@ export function SpaceView({
       }
       case 'calendar':
         return <SpaceCalendar space={folder} notify={notify} />
+      case 'exam':
+        return <SpaceExam module={m} space={folder} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
