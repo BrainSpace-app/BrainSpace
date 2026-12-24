@@ -1,0 +1,231 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
+import { unwrapUpdate } from '../engine'
+import { contents, remove, rename, text, tree } from './libraryHarness'
+import { addDeck, decksOf, PeopleBench, placeDeck, type PersonDevice } from './spacesHarness'
+
+const SEEDS = Number(process.env.SPACE_SEEDS ?? 12)
+const FROM = Number(process.env.SPACE_FROM ?? 1)
+const STEPS = Number(process.env.SPACE_STEPS ?? 60)
+
+function random(seed: number): () => number {
+  let a = seed * 2654435761
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+class Play {
+  readonly people = new PeopleBench()
+  readonly ada = this.people.person('ada')
+  readonly laptop = this.people.person('ada', 'laptop')
+  readonly bob = this.people.person('bob')
+  readonly eve = this.people.person('eve')
+  readonly all = [this.ada, this.laptop, this.bob, this.eve]
+  readonly writers = [this.ada, this.laptop, this.bob]
+  readonly written = new Set<string>()
+  readonly cards = new Set<string>()
+  readonly history: string[] = []
+  private readonly next: () => number
+  private count = 0
+  doc = ''
+
+  constructor(seed: number) {
+    this.next = random(seed)
+  }
+
+  private pick<T>(from: readonly T[]): T | undefined {
+    return from[Math.floor(this.next() * from.length)]
+  }
+
+  private spaceOf(d: PersonDevice): string | null {
+    const path = d.engine.sharedSpaces.mounts().find((mount) => mount.doc === this.doc)?.path
+    return path !== undefined && existsSync(join(d.root, path)) ? path : null
+  }
+
+  private inside(d: PersonDevice, kind: 'note' | 'folder', secret = false): string[] {
+    const space = this.spaceOf(d)
+    if (space === null) return []
+    return tree(d).filter((path) => {
+      const at = path.startsWith(`${space}/`) ? path.slice(space.length + 1) : ''
+      return at !== '' && at !== 'Private/' && at.startsWith('Private/') === secret && path.endsWith('/') === (kind === 'folder') && !at.includes('Secret')
+    })
+  }
+
+  private word(): string {
+    const word = `T${++this.count};`
+    this.written.add(word)
+    return word
+  }
+
+  private folderFor(d: PersonDevice): string {
+    return this.pick([`${this.spaceOf(d)!}/`, ...this.inside(d, 'folder')])!
+  }
+
+  async start(): Promise<void> {
+    this.people.bench.put(this.ada, 'Algebra/Start.md', `${this.word()}\n`)
+    this.people.bench.put(this.ada, 'Algebra/Private/Secret0.md', 'Secret text\n')
+    this.ada.service.setSetting('spaces', { Algebra: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'All', collapsed: false, modules: [] }] } })
+    addDeck(this.ada, 'Deck0', 'Algebra', [this.card()])
+    await this.people.settle(this.ada, this.laptop)
+    this.doc = await this.people.share(this.ada, 'Algebra')
+    await this.people.sync(this.bob, this.eve)
+    await this.people.join(this.bob, this.doc, 'Algebra')
+    await this.people.join(this.eve, this.doc, 'Algebra', 'read')
+  }
+
+  private card(): string {
+    const card = `C${++this.count};`
+    this.cards.add(card)
+    return card
+  }
+
+  async step(): Promise<void> {
+    const d = this.pick(this.all)!
+    const roll = Math.floor(this.next() * 20)
+    const note = (what: string): void => void this.history.push(`${d.name}: ${what}`)
+    const put = (path: string, content: string): void => this.people.bench.saveAsNewFile(d, path, content)
+    const space = this.spaceOf(d)
+    if (roll < 6 || space === null) {
+      note('sync')
+      return this.people.sync(d)
+    }
+    if (roll === 6) {
+      note('secret')
+      put(`${space}/Private/Secret${++this.count}.md`, 'Secret text\n')
+      addDeck(d, `Secret deck ${this.count}`, `${space}/Private`, ['Secret card'])
+      const pages = d.service.settings().spaces as Record<string, { groups: { modules: object[] }[] }>
+      if (d !== this.eve && pages?.[space]) {
+        const page = structuredClone(pages[space])
+        page.groups[0]?.modules.push({ kind: 'note', path: `${space}/Private/Secret${this.count}.md`, id: `auto:note:${space}/Private/Secret${this.count}.md`, w: 2, collapsed: false })
+        d.service.setSetting('spaces', { ...pages, [space]: page })
+      }
+      return
+    }
+    if (roll === 7) {
+      const to = this.pick(['Algebra', 'Maths', 'School/Algebra', 'Old/Maths'])!
+      if (existsSync(join(d.root, to)) || to.startsWith(`${space}/`)) return
+      note(`move the space to ${to}`)
+      rename(d, space, to)
+      if (this.next() < 0.5) d.library.relocate(space, to)
+      return
+    }
+    if (!this.writers.includes(d)) return
+    const file = this.pick(this.inside(d, 'note'))
+    if (roll < 10 && file) {
+      const old = text(d, file)
+      note(`edit ${file}`)
+      return put(file, this.next() < 0.5 ? `${old}${this.word()}\n` : `${this.word()}\n${old}`)
+    }
+    if (roll < 12) {
+      const path = `${this.folderFor(d)}${this.pick(['A', 'B', 'b', 'C'])}.md`
+      if (existsSync(join(d.root, path))) return
+      note(`new ${path}`)
+      return put(path, `${this.word()}\n`)
+    }
+    if (roll === 12) {
+      const path = `${this.folderFor(d)}${this.pick(['F', 'G', 'H'])}/N${++this.count}.md`
+      note(`new folder ${path}`)
+      return put(path, `${this.word()}\n`)
+    }
+    if (roll < 15) {
+      const from = this.pick([...this.inside(d, 'note'), ...this.inside(d, 'folder').map((path) => path.slice(0, -1))])
+      const into = this.folderFor(d)
+      if (!from || into.startsWith(`${from}/`)) return
+      const to = `${into}${this.pick(['A', 'B', 'X', 'Y'])}${from.endsWith('.md') ? '.md' : ''}`
+      if (existsSync(join(d.root, to))) return
+      note(`move ${from} to ${to}`)
+      return rename(d, from, to)
+    }
+    if (roll === 15 && file) {
+      note(`delete ${file}`)
+      for (const word of text(d, file).match(/T\d+;/g) ?? []) this.written.delete(word)
+      return remove(d, file)
+    }
+    if (roll === 16) {
+      const hidden = this.pick(this.inside(d, 'note', true))
+      const from = this.next() < 0.5 && hidden ? hidden : file
+      if (!from) return
+      const to = from === hidden ? `${space}/Out${++this.count}.md` : `${space}/Private/In${++this.count}.md`
+      if (from !== hidden && !existsSync(join(d.root, `${space}/Private`))) return
+      note(`move ${from} to ${to}`)
+      return rename(d, from, to)
+    }
+    const decks = d.store.listDecks().filter((deck) => /^Deck/.test(deck.name))
+    const deck = this.pick(decks)
+    if (roll === 17) {
+      note('new deck')
+      addDeck(d, `Deck${++this.count}`, this.folderFor(d).slice(0, -1), [this.card()])
+    } else if (roll === 18 && deck) {
+      note(`card into ${deck.name}`)
+      d.service.addCard({ deckId: deck.id, front: this.card(), back: 'x', tags: '' })
+    } else if (deck) {
+      const to = this.next() < 0.3 && existsSync(join(d.root, `${space}/Private`)) ? `${space}/Private` : this.folderFor(d).slice(0, -1)
+      note(`deck ${deck.name} to ${to}`)
+      placeDeck(d, deck.id, to)
+    }
+  }
+
+  sharedText(): string {
+    const read = new Y.Doc()
+    let raw = ''
+    for (const data of this.people.server.updates.get(this.doc) ?? []) {
+      const { update } = unwrapUpdate(data)
+      Y.applyUpdate(read, update)
+      raw += Buffer.from(update).toString('latin1')
+    }
+    return raw + JSON.stringify([...read.share.keys()].map((name) => read.getMap(name).toJSON()))
+  }
+
+  shared(d: PersonDevice): Record<string, string> {
+    const space = this.spaceOf(d)!
+    return Object.fromEntries(
+      Object.entries(contents(d)).flatMap(([path, content]) => {
+        const at = path.startsWith(`${space}/`) ? path.slice(space.length + 1) : ''
+        return at === '' || at.startsWith('Private/') ? [] : [[at, content]]
+      })
+    )
+  }
+
+  everywhere(): string {
+    const read = (folder: string): string =>
+      readdirSync(folder).map((name) => {
+        const path = join(folder, name)
+        return statSync(path).isDirectory() ? read(path) : name.endsWith('.db') ? '' : readFileSync(path, 'utf8')
+      }).join('\n')
+    return read(this.people.bench.dir)
+  }
+}
+
+describe('several people in one space, at random', () => {
+  for (let seed = FROM; seed < FROM + SEEDS; seed++) {
+    it(`converges, loses nothing and shares nothing private (${seed})`, async () => {
+      const play = new Play(seed)
+      try {
+        await play.start()
+        for (let i = 0; i < STEPS; i++) await play.step()
+        await play.people.settle(...play.all)
+        const now = play.shared(play.ada)
+        const about = play.history.join('\n')
+        for (const d of [play.laptop, play.bob, play.eve]) expect(play.shared(d), `${d.name}\n${about}`).toEqual(now)
+        expect(contents(play.laptop), about).toEqual(contents(play.ada))
+        const all = play.everywhere()
+        for (const word of play.written) expect(all.includes(word), `${word} is gone\n${about}`).toBe(true)
+        const decks = JSON.stringify(play.all.map(decksOf))
+        for (const card of play.cards) expect(decks.includes(card), `${card} is gone\n${about}`).toBe(true)
+        expect(decksOf(play.laptop), about).toEqual(decksOf(play.ada))
+        const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)} ${cards.join(' ')}`).sort()
+        for (const d of [play.bob, play.eve]) expect(sharedDecks(d), `${d.name}\n${about}`).toEqual(sharedDecks(play.ada))
+        expect(play.sharedText()).not.toContain('Secret')
+        expect(play.all.flatMap((d) => d.engine.skipped())).toEqual([])
+      } finally {
+        play.people.close()
+      }
+    }, 60_000)
+  }
+})

@@ -1281,6 +1281,7 @@ export class SyncCore {
     // the deck's name goes with the invitation, wrapped for the one invited
     const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
     await share(found.side.client, found.side.codec, found.doc, name, role, this.confirmedKey(confirmed), invite, deckName)
+    this.sharedAlone.set(found.doc, true)
     return this.shareInfo(deckId)
   }
 
@@ -1320,6 +1321,7 @@ export class SyncCore {
     try {
       const side = await this.serverSide()
       await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
+      this.sharedAlone.delete(doc)
       // everything again under the new key, in place of what the removed user could read
       if (pushFirst) await this.now(['server'])
       else {

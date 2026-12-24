@@ -961,7 +961,7 @@ class Exchange {
           tree.set(uid, { parent: holder(parentPath(path)), name })
           tree.noteEdit(uid, 'place', this.deps.device)
         }
-        this.place(tree, uid, disk, uid === row.uid ? row : null, !node || moved || edited ? [] : row.sentTo)
+        this.place(tree, uid, disk, uid === row.uid || (!edited && !this.isUnsent(row)) ? row : null, !node || moved || edited ? [] : row.sentTo)
         continue
       }
       const parent = folders.get(parentPath(path))!
