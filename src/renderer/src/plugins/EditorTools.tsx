@@ -1,6 +1,7 @@
 import { $generateNodesFromDOM } from '@lexical/html'
 import { $getRoot, $getSelection, $insertNodes, $isRangeSelection, type LexicalEditor } from 'lexical'
 import DOMPurify from 'dompurify'
+import { Toolbar } from 'radix-ui'
 import type { EditorHandle } from '../../../shared/pluginUi'
 import { cleanStyle } from '../../../shared/cardHtml'
 import { CARD_HTML } from '../components/CardContent'
@@ -53,9 +54,8 @@ export function PluginEditorTools({ editor, notify }: { editor: LexicalEditor; n
     <>
       <span className="sep" />
       {tools.map(({ pluginId, item }) => (
-        <button
+        <Toolbar.Button
           key={`${pluginId}/${item.id}`}
-          type="button"
           title={item.label}
           aria-label={item.label}
           // like the toolbar's own buttons: the editor keeps its selection
@@ -63,7 +63,7 @@ export function PluginEditorTools({ editor, notify }: { editor: LexicalEditor; n
           onClick={() => attempt(pluginId, notify, () => item.run(editorHandle(editor), hostFor(pluginId)))}
         >
           <PluginNode pluginId={pluginId} node={item.icon} />
-        </button>
+        </Toolbar.Button>
       ))}
     </>
   )

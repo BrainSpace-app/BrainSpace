@@ -33,7 +33,7 @@ Next to it are the buttons for **B** (bold, [[⌘B]]), *I* (italic, [[⌘I]]) an
 
 The alignment button lines the paragraph up on the left, in the center, on the right, or on both sides. Text without an alignment is centered, as it is on the cards.
 
-The toolbar's menus also work with the keyboard: Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
+The toolbar also works with the keyboard. Tab stops at it once, and the left and right arrows move between its buttons. Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
 
 ## Colors
 
