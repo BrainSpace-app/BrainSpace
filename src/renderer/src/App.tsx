@@ -52,6 +52,7 @@ import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
 import { splitAfterMove, type OpenPane } from './splitView'
 import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
@@ -212,6 +213,7 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const folderRooms = useLoadedFolderRooms(version)
+  useRememberedPlace(route, decks, spaceFolders)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
@@ -222,6 +224,7 @@ export function App() {
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
   const [split, setSplit] = useState<OpenPane | null>(null)
+  useRememberedPlace(split, decks, spaceFolders)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   const [studiedCard, setStudiedCard] = useState<PluginStudiedCard | null>(null)
@@ -582,6 +585,7 @@ export function App() {
       setSpaces((now) => relocateSpaces(now, from, to))
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
+    moveRememberedPlaces(from, to)
     followMove(from, to)
     setSplit((now) => now && splitAfterMove(now, from, to))
     if (to !== null) void window.api.notesFolder().then((folder) => notesMoved(folder, from, to), () => {})

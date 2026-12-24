@@ -16,6 +16,13 @@ starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
 
+## Continuing where you were
+
+**Continue** at the top of a space opens the deck, note or PDF you had open last in that space, also one in a folder
+or another space inside it. The button shows its name, and for a PDF the page you last read, where it opens again.
+It follows a note, PDF or folder you rename or move, and is not there when that item was deleted or taken out of the
+space. Each device remembers its own place.
+
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:

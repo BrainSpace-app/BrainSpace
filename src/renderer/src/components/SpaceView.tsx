@@ -49,6 +49,7 @@ import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
 import { SpaceCalendar } from './SpaceCalendar'
+import { SpaceContinue } from './SpaceContinue'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
@@ -1633,6 +1634,7 @@ export function SpaceView({
               {due ? <><Play /> Study {plural(due, 'card')}</> : <><Check /> All caught up</>}
             </Button>
           )}
+          <SpaceContinue folder={folder} nodes={nodes} onOpenDeck={onOpenDeck} onOpenNote={onOpenNote} onOpenPdf={onOpenPdf} />
           {allDecks.length > 0 && (
             <Button variant="outline" onClick={onLimits}>
               <SlidersHorizontal /> Daily limits
