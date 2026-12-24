@@ -180,7 +180,7 @@ export const PdfSplitNote = forwardRef<
 
   const handleChange = (value: string): void => {
     setText(value)
-    setSaving('saving')
+    setSaving(value === saved.current ? 'saved' : 'saving')
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void save(notePath), SAVE_DELAY)
   }
