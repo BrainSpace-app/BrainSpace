@@ -277,6 +277,29 @@ describe('what is in the space', () => {
     expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['From bob'])
   })
 
+  it('keeps the study options of a deck with each person, on all their devices', async () => {
+    const doc = await algebra()
+    const rings = (d: PersonDevice): number => d.store.listDecks().find((deck) => deck.name === 'Rings')!.id
+    const options = (d: PersonDevice): { newPerDay: number; reviewsPerDay: number } => d.service.getDeckOptions(rings(d))
+    ada.service.setDeckOptions(rings(ada), { ...ada.service.getDeckOptions(rings(ada)), newPerDay: 5 })
+    const laptop = people.person('ada', 'laptop')
+    await people.settle(ada, laptop, bob)
+    await people.join(bob, doc, 'Algebra')
+    await people.settle(bob, ada, laptop)
+    expect([ada, laptop, bob].map((d) => options(d).newPerDay)).toEqual([5, 5, 20])
+    bob.service.setDeckOptions(rings(bob), { ...bob.service.getDeckOptions(rings(bob)), newPerDay: 99, reviewsPerDay: 1 })
+    laptop.service.setDeckOptions(rings(laptop), { ...laptop.service.getDeckOptions(rings(laptop)), newPerDay: 7 })
+    bob.service.renameDeck(rings(bob), 'Rings 2')
+    bob.service.renameDeck(bob.store.listDecks().find((deck) => deck.name === 'Rings 2')!.id, 'Rings')
+    await people.settle(bob, laptop, ada)
+    expect([ada, laptop, bob].map((d) => options(d).newPerDay)).toEqual([7, 7, 99])
+    expect(options(ada).reviewsPerDay).toBe(200)
+    expect(everythingIn(doc)).not.toContain('newPerDay')
+    placeDeck(ada, rings(ada), 'Uni/Algebra/Private')
+    await people.settle(ada, laptop)
+    expect(options(laptop).newPerDay).toBe(7)
+  })
+
   it('lets a deck have another name here when the name is taken, without renaming it for the others', async () => {
     addDeck(bob, 'Rings', null, ['Jewelry'])
     await joined()

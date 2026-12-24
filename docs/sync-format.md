@@ -136,6 +136,8 @@ Yjs updates.
   space, and `files`, `aliases` and `values` as in the `user` document, limited to the space's folder. That folder has no
   entry of its own: `''` is the space's folder in `parent`, references and keys. Nothing in the folder `Private` at its
   top is in the document, and a value that points there is left out.
+  - A deck has no `config`: study options stay with each member, in the map `options` of their `user` document (deck uid →
+    JSON text).
   - `space`: map with `format`, the version of this layout (1).
   - `edits`: map of `<card uid>/<device>` → how often that device changed the card.
   - `gone`: map of a removed card's uid → the `edits` its remover had seen, `{ <device>: count }`; `deck/<deck uid>` for a

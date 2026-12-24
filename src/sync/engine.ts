@@ -450,6 +450,7 @@ class Tree {
 }
 
 const GONE = 'gone'
+const OPTIONS = 'options'
 const EDITS = 'edits'
 const DECK_GONE = 'deck/'
 const NOT_STARTED = 'Sync this device once before you share a space.'
@@ -602,6 +603,9 @@ export class SyncEngine {
       })
       doc.getMap('progress').observe((event, tx) => {
         if (tx.origin === REMOTE) for (const key of event.keys.keys()) this.changed.progress.add(key.slice(0, key.lastIndexOf('/')))
+      })
+      doc.getMap(OPTIONS).observe((event, tx) => {
+        if (tx.origin === REMOTE) for (const key of event.keys.keys()) if (isSharedDoc(this.holder(key))) this.changed.decks.add(key)
       })
       doc.getMap('values').observe(() => this.mediaStale.add(id))
       doc.getMap('media').observe(() => this.mediaStale.add(id))
@@ -818,6 +822,17 @@ export class SyncEngine {
     for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
   }
 
+  private fieldsFor(doc: string, row: DeckRow, parent: string | null): Fields {
+    const options = this.user.getMap(OPTIONS)
+    if (!isSharedDoc(doc)) {
+      if (options.has(row.uid)) options.delete(row.uid)
+      return deckFields(row, parent)
+    }
+    if ((options.get(row.uid) ?? '{}') !== row.config) options.set(row.uid, row.config)
+    const { config: _, ...fields } = deckFields({ ...row, name: this.rows.nameThere(row.uid, row.name) }, parent)
+    return fields
+  }
+
   private write(dirty: { kind: DirtyKind; uid: string }[]): void {
     const sharing = this.rows.mounts().length > 0
     if (!dirty.length && !sharing) return
@@ -859,10 +874,11 @@ export class SyncEngine {
         const row = tree.uid(uid)
         if (!row) {
           only('decks', uid, null)
+          this.user.getMap(OPTIONS).delete(uid)
           continue
         }
         const target = homeOf(row)
-        const fields = this.withNamesThere(target, deckFields(isSharedDoc(target) ? { ...row, name: this.rows.nameThere(row.uid, row.name) } : row, tree.id(row.parent_id)?.uid ?? null))
+        const fields = this.withNamesThere(target, this.fieldsFor(target, row, tree.id(row.parent_id)?.uid ?? null))
         this.noteOwnImages(target, 'decks', uid, fields)
         const moved = only('decks', uid, target)
         this.setFields(this.entries(this.docs.get(target)!, 'decks'), uid, fields)
@@ -990,6 +1006,11 @@ export class SyncEngine {
     return false
   }
 
+  private ownOptions(uid: string): string | null {
+    const options = strOrNull(this.user.getMap(OPTIONS).get(uid))
+    return options === null ? null : JSON.stringify(storedConfig(options))
+  }
+
   /**
    * Writes a deck as the documents have it. What the database cannot hold is repaired, and the repair is noted as a
    * change made here, so it reaches the other devices: a second deck of the same name in one place gets a number
@@ -1007,6 +1028,7 @@ export class SyncEngine {
       repaired = true
     }
     const isShared = isSharedDoc(this.holder(uid))
+    if (isShared) fields.config = this.ownOptions(uid) ?? local?.config ?? '{}'
     const there = fields.name
     if (isShared) fields.name = this.rows.nameHere(uid, there)
     const other = this.rows.deckNamed(parentId, fields.name)
