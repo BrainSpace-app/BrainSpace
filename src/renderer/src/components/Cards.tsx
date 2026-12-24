@@ -24,6 +24,7 @@ import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
+import { SameFrontNote } from './SameFrontNote'
 import { DialogButtons, IconButton } from './ui'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -753,6 +754,7 @@ function CardForm({
   return (
     <div className="form-grid">
       <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
+      <SameFrontNote front={front} deckId={deckId} exceptId={card.id} />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
