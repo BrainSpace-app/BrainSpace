@@ -147,6 +147,8 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
   `note:Bio/Cells.md`. The built-in comparison method is `tfidf`.
 - **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** section of the start page, in the
   **Statistics** widget of a space and below the statistics of a folder. In a space they show the numbers of its decks.
+- **Pages:** a plug-in can add pages with an entry in the sidebar, in the **Plug-ins** section or below **Card graph**.
+  When the plug-in is off or removed, its entries go away.
 - **Blocks in a space:** a plug-in can also offer a block that you add to a group of a space with **Add widget**, under
   **Plug-ins**.
   It knows which decks are in the space and in its group, so it can show something about them, such as the time spent on them.

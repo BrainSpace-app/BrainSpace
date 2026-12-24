@@ -411,3 +411,27 @@ it('leaves its keys to a shadcn dialog open over the study, and keeps them with 
   await press(window, '3')
   expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
 })
+
+it('reports the card, whether its answer is shown, and that the session is over', async () => {
+  const onCard = vi.fn()
+  const study = vi.fn(() => Promise.resolve(session))
+  ;(window.api as unknown as { study: typeof study }).study = study
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: false })
+
+  act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })))
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: true, reversed: false })
+
+  act(() => root.render(<></>))
+  expect(onCard).toHaveBeenLastCalledWith(null)
+})
+
+it('says when a card is asked with its sides swapped', async () => {
+  const onCard = vi.fn()
+  const swapped = { ...session, item: { ...session.item!, presentation: { type: 'reversed', index: 0 } } } as unknown as StudySession
+  ;(window.api as unknown as { study: () => Promise<StudySession> }).study = () => Promise.resolve(swapped)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
+})

@@ -7,6 +7,7 @@ import type { Space } from '../../shared/spaces'
 import { App } from './App'
 import { keepUnsaved, nextSave, noteKey, takeUnsaved } from './noteSession'
 import type { Sidebar } from './components/Sidebar'
+import { registrationsFor, registry } from './plugins/registry'
 import { loadSettings } from './settings'
 
 type SidebarProps = ComponentProps<typeof Sidebar>
@@ -19,6 +20,7 @@ vi.mock('./components/Sidebar', () => ({
 }))
 vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>()), startPluginLoader: () => {} }))
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
+vi.mock('./views/Note', () => ({ Note: () => null }))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const result: ImportedIntoFolder = { kind: 'space', name: 'Course', into: '', folder: 'Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 7, skipped: [] }
@@ -94,4 +96,36 @@ it('leaves kept typing alone when its note is moved to the Trash', async () => {
   keepUnsaved(noteKey('/Notes', 'Trashed.md'), { text: 'typed', base: 'before' }, nextSave())
   await act(() => Promise.resolve(sidebar.onNoteMoved('Trashed.md', null)))
   expect(takeUnsaved(noteKey('/Notes', 'Trashed.md'))).toEqual({ text: 'typed', base: 'before' })
+})
+
+it('tells an open plug-in panel which page and space the user is in', async () => {
+  act(() => registrationsFor('chat', ['panel'], registry).panel({ id: 'chat', title: 'Chat', icon: null, render: ({ host: app }) => <output>{JSON.stringify(app.view)}</output> }))
+  const view = (): unknown => JSON.parse(host.querySelector('output')!.textContent)
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Open Chat"]')!.click())
+  expect(view()).toEqual({ kind: 'deck', deckId: null, path: null, space: null, card: null })
+
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  expect(view()).toEqual({ kind: 'note', deckId: null, path: 'Old/Cells.md', space: 'Old', card: null })
+
+  await act(() => Promise.resolve(sidebar.onOpenNote('Elsewhere.md')))
+  expect(view()).toMatchObject({ kind: 'note', path: 'Elsewhere.md', space: null })
+  act(() => registry.clear())
+})
+
+it('hides the button of the panel that an open plug-in page stands in for, and no other', async () => {
+  act(() => {
+    const register = registrationsFor('chat', ['panel', 'page'], registry)
+    register.panel({ id: 'chat', title: 'Chat', icon: null, render: () => null })
+    register.panel({ id: 'timer', title: 'Timer', icon: null, render: () => null })
+    register.page({ id: 'chat', title: 'Chat', hidesPanel: 'chat', render: () => null })
+  })
+  const buttons = (): (string | null)[] => [...host.querySelectorAll('button[aria-pressed][aria-label^="Open "]')].map((b) => b.getAttribute('aria-label'))
+  expect(buttons()).toEqual(['Open Chat', 'Open Timer'])
+
+  await act(() => Promise.resolve(sidebar.onOpenPluginPage('chat', 'chat')))
+  expect(buttons()).toEqual(['Open Timer'])
+
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  expect(buttons()).toEqual(['Open Chat', 'Open Timer'])
+  act(() => registry.clear())
 })

@@ -15,7 +15,7 @@ import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
-import type { PluginCardTypeAnswer } from '../../../shared/pluginUi'
+import type { PluginCardTypeAnswer, PluginStudiedCard } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { dialogOpen } from '../dialogLayers'
@@ -45,6 +45,7 @@ export function Study({
   deckName,
   decks,
   onDone,
+  onCard,
   onChanged,
   notify
 }: {
@@ -55,6 +56,7 @@ export function Study({
   deckName: string
   decks: DeckInfo[]
   onDone: () => void
+  onCard?: (card: PluginStudiedCard | null) => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
   notify: Notify
@@ -161,6 +163,11 @@ export function Study({
   const pluginType = asked ? cardTypeOf(pluginTypes, asked) : undefined
   const question = item ? (reversed ? item.card.back : item.card.front) : ''
   const solution = item ? (reversed ? item.card.front : item.card.back) : ''
+  const cardId = item?.card.id
+  useEffect(() => {
+    onCard?.(cardId === undefined ? null : { id: cardId, answerShown: revealed, reversed })
+  }, [onCard, cardId, revealed, reversed])
+  useEffect(() => () => onCard?.(null), [onCard])
   /** The rating checking suggests; Enter or space picks it. */
   const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
   /** The card whose four ratings were asked for, instead of the one suggested. */
