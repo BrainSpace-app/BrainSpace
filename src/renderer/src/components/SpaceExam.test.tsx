@@ -60,7 +60,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   folderNew = null
   calendar = []
-  look = { color: 'sky', pattern: 'dots', playful: true }
+  look = { color: 'sky', playful: true }
   window.api = {
     settings: () => Promise.resolve({ calendar: [] }),
     setSetting: vi.fn((_key: string, value: unknown) => {
@@ -221,9 +221,9 @@ it('changes the exam in the calendar itself', async () => {
 })
 
 it('takes its look from the space, and stays calm when playing is off', async () => {
-  look = { color: 'lilac', pattern: 'grid', playful: true }
+  look = { color: 'lilac', playful: true }
   await render('2027-01-03')
-  expect(host.querySelector('[class*="color-lilac"][class*="pattern-grid"]')).not.toBeNull()
+  expect(host.querySelector('[class*="color-lilac"]')).not.toBeNull()
   expect(host.querySelector('.lucide-rocket')).not.toBeNull()
   expect(host.textContent).toContain('Keep it rolling!')
   look = { ...look, color: 'mint', playful: false }
