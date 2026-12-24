@@ -163,7 +163,8 @@ downloads, so an interrupted sync goes on from there.
 
 Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
 the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in
-a document it read stops syncing with that target before it changes anything, and asks the user to update. A
+the `user` document stops syncing with that target before it changes anything, and asks the user to update; in
+another document it leaves out only that document, neither reads nor writes it, and names it. A
 writer raises `compatible` only for a change that an app knowing the lower format would damage by writing, such as a
 field whose meaning changes or a value older apps would overwrite with a wrong one. A new field that older apps
 simply leave alone does not raise it. No version of BrainSpace writes `meta` yet.

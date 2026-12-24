@@ -117,11 +117,12 @@ export class Tree {
   alias(uid: string): string {
     const seen = new Set<string>()
     let at = uid
-    while (!this.nodes.has(at) && this.aliases.has(at) && !seen.has(at)) {
+    for (;;) {
+      const next: unknown = this.nodes.has(at) || seen.has(at) ? undefined : this.aliases.get(at)
+      if (typeof next !== 'string') return at
       seen.add(at)
-      at = this.aliases.get(at)!
+      at = next
     }
-    return at
   }
 
   set(uid: string, fields: Partial<Record<'name' | 'parent' | 'hash', string>>): void {
@@ -266,6 +267,7 @@ export class Tree {
     this.aliases.set(from.uid, into.uid)
     const values = this.doc.getMap<string>(VALUES)
     for (const [key, json] of [...values.entries()]) {
+      if (typeof json !== 'string') continue
       const nextKey = key.replaceAll(from.uid, into.uid)
       const next = json.replaceAll(from.uid, into.uid)
       if (nextKey !== key) {

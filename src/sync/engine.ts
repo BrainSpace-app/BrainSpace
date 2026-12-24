@@ -45,7 +45,14 @@ const needsNewerApp = (doc: Y.Doc): boolean => {
   return typeof compatible === 'number' && compatible > DOC_FORMAT
 }
 
-const newerFormat = (): Error => new Error('Your synced data was written by a newer BrainSpace. Update BrainSpace on this device to keep syncing.')
+class NewerFormat extends Error {
+  constructor(readonly doc: string) {
+    super('Your synced data was written by a newer BrainSpace. Update BrainSpace on this device to keep syncing.')
+  }
+}
+
+const isHash = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+const imagesOf = (doc: Y.Doc): [string, string][] => [...doc.getMap<unknown>('media').entries()].filter((entry): entry is [string, string] => isHash(entry[1]))
 export const deckDocId = (rootUid: string): string => `d-${rootUid}`
 const isDeckDoc = (docId: string): boolean => docId.startsWith('d-') || isSharedDoc(docId)
 
@@ -473,6 +480,7 @@ export class SyncEngine {
   private readonly unreadDocs = new Set<string>()
   /** Deck documents whose images have to be looked at again. */
   private readonly mediaStale = new Set<string>()
+  private readonly newer = new Set<string>()
   /** Images known to be on a target, as `target/doc/hash`. */
   private readonly uploaded = new Set<string>()
   private readonly hashes = new Map<string, string>()
@@ -632,11 +640,17 @@ export class SyncEngine {
     return loaded.doc.getMap<Entry>(kind)
   }
 
+  private each(loaded: Loaded, kind: 'decks' | 'cards', fn: (entry: Entry, uid: string) => void): void {
+    this.entries(loaded, kind).forEach((entry, uid) => {
+      if (entry instanceof Y.Map) fn(entry, uid)
+    })
+  }
+
   /** The document that holds the deck or card, and its entry; when several do, the first by id, on every device. */
   private find(kind: 'decks' | 'cards', uid: string): { loaded: Loaded; entry: Entry } | null {
     for (const loaded of this.deckDocs()) {
       const entry = this.entries(loaded, kind).get(uid)
-      if (entry) return { loaded, entry }
+      if (entry instanceof Y.Map) return { loaded, entry }
     }
     return null
   }
@@ -693,7 +707,7 @@ export class SyncEngine {
     const loaded = this.docs.get(docId)
     if (!loaded) return
     const entry = loaded.doc.getMap<Entry>('cards').get(cardUid)
-    if (!entry) return
+    if (!(entry instanceof Y.Map)) return
     const version: CardVersion = {
       by: author.user ? `${author.user}@${author.device}` : author.device,
       at: author.at,
@@ -719,7 +733,7 @@ export class SyncEngine {
   conflictOf(cardUid: string): string | null {
     this.open()
     const found = this.find('cards', cardUid)
-    return found ? found.loaded.doc.getMap<string>('conflicts').get(cardUid) ?? null : null
+    return found ? strOrNull(found.loaded.doc.getMap('conflicts').get(cardUid)) : null
   }
 
   /** The versions of a card that were recorded, oldest first; empty for a card no document holds. */
@@ -773,7 +787,7 @@ export class SyncEngine {
   }
 
   private waiting(target: string, canWrite?: (doc: string) => boolean): boolean {
-    return this.rows.pendingDocs(target).some((doc) => (canWrite?.(doc) ?? true) && !this.limited(target, doc))
+    return this.rows.pendingDocs(target).some((doc) => (canWrite?.(doc) ?? true) && !this.limited(target, doc) && !this.newer.has(`${target}/${doc}`))
   }
 
   private guarded<R>(fn: () => R): R {
@@ -787,7 +801,7 @@ export class SyncEngine {
 
   private setFields(map: Y.Map<Entry>, uid: string, fields: Fields): void {
     let entry = map.get(uid)
-    if (!entry) {
+    if (!(entry instanceof Y.Map)) {
       entry = new Y.Map()
       map.set(uid, entry)
     }
@@ -1196,7 +1210,7 @@ export class SyncEngine {
 
     /** All the target has of a document, where this sync read it from the start. */
     const theirs = new Map<string, Uint8Array[]>()
-    const changed = this.guarded(() =>
+    const changed = this.withoutNewer(target, pulled, () =>
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
         // what changed here goes in before what others changed, so the documents merge the two
@@ -1238,7 +1252,7 @@ export class SyncEngine {
               this.rows.setCursor(target, p.id, p.cursor)
               this.unreadDocs.delete(p.id)
             }
-            if (needsNewerApp(loaded.doc)) throw newerFormat()
+            if (needsNewerApp(loaded.doc)) throw new NewerFormat(p.id)
           }
         } finally {
           this.from = null
@@ -1272,7 +1286,7 @@ export class SyncEngine {
       // updates of this device build on it, should the user be allowed to write one day
       if (transport.canWrite && !transport.canWrite(docId)) continue
       // the target limited this member's writes (429 with Retry-After): what waits stays, until the time passes
-      if (this.limited(target, docId)) continue
+      if (this.limited(target, docId) || this.newer.has(`${target}/${docId}`)) continue
       try {
         if (pending.whole) {
           const loaded = this.docs.get(docId)
@@ -1336,6 +1350,31 @@ export class SyncEngine {
     }
     this.compact(false)
     return { changed: changed || arranged || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  private withoutNewer<R>(target: string, pulled: { id: string }[], fn: () => R): R {
+    for (const key of this.newer) if (key.startsWith(`${target}/`)) this.newer.delete(key)
+    const { retry } = this
+    for (;;) {
+      try {
+        return this.guarded(fn)
+      } catch (e) {
+        if (!(e instanceof NewerFormat) || e.doc === USER_DOC) throw e
+        const doc = e.doc
+        this.retry = retry
+        this.newer.add(`${target}/${doc}`)
+        this.unreadDocs.add(doc)
+        this.setAside.add(`${this.describe(doc)} was changed by a newer BrainSpace. Update BrainSpace on this device to sync it.`)
+        pulled.splice(pulled.findIndex(({ id }) => id === doc), 1)
+      }
+    }
+  }
+
+  private describe(doc: string): string {
+    const deck = this.rows.deck(doc.slice(2))
+    if (deck) return `The deck ${deck.name}`
+    const space = isSharedDoc(doc) ? this.library?.pathOf(doc) : null
+    return space ? `The shared space ${space}` : `The document ${doc}`
   }
 
   private async exchangeLibrary(transport: SyncTransport, target: string): Promise<boolean> {
@@ -1513,7 +1552,12 @@ export class SyncEngine {
     if (kind === 'cards') loaded.doc.getMap<number>(EDITS).forEach((n, key) => {
       if (key.startsWith(`${uid}/`)) seen[key.slice(uid.length + 1)] = n
     })
-    loaded.doc.getMap(GONE).set(kind === 'decks' ? DECK_GONE + uid : uid, kind === 'decks' ? this.entries(loaded, 'decks').get(uid)!.toJSON() : seen)
+    loaded.doc.getMap(GONE).set(kind === 'decks' ? DECK_GONE + uid : uid, kind === 'decks' ? this.goneDeck(loaded, uid) : seen)
+  }
+
+  private goneDeck(loaded: Loaded, uid: string): Record<string, unknown> {
+    const entry = this.entries(loaded, 'decks').get(uid)
+    return entry instanceof Y.Map ? entry.toJSON() : {}
   }
 
   private wasShared(deckUid: string): boolean {
@@ -1531,7 +1575,7 @@ export class SyncEngine {
   private isEditUnseen(cardUid: string): boolean {
     return this.deckDocs().some((loaded) => {
       const seen = isSharedDoc(loaded.id) ? loaded.doc.getMap<Record<string, unknown>>(GONE).get(cardUid) : undefined
-      return seen !== undefined && (loaded.doc.getMap<number>(EDITS).get(`${cardUid}/${this.device}`) ?? 0) > num(seen[this.device], 0)
+      return typeof seen === 'object' && seen !== null && (loaded.doc.getMap<number>(EDITS).get(`${cardUid}/${this.device}`) ?? 0) > num(seen[this.device], 0)
     })
   }
 
@@ -1605,7 +1649,7 @@ export class SyncEngine {
       const loaded = this.docs.get(doc)
       if (!loaded) continue
       const decks = new Set([...this.entries(loaded, 'decks').keys()].filter((uid) => this.changed.decks.has(uid) || this.rows.deck(uid)))
-      this.entries(loaded, 'cards').forEach((card, uid) => {
+      this.each(loaded, 'cards', (card, uid) => {
         if (decks.has(str(card.get('deck'))) && !this.rows.card(uid)) this.changed.cards.add(uid)
       })
     }
@@ -1686,7 +1730,7 @@ export class SyncEngine {
       const renamed = new Map(copies)
       for (const loaded of own) {
         for (const [kind, field] of [['decks', 'parent'], ['cards', 'deck']] as const) {
-          this.entries(loaded, kind).forEach((entry) => {
+          this.each(loaded, kind, (entry) => {
             const copy = renamed.get(str(entry.get(field)))
             if (copy) entry.set(field, copy)
           })
@@ -1721,7 +1765,7 @@ export class SyncEngine {
     const decks = this.entries(shared, 'decks')
     const gone = shared.doc.getMap<Record<string, string | number | null>>(GONE)
     const kept = new Set<string>()
-    this.entries(shared, 'cards').forEach((card) => {
+    this.each(shared, 'cards', (card) => {
       const uid = str(card.get('deck'))
       if (!decks.has(uid) && gone.has(DECK_GONE + uid)) kept.add(uid)
     })
@@ -1730,7 +1774,7 @@ export class SyncEngine {
       for (const uid of kept) this.setFields(decks, uid, gone.get(DECK_GONE + uid)!)
     })
     for (const uid of kept) this.changed.decks.add(uid)
-    this.entries(shared, 'cards').forEach((card, uid) => {
+    this.each(shared, 'cards', (card, uid) => {
       if (kept.has(str(card.get('deck')))) this.changed.cards.add(uid)
     })
     const twice = [...kept].filter((uid) => this.deckDocs().some((loaded) => !isSharedDoc(loaded.id) && this.entries(loaded, 'decks').has(uid)))
@@ -1909,7 +1953,7 @@ export class SyncEngine {
         } finally {
           this.from = null
         }
-        if (needsNewerApp(loaded.doc)) throw newerFormat()
+        if (needsNewerApp(loaded.doc)) throw new NewerFormat(loaded.id)
         if (applied && all.cursor !== cursor) {
           this.rows.setCursor(target, loaded.id, all.cursor)
           unread.delete(loaded.id)
@@ -2029,10 +2073,10 @@ export class SyncEngine {
   private referenced(loaded: Loaded): Set<string> {
     if (loaded.id === USER_DOC) return this.library?.images(loaded.doc) ?? new Set()
     const names = new Set<string>(isSharedDoc(loaded.id) ? this.library?.images(loaded.doc) : [])
-    this.entries(loaded, 'cards').forEach((card) => {
+    this.each(loaded, 'cards', (card) => {
       for (const field of ['front', 'back']) for (const name of imageRefs(str(card.get(field)))) names.add(name)
     })
-    this.entries(loaded, 'decks').forEach((deck) => {
+    this.each(loaded, 'decks', (deck) => {
       const cover = strOrNull(deck.get('cover'))
       if (cover) names.add(cover)
       const dashboard = strOrNull(deck.get('dashboard'))
@@ -2092,7 +2136,7 @@ export class SyncEngine {
       const known = loaded.doc.getMap('media')
       const add: [string, string][] = []
       for (const name of this.referenced(loaded)) {
-        if (known.has(name) || !this.media.has(name)) continue
+        if (isHash(known.get(name)) || !this.media.has(name)) continue
         const hash = await this.hash(name)
         if (hash) add.push([name, hash])
       }
@@ -2114,14 +2158,14 @@ export class SyncEngine {
     let fetched = false
     let waiting = false
     for (const loaded of [...this.deckDocs(), this.ensure(USER_DOC)]) {
-      const known = loaded.doc.getMap<string>('media')
+      const known = imagesOf(loaded.doc)
       const send: [string, string][] = []
       const fetch: { name: string; as: string; hash: string }[] = []
       const renamed = new Map<string, string>()
-      const referenced = known.size ? this.referenced(loaded) : new Set<string>()
+      const referenced = known.length ? this.referenced(loaded) : new Set<string>()
       // the server was found to hold other bytes under this image's id: the own copy goes again, under a new id
       const corrupt = (hash: string): boolean => transport instanceof ServerTransport && transport.corrupt(loaded.id, hash)
-      for (const [name, hash] of known.entries()) {
+      for (const [name, hash] of known) {
         if (!referenced.has(name)) continue
         if (!this.media.has(name)) fetch.push({ name, as: name, hash })
         else if ((await this.hash(name)) === hash) {
@@ -2179,10 +2223,10 @@ export class SyncEngine {
     if (!loaded) return []
     const { media } = this
     await this.registerMedia()
-    const known = loaded.doc.getMap<string>('media')
+    const known = imagesOf(loaded.doc)
     const referenced = this.referenced(loaded)
     const hashes: string[] = []
-    for (const [name, hash] of media ? known.entries() : []) {
+    for (const [name, hash] of media ? known : []) {
       if (!referenced.has(name)) continue
       let data = media?.has(name) && (await this.hash(name)) === hash ? await media.read(name) : null
       if (!data) {

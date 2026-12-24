@@ -54,6 +54,50 @@ async function joined(role: 'write' | 'read' = 'write'): Promise<string> {
   return doc
 }
 
+describe('a member who writes nonsense', () => {
+  const push = (doc: string, fill: (space: Y.Doc) => void): void => {
+    const space = new Y.Doc()
+    for (const data of people.server.updates.get(doc)!) Y.applyUpdate(space, unwrapUpdate(data).update)
+    const before = Y.encodeStateVector(space)
+    fill(space)
+    people.server.updates.get(doc)!.push(Y.encodeStateAsUpdate(space, before))
+  }
+  const JUNK = [7, null, true, {}, [1], '', 'x', '{', '5', 'null', '[]', '[null]', '{"groups":5}', '{"groups":[{"id":3,"modules":[{}]}]}', '{"kind":"image","image":4}', '{"kind":"text","html":4}', '{"kind":"note","ref":""}']
+
+  it('does not stop the sync of the others', async () => {
+    const doc = await joined()
+    people.bench.put(ada, 'Uni/Algebra/Marks.pdf', new Uint8Array([9]))
+    await people.settle(ada, bob)
+    for (const [round, junk] of JUNK.entries()) {
+      push(doc, (space) => {
+        for (const name of ['files', 'aliases', 'deleted', 'values', 'decks', 'cards', 'media', 'conflicts', 'edits', 'gone', 'space', 'meta']) {
+          const map = space.getMap<unknown>(name)
+          for (const key of [`junk-${round}`, 'compatible', `deck/junk-${round}`]) if (name !== 'meta' || typeof junk !== 'number') map.set(key, junk)
+          if (name !== 'values') continue
+          const folder = [...space.getMap('files').keys()][0]
+          for (const key of [`place/junk`, `limit/${folder}`, `favorite/${folder}`, 'space/', `space/${folder}`, `block//a${round}`, `block/${folder}/b${round}`, `event/${round}`, 'defaults', `mark/${folder}/${round}`]) map.set(key, junk)
+        }
+      })
+      people.bench.put(bob, 'Algebra/Groups.md', `round ${round}`)
+      await people.settle(bob, ada)
+      expect(text(ada, 'Uni/Algebra/Groups.md'), JSON.stringify(junk)).toBe(`round ${round}`)
+      expect(ada.engine.libraryStatus().left, JSON.stringify(junk)).toEqual([])
+    }
+    expect(decksOf(bob)['Algebra/Rings']).toEqual(['What is a ring?'])
+  })
+
+  it('stops only the space that needs a newer version', async () => {
+    const doc = await joined()
+    push(doc, (space) => void space.getMap('meta').set('compatible', 99))
+    people.bench.put(ada, 'Diary.md', 'goes on')
+    const laptop = people.person('ada', 'laptop')
+    await people.settle(ada, laptop)
+    expect(text(laptop, 'Diary.md')).toBe('goes on')
+    expect(ada.engine.skipped()).toEqual([expect.stringMatching(/^The shared space Uni\/Algebra was changed by a newer BrainSpace/)])
+    expect(tree(ada)).toContain('Uni/Algebra/Groups.md')
+  })
+})
+
 describe('sharing a space', () => {
   it('brings its files, page and decks to who joins, and nothing that is private', async () => {
     const doc = await joined()
