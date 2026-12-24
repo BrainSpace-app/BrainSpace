@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { PdfAnnotations } from '../../main/pdfAnnotations'
+import { newGroup, newModule, readSpaces, type Space } from '../../shared/spaces'
 import { Bench, contents, HeldTransport, remove, rename, type Device } from './libraryHarness'
 
 let bench: Bench
@@ -107,5 +109,46 @@ describe('a change the deleting device had not seen', () => {
     await bench.settle(away, a, b)
     for (const d of [a, b, away]) expect(contents(d)).toEqual({})
     expect(away.trashed).toEqual(['n.md'])
+  })
+})
+
+describe('a deleted note that two devices bring back', () => {
+  it('comes back with the text of both', async () => {
+    for (let round = 0; round < 8; round++) {
+      bench.target = new HeldTransport()
+      const [a, b, c] = ['a', 'b', 'c'].map((name) => bench.device(`${name}${round}`))
+      bench.put(a, 'n.md', 'one')
+      await bench.settle(a, b, c)
+      remove(b, 'n.md')
+      await bench.sync(b)
+      bench.put(a, 'n.md', 'one\nFROM A')
+      await bench.syncWithoutSending(a)
+      bench.put(c, 'n.md', 'one\nFROM C')
+      await bench.sync(c)
+      await bench.settle(a, b, c)
+      for (const d of [a, b, c]) {
+        expect(contents(d)).toEqual(contents(a))
+        expect(Object.values(contents(d)).sort()).toEqual(['one\nFROM A', 'one\nFROM C'])
+        expect(d.trashed).toEqual([])
+      }
+    }
+  })
+
+  it('keeps its highlights and its widget in the space', async () => {
+    const [a, b] = [bench.device('a'), bench.device('b')]
+    bench.put(a, 'Math/s.pdf', 'P')
+    const page: Space = { color: 'plain', pattern: 'none', groups: [{ ...newGroup('Things', [newModule({ kind: 'file', path: 'Math/s.pdf' })]), id: 'g' }] }
+    a.service.setSetting('spaces', { Math: page })
+    new PdfAnnotations(a.notes).add('Math/s.pdf', { page: 1, kind: 'highlight', color: 'yellow', rects: [], quote: 'q', comment: 'mine' })
+    await bench.settle(a, b)
+    bench.put(a, 'Math/s.pdf', 'P2')
+    remove(b, 'Math/s.pdf')
+    await bench.syncAtOnce(a, b)
+    await bench.settle(a, b)
+    for (const d of [a, b]) {
+      expect(contents(d)).toEqual({ 'Math/': '', 'Math/s.pdf': 'P2' })
+      expect(readSpaces(d.service.settings().spaces).Math.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Math/s.pdf' }])
+      expect(new PdfAnnotations(d.notes).list('Math/s.pdf')).toMatchObject([{ comment: 'mine' }])
+    }
   })
 })
