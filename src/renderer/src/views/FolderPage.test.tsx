@@ -1312,6 +1312,20 @@ describe('stat and action modules', () => {
     expect(text).toContain('4Due today')
   })
 
+  it('makes the decks of the space new again from the menu of the statistics, without a button for it', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 's', kind: 'stats', w: 4 }]), started, { onForgetAll })
+    expect(button('Forget & relearn…')).toBeUndefined()
+    act(() => void button('Options for Statistics').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Forget & relearn…')!.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.body.textContent).toContain('Forget & relearn “Spanish”?')
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+
   it('studies the decks of its group from a button in the group', async () => {
     const onStudyAll = vi.fn()
     await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
@@ -1635,6 +1649,21 @@ it('offers only widths that change something in a list, and shows the list as ti
   const inTiles = await widths()
   expect(inTiles.map((item) => item.textContent.trim())).toEqual(['25%', '50%', '75%', '100%'])
   expect(inTiles.filter((item) => item.querySelector('svg')).map((item) => item.textContent.trim())).toEqual(['75%'])
+})
+
+it('shows a note in a list with its title once and the beginning of its text', async () => {
+  Object.assign((window as unknown as { api: object }).api, { readNote: () => Promise.resolve('# Nouns\n\nThe **gender** of [[Words]].') })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const text = host.querySelector('[data-group="n"]')!.textContent
+  expect(text.match(/Nouns/g)).toHaveLength(1)
+  expect(text).toContain('The gender of Words.')
 })
 
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {

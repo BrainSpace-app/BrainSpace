@@ -42,7 +42,8 @@ AI here is a plug-in's: the card is sent to the AI service the plug-in uses. Its
 While studying, BrainSpace picks at random how a card is asked: as the plain card or as one of its types. A
 small icon at the bottom left of the card shows the type.
 
-1. Answer the question, then click **Check** or press [[↵]].
+1. Answer the question, then click **Check** or press [[↵]]. In a cloze, [[↵]] goes to the next empty gap, and
+   checks once every gap is filled in.
    For a typed answer or a cloze you don't know, leave it empty and click **Don't know**: it counts as not right.
 2. BrainSpace shows what was right and the card's back, and suggests a rating: right → **Good**, partly right
    → **Hard**, wrong → **Again**.

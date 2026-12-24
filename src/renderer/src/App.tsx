@@ -65,6 +65,7 @@ import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageInfo, type OpenPanel } from './plugins/slots'
+import type { Printed } from './components/PrintDialog'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -244,7 +245,8 @@ export function App() {
   /** The deck waiting for the user to confirm forgetting its progress. */
   const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
   /** The deck whose print dialog is open. */
-  const [printing, setPrinting] = useState<DeckInfo | null>(null)
+  const [printing, setPrinting] = useState<Printed | null>(null)
+  const printDeck = (deck: DeckInfo): void => setPrinting({ deck })
   /** The deck whose share dialog (saving it as a deck file) is open. */
   const [sharing, setSharing] = useState<DeckInfo | null>(null)
   const [exporting, setExporting] = useState<DeckInfo | null>(null)
@@ -435,7 +437,7 @@ export function App() {
       },
       print: () => {
         const deck = current === null ? undefined : deckOf(current)
-        if (deck) setPrinting(deck)
+        if (deck) printDeck(deck)
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
@@ -657,7 +659,8 @@ export function App() {
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
       }
     })
-  const crumbs: Crumb[] = []
+  const atHome = route.page === 'deck' && !deckOf(route.id)
+  const crumbs: Crumb[] = [{ label: 'Home', icon: <HouseIcon size={18} />, onClick: atHome ? undefined : () => open(null) }]
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'All spaces', icon: <LayoutGrid size={16} /> })
   else if (route.page === 'calendar') crumbs.push({ label: 'Calendar', icon: <CalendarDays size={16} /> })
@@ -673,7 +676,6 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'Home', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
@@ -686,7 +688,7 @@ export function App() {
   const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
       <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
-        onRenamed={noteMoved} />
+        onMoved={noteMoved} />
     </Suspense>
   )
   const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
@@ -729,7 +731,7 @@ export function App() {
         onAdd={setAddingTo}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
+        onPrintDeck={printDeck}
         onShareDeck={setSharing}
         onExportDeck={setExporting}
         reload={reload}
@@ -892,7 +894,8 @@ export function App() {
           onSyncSettings={() => openSettings('sync')}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
-          onPrintDeck={setPrinting}
+          onPrintDeck={printDeck}
+          onPrintFolder={(folder) => setPrinting({ folder })}
           onShareDeck={setSharing}
           onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
@@ -1013,7 +1016,7 @@ export function App() {
 
         {printing && (
           <Suspense fallback={null}>
-            <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
+            <PrintDialog printed={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
           </Suspense>
         )}
 
@@ -1078,7 +1081,15 @@ export function App() {
 
         {helpAt !== null && (
           <Suspense fallback={null}>
-            <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+            <Help
+              to={helpAt}
+              onOpen={openHelp}
+              onClose={() => setHelpAt(null)}
+              onIntroduction={() => {
+                setHelpAt(null)
+                setReplayingIntroduction(true)
+              }}
+            />
           </Suspense>
         )}
 

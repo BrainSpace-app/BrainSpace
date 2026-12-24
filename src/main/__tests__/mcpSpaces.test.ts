@@ -64,6 +64,14 @@ it('makes a folder a space from what it holds, and turns it back into a folder',
   expect(service.settings().favoriteSpaces).toEqual([])
 })
 
+it('leaves the folder of the images out of the notes and of a new space', () => {
+  notes.createNote('Math', 'Intro')
+  notes.saveImage('Math/Intro.md', 'image/png', new Uint8Array([1]))
+  expect(JSON.stringify(call('list_notes'))).not.toContain('attachments')
+  call('create_space', { path: 'Math' })
+  expect(groupsOf('Math').map((g) => g.title)).toEqual(['Overview', 'Notes'])
+})
+
 it('changes color, pattern and favorite, and tells the window', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })

@@ -6,8 +6,7 @@ the same subject. It has two views, the **Brain** and the **Map**.
 
 ## Opening the card graph
 
-Click **Card graph** in the sidebar for all your cards, or **Graph** on a deck's dashboard for that deck with its
-subdecks. It is also in a deck's ⋯ menu. While the cards are compared, a brain draws itself.
+Click **Card graph** in the sidebar for all your cards, or **Graph** on a deck's dashboard for that deck. It is also in a deck's ⋯ menu. While the cards are compared, a brain draws itself.
 
 ## Notes in the graph
 
@@ -28,8 +27,8 @@ own places.
 - **Lobes, folds and neurons:** a group of topics is a lobe, a topic is a fold of its lobe, and a card is a neuron.
   Cards like no other card make up the cerebellum. Zoom in, and the lobes open into folds and the folds into cards.
 - **Colors:** each deck's brain has its own colors and furrows. The colors come from the deck's icon (⋯ ›
-  **Icon & background…**), or from its parent deck's. For a deck with subdecks, and for all decks, each lobe takes
-  the color of the subdeck that holds most of its cards.
+  **Icon & background…**). For a folder, a space and all decks, each lobe takes
+  the color of the deck that holds most of its cards.
 - **Glow by memory:** the cards are drawn by how likely you are to recall them now, from **remembered** through
   **fading** to **new**. Lobes and folds stay grey and glassy until you study their cards, keep some color once you
   have, and become solid as you know them. The cards you answered in the last three days sparkle, and their folds

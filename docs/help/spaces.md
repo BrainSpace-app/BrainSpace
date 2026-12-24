@@ -40,7 +40,7 @@ space. Each device remembers its own place.
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
+  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -48,7 +48,8 @@ space. Each device remembers its own place.
   progress bar can each be a widget of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
-  The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+  The Study button shows the due count, **Nothing due**, or **No decks in this group**. **Forget & relearn…** in the **⋯** menu
+  of the **Statistics** widget does the same for every deck in the space.
 - **Adding cards in place:** fold a deck of a folder widget open to see its cards, and type a new one in the row below
   them: front, [[↵]], back, [[↵]]. The cursor goes back to the front for the next card, and [[Esc]] empties the row.
   The same row is there on the page of a folder. For pictures, formatting or tags use **Add cards**.
