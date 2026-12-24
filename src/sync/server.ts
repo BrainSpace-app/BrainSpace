@@ -1,12 +1,15 @@
-import { refuseCredentials } from './address'
+import { serverUrl } from './address'
 import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
+import { fromBase64 as decodeBase64, isSharedDoc, LINK_DATA_LIMIT, toBase64 } from './spaceLinks'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
 // BrainSpace's own sync server (github.com/BrainSpace-app/BrainSpace-Server) as a sync target, with fetch only. The
 // server stores what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
 // that repository's openapi.yaml.
+
+export { serverUrl }
 
 /** The server API this app speaks; a server with another one cannot be used. Abilities added later are features. */
 export const SERVER_API = 1
@@ -33,6 +36,8 @@ export const REQUIRED_FEATURES = [
   'transfer-ownership',
   'invitation-name'
 ]
+
+export const SHARED_SPACES_FEATURES = ['shared-spaces', 'share-links']
 
 /** The required abilities the server does not list. */
 export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
@@ -75,22 +80,6 @@ export class SignedOutError extends Error {
   constructor() {
     super('This device is signed out of the sync server. Sign in again to keep syncing.')
   }
-}
-
-/** The server's address as it is used, or an error: tokens and data must not travel unencrypted. */
-export function serverUrl(value: string): string {
-  let url: URL
-  try {
-    url = new URL(/^[a-z]+:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`)
-  } catch {
-    throw new Error('Enter the address of the sync server, e.g. https://sync.example.org')
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The address of the sync server must start with https://')
-  refuseCredentials(url)
-  url.hash = ''
-  url.search = ''
-  return url.href.replace(/\/+$/, '')
 }
 
 /** How long to wait after a 429: `Retry-After` in seconds or as an HTTP date, else 60 seconds. */
@@ -651,7 +640,7 @@ export class ServerTransport implements SyncTransport {
               // the watcher may have been stopped while the presence was opened
               if (stop.signal.aborted) break
               if (presence) onEvent('presence', presence)
-              else if (kind && kind !== 'presence') onEvent(kind)
+              else if (kind && kind !== 'presence') onEvent(kind, data)
             }
           }
         } catch {
@@ -676,8 +665,8 @@ export class ServerTransport implements SyncTransport {
       const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
       const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
       if (!opened) return null
-      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown }
-      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null })
+      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown; here?: unknown }
+      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null, ...(sent.here === true ? { here: true } : {}) })
     } catch {
       // not for a document this device has, or not readable: not ours
       return null
@@ -778,16 +767,122 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
 export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
   const key = await codec.newKey(doc)
   const copies: Record<string, string> = { [me]: base64(key.wrapped) }
-  for (const member of await members(client, doc)) {
-    if (member.name === me || member.name === name) continue
-    const { publicKey } = await lookUp(client, member.name)
-    await check?.(member.name, publicKey)
-    copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+  const wrapForMembers = async (): Promise<void> => {
+    for (const member of await members(client, doc)) {
+      if (member.name === name || Object.hasOwn(copies, member.name)) continue
+      const { publicKey } = await lookUp(client, member.name)
+      await check?.(member.name, publicKey)
+      copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+    }
   }
+  await wrapForMembers()
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)
+  await wrapForMembers()
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
   codec.forget(doc)
+}
+
+export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+}
+
+export interface LinkRecord {
+  id: string
+  role: 'read' | 'write'
+  createdAt: number
+  expiresAt: number | null
+  usesLeft: number | null
+}
+
+export interface OpenedLink {
+  doc: string
+  owner: string
+  role: 'read' | 'write'
+  data: Uint8Array
+  member: boolean
+}
+
+export interface NewLink {
+  id: string
+  role: 'read' | 'write'
+  proofHash: string
+  data: Uint8Array
+  expiresAt: string | null
+  uses: number | null
+}
+
+export class LinkGone extends Error {
+  constructor() {
+    super('This link does not work. It may have expired, been used up or been revoked. Ask whoever sent it for a new one.')
+    this.name = 'LinkGone'
+  }
+}
+
+export class LinkOutdated extends Error {
+  constructor() {
+    super('The shared space got a new key while you joined. Try again.')
+    this.name = 'LinkOutdated'
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isLinkRole = (value: unknown): value is 'read' | 'write' => value === 'read' || value === 'write'
+const timeOf = (value: unknown): number | null => {
+  const at = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(at) ? at : null
+}
+
+function readLinkRecord(value: unknown): LinkRecord | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !/^[0-9a-f]{32}$/.test(value.id) || !isLinkRole(value.role)) return null
+  return { id: value.id, role: value.role, createdAt: timeOf(value.createdAt) ?? 0, expiresAt: timeOf(value.expiresAt), usesLeft: typeof value.usesLeft === 'number' ? value.usesLeft : null }
+}
+
+export async function docLinks(client: ServerClient, doc: string): Promise<LinkRecord[]> {
+  const list = await client.json<unknown>('GET', `/docs/${doc}/links`, undefined, [404])
+  return Array.isArray(list) ? list.map(readLinkRecord).filter((link) => link !== null) : []
+}
+
+export async function createLink(client: ServerClient, doc: string, { id, data, ...link }: NewLink): Promise<boolean> {
+  const response = await client.call('PUT', `/docs/${doc}/links/${id}`, {
+    body: JSON.stringify({ ...link, data: toBase64(data) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) return false
+  if (!response.ok) throw await problem(response)
+  return true
+}
+
+export async function revokeLink(client: ServerClient, doc: string, id: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/links/${encodeURIComponent(id)}`, undefined, [404])
+}
+
+async function refusedLink(response: Response): Promise<Error> {
+  if (response.status === 404) return new LinkGone()
+  if (response.status === 429) return new Error(`Too many tries with links. Try again in ${retryAfter(response)} seconds.`)
+  return problem(response)
+}
+
+const OWNER_LIMIT = 200
+
+export async function readLink(client: ServerClient, id: string, proof: string): Promise<OpenedLink> {
+  const response = await client.call('GET', `/links/${id}`, { headers: { 'X-Link-Proof': proof } })
+  if (!response.ok) throw await refusedLink(response)
+  const answer = (await response.json().catch(() => null)) as unknown
+  const data = isRecord(answer) && typeof answer.data === 'string' && answer.data.length <= LINK_DATA_LIMIT * 2 ? decodeBase64(answer.data) : null
+  if (!isRecord(answer) || !data || !isSharedDoc(answer.doc) || !isLinkRole(answer.role) || typeof answer.owner !== 'string' || !answer.owner || answer.owner.length > OWNER_LIMIT) {
+    throw new Error('The sync server answered with something that is not a shared space.')
+  }
+  return { doc: answer.doc, owner: answer.owner, role: answer.role, data, member: answer.member === true }
+}
+
+export async function joinLink(client: ServerClient, id: string, proof: string, keys: { id: string; wrapped: Uint8Array }[]): Promise<void> {
+  const response = await client.call('POST', `/links/${id}/join`, {
+    body: JSON.stringify({ proof, keys: keys.map((key) => ({ id: key.id, wrapped: base64(key.wrapped) })) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) throw new LinkOutdated()
+  if (!response.ok) throw await refusedLink(response)
 }
 
 // --- invitations and blocking (feature `collab`) ---
