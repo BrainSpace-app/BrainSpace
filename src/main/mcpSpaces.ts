@@ -7,6 +7,7 @@ import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
+import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import { CALENDAR_SETTING, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -453,6 +454,7 @@ export function registerSpaceTools(
     service.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(service.settings()[CALENDAR_SETTING]), from, to))
     const moved = favorites().flatMap((f) => (!isWithin(f, from) ? [f] : to === null ? [] : [movedPath(f, from, to)]))
     service.setSetting(FAVORITES, moved)
+    service.setSetting(SPACE_RESUME_SETTING, relocateSpaceResume(readSpaceResume(service.settings()[SPACE_RESUME_SETTING]), from, to))
   }
   const folderPath = z.string().describe('A folder of the notes folder; "" is its top level')
   const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro" or "Semester 1/Intro.md"')

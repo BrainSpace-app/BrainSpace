@@ -130,6 +130,19 @@ it('keeps spaces, favorites and deck filing with their folders when renamed, mov
   expect(service.settings().favoriteSpaces).toEqual([])
 })
 
+it('keeps the place to continue at when its folder is renamed and moved, and forgets it when deleted', () => {
+  notes.createFolder('', 'Math')
+  notes.createFolder('', 'Archive')
+  notes.createNote('Math', 'Intro')
+  service.setSetting('spaceResume', { Math: { kind: 'note', path: 'Math/Intro.md' } })
+  call('rename_item', { path: 'Math', name: 'Maths' })
+  expect(service.settings().spaceResume).toEqual({ Maths: { kind: 'note', path: 'Maths/Intro.md' } })
+  call('move_item', { path: 'Maths', folder: 'Archive' })
+  expect(service.settings().spaceResume).toEqual({ 'Archive/Maths': { kind: 'note', path: 'Archive/Maths/Intro.md' } })
+  call('delete_item', { path: 'Archive/Maths/Intro.md' })
+  expect(service.settings().spaceResume).toEqual({})
+})
+
 it('reads, writes and creates notes', () => {
   call('create_folder', { parent: '', name: 'Math' })
   expect(call('create_note', { folder: 'Math', name: 'Intro', text: '# Hi' })).toEqual({ path: 'Math/Intro.md' })
