@@ -144,6 +144,12 @@ export class PdfAnnotations {
     if (next.length !== list.length) this.save(pdfPath, next)
   }
 
+  restoreAnnotation(pdfPath: string, annotation: PdfAnnotation): void {
+    if (!existsSync(this.notes.absolute(pdfPath))) throw new Error('This PDF was moved or deleted')
+    const list = this.list(pdfPath)
+    if (!list.some((a) => a.id === annotation.id)) this.save(pdfPath, [...list, annotation])
+  }
+
   /** Moves annotation metadata and updates `[[pdf:...]]` links in notes after a PDF or folder moves/renames. */
   relocate(before: PdfFile[], from: string, to: string): void {
     if (from === to) return

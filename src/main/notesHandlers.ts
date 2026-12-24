@@ -9,7 +9,7 @@ import { systemIcons } from './fileIcons'
 import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
-import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
+import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
 import { appVersion, chooseFile, chooseSavePath, safeFileName, type Handlers } from './handlers'
 import { importIntoFolder } from './importInto'
 import type { MediaStore } from './media'
@@ -174,6 +174,7 @@ export function notesHandlers(
     'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
     'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
     'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
+    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => pdfs().restoreAnnotation(path, annotation),
     'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }

@@ -37,6 +37,16 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
     expect(notes.files('')).toEqual([{ path: 'Biology/Week 1/Lecture 1.pdf', name: 'Lecture 1.pdf', bytes: 4 }])
   })
 
+  it('puts a deleted annotation back under its old id, once', () => {
+    const path = notes.saveFile('Math', 'Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
+    const ann = pdfs.add(path, { page: 2, kind: 'highlight', color: 'pink', rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.05 }], quote: 'Trace', comment: 'Exam' })
+    pdfs.delete(path, ann.id)
+    expect(pdfs.list(path)).toEqual([])
+    pdfs.restoreAnnotation(path, ann)
+    pdfs.restoreAnnotation(path, ann)
+    expect(pdfs.list(path)).toEqual([ann])
+  })
+
   it('stores, updates, deletes and searches annotations and keeps them across folder move/rename with note relinking', () => {
     const path = notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
     const notePath = notes.createNote('', 'Index')
