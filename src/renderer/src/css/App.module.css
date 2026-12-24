@@ -12,7 +12,6 @@
 .toast { z-index: 50; }
 
 .backdrop { min-height: 100%; }
-/* in a space the bar on top lets its color and pattern through */
 .backdrop :global(.topbar) {
   background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
