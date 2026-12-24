@@ -64,12 +64,14 @@ export const isName = (name: unknown): name is string => isPlainName(name) && !i
 export const isPath = (path: string): boolean => path.length <= MAX_PATH && path.split('/').length <= MAX_DEPTH && path.split('/').every(isName)
 export const isUid = (uid: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(uid)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
-export function numbered(name: string, taken: (name: string) => boolean): string {
+export const numbered = (name: string, taken: (name: string) => boolean): string => numberedFrom(name, 2, taken).name
+
+function numberedFrom(name: string, from: number, taken: (name: string) => boolean): { name: string; n: number } {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
-  for (let n = 2; ; n++) {
+  for (let n = from; ; n++) {
     const next = fittingName(stem, ` ${n}${ext}`)
-    if (!taken(next)) return next
+    if (!taken(next)) return { name: next, n }
   }
 }
 
@@ -94,6 +96,29 @@ export interface TreeRules {
 }
 
 const NO_RULES: TreeRules = { pinned: new Set(), reserved: null }
+
+class FolderNames {
+  private readonly names: Set<string>
+  private readonly next = new Map<string, number>()
+
+  constructor(
+    private readonly isReserved: (name: string) => boolean,
+    names: readonly string[]
+  ) {
+    this.names = new Set(names.map(same))
+  }
+
+  add(name: string): void {
+    this.names.add(same(name))
+  }
+
+  free(name: string): string {
+    const from = this.next.get(same(name)) ?? 2
+    const { name: free, n } = numberedFrom(name, from, (candidate) => this.names.has(same(candidate)) || this.isReserved(candidate))
+    this.next.set(same(name), n + 1)
+    return free
+  }
+}
 
 export class Tree {
   readonly nodes = new Map<string, Node>()
@@ -254,13 +279,34 @@ export class Tree {
     }
   }
 
+  private namesIn(folder: string, names: readonly string[]): FolderNames {
+    return new FolderNames((name) => this.isReserved(folder, name), names)
+  }
+
+  private namesByFolder(): Map<string, FolderNames> {
+    const folders = new Map<string, FolderNames>()
+    for (const { parent, name } of this.nodes.values()) {
+      const names = folders.get(parent)
+      if (names) names.add(name)
+      else folders.set(parent, this.namesIn(parent, [name]))
+    }
+    return folders
+  }
+
   private settleNames(): boolean {
     const first = new Map<string, Node>()
+    const names = this.namesByFolder()
     let settled = false
+    const renumber = (node: Node): void => {
+      const taken = names.get(node.parent)!
+      const name = taken.free(node.name)
+      taken.add(name)
+      this.set(node.uid, { name })
+    }
     for (const node of this.sorted()) {
       const key = childKey(node.parent, node.name)
       if (this.isReserved(node.parent, node.name)) {
-        this.set(node.uid, { name: numbered(node.name, this.taken(node.parent)) })
+        renumber(node)
         settled = true
         continue
       }
@@ -269,8 +315,13 @@ export class Tree {
         first.set(key, node)
         continue
       }
-      if (this.sameContent(other, node)) this.join(node, other)
-      else this.set(node.uid, { name: numbered(node.name, this.taken(node.parent)) })
+      if (this.sameContent(other, node)) {
+        const inside = node.kind === 'folder' ? this.children(node.uid).map((child) => child.name) : []
+        const there = names.get(other.uid) ?? this.namesIn(other.uid, [])
+        for (const name of inside) there.add(name)
+        names.set(other.uid, there)
+        this.join(node, other)
+      } else renumber(node)
       settled = true
     }
     return settled
