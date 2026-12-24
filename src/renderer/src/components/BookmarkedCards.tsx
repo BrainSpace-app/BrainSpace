@@ -33,6 +33,7 @@ export function BookmarkedCards({
         {count && <span className={styles.count}>{count.more ? `${count.count}+ bookmarked cards` : plural(count.count, 'bookmarked card')}</span>}
       </div>
       <CardList
+        compact
         decks={allDecks}
         deckId={scope}
         query={`${BOOKMARKED_TERM} ${text}`.trim()}

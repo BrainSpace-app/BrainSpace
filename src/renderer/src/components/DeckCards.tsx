@@ -52,7 +52,7 @@ export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: D
         <BookmarkFilter query={query} onChange={setQuery} compact />
         <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>
-      <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      <CardList compact decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
     </div>
   )
 }

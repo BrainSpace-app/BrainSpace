@@ -43,3 +43,32 @@
   :global(table.cards) td.status { padding-right: 0.4rem; }
   .due { display: block; margin: 0.2rem 0 0; white-space: normal; }
 }
+.compact .card {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.compact .front {
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.compact .text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compact .details {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  max-width: 45%;
+  margin-top: 0;
+  overflow: hidden;
+}
+.compact .details > * { flex-wrap: nowrap; }
+:global(table.cards).compact td.status { white-space: nowrap; }
+@container (max-width: 52rem) {
+  .compact .details,
+  .compact .due { display: none; }
+}
