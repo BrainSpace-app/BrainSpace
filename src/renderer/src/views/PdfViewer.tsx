@@ -25,6 +25,7 @@ import { readPdfZoom, usePdfDocumentViewer } from '../pdfDocumentViewer'
 import { cropAround, renderPageImage } from '../pdfPageImage'
 import { PDF_PANELS, readPdfPanels, roomFor, visibleSides, type PdfPanels, type PdfRoom, type PdfSide } from '../pdfPanels'
 import { boundsOf, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
+import { flowingText } from '../pdfQuote'
 import { onPdfsChanged, pdfsChanged } from '../pdfSession'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { updateSetting, useSetting } from '../settings'
@@ -61,7 +62,7 @@ const annotationSnippet = (ann: PdfAnnotation): Snippet => ({
 const selectionSnippet = ({ parts }: PdfTextSelection, annotationId: string | null): Snippet => ({
   page: parts[0].page,
   annotationId,
-  quote: parts.map((part) => part.quote).join('\n'),
+  quote: flowingText(parts.map((part) => part.quote).join('\n')),
   comment: '',
   rects: parts[0].rects
 })

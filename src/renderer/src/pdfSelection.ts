@@ -1,4 +1,5 @@
 import type { PdfRect } from '../../shared/pdfs'
+import { flowingText } from './pdfQuote'
 
 export interface PdfAnchor {
   page: number
@@ -75,7 +76,8 @@ function selectedPart(range: Range, page: Element): SelectedPart | null {
       if (r.width >= 1 && r.height >= 1) rects.push(relativeRect(r, box))
     }
   }
-  return rects.length > 0 && quote.trim() ? { page: Number(page.getAttribute('data-page-number')), quote: quote.trim(), rects: mergeLineRects(rects) } : null
+  const text = flowingText(quote)
+  return rects.length > 0 && text ? { page: Number(page.getAttribute('data-page-number')), quote: text, rects: mergeLineRects(rects) } : null
 }
 
 export function readTextSelection(selection: Selection | null, host: Element): PdfTextSelection | null {

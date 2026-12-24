@@ -44,10 +44,10 @@ describe('readTextSelection', () => {
     expect(read?.anchor).toMatchObject({ page: 2, side: 'bottom' })
   })
 
-  it('keeps the line breaks of a page', () => {
+  it('joins the lines of a page', () => {
     const selection = window.getSelection()!
     selection.setBaseAndExtent(textOf(1, 0), 0, textOf(1, 1), 6)
-    expect(readTextSelection(selection, host)?.parts[0].quote).toBe('first 1\nsecond')
+    expect(readTextSelection(selection, host)?.parts[0].quote).toBe('first 1 second')
   })
 
   it('has nothing to offer without a selection', () => {
