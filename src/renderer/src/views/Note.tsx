@@ -195,6 +195,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const target = noteName(link.trim())
     try {
       const created = await window.api.createNote(target.includes('/') ? parentPath(target) : parentPath(path), target.split('/').at(-1)!)
+      notesChanged()
       notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`)
       onOpenNote(created)
     } catch (e) {
