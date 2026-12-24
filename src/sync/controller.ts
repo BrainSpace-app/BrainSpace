@@ -13,8 +13,9 @@ import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
+import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
-import { emptySpacesState, SpaceSharing, type LinkAddress, type MemberKeys, type SpaceMounts, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
+import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
 
@@ -174,7 +175,7 @@ export interface SyncLibrary extends LibraryHost {
 /** What the sync needs from the system it runs on. */
 export interface SyncPlatform {
   library?: SyncLibrary
-  spaceFolders?: Pick<SpaceMounts, 'share' | 'join' | 'release'>
+  spaceFolders?: SharedSpaceEngine
   /** The files of a folder or WebDAV target. */
   files(target: OwnTarget): Files
   /** Folder targets: `child` is the path of a folder inside one. */
@@ -775,7 +776,7 @@ export class SyncCore {
     this.engine.drop(place)
     this.close(place)
     this.live[place] = idle()
-    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault })
+    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
     if (place === 'server') this.signedIn = null
     await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
@@ -1456,18 +1457,9 @@ export class SyncCore {
     return readSharedSpaces(this.deps.service.settings()[SHARED_SPACES_SETTING])
   }
 
-  private spaceMounts(): SpaceMounts | null {
-    const { library, spaceFolders } = this.deps.platform
-    if (!library || !spaceFolders) return null
-    return {
-      ...spaceFolders,
-      list: () => this.sharedMounts(),
-      isSpace: (path) => Object.hasOwn(readSpaces(this.deps.service.settings().spaces), path),
-      decksIn: (path) => this.decksIn(path)
-    }
-  }
+  private readonly sharedAlone = new Set<string>()
 
-  private decksIn(folder: string): { doc: string; name: string; path: string }[] {
+  private decksIn(folder: string): DeckInSpace[] {
     const places = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
     return this.deps.store.listDecks().flatMap((deck) => {
       const path = places[String(deck.id)] ?? ''
@@ -1502,7 +1494,10 @@ export class SyncCore {
 
   private spaceHost(): SpaceSharingHost {
     return {
-      mounts: () => this.spaceMounts(),
+      mounts: () => this.deps.platform.spaceFolders ?? null,
+      isSpace: (path) => Object.hasOwn(readSpaces(this.deps.service.settings().spaces), path),
+      decksIn: (path) => this.decksIn(path),
+      noteSharedAlone: (doc, shared) => void (shared ? this.sharedAlone.add(doc) : this.sharedAlone.delete(doc)),
       clock: () => this.clock(),
       account: () => (this.config.server?.target.kind === 'server' ? { url: this.config.server.target.url, user: this.config.server.target.user } : null),
       signedOut: () => this.live.server.signedOut,

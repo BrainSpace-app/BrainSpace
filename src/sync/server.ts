@@ -783,6 +783,10 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
   codec.forget(doc)
 }
 
+export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
+  return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
+}
+
 export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
   await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
 }

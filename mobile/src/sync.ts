@@ -1,7 +1,7 @@
 import type { Store } from '../../src/main/db'
 import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
-import type { MemberRole, SharedSpaceLinkInput } from '../../src/shared/sharedSpaces'
+import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../../src/shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
 import { FileExists, type Files } from '../../src/sync/files'
@@ -141,7 +141,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
       return settings
     },
     'settings:set': (key: string, value: unknown) => {
-      if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+      if (key === SYNC_SETTING || key === SHARED_SPACES_SETTING) throw new Error('This setting cannot be changed from the window')
       service.setSetting(key, value)
     }
   }

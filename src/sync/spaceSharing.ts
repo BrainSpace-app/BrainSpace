@@ -14,10 +14,12 @@ import {
 } from '../shared/sharedSpaces'
 import type { SyncRole } from '../shared/sync'
 import type { EncryptedCodec } from './crypto'
+import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import {
   createLink,
   docLinks,
   endMembership,
+  joinedDocs,
   joinLink,
   LinkOutdated,
   members,
@@ -32,13 +34,10 @@ import {
 } from './server'
 import { LINK_DATA_LIMIT, linkKeys, linkUrl, newLinkId, newLinkSecret, openLink, parseLink, sealLink, spaceName, type LinkContent, type LinkKeys, type ParsedLink } from './spaceLinks'
 
-export interface SpaceMounts {
-  list(): SharedSpaceMount[]
-  isSpace(path: string): boolean
-  decksIn(path: string): { doc: string; name: string; path: string }[]
-  share(doc: string, path: string): Promise<void> | void
-  join(doc: string, name: string): Promise<string> | string
-  release(doc: string): Promise<void> | void
+export interface DeckInSpace {
+  doc: string
+  name: string
+  path: string
 }
 
 export interface KnownSpace {
@@ -51,6 +50,7 @@ export interface SpacesState {
   known: Record<string, KnownSpace>
   sharing: string[]
   joining: Record<string, string>
+  fromBefore: string[]
 }
 
 export interface LinkAddress {
@@ -69,7 +69,10 @@ export interface SpaceServer {
 export type MemberKeys = Pick<SharedSpaceMember, 'fingerprintWords' | 'fingerprint' | 'verified' | 'keyChanged'>
 
 export interface SpaceSharingHost {
-  mounts(): SpaceMounts | null
+  mounts(): SharedSpaceEngine | null
+  isSpace(path: string): boolean
+  decksIn(path: string): DeckInSpace[]
+  noteSharedAlone(doc: string, shared: boolean): void
   clock(): number
   account(): { url: string; user: string } | null
   signedOut(): boolean
@@ -107,11 +110,10 @@ const SERVER_TOO_OLD = 'This sync server cannot share spaces yet. Ask whoever ru
 const FILES_OFF = 'Turn on the sync of notes and files in Settings › Sync first: a shared space consists of them.'
 const NOT_ARRIVED = 'This space has not reached the sync server yet.'
 
-export const emptySpacesState = (): SpacesState => ({ known: {}, sharing: [], joining: {} })
+export const emptySpacesState = (fromBefore: string[] = []): SpacesState => ({ known: {}, sharing: [], joining: {}, fromBefore })
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const titleOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
-const isInside = (path: string, folder: string): boolean => path.startsWith(`${folder}/`)
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 const isWholeWithin = (value: unknown, most: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= most
 
@@ -160,22 +162,16 @@ export class SpaceSharing {
       const problem = await this.host.syncServer()
       return this.withProblem(await this.info(path), problem)
     }
-    if (!mounts.isSpace(path)) throw new Error('Only a space can be shared. Make this folder a space first.')
+    if (!this.host.isSpace(path)) throw new Error('Only a space can be shared. Make this folder a space first.')
     const obstacle = await this.obstacle(path)
     if (obstacle) return this.unshared(path, obstacle)
     const problem = await this.host.syncServer()
     if (problem) return this.unshared(path, { kind: 'error', message: problem })
-    const doc = `s-${crypto.randomUUID()}`
     const blocked = await this.host.betweenSyncs(async () => {
-      const inTheWay = this.placeObstacle(path)
+      const inTheWay = mounts.obstacle(path)
       if (inTheWay) return inTheWay
+      const { doc } = await mounts.share(path)
       this.change((state) => ({ ...state, sharing: [...state.sharing, doc] }))
-      try {
-        await mounts.share(doc, path)
-      } catch (e) {
-        this.change((state) => ({ ...state, sharing: state.sharing.filter((other) => other !== doc) }))
-        throw e
-      }
       return null
     })
     if (blocked) return this.unshared(path, blocked)
@@ -268,13 +264,14 @@ export class SpaceSharing {
     const mounts = this.requireMounts()
     const mount = this.requireMount(path)
     const server = await this.server()
+    await this.host.syncServer()
     const list = await members(server.client, mount.doc)
     const role = list.find((member) => member.name === server.user)?.role
     if (role === 'owner') await this.endForEveryone(server, mount.doc, list)
     else if (role) await endMembership(server.client, mount.doc, server.user)
     this.host.forgetRemoval(mount.doc)
     await this.host.betweenSyncs(async () => {
-      if (this.mountOf(mount.doc)) await mounts.release(mount.doc)
+      if (this.mountOf(mount.doc)) await mounts.unmount(mount.doc)
     })
     this.forget(mount.doc)
     await this.host.syncServer()
@@ -311,16 +308,19 @@ export class SpaceSharing {
   }
 
   async beforeSync(): Promise<void> {
-    const { joining } = this.host.state()
     const mounts = this.host.mounts()
+    if (!mounts || !this.host.filesOn()) return
+    const { joining, fromBefore } = this.host.state()
     const waiting = Object.keys(joining).filter((doc) => !this.joiningNow.has(doc))
-    if (!waiting.length || !mounts || !this.host.filesOn()) return
+    if (!waiting.length && !fromBefore.length) return
     try {
-      const server = await this.host.open()
+      const { client } = await this.host.open()
+      const mine = await joinedDocs(client)
+      for (const doc of fromBefore) if (!mine.has(doc) && this.mountOf(doc)) await mounts.unmount(doc)
+      this.change((state) => ({ ...state, fromBefore: [] }))
       for (const doc of waiting) {
-        const joined = (await members(server.client, doc)).some((member) => member.name === server.user && member.state !== 'invited')
         if (this.joiningNow.has(doc)) continue
-        if (joined && !this.mountOf(doc)) await mounts.join(doc, joining[doc])
+        if (mine.has(doc) && !this.mountOf(doc)) await mounts.mount(doc, joining[doc])
         this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
       }
     } catch {
@@ -358,14 +358,14 @@ export class SpaceSharing {
   }
 
   private mounted(): SharedSpaceMount[] {
-    return this.host.mounts()?.list() ?? []
+    return this.host.mounts()?.mounts() ?? []
   }
 
   private mountOf(doc: string): SharedSpaceMount | null {
     return this.mounted().find((mount) => mount.doc === doc) ?? null
   }
 
-  private requireMounts(): SpaceMounts {
+  private requireMounts(): SharedSpaceEngine {
     const mounts = this.host.mounts()
     if (!mounts) throw new Error('Shared spaces are not available on this device yet.')
     return mounts
@@ -425,7 +425,7 @@ export class SpaceSharing {
       this.change((state) => ({ ...state, joining: { ...state.joining, [doc]: name } }))
       await become()
       await this.host.betweenSyncs(async () => {
-        if (!this.mountOf(doc)) await mounts.join(doc, name)
+        if (!this.mountOf(doc)) await mounts.mount(doc, name)
       })
       this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
     } finally {
@@ -449,7 +449,7 @@ export class SpaceSharing {
   }
 
   private forget(doc: string): void {
-    this.change((state) => ({ known: without(state.known, doc), sharing: state.sharing.filter((other) => other !== doc), joining: without(state.joining, doc) }))
+    this.change((state) => ({ ...state, known: without(state.known, doc), sharing: state.sharing.filter((other) => other !== doc) }))
     this.seen.delete(doc)
     this.fresh.delete(doc)
     const addresses = this.host.addresses()
@@ -537,37 +537,31 @@ export class SpaceSharing {
     return list.map((link) => ({ ...link, url: addresses[link.id]?.doc === doc ? addresses[link.id].url : null }))
   }
 
-  private placeObstacle(path: string): SharedSpaceObstacle | null {
-    const mounts = this.mounted()
-    const around = sharedSpaceOf(mounts, path)
-    if (around) return { kind: 'inside-shared', path: around.path }
-    const inside = mounts.find((mount) => isInside(mount.path, path))
-    return inside ? { kind: 'contains-shared', path: inside.path } : null
-  }
-
   private async obstacle(path: string): Promise<SharedSpaceObstacle | null> {
-    if (!this.host.mounts() || !this.host.filesOn()) return { kind: this.host.account() ? 'files-off' : 'no-server' }
     if (!this.host.account()) return { kind: 'no-server' }
-    const place = this.placeObstacle(path)
-    if (place) return place
+    const mounts = this.host.mounts()
+    if (!mounts || !this.host.filesOn()) return { kind: 'files-off' }
+    const place = mounts.obstacle(path)
+    if (place && place.kind !== 'deck-shared') return place
     if (this.host.signedOut()) return { kind: 'signed-out' }
     try {
       const server = await this.host.open()
       if (!SHARED_SPACES_FEATURES.every((feature) => server.features.includes(feature))) return { kind: 'server-too-old' }
       const deck = await this.deckSharedAlone(server, path)
-      return deck === null ? null : { kind: 'deck-shared', deck }
+      return deck === null ? mounts.obstacle(path) : { kind: 'deck-shared', deck }
     } catch (e) {
       return obstacleOf(e)
     }
   }
 
   private async deckSharedAlone(server: SpaceServer, path: string): Promise<string | null> {
-    const decks = this.host.mounts()!.decksIn(path).filter((deck) => !isPrivatePath([{ doc: '', path }], deck.path))
+    const decks = this.host.decksIn(path).filter((deck) => !isPrivatePath([{ doc: '', path }], deck.path))
     for (let at = 0; at < decks.length; at += CHECKS_AT_ONCE) {
       const some = decks.slice(at, at + CHECKS_AT_ONCE)
       const lists = await Promise.all(some.map((deck) => members(server.client, deck.doc)))
-      const shared = lists.findIndex((list) => list.length > 1 || list.some((member) => member.role !== 'owner'))
-      if (shared >= 0) return some[shared].name
+      const shared = lists.map((list) => list.length > 1 || list.some((member) => member.role !== 'owner'))
+      some.forEach((deck, i) => this.host.noteSharedAlone(deck.doc, shared[i]))
+      if (shared.includes(true)) return some[shared.indexOf(true)].name
     }
     return null
   }
