@@ -36,6 +36,12 @@ describe('merging notes', () => {
     expect(mergeText('a\nb\nc', 'a\nc', 'a\ntheirs\nc')).toBeNull()
   })
 
+  it('ignores how lines end, and keeps one kind of line end', () => {
+    expect(mergeText('a\r\nb\r\n', 'A\nb\n', 'a\r\nb\r\nc\r\n')).toBe('A\nb\nc\n')
+    expect(mergeText('a\nb\n', 'A\r\nb\r\n', 'a\nb\nc\n')).toBe('A\r\nb\r\nc\r\n')
+    expect(mergeText('a\r\nb\r\n', 'a\nb\n', 'a\r\nB\r\n')).toBe('a\r\nB\r\n')
+  })
+
   it('names the other version after the note', () => {
     expect(conflictName('Intro.md', 0, () => false)).toBe('Intro (conflict 1970-01-01).md')
     expect(conflictName('Intro.md', 0, (name) => name === 'Intro (conflict 1970-01-01).md')).toBe('Intro (conflict 1970-01-01 2).md')

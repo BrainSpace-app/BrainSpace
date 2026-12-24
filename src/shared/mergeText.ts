@@ -73,7 +73,17 @@ const sameHunk = (a: Hunk, b: Hunk): boolean => a.from === b.from && a.to === b.
 const inserts = (h: Hunk): boolean => h.from === h.to
 const overlap = (a: Hunk, b: Hunk): boolean => (a.from < b.to && b.from < a.to) || (a.from === b.from && inserts(a) !== inserts(b))
 
+const unixLines = (text: string): string => text.replaceAll('\r\n', '\n')
+
 export function mergeText(base: string, mine: string, theirs: string): string | null {
+  const merged = mergeUnixText(unixLines(base), unixLines(mine), unixLines(theirs))
+  if (merged === null) return null
+  if (merged === unixLines(mine)) return mine
+  if (merged === unixLines(theirs)) return theirs
+  return mine.includes('\r\n') ? merged.replaceAll('\n', '\r\n') : merged
+}
+
+function mergeUnixText(base: string, mine: string, theirs: string): string | null {
   if (mine === theirs || theirs === base) return mine
   if (mine === base) return theirs
   const lines = splitLines(base)
