@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { SearchIcon, X } from 'lucide-react'
+import { PlayIcon, SearchIcon, X } from 'lucide-react'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
 import { Button } from '../components/shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/shadcn/dialog'
@@ -17,7 +17,17 @@ const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
  * The help in a dialog over the app, at `to` (a page, or a section of it: "studying#deck-options"). Whatever is open
  * underneath, a study session or a card being edited, stays as it was.
  */
-export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string) => void; onClose: () => void }) {
+export function Help({
+  to,
+  onOpen,
+  onClose,
+  onIntroduction
+}: {
+  to: string
+  onOpen: (to: string) => void
+  onClose: () => void
+  onIntroduction: () => void
+}) {
   const [query, setQuery] = useState('')
   // opened again at another place, by a "?" or the menu: that place, not the search results
   const [shown, setShown] = useState(to)
@@ -65,11 +75,16 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
             <DialogTitle className={styles.title}>Help</DialogTitle>
             <DialogDescription className={styles.subtitle}>How BrainSpace works, with a search across all topics</DialogDescription>
           </div>
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Close help">
-              <X size={18} />
+          <div className={styles.headerActions}>
+            <Button variant="ghost" size="sm" onClick={onIntroduction}>
+              <PlayIcon /> Watch the introduction
             </Button>
-          </DialogClose>
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Close help">
+                <X size={18} />
+              </Button>
+            </DialogClose>
+          </div>
         </header>
         <div className={styles.layout}>
           <nav className={styles.sidebar} aria-label="Help topics">

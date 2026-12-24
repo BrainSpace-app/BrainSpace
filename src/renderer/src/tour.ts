@@ -13,7 +13,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { target: 'create', title: 'Make something new', text: 'Start a deck, a note, a folder or a space.' },
   { target: 'add-cards', title: 'Add cards', text: 'Write a front and a back. BrainSpace schedules when each card comes back.' },
   { target: 'settings', title: 'Settings', text: 'Themes, study options, sync and AI live here.' },
-  { target: 'help', title: 'Help', text: 'Every part of BrainSpace explained. The introduction and this tour are in the Welcome panel on Home.' }
+  { target: 'help', title: 'Help', text: 'Every part of BrainSpace explained. Watch the introduction again from here; this tour follows it.' }
 ]
 
 const isDisplayed = (element: Element): boolean => element.getClientRects().length > 0

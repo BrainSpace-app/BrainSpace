@@ -1078,7 +1078,15 @@ export function App() {
 
         {helpAt !== null && (
           <Suspense fallback={null}>
-            <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+            <Help
+              to={helpAt}
+              onOpen={openHelp}
+              onClose={() => setHelpAt(null)}
+              onIntroduction={() => {
+                setHelpAt(null)
+                setReplayingIntroduction(true)
+              }}
+            />
           </Suspense>
         )}
 
