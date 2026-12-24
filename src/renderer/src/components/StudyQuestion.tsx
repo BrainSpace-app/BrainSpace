@@ -306,6 +306,20 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
   )
 }
 
+function GapAnswer({ given, answer }: { given: string; answer: string }) {
+  if (compareTyped(given, answer) === 'right') return <span className={styles.gapAnswer}>{answer}</span>
+  return (
+    <span className={`${styles.gapAnswer} ${styles.missed}`}>
+      {given.trim() && (
+        <>
+          <s>{given}</s>{' '}
+        </>
+      )}
+      <u>{answer}</u>
+    </span>
+  )
+}
+
 function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
   const gaps = useMemo(() => clozeGaps(shown.text), [shown])
   const parts = useMemo(() => shown.text.split(/\{\{.+?\}\}/), [shown])
@@ -325,10 +339,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
             {part}
             {i < gaps.length &&
               (checked ? (
-                <span className={styles.gapAnswer}>
-                  {/* counted as checkAnswer counts it: "Lo" for "lo" or "l'" for "l’" is right, not struck through */}
-                  {given[i]?.trim() && compareTyped(given[i], gaps[i]) !== 'right' && <s>{given[i]}</s>} {gaps[i]}
-                </span>
+                <GapAnswer given={given[i]} answer={gaps[i]} />
               ) : (
                 <input
                   ref={i === 0 ? first : undefined}
