@@ -877,7 +877,7 @@ export class SyncCore {
         if (here) return [here]
         if (isSharedDoc(doc)) {
           kept ??= readOwners(serverVault(client), vault)
-          const elsewhere = await kept.catch(() => ({}) as Record<string, string>)
+          const elsewhere = await kept.catch((): Record<string, string> => ({}))
           if (Object.hasOwn(elsewhere, doc)) return [elsewhere[doc]]
           kept = null
         }

@@ -557,6 +557,28 @@ describe('sharing a space', () => {
     expect(ada.service.searchCards('', null, 100).map((card) => card.front).sort()).toEqual(['a ring', 'one', 'three', 'two'])
   })
 
+  it('goes on with a deck that was taken over before BrainSpace asked who made its keys', async () => {
+    const ada = await device('ada')
+    const deck = ada.service.createDeck('Rings', null)
+    await ada.sync.now()
+    const doc = docOf(ada, deck.id)
+    const [{ id, raw }] = await sideOf(ada).codec.rawKeys(doc)
+    const { publicKey } = JSON.parse(server.vaults.get('ada')!) as { publicKey: string }
+    const { wrapped } = server.docs.get(doc)!.keys[0]
+    wrapped.set('ada', Buffer.from(await wrapForUser(publicKey, doc, id, raw)).toString('base64'))
+    await ada.sync.stop()
+    const stored = ada.service.settings()[SYNC_SETTING] as { server: object }
+    ada.service.setSetting(SYNC_SETTING, { ...stored, server: { ...stored.server, keys: undefined, adopting: undefined } })
+
+    const updated = await device('ada', { secrets: ada.secrets })
+    updated.service.addCard({ deckId: deck.id, front: 'a ring', back: 'x', tags: '' })
+    const before = server.docs.get(doc)!.updates.length
+    expect((await updated.sync.now()).server.error).toBeNull()
+    expect(server.docs.get(doc)!.updates.length).toBeGreaterThan(before)
+    expect(sealedWith(doc)).toBe(id)
+    expect(Buffer.from(wrapped.get('ada')!, 'base64').subarray(0, 4).toString()).toBe('BSK1')
+  })
+
   it('takes the new key from the owner on every device of a member, also of one who was invited', async () => {
     const ada = await device('ada')
     const doc = await shared(ada)
