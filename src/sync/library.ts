@@ -33,6 +33,7 @@ export interface LibraryHost {
   write(path: string, data: Uint8Array, replaces: LibraryItem | null): LibraryItem | null
   move(from: string, to: string): void
   trash(path: string): Promise<void>
+  holdsMore(path: string): boolean
   settings(): Record<string, unknown>
   setSetting(key: string, value: unknown): void
   annotations(): Map<string, PdfAnnotation[]>
@@ -571,7 +572,7 @@ class Exchange {
     const whole = (path: string): boolean => leaving.has(path) && all.every((item) => !isWithin(item.path, path) || leaving.has(item.path))
     for (const row of [...gone].sort((a, b) => depthOf(a.path) - depthOf(b.path))) {
       const path = this.current.get(row.uid)
-      if (path === undefined || !whole(path)) continue
+      if (path === undefined || !whole(path) || (row.kind === 'folder' && this.host.holdsMore(path))) continue
       try {
         await this.trash(path)
       } catch (e) {
