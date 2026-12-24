@@ -195,7 +195,7 @@ it('makes the folder and the space of the sidebar’s New space only when it is 
 })
 
 it('shows a space in the background of a plug-in while the plug-in is on, and in its own color otherwise', async () => {
-  const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa8' }, dark: { background: '#14162e', ink: '#c9ccff' } }]
+  const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa833' }, dark: { background: '#14162e', ink: '#c9ccff40' } }]
   const listeners = new Set<() => void>()
   let groups: object[] = [{ pluginId: 'papers', pluginName: 'Study Papers', backgrounds }]
   Object.assign(window.api, {
