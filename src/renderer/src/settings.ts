@@ -13,7 +13,7 @@ export async function loadSettings(): Promise<void> {
   }
 }
 
-const watchers = new Set<() => void>()
+const watchers = new Set<(changed?: string) => void>()
 
 /** Reads the settings again, e.g. after an assistant changed a space through MCP, and updates what shows them. */
 export async function reloadSettings(): Promise<void> {
@@ -30,7 +30,9 @@ export function useSetting<T>(key: string, read: (stored: unknown) => T): [T, (u
     setValue(next)
   }, [])
   useEffect(() => {
-    const watch = (): void => show(read(loaded[key]))
+    const watch = (changed?: string): void => {
+      if (changed === undefined || changed === key) show(read(loaded[key]))
+    }
     watchers.add(watch)
     return () => void watchers.delete(watch)
     // read is a stable parser, as in every call
@@ -56,5 +58,5 @@ export function updateSetting<T>(key: string, read: (stored: unknown) => T, upda
   if (next === current) return
   loaded[key] = next
   window.api.setSetting(key, next).catch((e) => console.error(`saving setting ${key}`, e))
-  watchers.forEach((watch) => watch())
+  watchers.forEach((watch) => watch(key))
 }
