@@ -103,13 +103,15 @@ export function SpaceSettingsDialog({
             </div>
             {section === 'look' && (
               <SettingsSection title="Icon">
-                <SpaceIconPicker
-                  value={space.icon}
-                  onChange={(icon) => {
-                    const { icon: _old, ...rest } = space
-                    onChange(icon ? { ...rest, icon } : rest)
-                  }}
-                />
+                <div className={fieldStyles.block}>
+                  <SpaceIconPicker
+                    value={space.icon}
+                    onChange={(icon) => {
+                      const { icon: _old, ...rest } = space
+                      onChange(icon ? { ...rest, icon } : rest)
+                    }}
+                  />
+                </div>
               </SettingsSection>
             )}
             {section === 'look' && (

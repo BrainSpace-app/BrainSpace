@@ -48,3 +48,4 @@
 .detailsContent { display: grid; gap: 0.8rem; padding-top: 0.8rem; }
 
 .statusNote { margin: 0; padding: 1.1rem 0; color: var(--muted); font-size: 0.88rem; line-height: 1.6; }
+.block { padding: 1.3rem 0 1.1rem; }

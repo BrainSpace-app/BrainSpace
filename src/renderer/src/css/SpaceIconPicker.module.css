@@ -1,7 +1,6 @@
 .picker {
   display: grid;
   gap: 1rem;
-  padding: 1.3rem 0 1.1rem;
   min-width: 0;
 }
 .bar {
