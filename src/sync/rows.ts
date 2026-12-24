@@ -552,6 +552,10 @@ export class ScopedRows {
     readonly scope: string
   ) {}
 
+  transaction<R>(fn: () => R): R {
+    return this.all.transaction(fn)
+  }
+
   filesRoot(): string | null {
     return (this.db.prepare(`SELECT root FROM sync_roots WHERE scope = ?`).get(this.scope) as { root: string } | undefined)?.root ?? null
   }
@@ -570,14 +574,19 @@ export class ScopedRows {
     return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
   }
 
+  putFile(row: FileRow): void {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO sync_files (scope, uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(this.scope, ...fileColumns(row))
+  }
+
   setFiles(next: readonly FileRow[]): void {
     const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(fileColumns(row))]))
-    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (scope, uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const remove = this.db.prepare(`DELETE FROM sync_files WHERE scope = ? AND uid = ?`)
     this.all.transaction(() => {
       for (const row of next) {
         const columns = fileColumns(row)
-        if (before.get(row.uid) !== JSON.stringify(columns)) put.run(this.scope, ...columns)
+        if (before.get(row.uid) !== JSON.stringify(columns)) this.putFile(row)
         before.delete(row.uid)
       }
       for (const uid of before.keys()) remove.run(this.scope, uid)

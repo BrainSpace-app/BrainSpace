@@ -250,3 +250,32 @@ describe('one item changed on two devices at the same moment', () => {
     expect(Object.values(contents(a)).join()).toMatch(/FROM A.*FROM B|FROM B.*FROM A/)
   })
 })
+
+describe('quitting during a sync', () => {
+  it('leaves nothing half done, whenever it happens', async () => {
+    for (let after = 0, died = true; died; after += 3) {
+      const names = [`a-${after}`, `b-${after}`]
+      bench.target = new HeldTransport()
+      const [a, b] = names.map((name) => bench.device(name))
+      for (const [path, content] of Object.entries({ 'One/x.md': 'x', 'Two/y.md': 'y', 'p.md': 'p', 'q.md': 'q', 'edit.md': 'one\ntwo\n', 'f.pdf': 'old' })) bench.put(a, path, content)
+      await bench.settle(a, b)
+      rename(a, 'One', 'Three')
+      rename(a, 'Two', 'One')
+      rename(a, 'Three', 'Two')
+      rename(a, 'p.md', 'r.md')
+      rename(a, 'q.md', 'p.md')
+      rename(a, 'r.md', 'q.md')
+      bench.saveAsNewFile(a, 'f.pdf', 'new')
+      bench.put(a, 'edit.md', 'one a\ntwo\n')
+      bench.put(a, 'New/n.md', 'n')
+      bench.put(b, 'edit.md', 'one\ntwo\nthree b\n')
+      bench.put(b, 'mine.md', 'mine')
+      await bench.sync(a)
+      died = await bench.crashDuringSync(b, after)
+      await bench.settle(b, a)
+      const expected = { 'New/': '', 'New/n.md': 'n', 'One/': '', 'One/y.md': 'y', 'Two/': '', 'Two/x.md': 'x', 'edit.md': 'one a\ntwo\nthree b\n', 'f.pdf': 'new', 'mine.md': 'mine', 'p.md': 'q', 'q.md': 'p' }
+      expect(contents(b), `after ${after}`).toEqual(expected)
+      expect(contents(a), `after ${after}`).toEqual(expected)
+    }
+  }, 60_000)
+})
