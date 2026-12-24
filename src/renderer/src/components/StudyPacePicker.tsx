@@ -1,7 +1,7 @@
-import { Clock, Flag, Flame, Footprints, GraduationCap, Infinity as InfinityIcon, Minus, Plus, Repeat, Rocket, SlidersHorizontal, Sprout, type LucideIcon } from 'lucide-react'
+import { Flame, Footprints, GraduationCap, Infinity as InfinityIcon, Minus, Plus, Repeat, Rocket, SlidersHorizontal, Sprout, type LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { FolderOptions } from '../../../shared/api'
-import { daysToStart, effortOf, minutesPerDay, paceOf, parseLimit, sameLimits, STUDY_PACES, type StudyPaceId } from '../../../shared/studyPace'
+import { effortOf, paceOf, parseLimit, sameLimits, STUDY_PACES, workload, type StudyPaceId } from '../../../shared/studyPace'
 import styles from '../css/StudyPacePicker.module.css'
 import { plural } from '../util'
 import { Button } from './shadcn/button'
@@ -30,10 +30,10 @@ const shortLimit = (limit: number | null): string => (limit === null ? '∞' : S
 
 const limitsText = ({ newPerDay, reviewsPerDay }: FolderOptions): string => `${shownLimit(newPerDay)} new, ${shownLimit(reviewsPerDay).toLowerCase()} reviews a day`
 
-function Summary({ value, newCards, icon: Icon, name, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; playful: boolean }) {
+const examAdvice = (exam: ExamGoal): string => `Good for starting every new card before ${exam.title || 'the exam'}.`
+
+function Summary({ value, newCards, icon: Icon, name, advice, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; advice: string; playful: boolean }) {
   const effort = effortOf(value)
-  const minutes = minutesPerDay(value)
-  const days = daysToStart(value, newCards)
   const reached = Math.round(effort * (STONES - 1))
   return (
     <div className={`${styles.summary} ${playful ? styles.playful : ''}`} aria-live="polite">
@@ -44,18 +44,6 @@ function Summary({ value, newCards, icon: Icon, name, playful }: { value: Folder
         <span className={styles.reviews}>
           <strong key={shownLimit(value.reviewsPerDay)}>{shownLimit(value.reviewsPerDay)}</strong> reviews
         </span>
-        <span className={styles.facts}>
-          {minutes !== null && (
-            <span title="A rough guess: 20 seconds for a new card, 8 for a review, and about 8 reviews a day for each new card a day">
-              <Clock /> {minutes} min
-            </span>
-          )}
-          {days !== null && (
-            <span title={`${newCards === 1 ? 'The new card' : `All ${newCards} new cards`} started in ${plural(days, 'day')}`}>
-              <Flag /> {plural(days, 'day')}
-            </span>
-          )}
-        </span>
       </div>
       <div className={styles.track} aria-hidden="true" style={{ '--effort': effort } as CSSProperties}>
         {Array.from({ length: STONES }, (_, i) => (
@@ -65,13 +53,17 @@ function Summary({ value, newCards, icon: Icon, name, playful }: { value: Folder
           <Icon key={name} />
         </span>
       </div>
+      <p className={styles.advice}>
+        <strong>{advice}</strong>
+        <span>{workload(value, newCards)}</span>
+      </p>
     </div>
   )
 }
 
 function PaceCard({ icon: Icon, name, description, limits, badge, chosen, disabled, onChoose }: { icon: LucideIcon; name: string; description: string; limits: FolderOptions; badge?: string; chosen: boolean; disabled: boolean; onChoose: () => void }) {
   return (
-    <Button type="button" variant="outline" className={styles.card} title={`${description}: ${limitsText(limits)}`} aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
+    <Button type="button" variant="outline" className={styles.card} title={`${description} ${limitsText(limits)}.`} aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
       <span className={styles.icon}>
         <Icon />
       </span>
@@ -134,16 +126,17 @@ export function StudyPacePicker({
   const forExam = examOptions !== null && sameLimits(examOptions, value)
   const pace = forExam ? null : paceOf(value)
   const name = forExam ? 'On time for the exam' : (pace?.name ?? 'Your own pace')
+  const advice = exam && forExam ? examAdvice(exam) : (pace?.description ?? 'Your own pace.')
   const icon = forExam ? GraduationCap : pace ? ICONS[pace.id] : SlidersHorizontal
   return (
     <div className={styles.picker}>
-      <Summary value={value} newCards={newCards} icon={icon} name={name} playful={playful} />
+      <Summary value={value} newCards={newCards} icon={icon} name={name} advice={advice} playful={playful} />
       <div className={styles.cards} role="group" aria-label="Pace">
         {exam && examOptions && (
           <PaceCard
             icon={GraduationCap}
             name="On time for the exam"
-            description={`Starts every new card before ${exam.title || 'the exam'}, in ${plural(exam.daysLeft, 'day')}`}
+            description={examAdvice(exam)}
             limits={examOptions}
             badge={plural(exam.daysLeft, 'day')}
             chosen={forExam}

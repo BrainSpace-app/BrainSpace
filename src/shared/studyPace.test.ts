@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { daysToStart, effortOf, minutesPerDay, NO_LIMITS, paceOf, parseLimit, STUDY_PACES } from './studyPace'
+import { daysToStart, effortOf, minutesPerDay, NO_LIMITS, paceOf, parseLimit, STUDY_PACES, workload } from './studyPace'
 
 it('knows a preset by its limits, and own numbers as none', () => {
   for (const pace of STUDY_PACES) expect(paceOf({ ...pace.options })?.id).toBe(pace.id)
@@ -37,4 +37,11 @@ it('goes from no effort to all of it', () => {
 
 it('reads a typed limit, and nothing typed as no limit', () => {
   expect([parseLimit('12'), parseLimit(' '), parseLimit('-3'), parseLimit('1.5')]).toEqual([12, null, null, null])
+})
+
+it('says how much a pace is a day and when every new card is started', () => {
+  expect(workload({ newPerDay: 10, reviewsPerDay: 100 }, 59)).toBe('About 15 min a day. All 59 new cards are started in 6 days.')
+  expect(workload({ newPerDay: 10, reviewsPerDay: 100 }, 0)).toBe('About 15 min a day.')
+  expect(workload({ newPerDay: 0, reviewsPerDay: null }, 59)).toBe('No new cards, only the reviews that are due.')
+  expect(workload(NO_LIMITS, 59)).toBe('Everything that is due, however long it takes.')
 })

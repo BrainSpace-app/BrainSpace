@@ -66,24 +66,14 @@
   height: 1.2rem;
 }
 
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem 1rem;
-  margin-left: auto;
-  font-size: 0.85rem;
+.advice {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
 }
-.facts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  color: var(--muted);
-}
-.facts svg {
-  width: 0.95rem;
-  height: 0.95rem;
-}
+.advice strong { font-weight: 600; }
+.advice span { color: var(--muted); }
 
 .cards {
   display: grid;

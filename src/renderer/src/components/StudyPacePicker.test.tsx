@@ -42,10 +42,10 @@ it('changes the preset step by step into an own pace, and never below zero', () 
   expect(host.querySelector<HTMLButtonElement>('button[aria-label="Fewer: New cards per day"]')!.disabled).toBe(true)
 })
 
-it('says what a pace means for the time a day and the new cards there are', () => {
+it('says when a pace makes sense, how long it takes a day and when every new card is started', () => {
   show({ newPerDay: 10, reviewsPerDay: 100 }, { newCards: 59 })
-  expect(host.textContent).toContain('15 min')
-  expect(host.querySelector('[title="All 59 new cards started in 6 days"]')?.textContent).toContain('6 days')
+  expect(host.textContent).toContain('Good for a whole semester.')
+  expect(host.textContent).toContain('About 15 min a day. All 59 new cards are started in 6 days.')
 })
 
 it('offers the pace that is in time for the exam, only when there is one', () => {
