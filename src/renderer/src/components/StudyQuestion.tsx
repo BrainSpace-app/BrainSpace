@@ -82,21 +82,21 @@ function useCheck(checkRef: MutableRefObject<(() => void) | null>, checked: bool
   }, [checkRef, checked])
 }
 
-const CheckButton = ({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) => (
-  <button type="button" className="primary big" onClick={onClick} disabled={disabled}>
+const CheckButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="primary big" onClick={onClick}>
     Check <kbd>↵</kbd>
   </button>
 )
 
-/** Checks what was written; while nothing is, gives up on the question instead. */
+const GiveUpButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="big" onClick={onClick}>
+    Don’t know
+  </button>
+)
+
+/** Checks what was answered; while nothing is, gives up on the question instead. */
 const CheckOrGiveUp = ({ answered, onCheck, onGiveUp }: { answered: boolean; onCheck: () => void; onGiveUp: () => void }) =>
-  answered ? (
-    <CheckButton onClick={onCheck} />
-  ) : (
-    <button type="button" className="big" onClick={onGiveUp}>
-      Don’t know
-    </button>
-  )
+  answered ? <CheckButton onClick={onCheck} /> : <GiveUpButton onClick={onGiveUp} />
 
 function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'choice'> & { seed: string; question: React.ReactNode }) {
   const order = useMemo(() => shuffled(shown.options.map((_, i) => i), seed), [shown, seed])
@@ -139,7 +139,7 @@ function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'ch
           )
         })}
       </div>
-      {!checked && <CheckButton onClick={check} disabled={chosen.size === 0} />}
+      {!checked && <CheckOrGiveUp answered={chosen.size > 0} onCheck={check} onGiveUp={check} />}
     </>
   )
 }
@@ -301,7 +301,7 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
           ))}
         </div>
       </div>
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={check} />}
     </>
   )
 }
@@ -371,6 +371,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
 
 function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'> & { seed: string }) {
   const [order, setOrder] = useState<number[]>(() => shuffled(shown.steps.map((_, i) => i), seed))
+  const [gaveUp, setGaveUp] = useState(false)
   const move = (from: number, by: -1 | 1): void => {
     const to = from + by
     if (to < 0 || to >= order.length) return
@@ -379,13 +380,18 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
     setOrder(next)
   }
   const check = (): void => onCheck({ type: 'ordering', order })
+  const giveUp = (): void => {
+    setGaveUp(true)
+    setOrder(shown.steps.map((_, i) => i))
+    onCheck({ type: 'ordering', order: [] })
+  }
   useCheck(checkRef, checked, true, check)
   return (
     <>
       <p className={styles.question}>{shown.prompt || 'Put the steps in order'}</p>
       <ol className={styles.steps}>
         {order.map((step, place) => (
-          <li key={step} className={checked ? (shown.steps[step] === shown.steps[place] ? styles.right : styles.wrong) : ''}>
+          <li key={step} className={checked && !gaveUp ? (shown.steps[step] === shown.steps[place] ? styles.right : styles.wrong) : ''}>
             <span className={styles.place}>{place + 1}.</span>
             <span>{shown.steps[step]}</span>
             {checked ? (
@@ -404,7 +410,12 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
           </li>
         ))}
       </ol>
-      {!checked && <CheckButton onClick={check} />}
+      {!checked && (
+        <div className={styles.checkOrGiveUp}>
+          <GiveUpButton onClick={giveUp} />
+          <CheckButton onClick={check} />
+        </div>
+      )}
     </>
   )
 }
