@@ -232,10 +232,10 @@ export class Notes {
   }
 
   /** Notes whose name holds the query, then notes with a line that does; capitals do not matter. */
-  search(query: string, limit = 30): NoteMatch[] {
+  search(query: string, limit = 30, folder = ''): NoteMatch[] {
     const needle = query.trim().toLowerCase()
-    if (!needle) return []
-    const notes = allNotes(this.tree())
+    if (!needle || !existsSync(this.absolute(folder))) return []
+    const notes = allNotes(this.list(folder))
     const byName = notes.filter((note) => note.name.toLowerCase().includes(needle))
     const matches: NoteMatch[] = byName.map((note) => ({ path: note.path, name: note.name, line: null, snippet: '' }))
     for (const note of notes) {

@@ -173,10 +173,10 @@ export class PdfAnnotations {
     for (const pdf of backup) this.save(pdf.path, pdf.annotations)
   }
 
-  search(query: string, limit = 30): PdfMatch[] {
+  search(query: string, limit = 30, folder = ''): PdfMatch[] {
     const needle = query.trim().toLowerCase()
     if (!needle) return []
-    const files = this.listPdfs('')
+    const files = this.listPdfs(folder)
     const byName = files.filter((f) => f.name.toLowerCase().includes(needle))
     const matches: PdfMatch[] = byName.map((f) => ({
       path: f.path,
