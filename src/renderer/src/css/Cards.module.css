@@ -73,7 +73,7 @@
   .compact .due { display: none; }
 }
 :global(table.cards).compact { min-width: 0; }
-table.compact .details > * > * {
+table.compact .details > * > button {
   flex-shrink: 1;
   min-width: 0;
 }
