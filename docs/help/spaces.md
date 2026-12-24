@@ -40,7 +40,7 @@ space. Each device remembers its own place.
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in blocks, what is in the folder but in no group
+  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.

@@ -1,6 +1,6 @@
 # The card editor
 
-The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text blocks on a dashboard.
+The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text widgets on Home and in spaces.
 
 You open it in two places:
 

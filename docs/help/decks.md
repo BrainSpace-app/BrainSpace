@@ -43,27 +43,27 @@ The icon shows in the sidebar, on the dashboard and on the deck's tile. The back
 
 You can arrange **Home** the way you like, right where you are: there is no separate edit mode.
 
-Home is made of blocks on a grid of four columns. Point at a block to show its controls in its top right corner:
+Home is made of widgets on a grid of four columns. Point at a widget to show its controls in its top right corner:
 
-- Drag the handle (the dotted grip) to move the block. Drop it beside or above another block to place it there.
+- Drag the handle (the dotted grip) to move the widget. Drop it beside or above another widget to place it there.
 - Open **⋯** to set its width (**Quarter**, **Half**, **Three quarters** or **Full width**), to move it earlier or
-  later, or to **Hide** it. Narrow blocks sit next to each other.
+  later, or to **Hide** it. Narrow widgets sit next to each other.
 
-The built-in sections are **Today**, **Starred spaces**, **Recently studied**, **Progress**, **Decks**, **Notes**,
+The built-in widgets are **Today**, **Starred spaces**, **Recently studied**, **Progress**, **Decks**, **Notes**,
 **Activity**, **Statistics** and **Cards**. Home starts with Today, Starred spaces, Recently studied and Decks. A
-section you hid is not lost: **Add a block** at the end of the page brings it back.
+widget you hid is not lost: **Add widget** at the end of the page brings it back.
 
-**Add a block** also adds your own blocks:
+**Add widget** also adds your own widgets:
 
-- **Text** adds a text block. You write it with the same editor as the cards, with headings, colors, tables, formulas
+- **Text** adds a text widget. You write it with the same editor as the cards, with headings, colors, tables, formulas
   and images. See [The card editor](help:editor#text-and-paragraph-styles). Click **Done** when it reads right, and
   choose **Edit text** in its **⋯** menu to change it later.
 - **Image** adds a picture. Choose it and set its height to **Small**, **Medium** or **Large**.
 
-New blocks appear at the top, where you can see them. **Delete** in a text or image block's **⋯** menu removes it.
+New widgets appear at the top, where you can see them. **Delete** in a text or image widget's **⋯** menu removes it.
 Changes are saved as you make them.
 
-You can fold a section by clicking its title, and unfold it the same way.
+You can fold a widget by clicking its title, and unfold it the same way.
 
-**Reset layout** under **Add a block** puts Home back to how it was when you started. **Undo** in the message that
+**Reset layout** under **Add widget** puts Home back to how it was when you started. **Undo** in the message that
 appears brings your layout back.

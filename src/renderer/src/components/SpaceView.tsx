@@ -1376,7 +1376,7 @@ export function SpaceView({
       case 'exam':
         return m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
     }
   }
 
@@ -1556,7 +1556,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
+          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
         )
     }
   }
@@ -1940,7 +1940,7 @@ export function SpaceView({
             key: `${b.pluginId}/${b.id}`,
             icon: Puzzle,
             title: b.title,
-            description: 'A block of a plug-in',
+            description: 'A widget of a plug-in',
             add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
           }))}
           onGroup={(group) => setAdding({ group })}
