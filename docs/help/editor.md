@@ -7,6 +7,9 @@ You open it in two places:
 - **Add cards** on a dashboard, or [[⌘N]]. Write the front and the back, then click **Add card** or press [[⌘↵]]. The fields empty again for the next card.
 - An existing card: click it in a deck's card list, then click **Edit** or press E. Make your changes and click **Save**.
 
+If the deck or one of its subdecks already has a card with the same front, a note below the front says so, and **Show card**
+shows that card. Capitals and formatting make no difference. You can add or save the card anyway.
+
 Escape closes the dialog. With changes you have not saved or added, it asks before discarding them.
 
 Inside a field, Enter starts a new paragraph. [[⌘Z]] undoes your last change in the field, and [[⇧⌘Z]] does it again.

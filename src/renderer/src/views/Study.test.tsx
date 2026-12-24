@@ -26,6 +26,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     study: () => Promise.resolve(session),
+    sameFront: () => Promise.resolve(null),
     getCard: () => Promise.resolve(session.item!.card),
     settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),

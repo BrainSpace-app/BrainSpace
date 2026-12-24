@@ -1,0 +1,3 @@
+.note { justify-items: stretch; gap: 0.6rem; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
+.card { max-height: 12rem; overflow-y: auto; }
