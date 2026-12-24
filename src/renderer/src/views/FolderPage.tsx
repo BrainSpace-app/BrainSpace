@@ -238,7 +238,7 @@ export function FolderPage({
         </>
       )}
       {showSpace ? null : folder.children.length === 0 ? (
-        <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
+        <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or click the + next to its name there.</p>
       ) : (
         <FolderContents
           key={path}
