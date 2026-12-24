@@ -45,4 +45,3 @@
 .bareStats :global(.tile:nth-child(3) .tile-value) { color: var(--accent); }
 .bareStats :global(.progress-stack) { height: 0.67rem; }
 .bareStats :global(.legend) { gap: 1.2rem; color: var(--text); }
-.bareStats .forget { color: var(--again); border-radius: 2rem; float: right; }

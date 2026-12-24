@@ -1084,6 +1084,14 @@ export function SpaceView({
             <DropdownMenuSeparator />
           </>
         )}
+        {m.kind === 'stats' && (
+          <>
+            <DropdownMenuItem disabled={allDecks.every((d) => d.total === d.progress.new)} onSelect={() => setForgetting({ decks: allDecks, what: name })}>
+              <RotateCcw /> Forget & relearn…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuLabel>Width</DropdownMenuLabel>
         {[1, 2, 3, 4].map((w) => (
           <DropdownMenuItem key={w} onSelect={() => changeModule(m.id, { w })}>
@@ -1512,7 +1520,7 @@ export function SpaceView({
       case 'stats':
         return (
           <>
-            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare />
             <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
           </>
         )

@@ -48,7 +48,8 @@ space. Each device remembers its own place.
   progress bar can each be a widget of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
-  The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+  The Study button shows the due count, **Nothing due**, or **No decks in this group**. **Forget & relearn…** in the **⋯** menu
+  of the **Statistics** widget does the same for every deck in the space.
 - **Adding cards in place:** fold a deck of a folder widget open to see its cards, and type a new one in the row below
   them: front, [[↵]], back, [[↵]]. The cursor goes back to the front for the next card, and [[Esc]] empties the row.
   The same row is there on the page of a folder. For pictures, formatting or tags use **Add cards**.
