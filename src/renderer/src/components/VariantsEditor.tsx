@@ -9,6 +9,7 @@ import { useHostFor } from '../plugins/host'
 import { PluginView } from '../plugins/PluginBoundary'
 import { useContributions } from '../plugins/registry'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
+import { useDiscardQuestion } from './Modal'
 
 type BuiltinType = Exclude<Variant['type'], 'plugin'>
 
@@ -78,7 +79,7 @@ export function VariantsEditor({
    * The tile open: one of the card's variants (an index in `variants`, or null for a new one), or one of AI's
    * suggestions (an index in `suggested`), to look at, change, and keep or discard.
    */
-  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number | null; draft: Variant; error: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number | null; start: Variant; draft: Variant; error: string | null } | null>(null)
   const [suggested, setSuggested] = useState<Variant[]>([])
   const [suggesting, setSuggesting] = useState(false)
   const errorRef = useRef<HTMLParagraphElement>(null)
@@ -124,7 +125,7 @@ export function VariantsEditor({
     const rest = suggested.filter((_, i) => i !== index)
     setSuggested(rest)
     const next = Math.min(index, rest.length - 1)
-    setEditing(next >= 0 ? { from: 'suggested', index: next, draft: rest[next], error: null } : null)
+    setEditing(next >= 0 ? { from: 'suggested', index: next, start: rest[next], draft: rest[next], error: null } : null)
   }
 
   // more suggestions join those still waiting; what is open stays open
@@ -153,7 +154,7 @@ export function VariantsEditor({
       if (!next) return
       if (next !== variants) onChange(next)
     }
-    setEditing({ from, index, draft, error: null })
+    setEditing({ from, index, start: draft, draft, error: null })
   }
 
   /** Removes one of the card's types, also while another tile is open. */
@@ -172,6 +173,8 @@ export function VariantsEditor({
     else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
 
+  const changed = editing !== null && JSON.stringify(editing.draft) !== JSON.stringify(editing.start)
+
   // a card is reversed once
   const hasReversed = variants.some((v) => v.type === 'reversed') || (editing?.from === 'card' && editing.draft.type === 'reversed')
 
@@ -180,6 +183,7 @@ export function VariantsEditor({
       draft={editing.draft}
       error={editing.error}
       errorRef={errorRef}
+      changed={changed}
       onChange={change}
       onCancel={() => setEditing(null)}
       onSave={save}
@@ -220,6 +224,7 @@ export function VariantsEditor({
               draft={editing.draft}
               error={editing.error}
               errorRef={errorRef}
+              changed={changed}
               onChange={change}
               suggested={`Suggestion ${i + 1} of ${suggested.length}`}
               onCancel={() => settle(i, null)}
@@ -367,6 +372,7 @@ function VariantForm({
   draft,
   error,
   errorRef,
+  changed,
   onChange,
   onCancel,
   onSave,
@@ -379,6 +385,7 @@ function VariantForm({
   draft: Variant
   error: string | null
   errorRef: Ref<HTMLParagraphElement>
+  changed: boolean
   onChange: (draft: Variant) => void
   onCancel: () => void
   onSave: () => void
@@ -392,6 +399,7 @@ function VariantForm({
   onRemove?: () => void
 }) {
   const label = usePluginTypeLabel()
+  const { close, question } = useDiscardQuestion(changed, onClose ?? onCancel, suggested || onRemove ? 'your changes' : 'this card type')
   return (
     <div
       className={`${styles.variantForm} ${suggested ? styles.formSuggested : ''}`}
@@ -399,7 +407,7 @@ function VariantForm({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
-          ;(onClose ?? onCancel)()
+          close()
         }
         if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (e.target as HTMLElement).tagName === 'INPUT') {
           e.preventDefault()
@@ -416,7 +424,7 @@ function VariantForm({
           <span className={styles.tileSummary}>{suggested ? `${suggested} · AI` : TYPE_HINTS[draft.type]}</span>
         </span>
         {onClose && (
-          <button type="button" className="icon-button" title="Fold (Esc)" onClick={onClose}>
+          <button type="button" className="icon-button" title="Fold (Esc)" onClick={() => close()}>
             <ChevronUpIcon size={15} />
           </button>
         )}
@@ -427,13 +435,14 @@ function VariantForm({
           {error}
         </p>
       )}
+      {question && <div className={styles.formQuestion}>{question}</div>}
       <div className={styles.formActions}>
         {onRemove && (
           <button type="button" className={`icon-button ${styles.formRemove}`} title="Remove this type" onClick={onRemove}>
             <Trash2Icon size={15} />
           </button>
         )}
-        <button type="button" onClick={onCancel}>
+        <button type="button" onClick={onClose ? onCancel : () => close()}>
           {suggested && <XIcon size={14} />} {cancelLabel}
         </button>
         <button type="button" className="primary" onClick={onSave}>

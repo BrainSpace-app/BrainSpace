@@ -6,6 +6,7 @@ import { CodeDialog } from './CodeDialog'
 import { IgnoredWordsDialog } from './IgnoredWordsDialog'
 import { MathDialog } from './MathDialog'
 import { SendToDeckDialog, SendToNoteDialog } from './PdfReferenceDialogs'
+import { VariantsEditor } from './VariantsEditor'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -43,4 +44,33 @@ it.each(dialogs)('closes the %s dialog on Escape, and asks first once something 
   escape()
   expect(onClose).toHaveBeenCalledTimes(1)
   expect(document.body.textContent).toContain('Discard')
+})
+
+it('asks before Escape or Cancel drops a card type that was typed in', () => {
+  act(() => root.render(<VariantsEditor front="f" back="b" variants={[]} onChange={none} notify={none} />))
+  const button = (name: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name)!
+  const click = (name: string): void => act(() => button(name).click())
+  const question = (): HTMLInputElement | null => document.querySelector('input')
+  const escape = (): void => act(() => void question()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  const type = (): void =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(question(), 'typed')
+      question()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+  click('Multiple choice')
+  escape()
+  expect(question()).toBeNull()
+
+  click('Multiple choice')
+  type()
+  escape()
+  expect(document.body.textContent).toContain('Discard this card type?')
+  click('Keep editing')
+  expect(question()!.value).toBe('typed')
+  expect(document.body.textContent).not.toContain('Discard this card type?')
+
+  click('Cancel')
+  click('Discard')
+  expect(question()).toBeNull()
 })
