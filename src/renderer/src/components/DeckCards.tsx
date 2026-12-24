@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { updateSetting, useSetting } from '../settings'
@@ -45,11 +45,14 @@ export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: D
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
-        <BookmarkFilter query={query} onChange={setQuery} />
-        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        <label className={styles.search}>
+          <Search aria-hidden="true" />
+          <Input type="search" value={query} placeholder="Filter cards" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <BookmarkFilter query={query} onChange={setQuery} compact />
         <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>
-      <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      <CardList compact decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
     </div>
   )
 }

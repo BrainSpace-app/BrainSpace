@@ -37,10 +37,15 @@ import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 
-const readDecks = (stored: unknown): Set<number> =>
-  new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
-const readNotes = (stored: unknown): Set<string> =>
-  new Set(Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
+const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+
+function useOpenSet<T>(key: string, read: (stored: unknown) => T[]): [ReadonlySet<T>, (update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => void] {
+  const [list, setList] = useSetting(key, read)
+  const open = useMemo(() => new Set(list), [list])
+  const setOpen = useCallback((update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => setList((now) => [...update(new Set(now))]), [setList])
+  return [open, setOpen]
+}
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
@@ -154,8 +159,8 @@ export function ContentTree({
   createButton?: ReactNode
 }) {
   const contents = useNoteContents()
-  const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
-  const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
+  const [openDecks, setOpenDecks] = useOpenSet('expandedDecks', readDecks)
+  const [openFolders, setOpenFolders] = useOpenSet('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
   const [dragged, setDragged] = useState<CarriedItem | null>(null)
   const [dropFolder, setDropFolder] = useState<string | null>(null)
@@ -239,6 +244,13 @@ export function ContentTree({
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
 
+  useEffect(() => {
+    if (!activeFolder) return
+    const above: string[] = []
+    for (let f = parentPath(activeFolder); f; f = parentPath(f)) above.push(f)
+    if (above.length) toggleFolders(above, true)
+  }, [activeFolder, toggleFolders])
+
   const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
@@ -251,6 +263,13 @@ export function ContentTree({
     }
   }
   flatten(nodes, 0, null, null)
+
+  const activePath = activeNote ?? activePdf ?? activeFolder
+  const activeKey = activePath ? `note:${activePath}` : activeDeckId != null ? `deck:${activeDeckId}` : null
+  const activeShown = activeKey !== null && rows.some((r) => keyOf(r.node) === activeKey)
+  useEffect(() => {
+    if (activeKey && activeShown) tree.current?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeKey, activeShown])
 
   // --- creating, renaming, moving ---
 

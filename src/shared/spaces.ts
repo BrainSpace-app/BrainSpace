@@ -74,7 +74,7 @@ export const COLUMNS = 4
 
 const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   deck: 1,
-  folder: 2,
+  folder: 4,
   note: 2,
   file: 1,
   text: 2,
