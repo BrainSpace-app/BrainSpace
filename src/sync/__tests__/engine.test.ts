@@ -988,6 +988,36 @@ describe('entries from other devices', () => {
 })
 
 describe('what cannot be used', () => {
+  const deckOf = async (fields: Record<string, unknown>): Promise<Device> => {
+    const [, b] = await pair()
+    const doc = new Y.Doc()
+    const deck = new Y.Map<unknown>()
+    for (const [key, value] of Object.entries({ name: 'Broken', parent: null, ...fields })) deck.set(key, value)
+    doc.getMap('decks').set('broken-deck', deck)
+    await target.push('d-broken-deck', Y.encodeStateAsUpdate(doc))
+    await settle(b)
+    return b
+  }
+
+  it('keeps the deck list when the options or the dashboard of a deck are broken', async () => {
+    for (const fields of [{ config: '{' }, { config: 'null' }, { config: '[1]' }, { dashboard: '{' }, { config: '{"learnSteps":7,"desiredRetention":"high","newPerDay":3}' }]) {
+      target = new MemoryTransport()
+      dir = mkdtempSync(join(dir, 'x'))
+      const b = await deckOf(fields)
+      const deck = b.service.decks().find((d) => d.path === 'Broken')!
+      expect(deck.dashboard).toBeNull()
+      expect(b.service.getDeckOptions(deck.id)).toMatchObject({ desiredRetention: 0.9, learnSteps: [1, 10], newPerDay: fields.config?.includes('newPerDay') ? 3 : 20 })
+    }
+  })
+
+  it('reads a deck whose stored options are broken already', () => {
+    const a = device('a')
+    const { id } = a.service.createDeck('Broken')
+    a.store.connection().prepare(`UPDATE decks SET config = '{', dashboard = '[' WHERE id = ?`).run(id)
+    expect(a.service.decks().map((d) => d.path)).toContain('Broken')
+    expect(a.service.getDeckOptions(id).newPerDay).toBe(20)
+  })
+
   it('sets aside an update that cannot be read and keeps syncing', async () => {
     const [a, b] = await pair()
     await target.push('user', new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))

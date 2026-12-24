@@ -8,7 +8,7 @@ import { MAX_VARIANTS, parseVariants, splitVariants, type Variant } from '../sha
 import type { CardState, Rating } from '../shared/scheduler'
 import type { CardSnapshot, CardsSnapshot, DeckSnapshot, Store, StoredProgress } from './db'
 import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaFiles } from './media'
-import { DEFAULT_CONFIG } from './study'
+import { DEFAULT_CONFIG, storedConfig, storedLayout } from './study'
 
 // Deck files (.bsdeck): one deck with its subdecks, its cards and their images, to share or move to another device.
 // A zip with manifest.json, deck.json, optionally progress.json, and the images in media/, named by their content.
@@ -187,7 +187,7 @@ class ImageNames {
 
 /** A deck as a deck file holds it. */
 function fileDeck(row: DeckSnapshot, parent: string | null, images: ImageNames): FileDeck {
-  const layout = row.dashboard ? (JSON.parse(row.dashboard) as unknown) : null
+  const layout = storedLayout(row.dashboard)
   return {
     uid: row.uid!,
     parent,
@@ -196,7 +196,7 @@ function fileDeck(row: DeckSnapshot, parent: string | null, images: ImageNames):
     icon: row.icon,
     cover: row.cover ? images.of(row.cover) : null,
     dashboard: renameLayoutImages(layout, images.renaming(layoutImages(layout))),
-    options: JSON.parse(row.config) as Record<string, unknown>
+    options: storedConfig(row.config)
   }
 }
 

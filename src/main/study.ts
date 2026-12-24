@@ -64,6 +64,63 @@ export const DEFAULT_CONFIG: DeckConfig = {
   showQuestionWithAnswer: true
 }
 
+const MAX_LAYOUT = 1_000_000
+const MAX_CONFIG = 100_000
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const isSteps = (value: unknown): boolean => Array.isArray(value) && value.length <= 100 && value.every((n) => isNumber(n) && n >= 0)
+
+const CHECKS: Record<keyof DeckConfig, (value: unknown) => boolean> = {
+  learnSteps: isSteps,
+  relearnSteps: isSteps,
+  graduatingIntervalGood: isPositive,
+  graduatingIntervalEasy: isPositive,
+  initialEase: isPositive,
+  hardMultiplier: isPositive,
+  easyMultiplier: isPositive,
+  intervalMultiplier: isPositive,
+  maximumReviewInterval: isPositive,
+  leechThreshold: isCount,
+  leechAction: (value) => value === 'tag' || value === 'suspend',
+  lapseMultiplier: isCount,
+  minimumLapseInterval: isCount,
+  fsrs: (value) => typeof value === 'boolean',
+  fsrsParams: (value) => Array.isArray(value) && value.length <= 100 && value.every(isNumber),
+  desiredRetention: (value) => isNumber(value) && value > 0 && value < 1,
+  rolloverHour: (value) => isNumber(value) && value >= 0 && value < 24,
+  newPerDay: isCount,
+  reviewsPerDay: isCount,
+  showQuestionWithAnswer: (value) => typeof value === 'boolean'
+}
+
+function isPositive(value: unknown): boolean {
+  return isNumber(value) && value > 0
+}
+
+function isCount(value: unknown): boolean {
+  return isNumber(value) && value >= 0
+}
+
+function parsed(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    return null
+  }
+}
+
+export function storedConfig(raw: string): Record<string, unknown> {
+  const config = raw.length <= MAX_CONFIG ? parsed(raw) : null
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) return {}
+  return Object.fromEntries(Object.entries(config).filter(([key, value]) => !Object.hasOwn(CHECKS, key) || CHECKS[key as keyof DeckConfig](value)))
+}
+
+export const deckConfig = (raw: string): DeckConfig => ({ ...DEFAULT_CONFIG, ...storedConfig(raw) })
+
+export function storedLayout(raw: string | null): unknown {
+  return raw && raw.length <= MAX_LAYOUT ? parsed(raw) : null
+}
+
 export interface ScheduledCard {
   id: number
   state: CardState
