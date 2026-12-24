@@ -104,7 +104,7 @@ export function notesHandlers(
       return to
     },
     'notes:backlinks': (path: string) => notes().backlinks(path),
-    'notes:search': (query: string) => notes().search(query),
+    'notes:search': (query: string, folder?: string) => notes().search(query, undefined, folder),
     'notes:saveImage': (path: string, mediaType: string, base64: string) =>
       notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
     'notes:delete': async (path: string): Promise<number | null> => {
@@ -178,6 +178,6 @@ export function notesHandlers(
     'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
     'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
     'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
-    'pdfs:search': (query: string) => pdfs().search(query)
+    'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }

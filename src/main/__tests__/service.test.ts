@@ -407,6 +407,8 @@ describe('studying', () => {
     service.setDeckOptions(1, { ...opts, learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(service.getDeckOptions(1)).toMatchObject({ learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(() => service.setDeckOptions(1, { ...opts, desiredRetention: 0.2 })).toThrow('retention')
+    expect(() => service.setDeckOptions(1, { ...opts, newPerDay: 5.5 })).toThrow('New cards/day must be a whole number')
+    expect(() => service.setDeckOptions(1, { ...opts, reviewsPerDay: 5.5 })).toThrow('Reviews/day must be a whole number')
     expect(() => service.setDeckOptions(1, { ...opts, learnSteps: [-1] })).toThrow('Steps')
     const card = add('x')
     // a step beyond the learn ahead limit is waited for
@@ -445,6 +447,78 @@ describe('studying', () => {
     expect(service.searchCards('', null)[0]).toMatchObject({ kind: 'new', reps: 0, due: before.due })
     expect(service.study(1).counts.new).toBe(1)
     expect(service.undo()).toBe(false)
+  })
+
+  it('undoes the answer it is asked for, not a later one', () => {
+    const [a, b] = [add('a'), add('b')]
+    const { reviewId } = service.answer(a.id, 3)
+    now += MIN
+    service.answer(b.id, 3)
+    expect(service.undo(reviewId)).toBe(true)
+    expect(service.getCard(a.id)).toMatchObject({ kind: 'new', reps: 0 })
+    expect(service.getCard(b.id)).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(service.undo(reviewId)).toBe(false)
+  })
+
+  it('does not undo an answer when its card was answered again, reset or moved to another day since', () => {
+    const card = add('a')
+    const first = service.answer(card.id, 3)
+    const second = service.answer(card.id, 3)
+    expect(service.undo(first.reviewId)).toBe(false)
+    expect(service.getCard(card.id).reps).toBe(2)
+    expect(service.undo(second.reviewId)).toBe(true)
+    expect(service.undo(first.reviewId)).toBe(true)
+
+    now += MIN
+    const beforeReset = service.answer(card.id, 3)
+    now += MIN
+    service.resetCards([card.id])
+    const reset = service.getCard(card.id)
+    expect(service.undo(beforeReset.reviewId)).toBe(false)
+    expect(service.getCard(card.id)).toEqual(reset)
+
+    now += MIN
+    const moved = service.answer(card.id, 3)
+    store.connection().prepare('UPDATE cards SET due = due + 1 WHERE id = ?').run(card.id)
+    expect(service.undo(moved.reviewId)).toBe(false)
+  })
+
+  it('undoes an answer whose due date was adjusted', () => {
+    const card = add('a')
+    const { reviewId } = service.answer(card.id, 3)
+    service.adjustDue(card.id, now + 5 * DAY)
+    expect(service.undo(reviewId)).toBe(true)
+    expect(service.getCard(card.id)).toMatchObject({ kind: 'new', reps: 0 })
+  })
+
+  it('leaves out answers from before a reset when it undoes the last one', () => {
+    const [a, b] = [add('a'), add('b')]
+    service.answer(a.id, 3)
+    now += MIN
+    service.answer(b.id, 3)
+    now += MIN
+    service.resetCards([b.id])
+    const reset = service.getCard(b.id)
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(a.id)).toMatchObject({ kind: 'new', reps: 0 })
+    expect(service.getCard(b.id)).toEqual(reset)
+    expect(service.undo()).toBe(false)
+  })
+
+  it('leaves out answers from before it was known where they were made when it undoes the last one', () => {
+    const [a, b] = [add('a'), add('b')]
+    service.answer(a.id, 3)
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('ALTER TABLE revlog DROP COLUMN made_here')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.undo()).toBe(false)
+    expect(service.getCard(a.id).reps).toBe(1)
+    service.answer(b.id, 3)
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(b.id).reps).toBe(0)
   })
 
   it('records every answer in the revlog', () => {
@@ -761,7 +835,7 @@ describe('migration', () => {
     service.answer(card.id, 4)
     store.close()
     const raw = new Database(join(dir, 'test.db'))
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.pragma('user_version = 11')
     raw.close()
     store = new Store(join(dir, 'test.db'))
@@ -790,7 +864,7 @@ describe('migration', () => {
     const card = add('a')
     store.close()
     const raw = new Database(join(dir, 'test.db'))
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.close()
     store = new Store(join(dir, 'test.db'))
     service = new Service(store, () => now)
@@ -875,7 +949,7 @@ describe('migration', () => {
     s1.answer(card.id, 3)
     first.close()
     const raw = new Database(file)
-    raw.exec('ALTER TABLE revlog DROP COLUMN imported')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE revlog DROP COLUMN imported')
     raw.pragma('user_version = 5') // run the table rebuilds of versions 6 and 7 again
     raw.close()
     const again = new Store(file)
@@ -888,6 +962,7 @@ describe('migration', () => {
     new Store(file).close()
     const db = new Database(file)
     db.exec(`
+      DROP TRIGGER keep_answers_of_deleted_card;
       DROP TABLE decks;
       DROP TABLE settings;
       ALTER TABLE revlog DROP COLUMN taken_ms;
@@ -1119,6 +1194,151 @@ describe('daily limits and order, as in Anki v3', () => {
   })
 })
 
+describe('answers of deleted cards', () => {
+  const today = (deckId: number | null = null) => ({
+    stats: service.stats(deckId).reviewsToday,
+    heatmap: service.heatmap(deckId).today.count
+  })
+  const both = (n: number) => ({ stats: n, heatmap: n })
+  const keptAnswers = (file = join(dir, 'test.db')): number => {
+    const db = new Database(file, { readonly: true })
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM deleted_card_answers`).get() as { n: number }
+    db.close()
+    return row.n
+  }
+
+  it('still count today after the card is deleted, and once after the deletion is undone', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 1)
+    service.answer(a.id, 3, 5000)
+    service.answer(b.id, 3)
+    const before = { stats: service.stats(null), heatmap: service.heatmap(null), history: service.stats(1).history }
+
+    const token = service.deleteCards([a.id])
+    expect(today()).toEqual(both(3))
+    expect(today(1)).toEqual(both(3))
+    expect(service.heatmap(null)).toEqual(before.heatmap)
+    expect(service.stats(1).history).toEqual(before.history)
+
+    service.undoChange(token)
+    expect(service.stats(null)).toEqual(before.stats)
+    expect(service.heatmap(null)).toEqual(before.heatmap)
+    expect(keptAnswers()).toBe(0)
+
+    service.deleteCards([a.id])
+    expect(today()).toEqual(both(3))
+  })
+
+  it('still count after a deck with a subdeck is deleted, also in the deck above, and once after the undo', () => {
+    const top = service.createDeck('Top')
+    const middle = service.createDeck('Middle', top.id)
+    const leaf = service.createDeck('Leaf', middle.id)
+    const cards = [top, middle, leaf, leaf].map((d, i) => add(`q${i}`, 'x', d.id))
+    for (const c of cards) service.answer(c.id, 3)
+    service.deleteCards([cards[3].id])
+    expect(today(leaf.id)).toEqual(both(2))
+
+    const token = service.deleteDeck(middle.id)
+    expect(today()).toEqual(both(4))
+    expect(today(top.id)).toEqual(both(4))
+
+    service.undoChange(token)
+    expect(today()).toEqual(both(4))
+    expect(today(top.id)).toEqual(both(4))
+    expect(today(middle.id)).toEqual(both(3))
+    expect(today(leaf.id)).toEqual(both(2))
+    expect(keptAnswers()).toBe(1)
+
+    service.deleteDeck(top.id)
+    expect(today()).toEqual(both(4))
+    expect(today(1)).toEqual(both(0))
+  })
+
+  it('keep the place in the daily limits, unless the card was reset before', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2 })
+    const cards = ['a', 'b', 'c', 'd'].map((front) => add(front))
+    service.answer(cards[0].id, 4)
+    service.answer(cards[1].id, 4)
+    expect(service.study(1).counts.new).toBe(0)
+
+    service.deleteCards([cards[0].id])
+    expect(service.study(1).counts.new).toBe(0)
+    expect(service.decks()[0].counts.new).toBe(0)
+
+    service.resetCards([cards[1].id])
+    service.deleteCards([cards[1].id])
+    expect(service.study(1).counts.new).toBe(1)
+    expect(today()).toEqual(both(2))
+  })
+
+  it('leave the histories that FSRS is fitted to and the last answer to undo alone', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(b.id, 3)
+    service.answer(a.id, 3)
+    service.deleteCards([a.id])
+    expect(store.answerCount()).toBe(1)
+    expect([...store.reviewHistories().keys()]).toEqual([b.id])
+    expect([...store.studiedCardDecks().keys()]).toEqual([b.id])
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(b.id).kind).toBe('new')
+    expect(today()).toEqual(both(1))
+  })
+
+  it('go with the card when they were imported, so importing it again does not count them twice', () => {
+    const progress: ImportedProgress = {
+      state: { kind: 'new', position: 0 },
+      due: null,
+      reps: 0,
+      lastReview: null,
+      suspended: false,
+      reviews: [{ rating: 3, reviewedAt: now, kindBefore: 'new', due: now, takenMs: 1000 }]
+    }
+    const importIt = () => store.importCards([{ front: 'a', back: 'x', tags: '', deck: null, progress }], 1, now)
+    importIt()
+    expect(today()).toEqual(both(1))
+    service.deleteCards(store.allCardIds())
+    expect(today()).toEqual(both(0))
+    importIt()
+    expect(today()).toEqual(both(1))
+  })
+
+  it('are kept in a database from before they were, and in one an older version deletes from afterwards', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    service.answer(b.id, 3)
+    store.close()
+    const file = join(dir, 'test.db')
+    const old = new Database(file)
+    old.exec(`
+      DROP TRIGGER keep_answers_of_deleted_card; DROP TRIGGER drop_kept_answer_of_restored_card;
+      DROP TRIGGER keep_parent_of_deleted_deck; DROP TRIGGER drop_kept_parent_of_restored_deck;
+      DROP TABLE deleted_card_answers; DROP TABLE deleted_decks;
+    `)
+    old.close()
+
+    store = new Store(file)
+    service = new Service(store, () => now)
+    expect(today()).toEqual(both(2))
+    service.deleteCards([a.id])
+    expect(today()).toEqual(both(2))
+    store.close()
+
+    const downgraded = new Database(file)
+    downgraded.pragma('foreign_keys = ON')
+    downgraded.prepare(`DELETE FROM cards WHERE id = ?`).run(b.id)
+    expect(downgraded.prepare(`SELECT COUNT(*) AS n FROM revlog`).get()).toEqual({ n: 0 })
+    downgraded.close()
+
+    store = new Store(file)
+    service = new Service(store, () => now)
+    expect(today()).toEqual(both(2))
+    expect(store.integrity()).toBe('ok')
+  })
+})
+
 describe('review findings of PR #8', () => {
   const revlogCount = (cardId?: number): number => {
     const db = new Database(join(dir, 'test.db'), { readonly: true })
@@ -1159,7 +1379,7 @@ describe('review findings of PR #8', () => {
       DROP TABLE revlog_old;
       CREATE INDEX revlog_card ON revlog (card_id);
     `)
-    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.exec('DROP TRIGGER keep_answers_of_deleted_card; ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.pragma('user_version = 10')
     raw.close()
     const again = new Store(file)
@@ -1188,7 +1408,7 @@ describe('review findings of PR #8', () => {
     }
     for (let i = 0; i < 7; i++) lapse()
     now = service.getCard(card.id).due
-    expect(service.answer(card.id, 1)).toEqual({ leech: true, suspended: true })
+    expect(service.answer(card.id, 1)).toEqual({ reviewId: expect.any(Number) as number, leech: true, suspended: true })
     expect(service.getCard(card.id)).toMatchObject({ suspended: true, tags: 'leech' })
     expect(service.undo()).toBe(true)
     // back in the study queue, without the tag the answer added
@@ -1926,7 +2146,7 @@ describe('daily limits of a folder or space', () => {
     service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: null })
     expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
     expect(() => service.setFolderOptions('School', { newPerDay: -1, reviewsPerDay: null })).toThrow('0 or more')
-    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('whole number')
     expect(() => service.setFolderOptions('', { newPerDay: 1, reviewsPerDay: null })).toThrow('Choose a folder')
   })
 
@@ -2031,4 +2251,16 @@ describe('the card graph of a space', () => {
     expect(service.graphCards([a, b]).map((card) => card.front).sort()).toEqual(['casa', 'essere'])
     expect(service.graphCards(a).map((card) => card.front)).toEqual(['essere'])
   })
+})
+
+it('prints the cards of several decks with their subdecks, in the order they were made', () => {
+  const biology = service.createDeck('Biology')
+  const cells = service.createDeck('Cells', biology.id)
+  const spanish = service.createDeck('Spanish')
+  add('mitosis', 'x', cells.id)
+  add('hola', 'x', spanish.id)
+  add('elsewhere')
+  add('organs', 'x', biology.id)
+  expect(service.printCards([biology.id, spanish.id]).map((c) => c.front)).toEqual(['mitosis', 'hola', 'organs'])
+  expect(service.printCards(spanish.id).map((c) => c.front)).toEqual(['hola'])
 })

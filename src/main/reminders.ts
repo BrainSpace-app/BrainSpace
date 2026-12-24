@@ -29,5 +29,5 @@ export function remindIfDue({ settings, setSetting, decks, notify, now = () => n
 
 /** What the Settings' test button shows: the reminder as it would be now, even with nothing due. */
 export function sampleReminder(decks: readonly DeckInfo[]): ReminderText {
-  return reminderText(dueSummary(decks)) ?? { title: 'Nothing is due right now', body: 'BrainSpace will remind you here when cards are due.' }
+  return reminderText(dueSummary(decks)) ?? { title: 'Nothing to review right now', body: 'BrainSpace will remind you here when cards are ready for review.' }
 }

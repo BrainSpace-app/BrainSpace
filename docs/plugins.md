@@ -489,7 +489,7 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
-| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
+| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
 | `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
@@ -515,8 +515,8 @@ when the app changes; keep such use small and in one place.
 
 | Point | Register with | What you give |
 | --- | --- | --- |
-| `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
-| `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
+| `page` | `register.page` | `{ id, title, icon?, hidesPanel?, render({ host, params }) }`; open it with `host.openPage(id, params)`; `hidesPanel` is the id of a panel of yours that shows the same, whose button is hidden while the page is open |
+| `nav` | `register.nav` | `{ id, label, icon?, pageId, params?, placement? }`: a sidebar entry that opens one of your pages; it goes into the sidebar's **Plug-ins** section, or below **Card graph** with `placement: 'main'` (for a page people open as often as the app's own) |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
 | `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
@@ -530,6 +530,18 @@ when the app changes; keep such use small and in one place.
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+
+`host.view` says where the user is, and changes as they move. A panel can use it to follow them:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `deck`, `folder`, `note`, `pdf`, or `other` for pages such as the calendar. Studying and the card graph count as the deck or folder they are for |
+| `deckId` | the deck, or null for all decks and for other kinds |
+| `path` | the path of the folder, note or PDF, else null |
+| `space` | the path of the space the page is in, else null; of a space within a space, the outer one |
+| `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
+
+It is missing in BrainSpace 0.4.0 and older.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -715,8 +727,11 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
-    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
-    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    `notes:createNote`, `notes:createFolder`. `study:answer` returns `{ reviewId, leech, suspended }`; pass that
+    `reviewId` to `study:undo` to take back exactly that answer. Without it, the last answer made on this device since
+    its card was reset is taken back. Both answer false when the card changed since. Other channels
+    (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
+    plug-in can ask the app, not a sandbox (section 2).
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string

@@ -54,6 +54,22 @@ const show = async (): Promise<void> => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
+it('counts new cards as due, and calls the review cards reviews', async () => {
+  ;(window.api as unknown as { settings: () => Promise<object> }).settings = () => Promise.resolve({})
+  const deck = { id: 1, name: 'Verbs', parentId: null, path: 'Verbs', depth: 0, folderPath: null, total: 2, counts: { new: 2, learning: 0, review: 0 }, progress: { new: 2, learning: 0, young: 0, mature: 0, suspended: 0 } } as unknown as DeckInfo
+  await loadSettings()
+  act(() => {
+    root.render(
+      <Dashboard decks={[deck]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onStudySpace={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+    )
+  })
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  expect(host.querySelector('header')?.textContent).toContain('2 due today')
+  const tiles = ['New cards', 'Learning', 'Reviews'].map((label) => [...host.querySelectorAll('span')].find((s) => s.textContent === label && s.nextElementSibling?.tagName === 'STRONG')?.nextElementSibling?.textContent)
+  expect(tiles).toEqual(['2', '0', '0'])
+  expect(host.textContent).not.toContain('Due today')
+})
+
 describe('plug-in blocks among the statistics', () => {
   it('shows them after the built-in charts, with the loaded data, only for live plug-ins, and contains a failing one', async () => {
     const seen = vi.fn()
@@ -75,7 +91,7 @@ describe('plug-in blocks among the statistics', () => {
     await show()
     const charts = host.querySelector('.charts')!
     const titles = [...charts.querySelectorAll('h3')].map((h) => h.textContent)
-    expect(titles).toEqual(['Reviews, last 30 days', 'Due in the next 30 days', 'Mine', 'Broken'])
+    expect(titles).toEqual(['Reviews, last 30 days', 'Reviews, next 30 days', 'Mine', 'Broken'])
     expect(charts.textContent).toContain('total 12, streak 3')
     expect(charts.textContent).toContain('a failed')
     expect(host.textContent).not.toContain('Removed')
@@ -201,6 +217,12 @@ describe('the start page of a new library', () => {
     expect(welcome()).not.toBeNull()
     expect(button('Study 0 cards')).toBeUndefined()
     expect(sectionTitles()).toEqual(['Statistics'])
+  })
+
+  it('does not present a deck as known after its first session', async () => {
+    await showDecks([deck({ total: 7, progress: { new: 0, learning: 0, young: 7, mature: 0, suspended: 0 } })])
+    expect(host.querySelector('.deck-tile')?.textContent).toContain('0% well known')
+    expect(host.querySelector('.deck-tile [role="img"]')?.getAttribute('aria-label')).toBe('0% well known')
   })
 
   it.each([

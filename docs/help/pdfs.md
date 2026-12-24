@@ -8,7 +8,7 @@ mark what matters and turn it into notes and cards that link back to the page.
 - **Adding:** choose **Import PDF…** in a folder's right-click menu, or drop PDFs from Finder onto a folder or a space.
   They are copied into your notes folder.
 - **Opening:** click a PDF in the sidebar. In a space a single click opens it, while other files need a double-click.
-- **Finding:** the sidebar's search finds PDFs by name and by the text of their highlights and comments.
+- **Finding:** the search ([[⌘K]]) finds PDFs by name and by the text of their highlights and comments.
 
 ## Reading
 

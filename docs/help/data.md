@@ -24,7 +24,7 @@ What is taken over:
 - **The fields of each note.** The first field becomes the front. All other fields are put together on the
   back, separated by an empty line.
 - **Tags.**
-- **Images** that the cards show. Each image can be up to 64 MB.
+- **Images** that the cards show. Each image can be up to 64 MB; a larger one is left out.
 - **Your learning progress:** whether a card is new, learning, in review or relearning, when it is due next,
   its interval and ease, and whether it is suspended.
 - **Your review history**, so the statistics and the activity heatmap include your Anki reviews.
@@ -165,6 +165,10 @@ message after the import says how many decks stayed where they are. The page of 
 You can turn a deck, with its subdecks, into a study sheet to print or read on a tablet. Choose
 **Print as PDF…** in the deck's **⋯** menu, in its right-click menu in the sidebar, or use
 **File › Print Current Deck as PDF…** ([[⌘P]]).
+
+To print every deck in a folder or space at once, right-click the folder or space in the sidebar and choose
+**Print as PDF…**. Each deck, with its subdecks, becomes a topic of the sheet; a folder without decks has no such
+entry.
 
 In the dialog you choose:
 

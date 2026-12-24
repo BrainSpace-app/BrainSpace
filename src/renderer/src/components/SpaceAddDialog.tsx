@@ -1,4 +1,4 @@
-import { BarChart3, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hourglass, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import { plural } from '../util'
@@ -29,14 +29,15 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
     { key: 'text', icon: Type, title: 'Text', description: 'Formatted text, as on a dashboard.', add: { kind: 'text', html: '' } },
     { key: 'image', icon: Image, title: 'Image', description: 'A picture, small, medium or large.', add: { kind: 'image', image: null, size: 'medium' } },
     { key: 'todo', icon: ListTodo, title: 'To-do list', description: 'Things to do for this subject, ticked off one by one.', add: { kind: 'todo', title: '', items: [] } },
-    { key: 'stats', icon: BarChart3, title: 'Statistics', description: 'Cards, what is due and how much is known, for all decks here.', add: { kind: 'stats' } },
-    { key: 'tiles', icon: Hash, title: 'Numbers', description: 'The four tiles on their own: decks, cards, due today, known.', add: { kind: 'tiles' } },
-    { key: 'counts', icon: Gauge, title: 'Today', description: 'How many cards are new, learning and due, on their own.', add: { kind: 'counts' } },
-    { key: 'progress', icon: BarChart3, title: 'Progress', description: 'The bar of new, learning, young and mature cards, on its own.', add: { kind: 'progress' } },
+    { key: 'stats', icon: BarChart3, title: 'Statistics', description: 'Cards, what is due and how much is well known, for all decks here.', add: { kind: 'stats' } },
+    { key: 'tiles', icon: Hash, title: 'Numbers', description: 'The four tiles on their own: decks, cards, due today, well known.', add: { kind: 'tiles' } },
+    { key: 'counts', icon: Gauge, title: 'Today', description: 'The new cards, learning cards and reviews left today, on their own.', add: { kind: 'counts' } },
+    { key: 'progress', icon: BarChart3, title: 'Progress', description: 'The bar of new, learning, familiar and well known cards, on its own.', add: { kind: 'progress' } },
     { key: 'study', icon: GraduationCap, title: 'Study button', description: 'A button that studies the decks of its group together.', add: { kind: 'study' } },
     { key: 'forget', icon: RotateCcw, title: 'Forget button', description: 'A button that makes the cards of the decks of its group new again, after asking.', add: { kind: 'forget' } },
     { key: 'bookmarks', icon: Bookmark, title: 'Bookmarked cards', description: 'The cards you bookmarked in the decks here, to go through again.', add: { kind: 'bookmarks' } },
     { key: 'calendar', icon: CalendarClock, title: 'Calendar', description: 'The lectures, exams, deadlines and study blocks of this subject, with a countdown to its next exam.', add: { kind: 'calendar' } },
+    { key: 'exam', icon: Hourglass, title: 'Exam countdown', description: 'The days until an exam, and how many new cards a day it takes to start them all before it.', add: { kind: 'exam', title: '', date: null } },
     { key: 'heatmap', icon: CalendarDays, title: 'Activity', description: 'The days you studied, as a calendar.', add: { kind: 'heatmap' } }
   ]
 }
@@ -51,6 +52,7 @@ function categoryOf(element: SpaceElement): Category {
     case 'study':
     case 'forget':
     case 'bookmarks':
+    case 'exam':
       return 'Study & cards'
     case 'text':
     case 'image':

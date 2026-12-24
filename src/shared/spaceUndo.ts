@@ -25,6 +25,7 @@ const changedFields = (a: SpaceModule, b: SpaceModule): string[] =>
 
 const unfolded = (space: Space): unknown => ({
   ...space,
+  seen: undefined,
   groups: space.groups.map((g) => ({ ...g, collapsed: false, modules: g.modules.map((m) => ({ ...m, collapsed: false })) }))
 })
 

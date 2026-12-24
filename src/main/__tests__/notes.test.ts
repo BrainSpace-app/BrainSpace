@@ -1,10 +1,10 @@
 import { Readable } from 'node:stream'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, noteDate, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, noteDate, plainLine, plainMatch, relink, resolveNotePath, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -162,6 +162,22 @@ describe('searching notes', () => {
   })
 })
 
+describe('a line of a note as plain text', () => {
+  it.each([
+    ['## A **bold** and *slanted* ~~old~~ title', 'A bold and slanted old title'],
+    ['- [x] read `notes.ts` and _this_', 'read notes.ts and this'],
+    ['> see [[Week 1#Intro|the intro]] and [the site](https://example.org)', 'see the intro and the site'],
+    ['1. snake_case_name and 2 * 3 * 4', '1. snake_case_name and 2 * 3 * 4']
+  ])('turns %j into plain text', (markdown, text) => {
+    expect(plainLine(markdown)).toBe(text)
+  })
+
+  it('keeps the Markdown when a search found what it hides', () => {
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'lecture')).toBe('Lecture')
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'dijkstra')).toBe('[Lecture](https://example.org/dijkstra)')
+  })
+})
+
 describe('images in notes', () => {
   it('keeps a pasted image beside the note and never overwrites one', () => {
     mkdirSync(join(root, 'Neuro'), { recursive: true })
@@ -275,5 +291,49 @@ describe('names that work on Windows too', () => {
     expect(() => notes.createNote('', 'com1.txt')).toThrow('Windows keeps')
     expect(() => notes.createFolder('', 'Week 1.')).toThrow('end with a dot')
     expect(notes.createFolder('', 'Console')).toBe('Console')
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('links on disk out of the notes folder', () => {
+  let outside: string
+
+  beforeEach(() => {
+    notes.tree()
+    outside = join(root, '..', 'outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.md'), 'secret')
+  })
+
+  it('refuses a note that is a link to a file outside', () => {
+    symlinkSync(join(outside, 'secret.md'), join(root, 'Shared.md'))
+    expect(() => notes.read('Shared.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.write('Shared.md', 'changed')).toThrow('Not a path in the notes folder')
+    expect(readFileSync(join(outside, 'secret.md'), 'utf8')).toBe('secret')
+  })
+
+  it('refuses paths through a linked folder outside', () => {
+    symlinkSync(outside, join(root, 'Linked'))
+    expect(() => notes.read('Linked/secret.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.absolute('Linked/new.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('refuses a link that points nowhere yet', () => {
+    symlinkSync(join(outside, 'later.md'), join(root, 'Later.md'))
+    expect(() => notes.absolute('Later.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('works in a notes folder that is itself reached through a link', () => {
+    const linkedRoot = join(root, '..', 'linked-root')
+    symlinkSync(root, linkedRoot)
+    const linked = new Notes(linkedRoot)
+    linked.createNote('', 'Inside')
+    linked.write('Inside.md', 'hello')
+    expect(linked.read('Inside.md')).toBe('hello')
+  })
+
+  it('allows a link to another place inside the notes folder', () => {
+    notes.createFolder('', 'Real')
+    symlinkSync(join(root, 'Real'), join(root, 'Alias'))
+    expect(notes.absolute('Alias/new.md')).toBe(join(root, 'Alias', 'new.md'))
   })
 })

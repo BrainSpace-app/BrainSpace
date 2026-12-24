@@ -1,6 +1,8 @@
 import { decksBelow, findFolderNode, type ContentNode } from './folders'
 import type { DeckInfo } from './api'
 import { isWithin, movedPath } from './notes'
+import { isLocalDate } from './calendar'
+import { readSeen, relocateSeen, withoutRepeats } from './spaceSeen'
 
 // A space is what a folder becomes when it is made into one: a page that collects and sorts what is in it. Its
 // modules (decks, folders, notes, texts, images, to-do lists, calendars, statistics, plug-in blocks) sit in groups with a
@@ -40,6 +42,7 @@ export type SpaceModuleKind =
   | { kind: 'bookmarks' }
   /** The part of the app's calendar that belongs to the space. */
   | { kind: 'calendar' }
+  | { kind: 'exam'; title: string; date: string | null }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -57,6 +60,7 @@ export interface Space {
   pattern: SpacePattern
   /** The name of the space's icon in Lucide ("FlaskConical"); without one it shows the icon of every space. */
   icon?: string
+  seen?: string[]
   groups: SpaceGroup[]
 }
 
@@ -66,15 +70,16 @@ export interface SpaceDefaults {
   pattern: SpacePattern
   /** New modules pop in, the statistics cheer when nothing is due, a ticked-off list celebrates. */
   playful: boolean
+  autoSort: boolean
 }
 
-export const DEFAULT_SPACE_DEFAULTS: SpaceDefaults = { color: 'sky', pattern: 'dots', playful: true }
+export const DEFAULT_SPACE_DEFAULTS: SpaceDefaults = { color: 'sky', pattern: 'dots', playful: true, autoSort: true }
 
 export const COLUMNS = 4
 
 const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   deck: 1,
-  folder: 2,
+  folder: 4,
   note: 2,
   file: 1,
   text: 2,
@@ -89,6 +94,7 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   heatmap: 4,
   bookmarks: 4,
   calendar: 2,
+  exam: 2,
   plugin: 2
 }
 
@@ -115,7 +121,8 @@ export function readSpaceDefaults(stored: unknown): SpaceDefaults {
   return {
     color: oneOf(SPACE_COLORS, s.color, DEFAULT_SPACE_DEFAULTS.color),
     pattern: oneOf(SPACE_PATTERNS, s.pattern, DEFAULT_SPACE_DEFAULTS.pattern),
-    playful: typeof s.playful === 'boolean' ? s.playful : DEFAULT_SPACE_DEFAULTS.playful
+    playful: typeof s.playful === 'boolean' ? s.playful : DEFAULT_SPACE_DEFAULTS.playful,
+    autoSort: typeof s.autoSort === 'boolean' ? s.autoSort : DEFAULT_SPACE_DEFAULTS.autoSort
   }
 }
 
@@ -153,6 +160,8 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'bookmarks':
     case 'calendar':
       return { kind: r.kind }
+    case 'exam':
+      return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
       return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null
@@ -178,7 +187,7 @@ function readSpace(raw: unknown): Space | null {
     return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, modules }]
   })
   const icon = typeof r.icon === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(r.icon) ? { icon: r.icon } : {}
-  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...icon, groups }
+  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...icon, ...readSeen(r.seen), groups: withoutRepeats(groups) }
 }
 
 /** The stored spaces by folder path; what cannot be read is left out. */
@@ -205,7 +214,7 @@ export function relocateSpaces(spaces: Record<string, Space>, from: string, to: 
     const moved = mapModules(space, (m) =>
       'path' in m && isWithin(m.path, from) && to !== null ? { ...m, path: movedPath(m.path, from, to) } : m
     )
-    out[isWithin(path, from) && to !== null ? movedPath(path, from, to) : path] = moved
+    out[isWithin(path, from) && to !== null ? movedPath(path, from, to) : path] = relocateSeen(moved, space, from, to)
   }
   return out
 }
@@ -246,7 +255,7 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
     newGroup('Notes', of('note')),
     newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
-  return { color: defaults.color, pattern: defaults.pattern, groups }
+  return { color: defaults.color, pattern: defaults.pattern, seen: [], groups }
 }
 
 /** Moves a module before or after another one, or to the end of a group, also into another group. */

@@ -1,4 +1,5 @@
 import type { CardProgress, Counts, DeckInfo } from '../../shared/api'
+import { dueIn } from '../../shared/folderLimits'
 
 // `window.api.decks()` lists decks in tree order: each deck is followed by its subdecks.
 
@@ -17,7 +18,7 @@ export function subtreeIds(decks: DeckInfo[], id: number): Set<number> {
 
 export const hasChildren = (decks: DeckInfo[], id: number): boolean => decks.some((d) => d.parentId === id)
 
-export const dueOf = (d: DeckInfo): number => d.counts.new + d.counts.learning + d.counts.review
+export const dueOf = (d: DeckInfo): number => dueIn(d.counts)
 
 /**
  * Whether there is no deck but the Default one every library starts with, and nothing was put into or set on it yet.
@@ -47,5 +48,5 @@ export function totals(decks: DeckInfo[]): Summary {
     for (const k of Object.keys(progress) as (keyof CardProgress)[]) progress[k] += d.progress[k]
     total += d.total
   }
-  return { counts, progress, due: counts.new + counts.learning + counts.review, total }
+  return { counts, progress, due: dueIn(counts), total }
 }

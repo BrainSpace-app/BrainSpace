@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setMediaBase, type BrainSpaceApi, type DeckInfo } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, linkTargets, movedPath, NOTE_EXTENSION, noteName, parentPath, relink, type NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
+import { loadSettings } from '../settings'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { ContentTree } from './ContentTree'
@@ -59,7 +60,7 @@ function relocate(from: string, to: string): string {
   return to
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   folders = new Set(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
   files = new Map([
     ['Neuroscience/Synapses.md', ''],
@@ -133,11 +134,13 @@ beforeEach(() => {
       decks = decks.map((d) => (d.id === id ? { ...d, parentId: null, folderPath: folder } : d))
       return Promise.resolve()
     },
+    settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
     pdfList: () =>
       Promise.resolve([...otherFiles.keys()].filter((path) => path.endsWith('.pdf')).map((path) => ({ kind: 'pdf' as const, path, name: noteName(path.split('/').at(-1)!).replace(/\.pdf$/, '') })))
   }
   window.api = api as BrainSpaceApi
+  await loadSettings()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -200,6 +203,7 @@ async function showTree(
   opts: {
     activeDeckId?: number | null
     activeNote?: string | null
+    activeFolder?: string | null
     newDeckRequest?: number
     newNoteRequest?: number
     newFolderRequest?: number
@@ -209,6 +213,7 @@ async function showTree(
     onCreateSpace?: (path: string) => void
     onGraphFolder?: (path: string, ids: number[]) => void
     onImported?: (result: unknown) => void
+    onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -221,6 +226,7 @@ async function showTree(
           decks={decks}
           activeDeckId={opts.activeDeckId ?? null}
           activeNote={opts.activeNote ?? null}
+          activeFolder={opts.activeFolder ?? null}
           onOpenDeck={onOpenDeck}
           onOpenNote={onOpenNote}
           onNoteMoved={onNoteMoved}
@@ -242,6 +248,7 @@ async function showTree(
           onCreateSpace={opts.onCreateSpace}
           onGraphFolder={opts.onGraphFolder}
           onImported={opts.onImported}
+          onPrintFolder={opts.onPrintFolder}
         />
       )
     })
@@ -271,6 +278,20 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('unfolds, marks and scrolls to the folder that is open, and lets its parent be folded again', async () => {
+    const scrolled: (string | null)[] = []
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-key'))
+    })
+    await showTree({ activeFolder: 'Neuroscience/Lectures', spaceFolders: new Set(['Neuroscience/Lectures']) })
+    expect(row('Lectures').className).toContain('active')
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures'])
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Collapse Neuroscience"]')!.click())
+    await settle()
+    expect(rows()).not.toContain('Lectures')
+    scroll.mockRestore()
+  })
+
   it('has the card graph of an open space that has decks', async () => {
     decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience' } : d))
     const onGraphFolder = vi.fn()
@@ -290,6 +311,27 @@ describe('ContentTree', () => {
     expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
     await submitName('Chemistry')
     expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
+  })
+
+  it('prints the decks of a folder or a space, and has no print for a folder without decks', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience/Lectures' } : d))
+    const onPrintFolder = vi.fn()
+    await showTree({ onPrintFolder, spaceFolders: new Set(['Neuroscience']) })
+    const menuOf = (name: string): string[] => {
+      act(() => {
+        row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+      })
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.textContent ?? '')
+    }
+    expect(menuOf('Spanish')).not.toContain('Print as PDF…')
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(menuOf('Neuroscience')).toContain('Print as PDF…')
+    act(() => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Print as PDF…')!.click()
+    })
+    expect(onPrintFolder).toHaveBeenCalledWith({ path: 'Neuroscience', name: 'Neuroscience', decks: [expect.objectContaining({ id: 1, name: 'Cells' })] })
   })
 
   it('renames a space from its menu, and tells the app where it went', async () => {

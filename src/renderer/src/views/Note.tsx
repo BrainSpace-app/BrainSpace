@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
-import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
+import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, plainLine, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
 import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
@@ -202,6 +202,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const target = noteName(link.trim())
     try {
       const created = await window.api.createNote(target.includes('/') ? parentPath(target) : parentPath(path), target.split('/').at(-1)!)
+      notesChanged()
       notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`)
       onOpenNote(created)
     } catch (e) {
@@ -291,7 +292,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
           {backlinks.map((link) => (
             <button key={link.path} className={styles.backlink} title={link.path} onClick={() => onOpenNote(link.path)}>
               <span className={styles.backlinkName}>{link.name}</span>
-              <span className="muted small">{link.line}</span>
+              <span className="muted small">{plainLine(link.line)}</span>
             </button>
           ))}
         </section>

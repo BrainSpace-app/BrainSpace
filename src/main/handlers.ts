@@ -2,13 +2,14 @@ import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
-import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { DeckFileSession } from './deckFileSession'
 import { importApkgFile } from './importApkg'
 import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
@@ -27,6 +28,7 @@ import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
+import { pathInFolder } from './savePath'
 import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
@@ -95,7 +97,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
   })
   if (!folder) return null
   lastFolder = folder
-  return freePath(join(folder, fileName))
+  return freePath(pathInFolder(folder, fileName))
 }
 
 /** The app's version, written into deck files. */
@@ -143,7 +145,9 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
     importing = true
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      // shown before the file is read, which takes a while for a large package
+      send({ phase: 'reading', done: 0, total: 1 })
+      return await importApkgFile(await readFile(file), store, media, send, { name: basename(file) })
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
       importing = false
@@ -394,25 +398,8 @@ export function createHandlers(
     if (path.toLowerCase().endsWith(`.${SPACE_EXTENSION}`)) return { space: await importInto(path, '') }
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
-    const top = file.decks[0]
-    const cover = top.cover ? file.images.get(top.cover) : undefined
     const token = deckFile.open(file)
-    const m = file.manifest
-    return {
-      token,
-      fileName: basename(path),
-      name: m.name,
-      icon: m.icon,
-      description: m.description,
-      author: m.author,
-      exportedAt: m.exportedAt,
-      decks: file.decks.length,
-      cards: file.cards.length,
-      progress: m.progress,
-      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
-      skipped,
-      plan: planImport(store, media, file)
-    }
+    return deckFilePreview(token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {

@@ -29,10 +29,11 @@ const card = (id: number, front: string): CardRecord => ({
 
 let root: Root
 let host: HTMLElement
+let cards: CardRecord[]
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  const cards = [card(1, 'hola'), card(2, 'adiós')]
+  cards = [card(1, 'hola'), card(2, 'adiós')]
   ;(window as unknown as { api: object }).api = new Proxy(
     { searchCards: () => Promise.resolve(cards), onSyncPresence: () => () => {} },
     { get: (api, name) => (api as Record<string | symbol, unknown>)[name] ?? (() => Promise.resolve(null)) }
@@ -97,4 +98,33 @@ it('renders no row again and reports no new count when a reload finds the same c
   await renderList(1, onCount)
   expect(renderedRows()).toEqual([])
   expect(onCount.mock.calls).toEqual([[2, false]])
+})
+
+it('lists tags, card types and the due date without columns of their own', async () => {
+  cards = [
+    card(1, 'hola'),
+    { ...card(2, 'adiós'), tags: 'verbs', kind: 'review', due: Date.now() - 1000, variants: [{ type: 'typed', question: '', answer: 'bye' }] }
+  ]
+  await renderList()
+  const headers = [...host.querySelectorAll('thead th')].map((th) => th.textContent).filter(Boolean)
+  expect(headers).toEqual(['#', 'Front', 'Back', 'Status'])
+
+  const [plain, tagged] = [...host.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')])
+  expect(plain[2].textContent).toBe('hola')
+  expect(plain[2].children).toHaveLength(1)
+  expect(tagged[2].textContent).toBe('adiósverbs')
+  expect(tagged[2].querySelector('[title^="Also studied as"]')).not.toBeNull()
+  expect(tagged[4].textContent).toBe('Reviewdue now')
+})
+
+it('lists the cards on one line each when it is compact', async () => {
+  vi.useFakeTimers()
+  act(() =>
+    root.render(<CardList compact decks={[]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />)
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  vi.useRealTimers()
+  expect(host.querySelector('table.cards')!.className).toContain('compact')
 })

@@ -4,14 +4,13 @@ import { basename, dirname, join, sep } from 'node:path'
 import { CALENDAR_SETTING } from '../shared/calendar'
 import { NOTE_EXTENSION } from '../shared/notes'
 import type { PdfAnnotation } from '../shared/pdfs'
-import type { ItemKind, LibraryHost, LibraryItem } from '../sync/library'
+import type { ItemKind, LibraryItem } from '../sync/library'
 import { safeName, type Notes } from './notes'
 import { PdfAnnotations } from './pdfAnnotations'
 import { runProgram, type Run } from './runProgram'
 import type { Service } from './service'
-import { SYNC_SETTING } from './sync'
+import { SYNC_FILES_SETTING, SYNC_SETTING, type SyncLibrary } from '../sync/controller'
 
-export const SYNC_FILES_SETTING = 'syncFiles'
 const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces']
 
 const CLOUD_FOLDERS: [RegExp, string][] = [
@@ -41,7 +40,7 @@ export interface DiskLibraryDeps {
   trash: (file: string) => Promise<unknown>
 }
 
-export class DiskLibrary implements LibraryHost {
+export class DiskLibrary implements SyncLibrary {
   private iCloudDocuments = false
 
   constructor(private readonly deps: DiskLibraryDeps) {}

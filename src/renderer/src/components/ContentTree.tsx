@@ -37,10 +37,15 @@ import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 
-const readDecks = (stored: unknown): Set<number> =>
-  new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
-const readNotes = (stored: unknown): Set<string> =>
-  new Set(Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
+const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
+
+function useOpenSet<T>(key: string, read: (stored: unknown) => T[]): [ReadonlySet<T>, (update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => void] {
+  const [list, setList] = useSetting(key, read)
+  const open = useMemo(() => new Set(list), [list])
+  const setOpen = useCallback((update: (prev: ReadonlySet<T>) => ReadonlySet<T>) => setList((now) => [...update(new Set(now))]), [setList])
+  return [open, setOpen]
+}
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
@@ -96,6 +101,7 @@ export function ContentTree({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onPrintFolder,
   onShareDeck,
   onExportDeck,
   reload,
@@ -104,7 +110,8 @@ export function ContentTree({
   newNoteRequest = 0,
   newFolderRequest = 0,
   newSpaceRequest = 0,
-  onCreateSpace
+  onCreateSpace,
+  createButton
 }: {
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
@@ -138,6 +145,8 @@ export function ContentTree({
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to print the cards of the decks in a folder or space. */
+  onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   onShareDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save the deck as a deck file, to share it. */
   onExportDeck?: (deck: DeckInfo) => void
@@ -150,10 +159,11 @@ export function ContentTree({
   newSpaceRequest?: number
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
+  createButton?: ReactNode
 }) {
   const contents = useNoteContents()
-  const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
-  const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
+  const [openDecks, setOpenDecks] = useOpenSet('expandedDecks', readDecks)
+  const [openFolders, setOpenFolders] = useOpenSet('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
   const [dragged, setDragged] = useState<CarriedItem | null>(null)
   const [dropFolder, setDropFolder] = useState<string | null>(null)
@@ -237,6 +247,13 @@ export function ContentTree({
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
 
+  useEffect(() => {
+    if (!activeFolder) return
+    const above: string[] = []
+    for (let f = parentPath(activeFolder); f; f = parentPath(f)) above.push(f)
+    if (above.length) toggleFolders(above, true)
+  }, [activeFolder, toggleFolders])
+
   const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
@@ -249,6 +266,13 @@ export function ContentTree({
     }
   }
   flatten(nodes, 0, null, null)
+
+  const activePath = activeNote ?? activePdf ?? activeFolder
+  const activeKey = activePath ? `note:${activePath}` : activeDeckId != null ? `deck:${activeDeckId}` : null
+  const activeShown = activeKey !== null && rows.some((r) => keyOf(r.node) === activeKey)
+  useEffect(() => {
+    if (activeKey && activeShown) tree.current?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeKey, activeShown])
 
   // --- creating, renaming, moving ---
 
@@ -385,12 +409,16 @@ export function ContentTree({
       ]
     }
     const { entry } = node
+    const folderDecks = node.kind === 'folder' ? decksBelow(node.children) : []
+    const printItem: MenuItem[] =
+      onPrintFolder && folderDecks.length > 0 ? [['Print as PDF…', () => onPrintFolder({ path: entry.path, name: entry.name, decks: folderDecks })]] : []
     // a space is no longer a folder: it is opened, or deleted with what is in it
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
         ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
         ['Import into this space…', () => importInto(entry.path)],
+        ...printItem,
         ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
@@ -404,6 +432,7 @@ export function ContentTree({
             ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
             ['Import deck file, space or Anki package…', () => importInto(entry.path)] satisfies MenuItem,
             ['Export folder (.bsspace)…', () => exportFolder(entry.path, 'folder')] satisfies MenuItem,
+            ...printItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
@@ -707,6 +736,7 @@ export function ContentTree({
   return (
     <SharedMenuProvider>
     <div
+      data-tour="contents"
       className={`${styles.contents} ${dropFolder === '' ? styles.dropRoot : ''}`}
       onDragEnd={clearDrag}
       onDragLeave={(e) => {
@@ -721,7 +751,7 @@ export function ContentTree({
     >
       <div className={`${styles.label} ${dropFolder === '' ? styles.dropTop : ''}`} {...dropProps('top', true)}>
         <span>Contents</span>
-        <span>Due</span>
+        {createButton}
       </div>
       {copying && (
         <div className={styles.copyWrap}>

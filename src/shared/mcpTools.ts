@@ -1,6 +1,6 @@
 /** The tools BrainSpace's MCP server offers; the Settings page lists them too. */
 export const MCP_TOOLS = [
-  { name: 'list_decks', description: 'All decks as a tree, with what is due today and how much is learned.' },
+  { name: 'list_decks', description: 'All decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).' },
   { name: 'create_deck', description: 'Create a deck, with a description and icon if you like. To put it in a folder or space right away, use create_deck_in_folder.' },
   { name: 'get_deck', description: "A deck's details: description, icon, background image, study options and subdecks." },
   { name: 'update_deck', description: 'Change a deck: name, place in the tree, description, icon, background image and study options.' },
@@ -33,7 +33,7 @@ export const MCP_TOOLS = [
   { name: 'add_space_group', description: 'Add a group with a heading to a space.' },
   { name: 'update_space_group', description: 'Rename, fold or move a group of a space.' },
   { name: 'delete_space_group', description: 'Remove a group and its modules from a space.' },
-  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics, bookmarked cards, calendar or plug-in block in a space.' },
+  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics, bookmarked cards, calendar, exam countdown or plug-in block in a space.' },
   { name: 'update_space_module', description: "Change a module's width, fold, content or place." },
   { name: 'remove_space_module', description: 'Take a module off a space; what it shows stays.' },
   { name: 'show_unsorted_in_space', description: 'Add modules for everything in the folder that no module shows yet.' },

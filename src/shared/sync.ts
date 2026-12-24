@@ -1,13 +1,20 @@
 // Sync across devices (see src/sync/): what the window and the main process tell each other about it.
 
-/** Where the data is synced to. */
+/**
+ * Where the data is synced to. A folder's `path` is a path on the desktop; in the mobile app it is what the system's
+ * folder picker gave (mobile/src/sync.ts), shown as its `label`.
+ */
+export type FolderTarget = { kind: 'folder'; path: string; label?: string }
 export type SyncTarget =
-  | { kind: 'folder'; path: string }
+  | FolderTarget
   | { kind: 'webdav'; url: string; user: string; password: string }
   /** A storage a plug-in provides (`syncTargets` in its manifest); its own settings hold what it needs to reach it. */
   | { kind: 'plugin'; pluginId: string; targetId: string }
   /** BrainSpace's own sync server; `user` is the account that signed in. */
   | { kind: 'server'; url: string; user: string }
+
+/** A target the app reaches itself as files: not a plug-in's, nor a sync server. */
+export type OwnTarget = Extract<SyncTarget, { kind: 'folder' | 'webdav' }>
 
 /** What is at a place the user named, before connecting to it. */
 export interface SyncInspect {
@@ -45,7 +52,7 @@ export const syncPlaceOf = (target: Pick<SyncTarget, 'kind'>): SyncPlace => (tar
 export interface SyncPlaceStatus {
   /** Null: not set up. The WebDAV password stays in the main process. */
   target:
-    | { kind: 'folder'; path: string }
+    | FolderTarget
     | { kind: 'webdav'; url: string; user: string }
     | { kind: 'plugin'; pluginId: string; targetId: string; label: string; pluginName: string; problem: string | null }
     | { kind: 'server'; url: string; user: string }

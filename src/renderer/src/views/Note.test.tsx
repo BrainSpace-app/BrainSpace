@@ -301,6 +301,20 @@ it('gives each piece of set-aside typing a note of its own', async () => {
   expect(onDisk).toBe('changed twice')
 })
 
+it('has the notes listed again when a link makes a new note', async () => {
+  onDisk = 'first\n\n[[New one]]'
+  const createNote = vi.fn(() => Promise.resolve('New one.md'))
+  window.api.createNote = createNote
+  const listed = vi.fn()
+  const stop = onNotesChanged(listed)
+  await open()
+  listed.mockClear()
+  act(() => void host.querySelector('[data-note]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+  await vi.waitFor(() => expect(listed).toHaveBeenCalledOnce())
+  stop()
+  expect(createNote).toHaveBeenCalledWith('', 'New one')
+})
+
 it('stops a move of the open note when its typing cannot be saved', async () => {
   await showNote()
   writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
@@ -370,4 +384,11 @@ it('shows what a sync wrote under unsaved typing together with the typing', asyn
   act(() => view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' }))
   await act(() => saveOpenNote())
   expect(writeNote).toHaveBeenLastCalledWith('A.md', 'xone typed\ntwo synced', 'one typed\ntwo synced')
+})
+
+it('lists the notes that link here with their line as plain text', async () => {
+  window.api.noteBacklinks = () => Promise.resolve([{ path: 'B.md', name: 'B', line: '- needs **non-negative** weights, see [[A]]' }])
+  await open()
+  expect(host.querySelector('[aria-label="Linked from"]')?.textContent).toContain('needs non-negative weights, see A')
+  expect(host.querySelector('[aria-label="Linked from"]')?.textContent).not.toContain('*')
 })
