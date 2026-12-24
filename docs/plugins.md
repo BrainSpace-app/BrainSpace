@@ -515,8 +515,8 @@ when the app changes; keep such use small and in one place.
 
 | Point | Register with | What you give |
 | --- | --- | --- |
-| `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
-| `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
+| `page` | `register.page` | `{ id, title, icon?, hidesPanel?, render({ host, params }) }`; open it with `host.openPage(id, params)`; `hidesPanel` is the id of a panel of yours that shows the same, whose button is hidden while the page is open |
+| `nav` | `register.nav` | `{ id, label, icon?, pageId, params?, placement? }`: a sidebar entry that opens one of your pages; it goes into the sidebar's **Plug-ins** section, or below **Card graph** with `placement: 'main'` (for a page people open as often as the app's own) |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
 | `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
@@ -530,6 +530,18 @@ when the app changes; keep such use small and in one place.
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+
+`host.view` says where the user is, and changes as they move. A panel can use it to follow them:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `deck`, `folder`, `note`, `pdf`, or `other` for pages such as the calendar. Studying and the card graph count as the deck or folder they are for |
+| `deckId` | the deck, or null for all decks and for other kinds |
+| `path` | the path of the folder, note or PDF, else null |
+| `space` | the path of the space the page is in, else null; of a space within a space, the outer one |
+| `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
+
+It is missing in BrainSpace 0.4.0 and older.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 

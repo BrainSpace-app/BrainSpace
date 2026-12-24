@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, noteDate, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, noteDate, plainLine, plainMatch, relink, resolveNotePath, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -147,6 +147,22 @@ describe('searching notes', () => {
       { path: 'Week 3.md', name: 'Week 3', line: 3, snippet: 'The role of DOPAMINE in learning.' }
     ])
     expect(notes.search('  ')).toEqual([])
+  })
+})
+
+describe('a line of a note as plain text', () => {
+  it.each([
+    ['## A **bold** and *slanted* ~~old~~ title', 'A bold and slanted old title'],
+    ['- [x] read `notes.ts` and _this_', 'read notes.ts and this'],
+    ['> see [[Week 1#Intro|the intro]] and [the site](https://example.org)', 'see the intro and the site'],
+    ['1. snake_case_name and 2 * 3 * 4', '1. snake_case_name and 2 * 3 * 4']
+  ])('turns %j into plain text', (markdown, text) => {
+    expect(plainLine(markdown)).toBe(text)
+  })
+
+  it('keeps the Markdown when a search found what it hides', () => {
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'lecture')).toBe('Lecture')
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'dijkstra')).toBe('[Lecture](https://example.org/dijkstra)')
   })
 })
 

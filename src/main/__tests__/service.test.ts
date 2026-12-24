@@ -407,6 +407,8 @@ describe('studying', () => {
     service.setDeckOptions(1, { ...opts, learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(service.getDeckOptions(1)).toMatchObject({ learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(() => service.setDeckOptions(1, { ...opts, desiredRetention: 0.2 })).toThrow('retention')
+    expect(() => service.setDeckOptions(1, { ...opts, newPerDay: 5.5 })).toThrow('New cards/day must be a whole number')
+    expect(() => service.setDeckOptions(1, { ...opts, reviewsPerDay: 5.5 })).toThrow('Reviews/day must be a whole number')
     expect(() => service.setDeckOptions(1, { ...opts, learnSteps: [-1] })).toThrow('Steps')
     const card = add('x')
     // a step beyond the learn ahead limit is waited for
@@ -2144,7 +2146,7 @@ describe('daily limits of a folder or space', () => {
     service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: null })
     expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
     expect(() => service.setFolderOptions('School', { newPerDay: -1, reviewsPerDay: null })).toThrow('0 or more')
-    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('whole number')
     expect(() => service.setFolderOptions('', { newPerDay: 1, reviewsPerDay: null })).toThrow('Choose a folder')
   })
 
