@@ -87,6 +87,37 @@ describe('a member who writes nonsense', () => {
     expect(decksOf(bob)['Algebra/Rings']).toEqual(['What is a ring?'])
   })
 
+  it('breaks neither the space nor the own sync with names and paths no disk can hold, also after leaving', async () => {
+    const doc = await joined()
+    push(doc, (space) => {
+      const add = (uid: string, kind: string, name: string, parent: string): void => {
+        const node = new Y.Map<unknown>()
+        for (const [key, value] of Object.entries({ kind, name, parent, ...(kind === 'note' && { text: new Y.Text(uid) }) })) node.set(key, value)
+        space.getMap('files').set(uid, node)
+      }
+      add('long', 'note', `${'n'.repeat(300)}.md`, '')
+      add('wide', 'folder', 'ü'.repeat(200), '')
+      add('inside', 'note', 'In.md', 'wide')
+      add('almost', 'note', `${'m'.repeat(252)}.md`, '')
+      add('almost-2', 'note', `${'m'.repeat(252)}.md`, '')
+      for (let n = 0; n < 3000; n++) add(`deep-${n}`, 'folder', `d${n}`, n ? `deep-${n - 1}` : '')
+      for (let n = 0; n < 20; n++) add(`path-${n}`, 'folder', 'p'.repeat(250), n ? `path-${n - 1}` : '')
+      add('fine', 'note', 'Fine.md', '')
+    })
+    await people.settle(ada, bob)
+    expect(text(ada, 'Uni/Algebra/Fine.md')).toBe('fine')
+    expect(tree(ada).filter((path) => /Algebra\/m+( 2)?\.md$/.test(path))).toHaveLength(2)
+    people.server.members.get(doc)!.delete('ada')
+    people.bench.put(ada, 'Diary.md', 'later')
+    const laptop = people.person('ada', 'laptop')
+    await people.settle(ada, laptop)
+    expect(text(laptop, 'Diary.md')).toBe('later')
+    expect(text(laptop, 'Uni/Algebra/Fine.md')).toBe('fine')
+    const shallow = (d: PersonDevice): string[] => tree(d).filter((path) => path.split('/').length < 60)
+    expect(shallow(laptop)).toEqual(shallow(ada))
+    await expect(people.sync(ada, laptop)).resolves.toBeUndefined()
+  })
+
   it('does not get an image of the others by its name', async () => {
     const doc = await joined()
     ada.media.set('passport.png', new Uint8Array([9]))

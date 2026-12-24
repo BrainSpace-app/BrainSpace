@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { diffLines, splitLines } from '../shared/mergeText'
+import { fittingName, isTooLong, diffLines, splitLines } from '../shared/mergeText'
 
 export type ItemKind = 'folder' | 'note' | 'file'
 
@@ -57,13 +57,20 @@ export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/')
 export const joined = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
 export const same = (path: string): string => path.normalize('NFC').toLowerCase()
 export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
-export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+const MAX_DEPTH = 64
+const MAX_PATH = 2000
+const isPlainName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+export const isName = (name: unknown): name is string => isPlainName(name) && !isTooLong(name)
+export const isPath = (path: string): boolean => path.length <= MAX_PATH && path.split('/').length <= MAX_DEPTH && path.split('/').every(isName)
 export const isUid = (uid: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(uid)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
 export function numbered(name: string, taken: (name: string) => boolean): string {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
-  for (let n = 2; ; n++) if (!taken(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`
+  for (let n = 2; ; n++) {
+    const next = fittingName(stem, ` ${n}${ext}`)
+    if (!taken(next)) return next
+  }
 }
 
 export function setText(text: Y.Text, next: string): void {
@@ -90,6 +97,7 @@ const NO_RULES: TreeRules = { pinned: new Set(), reserved: null }
 
 export class Tree {
   readonly nodes = new Map<string, Node>()
+  readonly unfit = new Set<string>()
   private readonly entries: Y.Map<Entry>
   private readonly aliases: Y.Map<string>
   private readonly deleted: Y.Map<unknown>
@@ -109,9 +117,22 @@ export class Tree {
     this.entries.forEach((entry, uid) => {
       if (!(entry instanceof Y.Map) || !isUid(uid)) return
       const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
-      if (!isKind(kind) || !isName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
+      if (!isKind(kind) || !isPlainName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
       this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
     })
+    for (const node of this.nodes.values()) if (!this.fits(node)) this.unfit.add(node.uid)
+    for (const uid of this.unfit) this.nodes.delete(uid)
+  }
+
+  private fits(node: Node): boolean {
+    const seen = new Set<string>()
+    let length = 0
+    for (let at: Node | undefined = node; at && !seen.has(at.uid); at = this.nodes.get(at.parent)) {
+      seen.add(at.uid)
+      length += at.name.length + 1
+      if (isTooLong(at.name) || seen.size > MAX_DEPTH || length > MAX_PATH) return false
+    }
+    return true
   }
 
   alias(uid: string): string {

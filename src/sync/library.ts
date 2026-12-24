@@ -6,7 +6,7 @@ import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
 import { BLOCK, decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
-import { ALIASES, childKey, FILES, isName, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
+import { ALIASES, childKey, FILES, isName, isPath, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
 import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
 import { USER_SCOPE, type FileRow, type MountRow, type ScopedRows, type SyncRows } from './rows'
@@ -395,12 +395,15 @@ export class Library {
     const here = new Map(files.map((row) => [row.uid, row]))
     const paths = shared.paths()
     const notDownloaded: string[] = []
-    if (!own.nodes.has(mount.uid) && !isLost && (path !== null || shared.nodes.size)) own.add(mount.uid, 'folder', '', path === null ? 'Shared space' : nameOf(path))
+    if (!own.nodes.has(mount.uid) && !isLost && (path !== null || files.length)) own.add(mount.uid, 'folder', '', path === null ? 'Shared space' : nameOf(path))
     if (!isLost) {
       const order = [...shared.nodes.values()].sort((a, b) => depthOf(paths.get(a.uid)!) - depthOf(paths.get(b.uid)!))
+      const kept = new Set<string>()
+      for (const node of order) if (here.has(node.uid)) for (let at: Node | undefined = node; at && !kept.has(at.uid); at = shared.nodes.get(at.parent)) kept.add(at.uid)
       for (const node of order) {
         if (own.nodes.has(node.uid) || own.wasDeleted(node.uid)) continue
-        if (node.kind === 'file' && !here.has(node.uid)) {
+        if (node.kind === 'folder' && !kept.has(node.uid)) continue
+        if (!kept.has(node.uid)) {
           notDownloaded.push(paths.get(node.uid)!)
           continue
         }
@@ -789,8 +792,9 @@ class Exchange {
       this.rows.addFiles(this.spares)
     })
     const tree = this.tree()
-    const gone = [...index.values(), ...this.spares].filter((row) => !tree.nodes.has(row.uid) && this.current.has(row.uid))
+    const gone = [...index.values(), ...this.spares].filter((row) => !tree.nodes.has(row.uid) && !tree.unfit.has(row.uid) && this.current.has(row.uid))
     await this.trashGone(gone)
+    if (tree.unfit.size) this.left.push({ path: '', reason: `${tree.unfit.size} items have a name or a path that is too long` })
     const paths = tree.paths()
     const blocked = this.arrange(tree, paths)
     await this.trashEmptied(gone)
@@ -876,7 +880,7 @@ class Exchange {
   }
 
   private nameFits(item: LibraryItem): boolean {
-    if (item.path.split('/').every(isName)) return true
+    if (isPath(item.path)) return true
     this.left.push({ path: item.path, reason: 'this name does not work on every device' })
     return false
   }
@@ -992,7 +996,7 @@ class Exchange {
         if (!node) {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
-          if (row.kept || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
+          if (row.kept || (!moved && !edited && tree.unfit.has(row.uid)) || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
           if (kind !== 'folder') {
             this.bringBack(tree, row, disk, holder(parentPath(path)))
             continue
@@ -1219,8 +1223,8 @@ class Exchange {
       if (node.parent && this.current.get(node.parent) !== target(node.parent)) return false
       const other = at(to)
       if (other !== undefined && other !== uid) return false
-      const there = this.host.item(to)
       try {
+        const there = this.host.item(to)
         if (this.current.has(uid)) {
           if (there && other !== uid) return block(uid, NAME_TAKEN), true
           this.moveTo(uid, to)
@@ -1287,11 +1291,11 @@ class Exchange {
         this.failed.push({ path, reason: 'this name does not work on this device' })
         continue
       }
-      if (!disk && this.host.item(path)) {
-        this.failed.push({ path, reason: NAME_TAKEN })
-        continue
-      }
       try {
+        if (!disk && this.host.item(path)) {
+          this.failed.push({ path, reason: NAME_TAKEN })
+          continue
+        }
         const data = text !== null ? new TextEncoder().encode(text) : await this.fetch(node.hash)
         if (!data) this.failed.push({ path, reason: NOT_THERE_YET })
         if (!data || !this.folderIsInPlace(node.parent)) {
