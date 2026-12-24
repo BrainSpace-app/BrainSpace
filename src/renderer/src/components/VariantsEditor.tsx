@@ -100,6 +100,11 @@ export function VariantsEditor({
   useEffect(() => {
     if (editing?.error) errorRef.current?.scrollIntoView({ block: 'nearest' })
   }, [editing])
+  const formRef = useRef<HTMLDivElement>(null)
+  const opened = editing?.start
+  useEffect(() => {
+    if (opened) formRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [opened])
   const canAsk = front.trim() !== '' && back.trim() !== ''
 
   /** The draft, checked; shows what is wrong and returns null when it cannot be studied. */
@@ -193,6 +198,7 @@ export function VariantsEditor({
 
   const cardForm = editing?.from === 'card' && (
     <VariantForm
+      formRef={formRef}
       draft={editing.draft}
       error={editing.error}
       errorRef={errorRef}
@@ -234,6 +240,7 @@ export function VariantsEditor({
           editing?.from === 'suggested' && editing.index === i ? (
             <VariantForm
               key={`s${i}`}
+              formRef={formRef}
               draft={editing.draft}
               error={editing.error}
               errorRef={errorRef}
@@ -382,6 +389,7 @@ export function VariantTile({
 
 /** The fields of one variant, in a tile opened for editing. Enter in a field saves it. */
 function VariantForm({
+  formRef,
   draft,
   error,
   errorRef,
@@ -395,6 +403,7 @@ function VariantForm({
   onClose,
   onRemove
 }: {
+  formRef: Ref<HTMLDivElement>
   draft: Variant
   error: string | null
   errorRef: Ref<HTMLParagraphElement>
@@ -415,6 +424,7 @@ function VariantForm({
   const { close, question } = useDiscardQuestion(changed, onClose ?? onCancel, suggested || onRemove ? 'your changes' : 'this card type')
   return (
     <div
+      ref={formRef}
       className={`${styles.variantForm} ${suggested ? styles.formSuggested : ''}`}
       // Enter saves the variant, instead of submitting the card's form around it
       onKeyDown={(e) => {
