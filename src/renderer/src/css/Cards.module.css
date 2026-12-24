@@ -1,6 +1,12 @@
+.front {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
 .openCard {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;

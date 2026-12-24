@@ -385,10 +385,12 @@ const CardRow = memo(function CardRow({
       </td>
       <td className="col-num">{i + 1}</td>
       <td>
-        {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
-        <button type="button" className={styles.openCard}>
-          <span className={styles.text}>{previewText(c.front)}</span>
-        </button>
+        <div className={styles.front}>
+          {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
+          <button type="button" className={styles.openCard}>
+            <span className={styles.text}>{previewText(c.front)}</span>
+          </button>
+        </div>
         {(hasTags || hasTypes) && (
           <div className={styles.details}>
             {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
