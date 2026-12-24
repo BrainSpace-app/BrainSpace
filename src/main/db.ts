@@ -8,7 +8,7 @@ import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
-import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
+import { deckConfig, storedConfig, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
 interface CardRow {
   id: number
@@ -899,7 +899,7 @@ export class Store {
 
   configuredDecks(): (DeckRow & { config: DeckConfig })[] {
     const rows = this.db.prepare(`SELECT ${DECK_COLUMNS}, config FROM decks`).all() as (DeckRow & { config: string })[]
-    return rows.map((row) => ({ ...row, config: { ...DEFAULT_CONFIG, ...(JSON.parse(row.config) as Partial<DeckConfig>) } }))
+    return rows.map((row) => ({ ...row, config: deckConfig(row.config) }))
   }
 
   progressByDeck(now: number): Map<number, { total: number; progress: CardProgress; due: Counts }> {
@@ -1020,11 +1020,11 @@ export class Store {
       | { config: string }
       | undefined
     if (!row) throw new Error(`deck ${id} not found`)
-    return { ...DEFAULT_CONFIG, ...(JSON.parse(row.config) as Partial<DeckConfig>) }
+    return deckConfig(row.config)
   }
 
   setDeckConfig(id: number, overrides: Partial<DeckConfig>): void {
-    const merged = { ...(JSON.parse(this.rawConfig(id)) as Partial<DeckConfig>), ...overrides }
+    const merged = { ...storedConfig(this.rawConfig(id)), ...overrides }
     this.db.prepare(`UPDATE decks SET config = ? WHERE id = ?`).run(JSON.stringify(merged), id)
   }
 

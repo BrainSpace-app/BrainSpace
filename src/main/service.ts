@@ -46,6 +46,7 @@ import type { MediaFiles } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
+  storedLayout,
   RATING_KEYS,
   dayStart,
   describeInterval,
@@ -205,7 +206,7 @@ export class Service {
         id, name, parentId, path, depth, icon, cover, description,
         folderPath: parentId === null ? (folders[id] ?? null) : null,
         showQuestionWithAnswer: config.showQuestionWithAnswer,
-        dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
+        dashboard: storedLayout(dashboard),
         progress: mine?.progress ?? { ...emptyProgress },
         counts: mine?.due ?? { new: 0, review: 0, learning: 0 },
         total: mine?.total ?? 0

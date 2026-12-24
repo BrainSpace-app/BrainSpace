@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import type { Store } from '../main/db'
+import { storedConfig, storedLayout } from '../main/study'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
@@ -935,12 +936,12 @@ export class SyncEngine {
   private fields(entry: Entry): { name: string; config: string; created_at: number; icon: string | null; cover: string | null; description: string; dashboard: string | null } {
     return {
       name: str(entry.get('name'), 'Deck') || 'Deck',
-      config: str(entry.get('config'), '{}'),
+      config: JSON.stringify(storedConfig(str(entry.get('config'), '{}'))),
       created_at: num(entry.get('createdAt'), this.clock()),
       icon: strOrNull(entry.get('icon')),
       cover: strOrNull(entry.get('cover')),
       description: str(entry.get('description')),
-      dashboard: strOrNull(entry.get('dashboard'))
+      dashboard: storedLayout(strOrNull(entry.get('dashboard'))) === null ? null : strOrNull(entry.get('dashboard'))
     }
   }
 
