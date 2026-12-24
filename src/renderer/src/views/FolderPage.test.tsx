@@ -254,6 +254,19 @@ it('makes the folder a space with its decks, folders and notes in groups', async
   expect(host.textContent).toContain('Grammar')
 })
 
+it('opens the search of the space from its header', async () => {
+  const onSearch = vi.fn()
+  const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
+  act(() =>
+    root.render(
+      <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSearch={onSearch} />
+    )
+  )
+  await settle()
+  act(() => button('Search').click())
+  expect(onSearch).toHaveBeenCalledOnce()
+})
+
 it('adds a to-do list, ticks it off and folds a group', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   const addButtons = () => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Add widget') || b.getAttribute('aria-label') === 'Add to Week 1')

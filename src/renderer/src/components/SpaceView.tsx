@@ -13,6 +13,7 @@ import {
   Import,
   Upload,
   RotateCcw,
+  Search,
   Paperclip,
   FileText,
   Folder,
@@ -298,6 +299,7 @@ export function SpaceView({
   onFavorite = () => {},
   onStudyAll = () => {},
   onAddCards = () => {},
+  onSearch = () => {},
   onForgetAll = () => {},
   onStudyDeck = () => {},
   onStudyFolder = () => {},
@@ -341,6 +343,7 @@ export function SpaceView({
   /** Studies all decks of the space together. */
   onStudyAll?: (deckIds: number[]) => void
   onAddCards?: (deckId: number) => void
+  onSearch?: () => void
   /** Makes all cards of the space's decks new again. */
   onForgetAll?: (decks: DeckInfo[]) => void
   onStudyDeck?: (id: number) => void
@@ -1636,6 +1639,11 @@ export function SpaceView({
           {allDecks.length > 0 && (
             <Button variant="outline" onClick={onLimits}>
               <SlidersHorizontal /> Daily limits
+            </Button>
+          )}
+          {!empty && (
+            <Button variant="outline" onClick={onSearch} title="Search the cards, notes and PDFs of this space">
+              <Search /> Search
             </Button>
           )}
           {!empty && groups.length > 0 && toolbar}
