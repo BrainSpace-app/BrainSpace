@@ -7,6 +7,7 @@ export interface Separated {
 
 const touches = (a: Hunk, b: Hunk): boolean => a.from <= b.to && b.from <= a.to
 const inserts = (hunk: Hunk): boolean => hunk.from === hunk.to
+const lengthOf = (hunk: Hunk): number => hunk.to - hunk.from
 const same = (a: Hunk, b: Hunk): boolean => a.from === b.from && a.to === b.to && a.lines.join('') === b.lines.join('')
 
 function withoutOnce(text: string, part: string): string | null {
@@ -18,6 +19,7 @@ function settle(mine: Hunk, both: Hunk): { lines: string; keepsMine: boolean } {
   const [own, all] = [mine.lines.join(''), both.lines.join('')]
   const rest = own === '' ? all : withoutOnce(all, own)
   if (rest === null) return { lines: all, keepsMine: false }
+  if (lengthOf(both) > lengthOf(mine)) return { lines: all, keepsMine: true }
   if (rest === own) return { lines: own, keepsMine: true }
   if (own === '' || rest === '' || (inserts(mine) && inserts(both)) || own < rest) return { lines: all, keepsMine: true }
   return { lines: rest, keepsMine: false }

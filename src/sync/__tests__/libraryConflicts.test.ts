@@ -221,6 +221,12 @@ describe('one item changed on two devices at the same moment', () => {
     expect(await changedAtOnce('n.md', 'one\ntwo\nthree\n', 'ONE\ntwo\nthree\n', 'one\ntwo\nTHREE\n')).toEqual({ 'n.md': 'ONE\ntwo\nTHREE\n' })
   })
 
+  it('merges neighbouring lines', async () => {
+    expect(await changedAtOnce('n.md', 'one\ntwo\nthree\n', 'ONE\nTWO\nthree\n', 'one\ntwo\nTHREE\n')).toEqual({ 'n.md': 'ONE\nTWO\nTHREE\n' })
+    expect(await changedAtOnce('n.md', 'one\r\ntwo\r\n', 'ONE\r\ntwo\r\n', 'one\r\nTWO\r\n')).toEqual({ 'n.md': 'ONE\r\nTWO\r\n' })
+    expect(await changedAtOnce('n.md', 'dup\ndup\nend\n', 'dup\nNEW\nend\n', 'NEW\ndup\nend\n')).toEqual({ 'n.md': 'NEW\nNEW\nend\n' })
+  })
+
   it('makes no copy of a file that one device renamed and the other changed', async () => {
     const [a, b] = [bench.device('a'), bench.device('b')]
     bench.put(a, 'n.pdf', 'one')
