@@ -741,7 +741,7 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
   })
   // 202: invited, they answer first; 204: member at once
   if (response.status === 404) throw noSyncUser(user.name)
-  if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
+  if (response.status === 409) throw new Error(isSharedDoc(doc) ? `${user.name} already has this space as their own, so it cannot be shared with them.` : `${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
 }
 
@@ -908,7 +908,7 @@ export const invitations = async (client: ServerClient): Promise<Invitation[]> =
 /** Accepts an invitation: the caller becomes a member and may read the deck's updates and keys now. */
 export const acceptInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
   const response = await client.call('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/accept`)
-  if (response.status === 409) throw new Error('You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
+  if (response.status === 409) throw new Error(isSharedDoc(doc) ? 'You already have this space as your own, so you cannot take this one. The invitation stays.' : 'You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
   if (!response.ok && response.status !== 404) throw await problem(response)
 }
 
