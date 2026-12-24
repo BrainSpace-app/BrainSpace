@@ -129,8 +129,21 @@ export function SendToNoteDialog({
   }
 
   return (
-    <Modal title="Add reference to note" onClose={() => close()} keepOpen={dirty} notice={question}>
-      <form className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
+    <Modal
+      title="Add reference to note"
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => close()}>
+            Cancel
+          </Button>
+          <Button type="submit" form="pdf-note-form">Add to note</Button>
+        </>
+      }
+    >
+      <form id="pdf-note-form" className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
         <div className={styles.previewBox}>
           <span className={styles.refChip}>
             <FileTextIcon size={13} /> {label}
@@ -210,13 +223,6 @@ export function SendToNoteDialog({
             <Checkbox checked={openAfter} onCheckedChange={(checked) => setOpenAfter(checked === true)} />
             Open note after adding
           </label>
-        </div>
-
-        <div className={styles.actions}>
-          <Button type="button" variant="outline" onClick={() => close()}>
-            Cancel
-          </Button>
-          <Button type="submit">Add to note</Button>
         </div>
       </form>
     </Modal>
@@ -314,8 +320,23 @@ export function SendToDeckDialog({
   }
 
   return (
-    <Modal title="Create flashcard from PDF" onClose={() => close()} keepOpen={dirty} notice={question}>
-      <form className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
+    <Modal
+      title="Create flashcard from PDF"
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => close()}>
+            Cancel
+          </Button>
+          <Button type="submit" form="pdf-card-form" disabled={!ready || !backReady}>
+            Add card
+          </Button>
+        </>
+      }
+    >
+      <form id="pdf-card-form" className={styles.form} onSubmit={submit} onKeyDown={onFormKeyDown}>
         <div className={styles.previewBox}>
           <div className={styles.row}>
             <span className={styles.refChip}>
@@ -392,15 +413,6 @@ export function SendToDeckDialog({
             <Checkbox checked={includeRef} onCheckedChange={(checked) => setIncludeRef(checked === true)} />
             Link back to slide
           </label>
-        </div>
-
-        <div className={styles.actions}>
-          <Button type="button" variant="outline" onClick={() => close()}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!ready || !backReady}>
-            Add card
-          </Button>
         </div>
       </form>
     </Modal>
