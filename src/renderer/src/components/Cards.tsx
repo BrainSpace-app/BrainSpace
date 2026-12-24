@@ -1,6 +1,7 @@
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/Cards.module.css'
 import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
@@ -24,6 +25,7 @@ import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
+import { SameFrontNote } from './SameFrontNote'
 import { DialogButtons, IconButton } from './ui'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -479,6 +481,7 @@ export function CardViewer({
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
   const [formDirty, setFormDirty] = useState(false)
+  const [formActions, setFormActions] = useState<HTMLElement | null>(null)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
@@ -587,6 +590,7 @@ export function CardViewer({
       onKeyDown={onKey}
       keepOpen={unsaved}
       notice={question}
+      footer={editing && <div className={styles.formActions} ref={setFormActions} />}
       actions={
         !editing && (
           <>
@@ -635,6 +639,7 @@ export function CardViewer({
           key={card.id}
           card={card}
           decks={decks}
+          actions={formActions}
           notify={notify}
           onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
@@ -710,6 +715,7 @@ export function CardViewer({
 function CardForm({
   card,
   decks,
+  actions,
   notify,
   onCancel,
   onSaved,
@@ -718,6 +724,7 @@ function CardForm({
 }: {
   card: CardRecord
   decks: DeckInfo[]
+  actions: HTMLElement | null
   notify: Notify
   onCancel: () => void
   onSaved: () => Promise<void>
@@ -753,6 +760,7 @@ function CardForm({
   return (
     <div className="form-grid">
       <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
+      <SameFrontNote front={front} deckId={deckId} exceptId={card.id} />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
@@ -766,27 +774,31 @@ function CardForm({
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>
-      <div className="row-actions form-actions">
-        <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
-          Delete
-        </button>
-        <button
-          className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
-          title="Mark the card to find it again; it is saved at once"
-          onClick={() => {
-            setBookmarked(!bookmarked)
-            return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
-          }}
-        >
-          <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
-        </button>
-        {card.kind !== 'new' && (
-          <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
-            Reset progress
-          </button>
+      {actions &&
+        createPortal(
+          <>
+            <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
+              Delete
+            </button>
+            <button
+              className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
+              title="Mark the card to find it again; it is saved at once"
+              onClick={() => {
+                setBookmarked(!bookmarked)
+                return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
+              }}
+            >
+              <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
+            </button>
+            {card.kind !== 'new' && (
+              <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
+                Reset progress
+              </button>
+            )}
+            <DialogButtons onCancel={onCancel} onConfirm={save} />
+          </>,
+          actions
         )}
-        <DialogButtons onCancel={onCancel} onConfirm={save} />
-      </div>
     </div>
   )
 }

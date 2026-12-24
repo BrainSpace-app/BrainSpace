@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, noteDate, plainLine, plainMatch, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, noteDate, noteExcerpt, plainLine, plainMatch, relink, resolveNotePath, withoutTitle, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -176,6 +176,37 @@ describe('images in notes', () => {
     expect(() => notes.saveImage('Neuro/Synapses.md', 'image/svg+xml', new Uint8Array([1]))).toThrow('Only PNG')
   })
 
+  it('leaves the folder of the images out of the tree for the window, and keeps it in the full one', () => {
+    notes.createNote('Neuro', 'Synapses')
+    notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([1]))
+    expect(notes.treeWithoutImageFolders([])).toEqual([
+      { kind: 'folder', path: 'Neuro', name: 'Neuro', children: [{ kind: 'note', path: 'Neuro/Synapses.md', name: 'Synapses' }] }
+    ])
+    expect(notes.tree()).toMatchObject([{ path: 'Neuro', children: [{ kind: 'folder', path: 'Neuro/attachments' }, { kind: 'note' }] }])
+  })
+
+  it('leaves out only the image folders that nothing is filed in', () => {
+    for (const folder of ['Neuro', 'Bio']) {
+      notes.createNote(folder, 'Synapses')
+      notes.saveImage(`${folder}/Synapses.md`, 'image/png', new Uint8Array([1]))
+    }
+    expect(notes.treeWithoutImageFolders(['Neuro', 'Neuro/attachments'])).toMatchObject([
+      { path: 'Bio', children: [{ path: 'Bio/Synapses.md' }] },
+      { path: 'Neuro', children: [{ path: 'Neuro/attachments' }, { path: 'Neuro/Synapses.md' }] }
+    ])
+  })
+
+  it.each(['Reading.md', 'Slides.pdf'])('keeps a folder named attachments in the tree when it also holds %s', (file) => {
+    notes.saveImage('Inbox.md', 'image/png', new Uint8Array([1]))
+    writeFileSync(join(root, 'attachments', file), '')
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+  })
+
+  it('keeps an empty folder named attachments in the tree', () => {
+    notes.createFolder('', 'attachments')
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+  })
+
   it('resolves an address beside a note, inside the notes folder only', () => {
     expect(resolveNotePath('Neuro/Synapses.md', 'attachments/a.png')).toBe('Neuro/attachments/a.png')
     expect(resolveNotePath('Neuro/Synapses.md', '../shared/a.png')).toBe('shared/a.png')
@@ -324,4 +355,15 @@ describe.skipIf(process.platform === 'win32')('links on disk out of the notes fo
     symlinkSync(join(root, 'Real'), join(root, 'Alias'))
     expect(notes.absolute('Alias/new.md')).toBe(join(root, 'Alias', 'new.md'))
   })
+})
+
+it('leaves out a first heading that only repeats the name of the note', () => {
+  expect(withoutTitle('# Dijkstra\n\nShortest paths', 'Dijkstra')).toBe('\nShortest paths')
+  expect(withoutTitle('\n#  **dijkstra**', 'Dijkstra')).toBe('')
+  expect(withoutTitle('# Dijkstra\r\nShortest paths\r\n', 'Dijkstra')).toBe('Shortest paths\r\n')
+  for (const kept of ['# Paths\ntext', '## Dijkstra\ntext', 'Dijkstra\ntext', 'text\n# Dijkstra']) expect(withoutTitle(kept, 'Dijkstra')).toBe(kept)
+})
+
+it('gives the text of a note on one line, without its Markdown', () => {
+  expect(noteExcerpt('## Idea\n\n- see **this** and [[A|that]]\n\n> quoted')).toBe('Idea see this and that quoted')
 })

@@ -53,7 +53,7 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 
 | Shortcut | What it does |
 | -------- | ------------ |
-| [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a module added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
+| [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a widget added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
 
 ### In the search
 
@@ -70,8 +70,8 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | Shortcut | What it does |
 | -------- | ------------ |
 | [[Enter]] | On a deck: open it |
-| [[→]] | On a deck with subdecks: fold it open |
-| [[←]] | On a deck with subdecks: fold it closed |
+| [[→]] | On a folder: fold it open |
+| [[←]] | On a folder: fold it closed |
 | [[Delete]] or [[Backspace]] | On a deck: delete it (BrainSpace asks first) |
 
 ### In a deck's card list

@@ -23,10 +23,6 @@
   text-transform: uppercase;
 }
 
-.weekendHead {
-  color: color-mix(in srgb, var(--muted) 75%, transparent);
-}
-
 .grid {
   display: grid;
   flex: 1;
@@ -57,7 +53,7 @@
 
 .outside {
   background: color-mix(in srgb, var(--surface-2) 65%, var(--surface));
-  & .dayNumber { color: var(--muted); opacity: 0.65; }
+  & .dayNumber { color: var(--muted); }
 }
 
 .dropTarget {

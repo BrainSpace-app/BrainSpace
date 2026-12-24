@@ -65,7 +65,7 @@ import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
-import { isWithin, parentPath } from '../../../shared/notes'
+import { isWithin, noteExcerpt, noteName, parentPath, withoutTitle } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
   moveModule,
@@ -139,7 +139,7 @@ const TYPING_MS = 1500
 
 const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
 
-const NotePreview = memo(function NotePreview({ path }: { path: string }) {
+const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string; excerpt: boolean }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -152,7 +152,9 @@ const NotePreview = memo(function NotePreview({ path }: { path: string }) {
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
-  return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
+  const body = withoutTitle(text, noteName(path.split('/').at(-1)!))
+  if (!body.trim()) return <p className="muted small">Empty note. Open it to write.</p>
+  return excerpt ? <p className={`muted small ${styles.excerpt}`}>{noteExcerpt(body)}</p> : <Markdown text={body} />
 })
 
 /** A to-do list: tick items off, add them with Enter, take them out. */
@@ -1029,7 +1031,7 @@ export function SpaceView({
   })
 
   const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo'
-  const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[]) => {
+  const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[], list: boolean) => {
     const index = modules.indexOf(m)
     const previous = modules[index - 1]
     const next = modules[index + 1]
@@ -1043,8 +1045,16 @@ export function SpaceView({
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuLabel>Width</DropdownMenuLabel>
-        {[1, 2, 3, 4].map((w) => (
+        {m.kind === 'stats' && (
+          <>
+            <DropdownMenuItem disabled={allDecks.every((d) => d.total === d.progress.new)} onSelect={() => setForgetting({ decks: allDecks, what: name })}>
+              <RotateCcw /> Forget & relearn…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuLabel>{list ? 'Show as tiles, this one at' : 'Width'}</DropdownMenuLabel>
+        {[1, 2, 3, 4].filter((w) => !list || w !== m.w).map((w) => (
           <DropdownMenuItem key={w} onSelect={() => changeModule(m.id, { w })}>
             {w * 25}% {w === m.w && <Check />}
           </DropdownMenuItem>
@@ -1338,13 +1348,13 @@ export function SpaceView({
       case 'exam':
         return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
     }
   }
 
   const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
 
-  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
+  const body = (m: SpaceModule, group: SpaceGroup, list: boolean): ReactNode => {
     switch (m.kind) {
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
@@ -1458,7 +1468,7 @@ export function SpaceView({
             onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
             onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
           >
-            <NotePreview path={m.path} />
+            <NotePreview path={m.path} excerpt={list} />
           </div>
         )
       case 'text':
@@ -1476,7 +1486,7 @@ export function SpaceView({
       case 'stats':
         return (
           <>
-            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare />
             <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
           </>
         )
@@ -1520,7 +1530,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
+          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
         )
     }
   }
@@ -1821,7 +1831,7 @@ export function SpaceView({
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
                         menu={
-                          stored ? widgetMenu(m, group, modules) : (
+                          stored ? widgetMenu(m, group, modules, list) : (
                             <>
                               <DropdownMenuLabel>Sort into</DropdownMenuLabel>
                               {space.groups.map((g) => (
@@ -1832,7 +1842,7 @@ export function SpaceView({
                           )
                         }
                       >
-                        {body(m, group)}
+                        {body(m, group, list)}
                         {editingModule === m.id && (
                           <Button size="sm" className="block-done" onClick={() => setEditingModule(null)}>
                             <Check /> Done
@@ -1906,7 +1916,7 @@ export function SpaceView({
             key: `${b.pluginId}/${b.id}`,
             icon: Puzzle,
             title: b.title,
-            description: 'A block of a plug-in',
+            description: 'A widget of a plug-in',
             add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
           }))}
           onGroup={(group) => setAdding({ group })}

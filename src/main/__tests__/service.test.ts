@@ -2240,6 +2240,35 @@ describe('daily limits of a folder or space', () => {
   })
 })
 
+describe('a card with the same front', () => {
+  it('is found whatever its capitals and formatting, in the deck and its subdecks only', () => {
+    const cells = add('<p>What is a <b>cell</b>?</p>')
+    const other = service.createDeck('Other', null).id
+    const sub = service.createDeck('Sub', 1).id
+    const inSub = add('Mitosis', 'x', sub)
+    expect(service.sameFront('what is  a CELL?', 1, null)?.id).toBe(cells.id)
+    expect(service.sameFront('Mitosis', 1, null)?.id).toBe(inSub.id)
+    expect(service.sameFront('what is a cell', 1, null)).toBeNull()
+    expect(service.sameFront('What is a cell?', other, null)).toBeNull()
+  })
+
+  it('is not the card itself, an empty front, or one with another picture', () => {
+    const card = add('Name this <img src="a.png">')
+    expect(service.sameFront(card.front, 1, card.id)).toBeNull()
+    expect(service.sameFront('<p><br></p>', 1, null)).toBeNull()
+    expect(service.sameFront('Name this <img src="b.png">', 1, null)).toBeNull()
+    expect(service.sameFront('name this <img alt="" src="a.png">', 1, null)?.id).toBe(card.id)
+  })
+
+  it('tells pictures apart however an import wrote them', () => {
+    const quoted = add("Name this <img src='a.png'>")
+    const bare = add('Name this <img src=b.png>')
+    expect(service.sameFront('Name this', 1, null)).toBeNull()
+    expect(service.sameFront('Name this <img src="a.png">', 1, null)?.id).toBe(quoted.id)
+    expect(service.sameFront('Name this <img src="b.png">', 1, null)?.id).toBe(bare.id)
+  })
+})
+
 describe('the card graph of a space', () => {
   it('takes the cards of several decks, and remembers its topics apart from each deck', () => {
     const a = service.createDeck('Verbs', null).id

@@ -677,7 +677,8 @@ export function App() {
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
       }
     })
-  const crumbs: Crumb[] = []
+  const atHome = route.page === 'deck' && !deckOf(route.id)
+  const crumbs: Crumb[] = [{ label: 'Home', icon: <HouseIcon size={18} />, onClick: atHome ? undefined : () => open(null) }]
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'All spaces', icon: <LayoutGrid size={16} /> })
   else if (route.page === 'calendar') crumbs.push({ label: 'Calendar', icon: <CalendarDays size={16} /> })
@@ -693,7 +694,6 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'Home', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
@@ -706,7 +706,7 @@ export function App() {
   const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
       <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
-        onRenamed={noteMoved} />
+        onMoved={noteMoved} />
     </Suspense>
   )
   const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
@@ -1093,7 +1093,15 @@ export function App() {
 
         {helpAt !== null && (
           <Suspense fallback={null}>
-            <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+            <Help
+              to={helpAt}
+              onOpen={openHelp}
+              onClose={() => setHelpAt(null)}
+              onIntroduction={() => {
+                setHelpAt(null)
+                setReplayingIntroduction(true)
+              }}
+            />
           </Suspense>
         )}
 

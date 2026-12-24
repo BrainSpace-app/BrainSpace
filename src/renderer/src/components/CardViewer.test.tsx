@@ -98,3 +98,12 @@ it('steps, bookmarks, edits and closes by key while the focus is in the dialog',
   await press('e')
   expect(heading()).toBe('Edit · 1 / 2')
 })
+
+it('keeps the buttons of the form in the footer, below what scrolls', async () => {
+  api.syncCardVersions = () => Promise.resolve([])
+  act(() => root.render(<CardViewer cards={[card(1, 'hola')]} startId={1} startEditing decks={[]} notify={() => {}} onClose={() => {}} onChanged={() => Promise.resolve()} />))
+  await flush()
+  const buttons = (selector: string): string[] => [...document.querySelectorAll(`${selector} button`)].map((b) => b.textContent.trim())
+  expect(buttons('.modal-footer')).toEqual(['Delete', 'Bookmark', 'Cancel', 'Save'])
+  expect(buttons('.modal-body')).not.toContain('Save')
+})

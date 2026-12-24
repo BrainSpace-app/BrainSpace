@@ -14,6 +14,7 @@ import { useRun } from '../hooks'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
 import { plural, type Notify } from '../util'
+import styles from '../css/DeckPage.module.css'
 
 /**
  * A deck: its cards to look through and edit, what is due, and its actions. Studying, the options, sharing,
@@ -109,7 +110,7 @@ export function DeckPage({
       <CountChips counts={deck.counts} />
 
       <section className="dash-section">
-        <div className="section-head">
+        <div className={`section-head ${styles.cardsHead}`}>
           <h2>Cards</h2>
           <div className="section-extra">
             <span className="muted">{query ? `${count.count.toLocaleString()}${count.more ? '+' : ''}` : deck.total.toLocaleString()}</span>
