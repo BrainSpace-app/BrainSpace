@@ -741,13 +741,14 @@ export class SyncEngine {
     }
   }
 
-  private setFields(map: Y.Map<Entry>, uid: string, fields: Fields): void {
-    let entry = map.get(uid)
-    if (!entry) {
-      entry = new Y.Map()
-      map.set(uid, entry)
-    }
-    for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
+  private setFields(map: Y.Map<Entry>, uid: string, fields: Fields): boolean {
+    const known = map.get(uid)
+    const isNew = !(known instanceof Y.Map)
+    const entry = isNew ? new Y.Map<unknown>() : known
+    if (isNew) map.set(uid, entry)
+    const changed = Object.entries(fields).filter(([key, value]) => entry.get(key) !== value)
+    for (const [key, value] of changed) entry.set(key, value)
+    return isNew || changed.length > 0
   }
 
   private write(dirty: { kind: DirtyKind; uid: string }[]): void {
@@ -809,7 +810,7 @@ export class SyncEngine {
         }
         const target = deckDocId(tree.root(deck).uid)
         only('cards', uid, target)
-        this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, {
+        const isChanged = this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, {
           deck: deck.uid,
           front: row.front,
           back: row.back,
@@ -821,7 +822,7 @@ export class SyncEngine {
         this.noteVersion(target, uid, this.author)
         // a change made here clears a conflict marker: this edit answers it
         this.docs.get(target)?.doc.getMap('conflicts').delete(uid)
-        unsent.push([target, uid])
+        if (isChanged) unsent.push([target, uid])
       }
 
       const reviews = this.user.getMap('reviews')

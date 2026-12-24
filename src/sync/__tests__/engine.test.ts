@@ -1160,6 +1160,18 @@ describe('what cannot be used', () => {
     expect(b.engine.conflictOf(uid)).toBeNull()
   })
 
+  it('takes the cards a new device received for no changes of its own', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('First')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a)
+    const b = device('b')
+    await settle(b)
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'First'), front: 'q', back: 'by a alone', tags: '' })
+    await settle(a, b)
+    expect(b.engine.conflictOf(a.store.cardUid(cardId(a, 'q'))!)).toBeNull()
+  })
+
   it('still notices a conflict when the device restarted before it sent its offline change', async () => {
     const a = device('a')
     const b = device('b')
