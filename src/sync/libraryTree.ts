@@ -6,6 +6,7 @@ export type ItemKind = 'folder' | 'note' | 'file'
 export const FILES = 'files'
 export const VALUES = 'values'
 export const ALIASES = 'aliases'
+export const DELETED = 'deleted'
 
 export interface Node {
   uid: string
@@ -14,9 +15,42 @@ export interface Node {
   parent: string
   hash: string
   text: Y.Text | null
+  edits: Map<string, Edit>
 }
 
+interface Edit {
+  n: number
+  seen: Version
+}
+
+export type Version = Record<string, number>
+
 type Entry = Y.Map<unknown>
+
+const EDIT = 'v/'
+const TEXT = 'text/'
+export type Change = 'place' | 'text'
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+const objectOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? { ...value } : {})
+export const readVersion = (value: unknown): Version => Object.fromEntries(Object.entries(objectOf(value)).filter((entry): entry is [string, number] => isCount(entry[1])))
+export const versionOf = (node: Node): Version => Object.fromEntries([...node.edits].map(([device, { n }]) => [device, n]))
+export const isNewer = (version: Version, than: Version): boolean => Object.entries(version).some(([device, n]) => n > (than[device] ?? 0))
+
+export function unseenTexts(node: Node, known: Version, device: string): string[] {
+  const own = TEXT + device
+  const mine = node.edits.get(own)?.n
+  if (mine === undefined) return []
+  return [...node.edits].flatMap(([key, { n, seen }]) => (key.startsWith(TEXT) && key !== own && n > (known[key] ?? 0) && (seen[own] ?? 0) < mine ? [key] : []))
+}
+
+function editsOf(entry: Entry): Map<string, Edit> {
+  const edits = new Map<string, Edit>()
+  entry.forEach((value, key) => {
+    const { n, seen } = key.startsWith(EDIT) ? objectOf(value) : {}
+    if (isCount(n)) edits.set(key.slice(EDIT.length), { n, seen: readVersion(seen) })
+  })
+  return edits
+}
 
 const isHash = (hash: unknown): hash is string => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
 export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
@@ -25,7 +59,7 @@ export const same = (path: string): string => path.normalize('NFC').toLowerCase(
 export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
 export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
-function numbered(name: string, taken: (name: string) => boolean): string {
+export function numbered(name: string, taken: (name: string) => boolean): string {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
   for (let n = 2; ; n++) if (!taken(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`
@@ -45,10 +79,12 @@ export class Tree {
   readonly nodes = new Map<string, Node>()
   private readonly entries: Y.Map<Entry>
   private readonly aliases: Y.Map<string>
+  private readonly deleted: Y.Map<unknown>
 
   constructor(private readonly doc: Y.Doc) {
     this.entries = doc.getMap<Entry>(FILES)
     this.aliases = doc.getMap<string>(ALIASES)
+    this.deleted = doc.getMap(DELETED)
     this.read()
   }
 
@@ -58,7 +94,7 @@ export class Tree {
       if (!(entry instanceof Y.Map)) return
       const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
       if (!isKind(kind) || !isName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
-      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null })
+      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
     })
   }
 
@@ -87,7 +123,28 @@ export class Tree {
     if (text) entry.set('text', text)
     if (kind === 'file') entry.set('hash', content.hash)
     this.entries.set(uid, entry)
-    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text })
+    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text, edits: new Map() })
+  }
+
+  standFor(gone: string, uid: string): void {
+    this.aliases.set(gone, uid)
+  }
+
+  noteEdit(uid: string, change: Change, device: string, seen: Version = versionOf(this.nodes.get(uid)!)): void {
+    const node = this.nodes.get(uid)!
+    const key = `${change}/${device}`
+    const edit = { n: (node.edits.get(key)?.n ?? 0) + 1, seen }
+    node.edits.set(key, edit)
+    this.entries.get(uid)!.set(EDIT + key, edit)
+  }
+
+  delete(uid: string): void {
+    this.deleted.set(uid, versionOf(this.nodes.get(uid)!))
+    this.remove(uid)
+  }
+
+  deletedUnseen(uid: string, version: Version): boolean {
+    return this.deleted.has(uid) && isNewer(version, readVersion(this.deleted.get(uid)))
   }
 
   remove(uid: string): void {

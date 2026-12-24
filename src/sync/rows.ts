@@ -1,5 +1,6 @@
 import type { Store } from '../main/db'
 import type { SqliteDatabase } from '../main/sqlite'
+import { readVersion, type Version } from './libraryTree'
 
 // The sync's view of the database: rows by uid, the changes the triggers noted, and the stored Yjs documents
 // (see `Store.migrateSync` for the tables).
@@ -90,7 +91,24 @@ export interface FileRow {
   hash: string | null
   kept: boolean
   sentTo: string[] | null
+  version: Version
+  base: string | null
 }
+
+const fileColumns = (row: FileRow): (string | number | null)[] => [
+  row.uid,
+  row.path,
+  row.kind,
+  row.fileId,
+  row.modified,
+  row.size,
+  row.text,
+  row.hash,
+  row.kept ? 1 : 0,
+  row.sentTo && JSON.stringify(row.sentTo),
+  JSON.stringify(row.version),
+  row.base
+]
 
 const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBufferLike)
 
@@ -313,18 +331,20 @@ export class SyncRows {
   }
 
   files(): FileRow[] {
-    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept, sent_to AS sentTo FROM sync_files ORDER BY path`).all() as (Omit<FileRow, 'kept' | 'sentTo'> & { kept: number; sentTo: string | null })[]
-    return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]) }))
+    type Stored = Omit<FileRow, 'kept' | 'sentTo' | 'version'> & { kept: number; sentTo: string | null; version: string }
+    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept, sent_to AS sentTo, version, base FROM sync_files ORDER BY path`).all() as Stored[]
+    return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
   }
 
   setFiles(next: readonly FileRow[]): void {
-    const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(row)]))
-    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(fileColumns(row))]))
+    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const remove = this.db.prepare(`DELETE FROM sync_files WHERE uid = ?`)
     this.transaction(() => {
-      for (const { uid, path, kind, fileId, modified, size, text, hash, kept, sentTo } of next) {
-        if (before.get(uid) !== JSON.stringify({ uid, path, kind, fileId, modified, size, text, hash, kept, sentTo })) put.run(uid, path, kind, fileId, modified, size, text, hash, kept ? 1 : 0, sentTo && JSON.stringify(sentTo))
-        before.delete(uid)
+      for (const row of next) {
+        const columns = fileColumns(row)
+        if (before.get(row.uid) !== JSON.stringify(columns)) put.run(...columns)
+        before.delete(row.uid)
       }
       for (const uid of before.keys()) remove.run(uid)
     })
