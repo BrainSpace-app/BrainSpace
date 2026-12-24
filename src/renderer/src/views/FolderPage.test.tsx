@@ -1612,6 +1612,21 @@ it('applies a template to a space with content from the menu, once', async () =>
   expect(kinds('Decks')).toEqual(['text'])
 })
 
+it('shows a note in a list with its title once and the beginning of its text', async () => {
+  Object.assign((window as unknown as { api: object }).api, { readNote: () => Promise.resolve('# Nouns\n\nThe **gender** of [[Words]].') })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const text = host.querySelector('[data-group="n"]')!.textContent
+  expect(text.match(/Nouns/g)).toHaveLength(1)
+  expect(text).toContain('The gender of Words.')
+})
+
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   act(() => {

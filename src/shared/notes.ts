@@ -85,6 +85,13 @@ export function plainMatch(markdown: string, query: string): string {
   return plain.toLowerCase().includes(query.trim().toLowerCase()) ? plain : markdown
 }
 
+export function withoutTitle(markdown: string, name: string): string {
+  const [heading, title] = /^\s*#[ \t]+(.+)(?:\n|$)/.exec(markdown) ?? []
+  return heading !== undefined && plainLine(title).toLowerCase() === name.toLowerCase() ? markdown.slice(heading.length) : markdown
+}
+
+export const noteExcerpt = (markdown: string): string => markdown.split('\n').map(plainLine).filter(Boolean).join(' ')
+
 export const linkTargets = (text: string): string[] => [...text.matchAll(WIKI_LINK)].map((match) => match[1].trim())
 
 /** The note a `[[link]]` means: the one at that path in the notes folder, or else one by that name. */

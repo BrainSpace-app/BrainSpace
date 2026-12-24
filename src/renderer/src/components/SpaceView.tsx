@@ -62,7 +62,7 @@ import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { NamedIcon, SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
-import { isWithin, parentPath } from '../../../shared/notes'
+import { isWithin, noteExcerpt, noteName, parentPath, withoutTitle } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
   moveModule,
@@ -180,7 +180,7 @@ export function SpaceLookFields({
   )
 }
 
-const NotePreview = memo(function NotePreview({ path }: { path: string }) {
+const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string; excerpt: boolean }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -193,7 +193,9 @@ const NotePreview = memo(function NotePreview({ path }: { path: string }) {
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
-  return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
+  const body = withoutTitle(text, noteName(path.split('/').at(-1)!))
+  if (!body.trim()) return <p className="muted small">Empty note. Open it to write.</p>
+  return excerpt ? <p className={`muted small ${styles.excerpt}`}>{noteExcerpt(body)}</p> : <Markdown text={body} />
 })
 
 /** A to-do list: tick items off, add them with Enter, take them out. */
@@ -1382,7 +1384,7 @@ export function SpaceView({
 
   const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
 
-  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
+  const body = (m: SpaceModule, group: SpaceGroup, list: boolean): ReactNode => {
     switch (m.kind) {
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
@@ -1494,7 +1496,7 @@ export function SpaceView({
             onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
             onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
           >
-            <NotePreview path={m.path} />
+            <NotePreview path={m.path} excerpt={list} />
           </div>
         )
       case 'text':
@@ -1866,7 +1868,7 @@ export function SpaceView({
                           )
                         }
                       >
-                        {body(m, group)}
+                        {body(m, group, list)}
                         {editingModule === m.id && (
                           <Button size="sm" className="block-done" onClick={() => setEditingModule(null)}>
                             <Check /> Done
