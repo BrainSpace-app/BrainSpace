@@ -1550,6 +1550,11 @@ export class SyncCore {
     return this.spaces.add(path, name, role, confirmed)
   }
 
+  async sharedSpaceSetRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.setRole(path, name, role)
+  }
+
   async sharedSpaceVerify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
     await this.secretsLoaded
     return this.spaces.verify(path, name, verified, shown)

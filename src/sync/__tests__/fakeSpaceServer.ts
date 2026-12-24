@@ -151,6 +151,7 @@ export class FakeSpaceServer {
       }
       const body = JSON.parse(text(init.body)) as { role: Role; keys: { id: string; wrapped: string }[]; deckName?: string }
       const before = doc.members.get(name)
+      if (before?.role === 'write' && body.role === 'read') for (const [link, { doc: of, role }] of this.links) if (of === id && role === 'write') this.links.delete(link)
       doc.members.set(name, { role: body.role, state: before?.state ?? 'invited', deckName: body.deckName ?? '' })
       for (const { id: key, wrapped } of body.keys) doc.keys.find((known) => known.id === key)?.wrapped.set(name, wrapped)
       return before?.state === 'member' ? reply(204) : reply(202, { state: 'invited' })

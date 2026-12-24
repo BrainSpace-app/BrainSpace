@@ -361,6 +361,44 @@ describe('sharing a space', () => {
     expect(await ada.sync.sharedSpaceInfo('Algebra')).toMatchObject({ canLink: true, pendingRemovals: [] })
   })
 
+  it('finishes a removal that stopped when the member is removed again, or another one', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(url)
+    await (await device('eve')).sync.sharedSpaceJoin(url)
+    server.fail = (line) => (line === `DELETE /docs/${doc}/members/bob` ? 'before' : null)
+    await expect(ada.sync.sharedSpaceRemove('Algebra', 'bob')).rejects.toThrow(/reached/)
+    expect(await ada.sync.sharedSpaceInfo('Algebra')).toMatchObject({ pendingRemovals: ['bob'] })
+    server.fail = () => null
+    expect(await ada.sync.sharedSpaceRemove('Algebra', 'eve')).toMatchObject({ pendingRemovals: [], members: [{ name: 'ada' }] })
+    expect(await ada.sync.sharedSpaceRemove('Algebra', 'eve')).toMatchObject({ pendingRemovals: [], canLink: true })
+  })
+
+  it('changes what a member may do', async () => {
+    const ada = await device('ada')
+    await shared(ada)
+    const bob = await device('bob')
+    await bob.sync.sharedSpaceJoin(await linkOf(ada))
+    expect(await ada.sync.sharedSpaceSetRole('Algebra', 'bob', 'read')).toMatchObject({ members: [{ name: 'ada' }, { name: 'bob', role: 'read' }], links: [] })
+    await expect(ada.sync.sharedSpaceSetRole('Algebra', 'ada', 'read')).rejects.toThrow(/not a member/)
+    await expect(ada.sync.sharedSpaceSetRole('Algebra', 'eve', 'read')).rejects.toThrow(/not a member/)
+    await expect(bob.sync.sharedSpaceSetRole('Algebra', 'bob', 'write')).rejects.toThrow(/Only the owner/)
+  })
+
+  it('follows a space that is moved, but not into another shared one', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    ada.service.checkFolderMove('Algebra', 'Uni')
+    ada.service.relocateDeckFolders('Algebra', 'Uni/Algebra')
+    expect(ada.mounts()).toEqual({ [doc]: 'Uni/Algebra' })
+    ada.service.relocateDeckFolders('Uni', 'School')
+    expect(ada.mounts()).toEqual({ [doc]: 'School/Algebra' })
+    ada.service.setSetting(SHARED_SPACES_SETTING, { ...ada.mounts(), 's-00000000-2222': 'Physics' })
+    expect(() => ada.service.checkFolderMove('School', 'Physics/Sheets')).toThrow(/inside another/)
+    ada.service.checkFolderMove('Notes', 'Physics')
+  })
+
   it('leaves a space, and ends it for everyone when its owner leaves', async () => {
     const ada = await device('ada')
     const doc = await shared(ada)

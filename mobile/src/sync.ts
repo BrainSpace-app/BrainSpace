@@ -127,6 +127,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sharedSpaces:share': (path: string) => sync.shareSpace(path),
     'sharedSpaces:person': (name: string) => sync.sharePerson(name),
     'sharedSpaces:add': (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed),
+    'sharedSpaces:setRole': (path: string, name: string, role: MemberRole) => sync.sharedSpaceSetRole(path, name, role),
     'sharedSpaces:verify': (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown),
     'sharedSpaces:remove': (path: string, name: string) => sync.sharedSpaceRemove(path, name),
     'sharedSpaces:createLink': (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input),

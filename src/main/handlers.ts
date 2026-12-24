@@ -293,6 +293,7 @@ export function createHandlers(
   handle('sharedSpaces:share', (path: string) => sync.shareSpace(path))
   handle('sharedSpaces:person', (name: string) => sync.sharePerson(name))
   handle('sharedSpaces:add', (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed))
+  handle('sharedSpaces:setRole', (path: string, name: string, role: MemberRole) => sync.sharedSpaceSetRole(path, name, role))
   handle('sharedSpaces:verify', (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown))
   handle('sharedSpaces:remove', (path: string, name: string) => sync.sharedSpaceRemove(path, name))
   handle('sharedSpaces:createLink', (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input))

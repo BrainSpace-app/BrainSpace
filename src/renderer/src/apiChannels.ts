@@ -128,6 +128,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     shareSpace: call('sharedSpaces:share'),
     sharedSpacePerson: call('sharedSpaces:person'),
     sharedSpaceAdd: call('sharedSpaces:add'),
+    sharedSpaceSetRole: call('sharedSpaces:setRole'),
     sharedSpaceVerify: call('sharedSpaces:verify'),
     sharedSpaceRemove: call('sharedSpaces:remove'),
     sharedSpaceCreateLink: call('sharedSpaces:createLink'),

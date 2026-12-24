@@ -787,6 +787,10 @@ export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
   return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
 }
 
+export async function changeRole(client: ServerClient, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
+  await client.json('PUT', `/docs/${doc}/members/${encodeURIComponent(name)}?invite=1`, { role, keys: [] })
+}
+
 export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
   await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
 }

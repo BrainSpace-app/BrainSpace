@@ -94,6 +94,7 @@ export function notesHandlers(
       return to
     },
     'notes:move': (path: string, folder: string) => {
+      service.checkFolderMove(path, folder)
       const store = notes()
       const ann = new PdfAnnotations(store)
       const before = ann.listPdfs('')

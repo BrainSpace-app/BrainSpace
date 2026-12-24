@@ -16,6 +16,7 @@ import type { SyncRole } from '../shared/sync'
 import type { EncryptedCodec } from './crypto'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import {
+  changeRole,
   createLink,
   docLinks,
   endMembership,
@@ -189,6 +190,15 @@ export class SpaceSharing {
     return this.changedInfo(mount)
   }
 
+  async setRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo> {
+    const { mount, server } = await this.owned(path, 'change what people may do')
+    if (role !== 'read' && role !== 'write') throw new Error('Choose whether they may read or edit.')
+    const member = (await members(server.client, mount.doc)).find((one) => one.name === name)
+    if (!member || member.role === 'owner') throw new Error(`${name} is not a member of this space whose role can change.`)
+    await changeRole(server.client, mount.doc, name, role)
+    return this.changedInfo(mount)
+  }
+
   async verify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
     const { mount, server } = await this.owned(path, 'mark a member as verified')
     await this.host.verify(server, name, verified, shown)
@@ -198,6 +208,7 @@ export class SpaceSharing {
   async remove(path: string, name: string): Promise<SharedSpaceInfo> {
     const { mount, server } = await this.owned(path, 'remove people')
     if (name === server.user) throw new Error('That is you. Leave the space instead.')
+    for (const pending of this.host.pendingRemovals(mount.doc)) if (pending !== name) await this.host.removeMember(mount.doc, pending)
     await this.host.removeMember(mount.doc, name)
     return this.changedInfo(mount)
   }

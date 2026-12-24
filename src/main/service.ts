@@ -27,6 +27,7 @@ import { CALENDAR_SETTING } from '../shared/calendar'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -417,6 +418,13 @@ export class Service {
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+    const mounts = readSharedSpaces(this.settings()[SHARED_SPACES_SETTING])
+    if (to === null || !mounts.some((mount) => isWithin(mount.path, from))) return
+    this.setSetting(SHARED_SPACES_SETTING, Object.fromEntries(relocateSharedSpaces(mounts, from, to).map(({ doc, path }) => [doc, path])))
+  }
+
+  checkFolderMove(path: string, folder: string): void {
+    if (movesIntoShared(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)) throw new Error('A shared space cannot be inside another shared space.')
   }
 
   /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
