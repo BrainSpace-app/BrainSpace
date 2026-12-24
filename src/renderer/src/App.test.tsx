@@ -193,3 +193,31 @@ it('makes the folder and the space of the sidebar’s New space only when it is 
   expect(sidebar.activeFolder).toBe('Music')
   expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
+
+it('shows a space in the background of a plug-in while the plug-in is on, and in its own color otherwise', async () => {
+  const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa8' }, dark: { background: '#14162e', ink: '#c9ccff' } }]
+  const listeners = new Set<() => void>()
+  let groups: object[] = [{ pluginId: 'papers', pluginName: 'Study Papers', backgrounds }]
+  Object.assign(window.api, {
+    pluginBackgrounds: () => Promise.resolve(groups),
+    onPluginsChanged: (tell: () => void) => {
+      listeners.add(tell)
+      return () => listeners.delete(tell)
+    }
+  })
+  stored = { spaces: { Old: { ...space, background: 'plugin:papers/stars' } } }
+  await loadSettings()
+  act(() => root.unmount())
+  root = createRoot(host)
+  await act(() => Promise.resolve(root.render(<App />)))
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  const content = host.querySelector<HTMLElement>('.content')!
+  expect(content.style.getPropertyValue('--own-light')).toBe('#eef0ff')
+  groups = []
+  await act(async () => {
+    listeners.forEach((tell) => tell())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(content.style.getPropertyValue('--own-light')).toBe('')
+  expect(content.className).toContain('color-sky')
+})

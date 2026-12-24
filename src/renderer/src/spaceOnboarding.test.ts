@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ContentNode } from '../../shared/folders'
-import { DEFAULT_SPACE_DEFAULTS } from '../../shared/spaces'
+import { DEFAULT_SPACE_DEFAULTS, withLook } from '../../shared/spaces'
 import { SPACE_TEMPLATES } from '../../shared/spaceTemplates'
 import type { NoteContents } from './noteContents'
 import { designedSpace, namesIn, spaceNameProblem, startingDesign, stepsFor } from './spaceOnboarding'
@@ -43,6 +43,13 @@ describe('the design of a new space', () => {
     const space = designedSpace(startingDesign(defaults), [], defaults)
     expect(space).toMatchObject({ color: 'mint', pattern: 'grid', groups: [{ title: 'Overview' }] })
     expect(space).not.toHaveProperty('icon')
+  })
+
+  it('takes over the plug-in background of the defaults, and leaves it for a color', () => {
+    const defaults = { ...DEFAULT_SPACE_DEFAULTS, background: 'plugin:papers/stars' }
+    const design = startingDesign(defaults)
+    expect(designedSpace(design, [], defaults).background).toBe('plugin:papers/stars')
+    expect(designedSpace(withLook(design, { color: 'rose', pattern: 'waves' }), [], defaults)).not.toHaveProperty('background')
   })
 
   it('has the groups of the template in place of the standard ones', () => {

@@ -5,12 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FolderOptions } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { DEFAULT_SPACE_DEFAULTS, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import type { PluginBackgroundGroup } from '../../../shared/pluginBackgrounds'
+import { SpaceBackgroundsContext } from '../plugins/backgrounds'
 import type { SpacePlace, SpaceTarget } from '../spaceOnboarding'
 import { SpaceOnboarding } from './SpaceOnboarding'
 
 const notes: NoteEntry[] = [
   { kind: 'folder', path: 'Art', name: 'Art', children: [{ kind: 'note', path: 'Art/Colors.md', name: 'Colors' }] },
   { kind: 'folder', path: 'Uni', name: 'Uni', children: [{ kind: 'folder', path: 'Uni/Biology', name: 'Biology', children: [] }] }
+]
+
+const PAPERS: PluginBackgroundGroup[] = [
+  {
+    pluginId: 'papers',
+    pluginName: 'Study Papers',
+    backgrounds: [
+      { id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa833' }, dark: { background: '#14162e', ink: '#c9ccff40' }, color: 'lilac', pattern: 'rings' }
+    ]
+  }
 ]
 
 let root: Root
@@ -124,6 +136,23 @@ describe('SpaceOnboarding', () => {
     expect(place).toEqual({ kind: 'new', parent: 'Uni', name: 'Physics' })
     expect(space).toMatchObject({ color: 'lilac', pattern: 'lines', groups: [{ title: 'Overview' }] })
     expect(space.icon).toBeUndefined()
+  })
+
+  it('creates the space with a background of a plug-in', async () => {
+    act(() =>
+      root.render(
+        <SpaceBackgroundsContext.Provider value={PAPERS}>
+          <SpaceOnboarding target={{ kind: 'folder', path: 'Art' }} decks={[]} defaults={DEFAULT_SPACE_DEFAULTS} onCreate={onCreate} onClose={onClose} />
+        </SpaceBackgroundsContext.Provider>
+      )
+    )
+    await settle()
+    await click(button('Next'))
+    await click(button('Night stars'))
+    expect(await pressEnter(button('Night stars'))).toBe(true)
+    expect(currentStep()).toBe('Step 3: Start')
+    await click(button('Skip and create'))
+    expect(onCreate.mock.calls[0][1]).toMatchObject({ color: 'lilac', pattern: 'rings', background: 'plugin:papers/stars' })
   })
 
   it('creates nothing when it is cancelled at any step', async () => {

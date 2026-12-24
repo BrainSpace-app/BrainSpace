@@ -37,7 +37,8 @@ import { SpaceOnboarding } from './components/SpaceOnboarding'
 import type { SpacePlace, SpaceTarget } from './spaceOnboarding'
 import { SpacesPage } from './views/SpacesPage'
 import { CalendarPage } from './views/CalendarPage'
-import { spaceBackdrop } from './components/SpaceView'
+import { spaceSurface } from './spaceLook'
+import { SpaceBackgroundsContext, useLoadedBackgrounds } from './plugins/backgrounds'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
 import { SearchDialog } from './components/SearchDialog'
@@ -145,6 +146,7 @@ export function App() {
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
   const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
+  const spaceBackgrounds = useLoadedBackgrounds()
   // the spaces kept at the top of the sidebar and the start page
   const [favorites, setFavorites] = useSetting('favoriteSpaces', (stored: unknown): string[] =>
     Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
@@ -660,6 +662,8 @@ export function App() {
 
   const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
+  const surface = pageSpace ? spaceSurface(spaces[pageSpace], spaceBackgrounds) : null
+
   // where the page is: All decks › parent decks › the deck (› Study)
   /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
   const folderCrumbs = (parts: string[], linkLast: boolean): Crumb[] =>
@@ -884,6 +888,7 @@ export function App() {
     <HelpContext.Provider value={openHelp}>
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
+      <SpaceBackgroundsContext.Provider value={spaceBackgrounds}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
         <Sidebar
@@ -938,7 +943,7 @@ export function App() {
         />
 
         <div className="study-workspace">
-          <div className={`content ${pageSpace ? spaceBackdrop(spaces[pageSpace]) : ''}`}>
+          <div className={`content ${surface ? `${styles.backdrop} ${surface.className}` : ''}`} style={surface?.style}>
             <TopBar
               crumbs={crumbs}
               canBack={history.at > 0}
@@ -1152,6 +1157,7 @@ export function App() {
         </div>
       </div>
       </PluginHostProvider>
+      </SpaceBackgroundsContext.Provider>
       </SpaceIconsContext.Provider>
       </FolderRoomsContext.Provider>
     </HelpContext.Provider>

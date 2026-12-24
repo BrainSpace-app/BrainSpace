@@ -174,21 +174,6 @@
   padding: 0 1.6rem 0.8rem;
 }
 
-.look {
-  display: grid;
-  justify-items: start;
-  gap: 1rem;
-}
-
-.look [role='radio'] {
-  min-height: 2.6rem;
-}
-
-.look [role='radio'] > span {
-  width: 2rem;
-  height: 2rem;
-}
-
 .footer {
   display: flex;
   flex-wrap: wrap;

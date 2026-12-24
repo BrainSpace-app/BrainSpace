@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { contentTree, findFolderNode } from '../../../shared/folders'
 import { foldersIn, isWithin } from '../../../shared/notes'
-import type { Space, SpaceDefaults } from '../../../shared/spaces'
+import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { NO_LIMITS } from '../../../shared/studyPace'
 import styles from '../css/SpaceOnboarding.module.css'
 import { useNoteContents } from '../noteContents'
@@ -11,9 +11,9 @@ import { loadSpaceIcons } from '../spaceIcons'
 import { designedSpace, namesIn, spaceNameProblem, startingDesign, stepsFor, type SpacePlace, type SpaceTarget } from '../spaceOnboarding'
 import { errorMessage } from '../util'
 import { SpaceIconPicker } from './SpaceIconPicker'
+import { SpaceLookFields } from './SpaceLookFields'
 import { SpacePreview } from './SpacePreview'
 import { SpaceStartCards } from './SpaceTemplates'
-import { SpaceLookFields } from './SpaceView'
 import { StudyPacePicker } from './StudyPacePicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
@@ -288,16 +288,7 @@ export function SpaceOnboarding({
 
               {step.id === 'icon' && <SpaceIconPicker value={design.icon} onChange={pickIcon} />}
 
-              {step.id === 'look' && (
-                <div className={styles.look}>
-                  <SpaceLookFields
-                    color={design.color}
-                    pattern={design.pattern}
-                    onColor={(color) => setDesign({ ...design, color })}
-                    onPattern={(pattern) => setDesign({ ...design, pattern })}
-                  />
-                </div>
-              )}
+              {step.id === 'look' && <SpaceLookFields look={design} onChange={(look) => setDesign(withLook(design, look))} />}
 
               {step.id === 'start' && (
                 <SpaceStartCards

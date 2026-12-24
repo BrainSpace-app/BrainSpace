@@ -211,7 +211,11 @@
 .other { --event-accent: var(--muted); }
 
 .space-sky { --event-bg: var(--space-sky); }
+.space-aqua { --event-bg: var(--space-aqua); }
 .space-mint { --event-bg: var(--space-mint); }
 .space-sun { --event-bg: var(--space-sun); }
+.space-sand { --event-bg: var(--space-sand); }
 .space-peach { --event-bg: var(--space-peach); }
+.space-rose { --event-bg: var(--space-rose); }
 .space-lilac { --event-bg: var(--space-lilac); }
+.space-slate { --event-bg: var(--space-slate); }
