@@ -246,6 +246,25 @@ describe('the folder of a shared space', () => {
     expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['What is a ring?'])
   })
 
+  it('keeps hidden files of a folder someone deletes, and tells of a deletion of most of the space', async () => {
+    const doc = await joined()
+    for (let n = 0; n < 8; n++) people.bench.put(ada, `Uni/Algebra/Exam/Task ${n}.md`, `task ${n}`)
+    await people.settle(ada, bob)
+    people.bench.put(bob, 'Algebra/Exam/.git/config', 'own history')
+    people.bench.put(bob, 'Algebra/Week 1/.DS_Store', '')
+    remove(ada, 'Uni/Algebra/Exam')
+    remove(ada, 'Uni/Algebra/Week 1')
+    await people.settle(ada, bob)
+    expect(tree(bob)).toEqual(['Algebra/', 'Algebra/Exam/', 'Algebra/Groups.md'])
+    expect(text(bob, 'Algebra/Exam/.git/config')).toBe('own history')
+    expect(tree(ada).filter((path) => path.includes('Exam'))).toEqual([])
+    expect(bob.trashed).toHaveLength(9)
+    expect(bob.engine.libraryStatus().emptied).toEqual([{ path: 'Algebra', files: 9 }])
+    expect(ada.engine.libraryStatus().emptied).toEqual([])
+    expect(spacesOf(bob.engine)).toEqual(['Algebra'])
+    expect(everythingIn(doc)).not.toContain('.git')
+  })
+
   it('deletes nothing when the whole notes folder is missing', async () => {
     await joined()
     renameSync(bob.root, `${bob.root}-away`)

@@ -5,7 +5,7 @@ import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceMount } from '../shared/sharedSpaces'
-import { announcedIn, Library, SHARED, type LibraryHost, type LibraryProblem } from './library'
+import { announcedIn, Library, SHARED, type LibraryHost } from './library'
 import { SyncRows, USER_SCOPE, type CardRow, type DeckRow, type DirtyKind, type MountRow, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import type { FolderObstacle, IsSharedAlone, KeptSpace, SharedSpaceEngine } from './sharedSpaceEngine'
@@ -1860,8 +1860,8 @@ export class SyncEngine {
     return this.rows.tracking() && !!this.library?.changedHere()
   }
 
-  libraryStatus(): { missing: boolean; left: LibraryProblem[] } {
-    return this.library?.status() ?? { missing: false, left: [] }
+  libraryStatus(): ReturnType<Library['status']> {
+    return this.library?.status() ?? { missing: false, left: [], emptied: [] }
   }
 
   /**

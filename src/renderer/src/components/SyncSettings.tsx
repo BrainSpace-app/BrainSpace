@@ -88,7 +88,7 @@ const filesNote = ({ files, cloudApp }: SyncLibraryStatus): string => {
 
 function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
   const run = useRun(notify)
-  const { files, folderMissing, left } = library
+  const { files, folderMissing, left, emptied } = library
   return (
     <SettingsSection title="Notes and files">
       <SettingRow label="Sync notes and files" description={filesNote(library)}>
@@ -105,6 +105,17 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
           </AlertDescription>
         </Alert>
       )}
+      {emptied?.map(({ path, files }) => (
+        <Alert key={path}>
+          <Info aria-hidden />
+          <AlertDescription>
+            <p className={styles.note}>
+              {files} notes and files of the shared space {path} were deleted on another device or by another member. They are in the Trash of this computer. To bring them back, take them
+              out of the Trash and put them into the space again.
+            </p>
+          </AlertDescription>
+        </Alert>
+      ))}
       {left.length > 0 && (
         <details className={`muted small ${styles.left}`}>
           <summary>

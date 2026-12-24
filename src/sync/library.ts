@@ -50,9 +50,15 @@ export interface LibraryProblem {
   reason: string
 }
 
+export interface EmptiedSpace {
+  path: string
+  files: number
+}
+
 export const NOTE_LIMIT = 2 * 1024 * 1024
 export const FILE_LIMIT = 50 * 1024 * 1024
 const EMPTIED_FROM = 5
+const MANY_FILES = 5
 const MAX_FAILURES = 3
 
 interface OnDisk {
@@ -126,6 +132,7 @@ export class Library {
   private left: LibraryProblem[] = []
   private failed: LibraryProblem[] = []
   private readonly unsent = new Map<string, LibraryProblem[]>()
+  private readonly emptied = new Map<string, EmptiedSpace>()
   private readonly edited = new Map<string, Set<string>>()
 
   constructor(private readonly deps: LibraryDeps) {}
@@ -146,8 +153,8 @@ export class Library {
     return this.stale || this.unfinished || this.changedHere()
   }
 
-  status(): { missing: boolean; left: LibraryProblem[] } {
-    return { missing: this.missing, left: [...this.left, ...this.failed, ...[...this.unsent.values()].flat()] }
+  status(): { missing: boolean; left: LibraryProblem[]; emptied: EmptiedSpace[] } {
+    return { missing: this.missing, emptied: [...this.emptied.values()], left: [...this.left, ...this.failed, ...[...this.unsent.values()].flat()] }
   }
 
   images(doc: Y.Doc): Set<string> {
@@ -483,6 +490,7 @@ export class Library {
       try {
         changed = (await exchange.run()) || changed
         if (exchange.arranged && !exchange.changedLately && !this.isLost(mount.doc)) running.set(mount.doc, exchange)
+        if (exchange.lostMany()) this.emptied.set(mount.doc, { path, files: exchange.trashedFiles })
         if (exchange.emptied) this.left.push({ path, reason: 'everything in this shared space was gone from this device. Nothing was deleted for the others, and it comes back' })
       } catch (e) {
         changed = true
@@ -723,6 +731,8 @@ class Exchange {
   arranged = false
   changedLately = false
   emptied = false
+  trashedFiles = 0
+  private filesBefore = 0
   readonly left: LibraryProblem[] = []
   readonly failed: LibraryProblem[] = []
   private changed = false
@@ -756,6 +766,7 @@ class Exchange {
     for (const item of listed ?? []) this.listed.add(same(item.path))
     const index = this.index(listed)
     if (index === null) return false
+    this.filesBefore = [...index.values()].filter((row) => row.kind !== 'folder').length
     const items = (listed ?? []).filter((item) => (this.withFiles || item.kind === 'folder') && this.nameFits(item))
     const matches = await this.match(items, index)
     this.rows.transaction(() => {
@@ -774,6 +785,10 @@ class Exchange {
     this.arranged = true
     if (listed && this.changedMeanwhile(listed)) this.waiting = this.changedLately = true
     return this.changed
+  }
+
+  lostMany(): boolean {
+    return this.trashedFiles >= MANY_FILES && this.trashedFiles * 2 >= this.filesBefore
   }
 
   private changedMeanwhile(before: LibraryItem[]): boolean {
@@ -1121,7 +1136,11 @@ class Exchange {
   private async trash(path: string): Promise<void> {
     await this.host.trash(path)
     this.changed = true
-    for (const [uid, at] of [...this.current]) if (isWithin(at, path)) this.current.delete(uid)
+    for (const [uid, at] of [...this.current]) {
+      if (!isWithin(at, path)) continue
+      this.current.delete(uid)
+      if ((this.matched.get(uid)?.item.kind ?? 'folder') !== 'folder') this.trashedFiles++
+    }
   }
 
   private untouched(row: FileRow): boolean {

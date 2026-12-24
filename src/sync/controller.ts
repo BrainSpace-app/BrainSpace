@@ -540,12 +540,12 @@ export class SyncCore {
   }
 
   status(): SyncStatus {
-    const { missing, left } = this.engine.libraryStatus()
+    const { missing, left, emptied } = this.engine.libraryStatus()
     const { library } = this.deps.platform
     return {
       cloud: this.placeStatus('cloud'),
       server: this.placeStatus('server'),
-      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left }
+      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left, emptied }
     }
   }
 

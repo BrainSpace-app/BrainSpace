@@ -85,6 +85,7 @@ export interface SyncLibraryStatus {
   cloudApp: string | null
   folderMissing: boolean
   left: { path: string; reason: string }[]
+  emptied?: { path: string; files: number }[]
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }
