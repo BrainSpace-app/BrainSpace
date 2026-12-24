@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { DeckInfo } from '../../shared/api'
 import type { NoteEntry } from '../../shared/notes'
 import type { SharedSpaceSummary } from '../../shared/sharedSpaces'
-import { placeItems, sharedLabel, withPlaceNames, type PlacedItem } from './sharedSpaces'
+import { placeItems, placeOf, placePath, sharedLabel, withoutPrivate, withPlaceNames, type PlacedItem } from './sharedSpaces'
 
 const space = (role: SharedSpaceSummary['role'] = 'write'): SharedSpaceSummary => ({
   doc: 's-00000000',
@@ -81,4 +82,27 @@ it('names only the private folder of a shared space “Only for me”', () => {
 
 it('counts the others, without those who did not answer yet', () => {
   expect(sharedLabel(space())).toBe('Shared with 1 person')
+})
+
+it('shows “Only for me” in paths of a shared space only', () => {
+  const paths = ['Uni/Algebra/Private', 'Uni/Algebra/Private/Week 1/Plan.md', 'Uni/Algebra/Week 1/Private', 'Uni/Private/Plan.md']
+  expect(paths.map((path) => placePath([space()], path))).toEqual(['Uni/Algebra/Only for me', 'Uni/Algebra/Only for me/Week 1/Plan.md', 'Uni/Algebra/Week 1/Private', 'Uni/Private/Plan.md'])
+})
+
+it('finds where a deck is through the decks above it', () => {
+  const decks = [
+    { id: 1, parentId: null, folderPath: 'Uni/Algebra/Private' },
+    { id: 2, parentId: 1, folderPath: null },
+    { id: 3, parentId: 2, folderPath: null }
+  ] as DeckInfo[]
+  expect(placeOf(decks, { kind: 'deck', id: 3 })).toBe('Uni/Algebra/Private')
+  expect(placeOf(decks, { kind: 'note', path: 'Plan.md' })).toBe('Plan.md')
+  expect(placeOf(decks, { kind: 'deck', id: 9 })).toBeNull()
+})
+
+it('says what an export leaves out, except for a folder without a shared space', () => {
+  expect(withoutPrivate([space()], 'Uni')).toBe(', without “Only for me”')
+  expect(withoutPrivate([space()], 'Uni/Algebra')).toBe(', without “Only for me”')
+  expect(withoutPrivate([space()], 'Uni/Algebra/Private')).toBe('')
+  expect(withoutPrivate([space()], 'Uni/Physics')).toBe('')
 })

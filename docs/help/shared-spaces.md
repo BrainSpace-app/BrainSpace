@@ -146,14 +146,18 @@ The mobile app shows the decks of shared spaces, but not their notes and files y
   The others lose it, unless they have a copy.
 - **To share it again:** choose **Share with this space** in its menu.
 
-On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared. If you export
-the space as a file, **Only for me** is in that file.
+On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared.
+
+If you drag something out of **Only for me** into the space, BrainSpace asks first. A space you export as a file does not
+contain **Only for me**. To export it as well, use the menu of the folder itself. **Save a copy…** copies everything, with
+**Only for me**.
 
 ## Roles
 
 - **Owner:** made the space shared. Makes links, adds and removes people, and can stop sharing.
 - **Can edit:** changes, adds and deletes everything in the space, for everyone.
 - **Can read:** gets everything. What they change stays on their device, and the app says so.
+  If you let them edit later, the others get those changes too.
 
 To change someone's role as the owner, open **Share** and choose `Can edit` or `Can read` in the menu next to their name.
 Changing it to `Can read` also ends the links with the role `Can edit`.

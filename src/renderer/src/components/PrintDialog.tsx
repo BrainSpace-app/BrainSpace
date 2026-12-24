@@ -5,6 +5,8 @@ import { loadHighlighter } from '../code'
 import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
+import type { SharedSpaceMount } from '../../../shared/sharedSpaces'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { plural, type Notify } from '../util'
 import { CardContent } from './CardContent'
 import { loadMath } from './MathView'
@@ -90,12 +92,13 @@ interface Cover {
   seed: number
 }
 
-const coverOf = (printed: Printed): Cover => {
+const coverOf = (printed: Printed, shared: readonly SharedSpaceMount[]): Cover => {
   if ('deck' in printed) {
     const { deck } = printed
     return { name: deck.name, icon: deck.icon ?? '📚', parents: deck.path.split('::').slice(0, -1), footer: deck.path.split('::').join(' › '), seed: deck.id }
   }
-  const { path, name } = printed.folder
+  const { name } = printed.folder
+  const path = placePath(shared, printed.folder.path)
   return { name, icon: '📁', parents: path.split('/').slice(0, -1), footer: path.split('/').join(' › '), seed: path.length }
 }
 
@@ -239,7 +242,8 @@ async function untilRendered(root: HTMLElement, onImage: (done: number, total: n
 }
 
 export function PrintDialog({ printed, decks, notify, onClose }: { printed: Printed; decks: DeckInfo[]; notify: Notify; onClose: () => void }) {
-  const cover = coverOf(printed)
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const cover = coverOf(printed, sharedSpaces)
   const roots = rootDecks(printed)
   const total = roots.reduce((n, d) => n + d.total, 0)
   const [stored, setOptions] = useSetting('print', readOptions)

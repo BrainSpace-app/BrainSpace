@@ -288,3 +288,45 @@ describe('joining', () => {
     expect(document.querySelector('input')!.value).toBe(LINK)
   })
 })
+
+describe('dragging out of “Only for me”', () => {
+  const summary = (role: SharedSpaceSummary['role']): SharedSpaceSummary => ({ doc: 's-00000000', path: 'Uni/Algebra', role, owner: 'ada', members: [] })
+  const listen = async (role: SharedSpaceSummary['role']): Promise<void> => {
+    const [handler] = api.onSharedSpaces.mock.calls[0] as [(spaces: SharedSpaceSummary[]) => void]
+    act(() => handler([summary(role)]))
+    await flush()
+  }
+  const ask = async (from: string | null, to: string): Promise<{ answer: boolean | null }> => {
+    const result: { answer: boolean | null } = { answer: null }
+    act(() => void state.mayLeave({ name: 'Plan', from, to }).then((answer) => (result.answer = answer)))
+    await flush()
+    return result
+  }
+
+  it('asks before the others get it', async () => {
+    await listen('write')
+    const first = await ask('Uni/Algebra/Private/Plan.md', 'Uni/Algebra/Week 1')
+    expect(text()).toContain('Move “Plan” out of “Only for me”?')
+    expect(text()).toContain('Everyone in “Algebra” gets it.')
+    expect(first.answer).toBeNull()
+    await press('Cancel')
+    expect(first.answer).toBe(false)
+    const second = await ask('Uni/Algebra/Private/Plan.md', 'Uni/Algebra')
+    await press('Share')
+    expect(second.answer).toBe(true)
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it('tells a reader when the others would get it', async () => {
+    await listen('read')
+    await ask('Uni/Algebra/Private/Plan.md', 'Uni/Algebra')
+    expect(text()).toContain('The others get it if you can edit “Algebra” later.')
+    expect(find('Share')).toBeUndefined()
+  })
+
+  it('does not ask for a move that shares nothing kept private', async () => {
+    await listen('write')
+    for (const [from, to] of [['Uni/Algebra/Private/Plan.md', 'Uni/Algebra/Private/Week 1'], ['Uni/Algebra/Private/Plan.md', 'Uni'], ['Uni/Algebra/Plan.md', 'Uni/Algebra/Week 1'], [null, 'Uni/Algebra']] as const)
+      expect((await ask(from, to)).answer).toBe(true)
+  })
+})

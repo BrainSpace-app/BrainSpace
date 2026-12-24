@@ -9,7 +9,7 @@ import { CARRY_TYPE } from '../dragItem'
 import { loadSettings } from '../settings'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
-import { SharedSpacesContext } from '../sharedSpaces'
+import { SharedSpacesContext, type Leaving } from '../sharedSpaces'
 import { ContentTree } from './ContentTree'
 
 ignoreSelectionChange()
@@ -218,6 +218,7 @@ async function showTree(
     sharedPath?: string
     onShareSpace?: (path: string) => void
     mayRemove?: () => boolean
+    mayLeave?: (move: Leaving) => Promise<boolean>
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -233,6 +234,8 @@ async function showTree(
             share: opts.onShareSpace ?? (() => {}),
             join: () => {},
             close: () => {},
+            leaving: null,
+            mayLeave: opts.mayLeave ?? (() => Promise.resolve(true)),
             mayRemove: opts.mayRemove ?? (() => true)
           }}
         >
@@ -756,6 +759,24 @@ describe('a shared space', () => {
     drag(row('Spanish'), 'drop')
     await settle()
     expect(folders.has('Neuroscience/Private')).toBe(true)
+  })
+
+  it('asks before a drag takes something out of “Only for me”, but not for the menu', async () => {
+    folders.add('Neuroscience/Private')
+    files.set('Neuroscience/Private/Diary.md', '')
+    const mayLeave = vi.fn(() => Promise.resolve(false))
+    await showTree({ ...open, activeNote: 'Neuroscience/Private/Diary.md', mayLeave })
+    drag(row('Diary'), 'dragstart')
+    drag(row('Neuroscience'), 'drop')
+    await settle()
+    expect(mayLeave).toHaveBeenCalledWith({ name: 'Diary', from: 'Neuroscience/Private/Diary.md', to: 'Neuroscience' })
+    expect(files.has('Neuroscience/Private/Diary.md')).toBe(true)
+
+    mayLeave.mockClear()
+    menuOf('Diary')
+    await pick('Share with this space')
+    expect(mayLeave).not.toHaveBeenCalled()
+    expect(files.has('Neuroscience/Diary.md')).toBe(true)
   })
 
   it('does not trash a folder that holds a shared space', async () => {

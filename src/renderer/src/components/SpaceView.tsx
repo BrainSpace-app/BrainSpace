@@ -102,7 +102,7 @@ import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { ShareSpaceItem, SpaceMembers } from './SharedSpaceMarks'
-import { isPrivateFolder, placeItems, placeName, useSharedSpaces } from '../sharedSpaces'
+import { isPrivateFolder, placeItems, placeName, placeOf, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -644,6 +644,13 @@ export function SpaceView({
   }
   const carriedName = (item: Carried): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
+  const mayDrop = async (items: Carried[], into: string): Promise<boolean> => {
+    for (const item of items) if (!(await mayLeave({ name: carriedName(item), from: placeOf(decks, item), to: into }))) return false
+    return true
+  }
+  const dropInto = async (item: Carried, into: string): Promise<void> => {
+    if (await mayDrop([item], into)) await moveInto(item, into)
+  }
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
     asOneStep(
@@ -716,6 +723,7 @@ export function SpaceView({
       change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
       return
     }
+    if (!(await mayDrop([item], folder))) return
     await asOneStep(
       (done) => (done ? `Moved “${carriedName(item)}” into the space` : null),
       async () => {
@@ -729,7 +737,7 @@ export function SpaceView({
   }
   /** Puts two things into a new folder next to the one they were dropped on. */
   const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
-    if (sameItem(item, target)) return
+    if (sameItem(item, target) || !(await mayDrop([item, target], where))) return
     await asOneStep<string | null>(
       (made) => made && `Put “${carriedName(target)}” and “${carriedName(item)}” into “${nameOf(made)}”`,
       async (also): Promise<string | null> => {
@@ -774,7 +782,7 @@ export function SpaceView({
     if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
     await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
-  const { spaces: sharedSpaces, mayRemove } = useSharedSpaces()
+  const { spaces: sharedSpaces, mayLeave, mayRemove } = useSharedSpaces()
   const placeItem = (item: Carried): MenuItem[] =>
     item.kind === 'image'
       ? []
@@ -1134,7 +1142,7 @@ export function SpaceView({
       return { className: classes(`on:${m.path}`), ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
     }
     // a folder module takes what is dropped on it, header too
-    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => moveInto(item, m.path)) }
+    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => dropInto(item, m.path)) }
     // a picture of the space: carried, or dropped on, it becomes a file in the folder it goes into
     if (m.kind === 'image' && m.image) {
       const picture: Carried = { kind: 'image', id: m.id, image: m.image }
@@ -1191,7 +1199,7 @@ export function SpaceView({
                       {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, inPath))}
                     >
                       <span />
-                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={placePath(sharedSpaces, n.entry.path)} onClick={() => onOpenNote(n.entry.path)}>
                         <FileText /> <span>{n.entry.name}</span>
                       </Button>
                     </div>
@@ -1219,7 +1227,7 @@ export function SpaceView({
                       }}
                       {...(n.kind === 'deck'
                         ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, inPath))
-                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
+                        : landing(rowKey(n), (item) => dropInto(item, n.entry.path)))}
                     >
                     {n.kind === 'deck' ? (
                       <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
@@ -1238,7 +1246,7 @@ export function SpaceView({
                       variant="ghost"
                       size="sm"
                       className={styles.folderDeck}
-                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
+                      title={n.kind === 'deck' ? n.deck.name : placePath(sharedSpaces, n.entry.path)}
                       onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
                     >
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
@@ -1346,7 +1354,7 @@ export function SpaceView({
   ]
   const exportFolder = (path: string): void =>
     void window.api.exportFolder(path).then(
-      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})${withoutPrivate(sharedSpaces, path)}`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
   const importInto = (path: string): void =>
@@ -1431,7 +1439,7 @@ export function SpaceView({
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
             data-folder={here}
-            {...landing(`in:${here}`, (item) => moveInto(item, here))}
+            {...landing(`in:${here}`, (item) => dropInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
               context.show(e, folderMenu(here))
@@ -1985,7 +1993,7 @@ export function SpaceView({
                 ? `Delete the group “${trashing.title}”?`
                 : trashing?.kind === 'module'
                 ? `Remove “${trashing.title}” from the space?`
-                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? trashing.path.split('/').at(-1) : ''}”?`}
+                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? (placeName(sharedSpaces, trashing.path) ?? trashing.path.split('/').at(-1)) : ''}”?`}
             </DialogTitle>
             <DialogDescription>
               {trashing?.kind === 'group'

@@ -1,15 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { DeckInfo } from '../../shared/api'
 import { isWithin, noteName, type NoteEntry } from '../../shared/notes'
 import {
   isPrivatePath,
   PRIVATE_FOLDER,
   privateFolderOf,
   sharedSpaceOf,
+  sharedWith,
   type SharedSpaceMount,
   type SharedSpaceSummary
 } from '../../shared/sharedSpaces'
 import type { SyncRole } from '../../shared/sync'
 import type { MenuItem } from './components/RowMenu'
+import type { CarriedItem } from './dragItem'
 import { unlessSame } from './noteSession'
 import { plural, type Notify } from './util'
 
@@ -18,9 +21,23 @@ export const ROLE_LABELS: Record<SyncRole, string> = { owner: 'Owner', write: 'C
 
 type Dialog = { kind: 'share'; path: string } | { kind: 'join' }
 
+export interface Leaving {
+  name: string
+  from: string | null
+  to: string
+}
+
+export interface LeavingQuestion {
+  name: string
+  space: SharedSpaceSummary
+  answer: (move: boolean) => void
+}
+
 export interface SharedSpacesState {
   spaces: SharedSpaceSummary[]
   dialog: Dialog | null
+  leaving: LeavingQuestion | null
+  mayLeave: (move: Leaving) => Promise<boolean>
   share: (path: string) => void
   join: () => void
   close: () => void
@@ -32,6 +49,8 @@ const NO_SPACES: SharedSpaceSummary[] = []
 export const SharedSpacesContext = createContext<SharedSpacesState>({
   spaces: NO_SPACES,
   dialog: null,
+  leaving: null,
+  mayLeave: () => Promise.resolve(true),
   share: () => {},
   join: () => {},
   close: () => {},
@@ -58,6 +77,26 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     )
     return stop
   }, [])
+  const [leaving, setLeaving] = useState<LeavingQuestion | null>(null)
+  const pending = useRef<LeavingQuestion | null>(null)
+  const mayLeave = useCallback(
+    ({ name, from, to }: Leaving): Promise<boolean> => {
+      const mount = sharedWith(spaces, to)
+      const space = mount && from !== null && isPrivatePath(spaces, from) ? spaces.find((one) => one.doc === mount.doc) : undefined
+      if (!space) return Promise.resolve(true)
+      pending.current?.answer(false)
+      return new Promise((resolve) => {
+        const answer = (move: boolean): void => {
+          pending.current = null
+          setLeaving(null)
+          resolve(move)
+        }
+        pending.current = { name, space, answer }
+        setLeaving(pending.current)
+      })
+    },
+    [spaces]
+  )
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
   const join = useCallback(() => setDialog({ kind: 'join' }), [])
   const close = useCallback(() => setDialog(null), [])
@@ -71,7 +110,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     },
     [spaces, notify, share]
   )
-  return useMemo(() => ({ spaces, dialog, share, join, close, mayRemove }), [spaces, dialog, share, join, close, mayRemove])
+  return useMemo(() => ({ spaces, dialog, leaving, mayLeave, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, share, join, close, mayRemove])
 }
 
 export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: string): boolean =>
@@ -79,6 +118,28 @@ export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: strin
 
 export const placeName = (mounts: readonly SharedSpaceMount[], path: string): string | null =>
   isPrivateFolder(mounts, path) ? ONLY_FOR_ME : null
+
+export const placeTitle = (mounts: readonly SharedSpaceMount[], path: string): string => placeName(mounts, path) ?? spaceName(path)
+
+export function placePath(mounts: readonly SharedSpaceMount[], path: string): string {
+  const mount = sharedSpaceOf(mounts, path)
+  if (!mount || !isPrivatePath(mounts, path)) return path
+  return `${mount.path}/${ONLY_FOR_ME}${path.slice(privateFolderOf(mount.path).length)}`
+}
+
+export const withoutPrivate = (mounts: readonly SharedSpaceMount[], folder: string): string =>
+  mounts.some((mount) => isWithin(mount.path, folder)) ? `, without “${ONLY_FOR_ME}”` : ''
+
+export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string | null {
+  if (item.kind === 'image') return null
+  if (item.kind !== 'deck') return item.path
+  let deck = decks.find((one) => one.id === item.id)
+  while (deck && deck.parentId !== null) {
+    const parent = deck.parentId
+    deck = decks.find((one) => one.id === parent)
+  }
+  return deck?.folderPath ?? null
+}
 
 export function withPlaceNames(entries: NoteEntry[], mounts: readonly SharedSpaceMount[]): NoteEntry[] {
   return entries.map((entry) =>

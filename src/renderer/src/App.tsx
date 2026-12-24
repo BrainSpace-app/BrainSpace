@@ -33,7 +33,7 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ShareDialog } from './components/ShareDialog'
 import { SharedSpaceDialogs } from './components/SharedSpaceDialogs'
 import { SharedPlace } from './components/SharedSpaceMarks'
-import { placeName, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
+import { placeName, placeTitle, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
 import { sharedWith } from '../../shared/sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
@@ -819,7 +819,7 @@ export function App() {
         key={path}
         folder={path}
         deckId={ids.filter((id) => deckOf(id))}
-        deckName={noteName(path.split('/').at(-1)!)}
+        deckName={placeTitle(shared.spaces, path)}
         decks={decks}
         onDone={() => openFolder(path)}
         onCard={setStudiedCard}
@@ -1135,7 +1135,7 @@ export function App() {
         <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete the space “{deletingSpace ? noteName(deletingSpace.split('/').at(-1)!) : ''}”?</DialogTitle>
+              <DialogTitle>Delete the space “{deletingSpace ? placeTitle(shared.spaces, deletingSpace) : ''}”?</DialogTitle>
               <DialogDescription>
                 Its notes, files and folders go to the Trash. Its decks stay, with their cards, at the top of the sidebar.
               </DialogDescription>

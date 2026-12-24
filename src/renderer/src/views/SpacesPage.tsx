@@ -10,7 +10,7 @@ import styles from '../css/SpacesPage.module.css'
 import { foldersIn } from '../../../shared/notes'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/shadcn/select'
 import { isMobile } from '../platform'
-import { useSharedSpaces } from '../sharedSpaces'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, plural } from '../util'
 
 export function SpacesPage({
@@ -63,7 +63,7 @@ export function SpacesPage({
   const search = query.trim().toLowerCase()
   const visible = paths
     .filter((path) => active === 'all' || (active === 'starred' ? favorites.includes(path) : active === 'shared' ? shared.has(path) : path.startsWith(active)))
-    .filter((path) => path.toLowerCase().includes(search))
+    .filter((path) => placePath(sharedSpaces, path).toLowerCase().includes(search))
     .sort((a, b) => Number(favorites.includes(b)) - Number(favorites.includes(a)) || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
 
   return (
@@ -113,7 +113,7 @@ export function SpacesPage({
                 <SelectTrigger aria-label="Location"><SelectValue /></SelectTrigger>
                 <SelectContent position="popper">
                   <SelectItem value="/">Top level</SelectItem>
-                  {locations.map((path) => <SelectItem key={path} value={path}>{path}</SelectItem>)}
+                  {locations.map((path) => <SelectItem key={path} value={path}>{placePath(sharedSpaces, path)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

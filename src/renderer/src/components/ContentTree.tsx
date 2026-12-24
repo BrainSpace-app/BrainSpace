@@ -38,7 +38,7 @@ import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 import { SharedMark } from './SharedSpaceMarks'
 import { isMobile } from '../platform'
-import { isPrivateFolder, placeItems, placeName, spaceName, useSharedSpaces } from '../sharedSpaces'
+import { isPrivateFolder, placeItems, placeOf, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 
 const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
 const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
@@ -180,9 +180,9 @@ export function ContentTree({
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
 
-  const { spaces: sharedSpaces, share: shareSpace, mayRemove } = useSharedSpaces()
+  const { spaces: sharedSpaces, share: shareSpace, mayLeave, mayRemove } = useSharedSpaces()
   const isAlone = (node: ContentNode): boolean => node.kind === 'folder' && isPrivateFolder(sharedSpaces, node.entry.path)
-  const folderTitle = (path: string): string => placeName(sharedSpaces, path) ?? spaceName(path)
+  const folderTitle = (path: string): string => placeTitle(sharedSpaces, path)
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
@@ -343,7 +343,7 @@ export function ContentTree({
   const exportFolder = (folder: string, what: 'folder' | 'space'): void =>
     void run(async () => {
       const done = await window.api.exportFolder(folder)
-      if (done) notify(`Exported the ${what} “${folder.split('/').at(-1)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`)
+      if (done) notify(`Exported the ${what} “${folderTitle(folder)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})${withoutPrivate(sharedSpaces, folder)}`)
     })
 
   const importInto = (folder: string): void =>
@@ -383,7 +383,7 @@ export function ContentTree({
           : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path))
       )
       .map((folder) => [
-        folder === '' ? 'Contents' : placeName(sharedSpaces, folder) ? `${parentPath(folder)}/${folderTitle(folder)}` : folder,
+        folder === '' ? 'Contents' : placePath(sharedSpaces, folder),
         () =>
           void run(async () => {
             if (node.kind === 'deck') {
@@ -569,6 +569,14 @@ export function ContentTree({
     })
   }
 
+  const carriedName = (item: CarriedItem): string =>
+    item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : item.kind === 'image' ? 'image' : folderTitle(item.path)
+
+  const dropCarried = async (item: CarriedItem, folder: string): Promise<void> => {
+    if (!canDropItem(item, folder)) return
+    if (await mayLeave({ name: carriedName(item), from: placeOf(decks, item), to: folder })) moveCarried(item, folder)
+  }
+
   const handleDrop = (e: DragEvent, target: ContentNode | 'top'): void => {
     if (hasFavoriteDrag(e.dataTransfer)) return
     const folder = targetFolderOf(target)
@@ -580,7 +588,7 @@ export function ContentTree({
     if (carried) {
       e.preventDefault()
       e.stopPropagation()
-      moveCarried(carried, folder)
+      void dropCarried(carried, folder)
       return
     }
     if (external && dropped.length) {
@@ -932,7 +940,8 @@ const TreeRow = memo(function TreeRow({
   const key = keyOf(node)
   const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
   const name = node.kind === 'deck' ? node.deck.name : node.entry.name
-  const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const title = node.kind === 'deck' ? displayPath(node.deck.path) : placePath(sharedSpaces, node.entry.path)
   const graphDecks = space && open && canGraph && node.kind === 'folder' ? decksBelow(node.children) : []
   return (
     <div role="none" className={frame}>

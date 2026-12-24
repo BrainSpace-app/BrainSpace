@@ -5,6 +5,7 @@ import { allNotes, isWithin, noteName, parentPath, type NoteFile } from '../../.
 import { formatPdfRef, pdfRefLabel, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import type { Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
 import { Modal, useDiscardQuestion } from './Modal'
@@ -51,6 +52,7 @@ export function SendToNoteDialog({
   onOpenNote: (path: string) => void
   notify: Notify
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const [notes, setNotes] = useState<NoteFile[]>([])
   const [mode, setMode] = useState<'existing' | 'new'>('existing')
   const [filter, setFilter] = useState('')
@@ -90,8 +92,8 @@ export function SendToNoteDialog({
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return q ? notes.filter((n) => n.path.toLowerCase().includes(q)) : notes
-  }, [notes, filter])
+    return q ? notes.filter((n) => placePath(sharedSpaces, n.path).toLowerCase().includes(q)) : notes
+  }, [notes, filter, sharedSpaces])
 
   const label = pdfRefLabel(payload.pdfPath, payload.page)
 
@@ -156,7 +158,7 @@ export function SendToNoteDialog({
             )}
             <div className={styles.noteList} role="listbox" aria-label="Notes">
               {filtered.map((n) => {
-                const folder = parentPath(n.path)
+                const folder = parentPath(placePath(sharedSpaces, n.path))
                 const active = selectedPath === n.path
                 return (
                   <button

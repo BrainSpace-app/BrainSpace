@@ -7,6 +7,7 @@ import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, p
 import { safeHref } from '../markdown'
 import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -42,6 +43,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   /** The note got a new name, typed into its title. */
   onRenamed?: (from: string, to: string) => void
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const [text, setText] = useState<string | null>(null)
   const [notes, setNotes] = useState<NoteFile[]>([])
   const [pdfPaths, setPdfPaths] = useState<string[]>([])
@@ -290,7 +292,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
         <section className={styles.backlinks} aria-label="Linked from">
           <h2>Linked from</h2>
           {backlinks.map((link) => (
-            <button key={link.path} className={styles.backlink} title={link.path} onClick={() => onOpenNote(link.path)}>
+            <button key={link.path} className={styles.backlink} title={placePath(sharedSpaces, link.path)} onClick={() => onOpenNote(link.path)}>
               <span className={styles.backlinkName}>{link.name}</span>
               <span className="muted small">{plainLine(link.line)}</span>
             </button>
