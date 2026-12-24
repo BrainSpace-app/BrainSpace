@@ -3,6 +3,7 @@ import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
+import type { SharedSpacesApi } from './sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
@@ -424,7 +425,7 @@ export interface AppInfo {
   icon?: string
 }
 
-export interface BrainSpaceApi {
+export interface BrainSpaceApi extends SharedSpacesApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
   /** Puts text on the clipboard (the window's own clipboard API is not available to it). */

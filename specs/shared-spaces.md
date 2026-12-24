@@ -1,0 +1,101 @@
+# Shared spaces
+
+Builds on the sync of folders, spaces, notes and files (`specs/sync.md`, #311) and on the sync server
+(`specs/sync-server.md`). It needs a server with the features `shared-spaces` and `share-links`
+(BrainSpace-Server, `openapi.yaml`).
+
+## Goal
+
+People who use the same sync server work in one space together: whoever has the link joins, everyone puts decks, notes,
+PDFs and files into it, everything reaches everyone, each person learns the cards for themselves, and what a person puts
+under **Private** stays with them. Everyone sees who is in the space.
+
+## How it works
+
+- A shared space **is a normal space**: a folder with a page (`spaces`), decks (`deckFolders`), notes, PDFs and files.
+  Every view, widget and command for spaces works in it unchanged.
+- It has one document on the server, `s-<uuid>`, with one key and one list of members. The document holds what a deck
+  document holds (`decks`, `cards`, `media`, `history/…`, `conflicts`) for **every deck in the space**, and what the
+  `user` document holds for the notes folder (`files`, `values`, `aliases`), limited to the space's folder. The space's
+  own folder is the root of `files` (uid `''`), so each member can keep the folder where they like and name it as they like.
+- The setting `sharedSpaces` maps the document to the folder on this device: `{ "s-…": "Uni/Algebra" }`.
+- **Personal and never in the document:** learning progress, reviews, bookmarks and suspended cards (`user` document, as
+  for shared decks), `folderLimits`, `favoriteSpaces`, `spaceDefaults`, `spaceResume`, whether a group or widget is folded.
+- **Private:** everything in the folder `Private` directly inside the shared space, on disk and for decks, belongs to
+  the member alone. It is in the member's `user` document (and in `d-…` documents for decks), so it reaches their own
+  devices only. The rule goes by the place alone (`isPrivatePath`), so it also holds for files moved in Finder.
+- The `user` document leaves out what is shared, and keeps for each shared space where its folder is (`shared/<doc>`).
+- A deck is in exactly one document: that of the shared space it is in, else its own `d-…`. Moving a deck, note or file
+  into the space shares it; moving it out or into `Private` removes it for the others and keeps it for whoever moved it.
+- An app that does not know `s-…` documents ignores them. The mobile app shows the decks of shared spaces and studies
+  them; it has no folders yet.
+
+## Rules that protect data
+
+- Leaving, being removed, or a document that is gone leaves the folder and all it holds on the device as an ordinary space.
+- Only a member who may write changes the document. What a reader changes stays on their device, and the app says so.
+- Disconnecting the server, an unreachable server or a missing notes folder deletes nothing.
+- What another member deletes goes to the Trash here. A change beats a deletion, as in `specs/sync.md`.
+- A shared space cannot be inside another one, and a space with a deck that is shared on its own is not shared until
+  that sharing ended. The app names the deck.
+- A joined space never takes over an existing folder: it gets a free name.
+- Documents of other people are kept out of unencrypted cloud storage (`othersDocs`).
+
+## Links
+
+A link is `https://<server>/join/<id>#<secret>`. `id` is 32 hexadecimal characters, `secret` 32 random bytes in base64url.
+The part after `#` is never sent to a server by a browser or the app. With HKDF-SHA-256 (input `secret`, salt the
+UTF-8 bytes of `id`, 32 bytes):
+
+- `proof`: info `brainspace-link-proof`, sent as base64url. The server keeps only its SHA-256.
+- `key`: info `brainspace-link-key`. AES-256-GCM with it seals `{ "name": …, "keys": [{ "id": …, "key": base64 }] }`, a
+  12 byte nonce before the ciphertext, with the additional data `brainspace-link\n<doc>\n<id>`.
+
+Server API, under `/api/v1`, all with a signed-in account:
+
+| Request | Who | What |
+| --- | --- | --- |
+| `PUT /docs/{doc}/links/{id}` | owner | `{ role: "read" or "write", proofHash: hex SHA-256 of the proof's text, data: base64, expiresAt: ISO date or null, uses: number or null }` → 201; 409 when the id exists |
+| `GET /docs/{doc}/links` | owner | `[{ id, role, createdAt, expiresAt, usesLeft }]` |
+| `DELETE /docs/{doc}/links/{id}` | owner | 204 |
+| `GET /links/{id}` with the header `X-Link-Proof` | anyone signed in | `{ doc, owner, role, expiresAt, data, member: boolean }` |
+| `POST /links/{id}/join` | anyone signed in | `{ proof, keys: [{ id, wrapped: base64 }] }`, the keys wrapped by the app for its own account → 200 `{ doc, owner, role }` |
+
+- An unknown, expired, used up or revoked link and a wrong proof all answer 404 with the same body, and count against a limit.
+- Joining is one transaction: the membership, the keys and the count of uses. It answers 409 when the newest key of the
+  document is not among `keys`; the app then reads the link again. A member who joins again keeps their role and uses nothing up.
+- Joining tells the members through the event stream, like an accepted invitation. It is in the audit log.
+- Someone the owner blocked, or who blocked the owner, gets the 404.
+- Removing a member deletes all links of the document in the same transaction, because the removed person knows them.
+- `GET /join/{id}` is a page for people who open the link in a browser: what to install and enter, with this server's
+  address, and how to get an account on this server. It never reads the part after `#` on the server.
+- Documents named `s-<uuid>` are accepted everywhere `d-<uuid>` is.
+
+The address of a link stays on the device that made it, stored like the sign-in. Other devices of the owner list the
+link without it.
+
+## Who is there
+
+`GET /docs/{doc}/members` lists the members. While a shared space is open and the window is visible, the app sends
+presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a member seen in the last 60 seconds counts as here.
+
+## Acceptance criteria
+
+- [ ] **Share space…** in a space's menu shares it. The dialog shows the link, the members and their roles.
+- [ ] A link can be for reading or editing, can expire and can have a number of uses. It can be copied and revoked.
+- [ ] **Join a shared space…** takes a link. Without a connection to that server the app says what to enter and leads there.
+- [ ] Files, notes, PDFs with their highlights, decks, cards with images, the page and nested spaces reach every member.
+- [ ] Each member's progress stays theirs, also after others edit, move or delete cards.
+- [ ] **Private** is shown as **Only for me**; items move between it and the space from their menu.
+- [ ] The space shows its members, and who is here now. The sidebar and **All spaces** mark shared spaces.
+- [ ] Roles, removing, leaving, a rekey after removing and an unreachable server follow the rules above.
+- [ ] `docs/help/shared-spaces.md` says step by step what to enter where, for whoever runs the server, whoever shares and
+      whoever joins. The server's `docs/self-hosting.md` says what to set.
+- [ ] Tests with two and three devices, with random changes, and against the real server.
+- [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
+
+## Out of scope
+
+- Folders, notes and files of shared spaces in the mobile app.
+- Several people typing in one note at the same time with cursors. Changes to a note are merged at each sync.
+- Members on different servers, and joining without an account.
