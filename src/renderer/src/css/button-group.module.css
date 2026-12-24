@@ -1,3 +1,7 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
 .buttonGroup {
   display: flex;
   width: fit-content;
@@ -15,4 +19,5 @@
 .buttonGroup > *:not(:last-child) {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
+}
 }

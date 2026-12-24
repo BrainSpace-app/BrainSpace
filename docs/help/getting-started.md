@@ -2,20 +2,22 @@
 
 BrainSpace helps you remember things with flashcards. You put cards into decks, and the app shows each card again just before you would forget it. Here are the first steps.
 
-![The All decks page: the decks are listed in the sidebar on the left with their counts, and next to them the recently studied decks.](screenshots/home.webp)
+![The Home page: the decks are listed in the sidebar on the left with their counts, and next to them what is due today and the recently studied decks.](screenshots/home.webp)
 
-This is **All decks**, the page you start on, with a few example decks. Your own decks appear in the sidebar on the left.
+This is **Home**, the page you start on. It shows what is due today and the decks you studied last. Your own decks appear in the sidebar on the left. In a new library, Home offers three ways to begin: **New deck**, **Import from Anki** and **Open a deck file**.
+
+The first time a new library opens, a short introduction with sound plays over the app. At its end, **Show me around** starts a tour that points out where things are. To see both again, click **Watch the introduction** at the top of the help.
 
 ## Create a deck
 
 A deck holds the cards for one topic, for example a subject or a language.
 
-1. In the sidebar, click **+** next to **Decks**. You can also press [[⇧⌘N]].
+1. Click **New** next to **Contents** in the sidebar and choose **New deck**. You can also press [[⇧⌘N]].
 2. Type a name and press Enter. Press Escape to cancel.
 
 The new deck opens right away. Its page is called the dashboard: it shows the deck's cards, its progress and what is due today.
 
-Decks can sit inside other decks. To make one inside a deck, hover over the deck in the sidebar and click its small **+**. There is more about this in [Nesting and moving decks](help:decks#nesting-and-moving-decks).
+Sort your decks into folders. To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**. There is more about this in [Sorting decks into folders](help:decks#sorting-decks-into-folders).
 
 ## Add cards
 
@@ -37,7 +39,7 @@ The fields can hold headings, colors, tables, formulas, code and images. See [Th
 
 ![A card being studied: the question and its answer, and below them the four answer buttons Again, Hard, Good and Easy.](screenshots/study.webp)
 
-Made a mistake? Press Z to undo the last answer. Press Escape to stop and go back to the deck. When nothing is left, the app tells you so and you can come back later.
+Made a mistake? Press Z to undo the last answer. Press Escape to stop. When nothing is left, a summary shows how many cards you studied, how long it took and how many you remembered.
 
 Read more about the buttons in [Answer buttons](help:studying#answer-buttons).
 
@@ -45,7 +47,7 @@ Read more about the buttons in [Answer buttons](help:studying#answer-buttons).
 
 If you already have cards in Anki, you can bring them over as an Anki package (a file ending in .apkg, or .colpkg for your whole collection).
 
-1. Go to **All decks** and open the **⋯** menu. Choose **Import Anki package…**. You can also press [[⇧⌘I]], use **Import deck file** in the sidebar, or the button in **Settings** under **Your data**.
+1. Go to **Home** and open the **⋯** menu. Choose **Import Anki package…**. You can also press [[⇧⌘I]], or use the button in **Settings** under **Your data**.
 2. Pick the file.
 
 The import keeps the cards, their images, the deck structure and the study progress from Anki. Large packages show a progress bar. When it is done, a short message tells you how many cards and decks were added.

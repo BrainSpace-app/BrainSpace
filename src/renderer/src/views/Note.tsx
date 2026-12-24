@@ -1,12 +1,13 @@
 import type { EditorView } from '@codemirror/view'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
-import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
+import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, plainLine, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { notesChanged, setOpenNote } from '../noteSession'
+import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, onNotesChanged, savedNote, saveOpenNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
+import { removeMadeNote } from '../undoFiles'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -23,18 +24,28 @@ const base64 = (file: File): Promise<string> =>
     reader.readAsDataURL(file)
   })
 
-export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = () => {} }: {
+/** `<name> (not saved)`, or `<name> (not saved 2)`, … when that is taken in `folder` or by a note just `made`. */
+async function unsavedNoteName(folder: string, name: string, made: string[]): Promise<string> {
+  const taken = new Set([...allNotes(await window.api.noteTree()).map((note) => note.path), ...made].map((path) => path.toLowerCase()))
+  for (let n = 1; ; n++) {
+    const next = `${name} (not saved${n > 1 ? ` ${n}` : ''})`
+    if (!taken.has(`${folder ? `${folder}/` : ''}${next}${NOTE_EXTENSION}`.toLowerCase())) return next
+  }
+}
+
+export function Note({ path, name, line = null, notify, onOpenNote, onMoved = () => {} }: {
   path: string
   name: string
   /** The line to show first (from 1), e.g. a search result's. */
   line?: number | null
   notify: Notify
   onOpenNote: (path: string) => void
-  /** The note got a new name, typed into its title. */
-  onRenamed?: (from: string, to: string) => void
+  onMoved?: (from: string, to: string | null) => void
 }) {
   const [text, setText] = useState<string | null>(null)
-  const [notes, setNotes] = useState<NoteFile[]>([])
+  const [listed, setListed] = useState<NoteFile[] | null>(null)
+  const notes = listed ?? []
+  const noteExists = useCallback((link: string): boolean => !listed || !!linkedNote(listed, link), [listed])
   const [pdfPaths, setPdfPaths] = useState<string[]>([])
   const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
   const [saving, setSaving] = useState<Saving>('saved')
@@ -45,38 +56,100 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const page = useRef<HTMLDivElement>(null)
   /** The window's content area: the word count stays in its corner while the note scrolls. */
   const [corner, setCorner] = useState<Element | null>(null)
-  useEffect(() => setCorner(page.current?.closest('.content') ?? null), [])
+  useEffect(() => setCorner(page.current?.closest('[data-pane-frame]') ?? page.current?.closest('.content') ?? null), [])
   const saved = useRef('')
   const latest = useRef<string | null>(null)
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const save = async (quiet = false): Promise<void> => {
-    clearTimeout(timer.current)
+  const writing = useRef<Promise<void>>(Promise.resolve())
+  const failed = useRef(false)
+
+  /** The notes folder, so typing kept after a failed save stays with this folder's note. */
+  const folder = useRef('')
+  const key = (): string => noteKey(folder.current, path)
+
+  /** A failed save writes in place and can stop midway, leaving the file neither the old text nor the new. */
+  const fileMayDiffer = async (value: string): Promise<boolean> =>
+    failed.current && (await window.api.readNote(path).catch(() => null)) !== value
+
+  const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
-    if (value === null || value === saved.current) return
+    if (value === null) return
+    if (value === saved.current && !(await fileMayDiffer(value))) {
+      failed.current = false
+      if (latest.current === value) setSaving('saved')
+      return
+    }
+    const save = nextSave()
     try {
       await window.api.writeNote(path, value)
+      savedNote(key(), save)
+      failed.current = false
       saved.current = value
       lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
+      failed.current = true
       setSaving('failed')
-      if (!quiet) notify(errorMessage(e), 'error')
+      if (!leaving) return notify(errorMessage(e), 'error')
+      keepUnsaved(key(), { text: value, base: saved.current }, save)
+      notify(`“${noteName(path.split('/').at(-1)!)}” could not be saved: ${errorMessage(e)} Your changes come back when you open it again.`, 'error')
     }
   }
 
-  const load = async (): Promise<void> => {
-    const value = await window.api.readNote(path)
+  /** Saves one after another, so an older text never lands after a newer one. */
+  const save = (leaving = false): Promise<void> => {
+    clearTimeout(timer.current)
+    writing.current = writing.current.then(() => write(leaving))
+    return writing.current
+  }
+
+  /** Kept typing whose note changed since it was made (another editor, a sync, links rewritten by a move) must not overwrite it. */
+  const keepAside = async (waiting: KeptTyping[]): Promise<void> => {
+    const noteTitle = noteName(path.split('/').at(-1)!)
+    const made: string[] = []
+    for (const kept of waiting) {
+      try {
+        const created = await window.api.createNote(parentPath(path), await unsavedNoteName(parentPath(path), noteTitle, made))
+        made.push(created)
+        notesChanged()
+        await window.api.writeNote(created, kept.text)
+        notify(`“${noteTitle}” changed elsewhere, so your unsaved typing is in “${noteName(created.split('/').at(-1)!)}”.`)
+      } catch (e) {
+        keepSetAside(key(), kept)
+        notify(`“${noteTitle}” changed elsewhere, and your unsaved typing could not be saved as a note of its own: ${errorMessage(e)} It is tried again when you open the note again.`, 'error')
+      }
+    }
+  }
+
+  const load = async (shown: () => boolean): Promise<void> => {
+    const [value, notesFolder] = await Promise.all([window.api.readNote(path), window.api.notesFolder().catch(() => '')])
+    // left before it loaded: kept typing stays kept for the next time
+    if (!shown()) return
+    folder.current = notesFolder
     saved.current = value
-    setText(value)
+    const kept = takeUnsaved(key())
+    const waiting = takeSetAside(key())
+    if (kept === null || kept.text === value) setText(value)
+    else if (kept.base === value) {
+      latest.current = kept.text
+      setText(kept.text)
+      setSaving('unsaved')
+      void save()
+    } else {
+      setText(value)
+      waiting.push(kept)
+    }
+    if (waiting.length) void keepAside(waiting)
     lookAtDates()
   }
 
   useEffect(() => {
-    load().catch((e) => notify(errorMessage(e), 'error'))
+    let shown = true
+    load(() => shown).catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
-      void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
+      void window.api.noteTree().then((tree) => setListed(allNotes(tree)), () => {})
       void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
       void window.api.noteBacklinks(path).then(setBacklinks, () => {})
     }
@@ -91,12 +164,20 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       lookAtDates()
     }
     const onFocus = (): void => { void reread(); look() }
-    const onHide = (): void => void save(true)
+    const onHide = (): void => void save()
     window.addEventListener('focus', onFocus)
     window.addEventListener('pagehide', onHide)
-    const close = setOpenNote({ save: () => save(true), reread: async () => { await reread(); look() } })
+    // a note that cannot be saved stops a move or rename, which would leave its typing at the old path
+    const saveOrThrow = async (): Promise<void> => {
+      await save()
+      if (failed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
+    }
+    const close = setOpenNote({ save: saveOrThrow, reread: async () => { await reread(); look() } })
+    const stopListening = onNotesChanged(look)
     return () => {
+      shown = false
       close()
+      stopListening()
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', onHide)
       void save(true)
@@ -112,12 +193,20 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 
   /** A link to a note that is not there yet makes it, beside this note unless the link names a folder. */
   const openLink = async (link: string): Promise<void> => {
+    await save()
     const note = linkedNote(notes, link)
     if (note) return onOpenNote(note.path)
     const target = noteName(link.trim())
     try {
       const created = await window.api.createNote(target.includes('/') ? parentPath(target) : parentPath(path), target.split('/').at(-1)!)
-      notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`)
+      notesChanged()
+      notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`, 'ok', async () => {
+        await saveOpenNote()
+        await removeMadeNote(created)
+        notesChanged()
+        onMoved(created, null)
+        onOpenNote(path)
+      })
       onOpenNote(created)
     } catch (e) {
       notify(errorMessage(e), 'error')
@@ -152,10 +241,10 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const next = title.trim()
     if (!next || next === name) return setTitle(name)
     try {
-      await save(true)
+      await save()
       const to = await window.api.renameNote(path, next)
       notesChanged()
-      if (to !== path) onRenamed(path, to)
+      if (to !== path) onMoved(path, to)
     } catch (e) {
       setTitle(name)
       notify(errorMessage(e), 'error')
@@ -197,7 +286,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
           noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
           pdfPaths={pdfPaths}
-          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
+          onOpenNote={(link) => void openLink(link)} noteExists={noteExists} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
       )}
 
       {backlinks.length > 0 && (
@@ -206,7 +295,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
           {backlinks.map((link) => (
             <button key={link.path} className={styles.backlink} title={link.path} onClick={() => onOpenNote(link.path)}>
               <span className={styles.backlinkName}>{link.name}</span>
-              <span className="muted small">{link.line}</span>
+              <span className="muted small">{plainLine(link.line)}</span>
             </button>
           ))}
         </section>

@@ -2,7 +2,7 @@
 
 This guide covers the "cards in orbit" brand: the logo, the colour palette and the type. Use it for the app
 icon, the website, release artwork and anything else that shows BrainSpace. It does not replace the app's own
-UI theme (`src/renderer/src/styles.css`), which still uses the indigo accent.
+UI theme (`src/renderer/src/theme.css`), which still uses the indigo accent.
 
 The idea in one line: **flashcards in space**. A deep space-black ground, warm peach, coral and cream for the
 cards, and amber only for the moon. No purple and no brain.

@@ -6,6 +6,7 @@ import type { BrainSpaceApi } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { DEFAULT_LAYOUT, readLayout } from './DashboardSection'
 import { DashboardNotes } from './DashboardNotes'
+import { useNoteContents } from '../noteContents'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -51,6 +52,26 @@ describe('the notes on the home page', () => {
   it('says where to make one when there are none', async () => {
     await show([])
     expect(host.textContent).toContain('No notes yet')
+  })
+
+  it('reads the notes folder once with the other views that show it', async () => {
+    const noteTree = vi.fn(() => Promise.resolve(TREE))
+    window.api = { noteTree } as Partial<BrainSpaceApi> as BrainSpaceApi
+    function Sidebar() {
+      useNoteContents()
+      return null
+    }
+    await act(async () => {
+      root.render(
+        <>
+          <Sidebar />
+          <DashboardNotes onOpen={vi.fn()} />
+        </>
+      )
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+    expect(host.querySelectorAll('button')).toHaveLength(2)
+    expect(noteTree).toHaveBeenCalledTimes(1)
   })
 
   it('is a section of the start page, also in layouts saved before it', () => {

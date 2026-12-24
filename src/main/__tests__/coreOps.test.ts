@@ -37,7 +37,7 @@ const hooksWith = (parts: Partial<Hooks>): Hooks => ({ ...NO_HOOKS, ...parts })
 describe('answerCard', () => {
   it('records the answer without any plug-in', async () => {
     const id = add()
-    expect(await answerCard(service, NO_HOOKS, id, 3, 500)).toEqual({ leech: false, suspended: false })
+    expect(await answerCard(service, NO_HOOKS, id, 3, 500)).toEqual({ reviewId: expect.any(Number) as number, leech: false, suspended: false })
     expect(service.getCard(id).reps).toBe(1)
   })
 
@@ -198,6 +198,30 @@ describe('study.outcome beyond the due date', () => {
     await answerCard(service, outcomeHooks((o) => ({ ...o, intervalDays: 4, suspend })), id, 3, 0)
     expect(service.getCard(id).suspended).toBe(false)
     expect(service.getCard(id).due).toBe(NOW + 4 * DAY)
+  })
+
+  const afterAnswerOf = async (id: number, outcome: (value: AnswerOutcome) => unknown): Promise<unknown> => {
+    let after: unknown
+    const hooks: Hooks = {
+      ...outcomeHooks(outcome),
+      notify: (p, payload) => Promise.resolve(void (p === 'study.afterAnswer' && (after = payload)))
+    }
+    await answerCard(service, hooks, id, 3, 0)
+    return after
+  }
+
+  it('tells afterAnswer that the plug-in suspended the card', async () => {
+    const id = add()
+    expect(await afterAnswerOf(id, () => ({ suspend: true }))).toMatchObject({ cardId: id, suspended: true })
+  })
+
+  it('does not tell afterAnswer of a suspension when the card was deleted meanwhile', async () => {
+    const id = add()
+    const after = await afterAnswerOf(id, (o) => {
+      service.deleteCards([id])
+      return { ...o, suspend: true }
+    })
+    expect(after).toMatchObject({ cardId: id, suspended: false })
   })
 
   it('takes back the due date and the answer with undo, but not the suspension', async () => {

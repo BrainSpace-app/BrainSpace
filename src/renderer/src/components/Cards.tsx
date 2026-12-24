@@ -1,28 +1,33 @@
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/Cards.module.css'
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { SyncCardVersion } from '../../../shared/sync'
+import historyStyles from '../css/CardHistory.module.css'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
+import { useKeysOutsideDialogs } from '../dialogLayers'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
-import { FieldInput } from './FieldInput'
+import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
-import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
-import type { VariantsEditor as Editor } from './VariantsEditor'
+import type { VariantsEditor as Editor, VariantsEditorHandle } from './VariantsEditor'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { Bookmark, ChevronRightIcon } from 'lucide-react'
+import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon, PencilIcon, PlayIcon, RotateCcwIcon, Trash2Icon, X } from 'lucide-react'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
+import { SameFrontNote } from './SameFrontNote'
 import { DialogButtons, IconButton } from './ui'
+import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { usePluginCardMenu } from '../plugins/slots'
 
@@ -37,10 +42,12 @@ export function CardList({
   onCount,
   onChanged,
   onTag,
-  notify
+  notify,
+  empty,
+  compact = false
 }: {
   decks: DeckInfo[]
-  deckId: number | null
+  deckId: number | readonly number[] | null
   query: string
   /** Changes whenever cards may have changed elsewhere. */
   version: number
@@ -50,8 +57,13 @@ export function CardList({
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
+  /** Shown when no card is listed, in place of the usual message. */
+  empty?: ReactNode
+  compact?: boolean
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
+  /** Until the first search answers, an empty list says nothing. */
+  const [loaded, setLoaded] = useState(false)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   /** The card shown in the viewer, while it is open. */
@@ -75,13 +87,21 @@ export function CardList({
   // a ref, so a new callback on every render does not reload the list
   const onCountRef = useRef(onCount)
   onCountRef.current = onCount
+  // reported only when it changes: each report renders the page around the list
+  const reported = useRef<string | null>(null)
+  const report = useCallback((count: number, more: boolean): void => {
+    if (reported.current === `${count} ${more}`) return
+    reported.current = `${count} ${more}`
+    onCountRef.current(count, more)
+  }, [])
 
   const load = useCallback(async () => {
     const found = await window.api.searchCards(query, deckId, limit)
-    setCards(found)
-    onCountRef.current(found.length, found.length >= limit)
+    setCards((old) => keepUnchanged(old, found))
+    setLoaded(true)
+    report(found.length, found.length >= limit)
     setNow(Date.now())
-  }, [query, deckId, limit])
+  }, [query, deckId, limit, report])
 
   useEffect(() => {
     const timer = setTimeout(() => load().catch((e) => notify(errorMessage(e), 'error')), 150)
@@ -100,7 +120,7 @@ export function CardList({
   }
 
   /** Changes cards; the toast offers to undo it. */
-  const act = (ids: number[], action: 'suspend' | 'unsuspend' | 'bookmark' | 'unbookmark' | 'reset' | 'delete'): void => {
+  const act = (ids: number[], action: CardAction): void => {
     if (ids.length === 0) return
     const what = ids.length === 1 ? 'Card' : plural(ids.length, 'card')
     const change = {
@@ -145,21 +165,14 @@ export function CardList({
   }
 
   // ⌘A selects every card in the list, Escape clears the selection (not while typing somewhere)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal')) return
-      if (document.querySelector('.modal')) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
-        e.preventDefault()
-        setSelected(new Set(cards.map((c) => c.id)))
-      } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [cards, selected.size])
+  useKeysOutsideDialogs((e) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
+      e.preventDefault()
+      setSelected(new Set(cards.map((c) => c.id)))
+    } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
+  })
   const chosen = cards.filter((c) => selected.has(c.id))
-  // a column for the card types, when a listed card has some
-  const showTypes = cardTypes.on && cards.some((c) => c.variants.length > 0)
   const allChosen = cards.length > 0 && chosen.length === cards.length
 
   /**
@@ -187,16 +200,32 @@ export function CardList({
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
-      [`Share${n}…`, () => setSharing(ids)],
+      [`Export${n} as a deck file…`, () => setSharing(ids)],
       ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
       [`Delete${n}`, () => act(ids, 'delete'), true]
     ]
   }
 
+  // the latest handlers behind stable functions, so a change to one row does not render every other row
+  const latest = useRef({ select, menuFor, act, onTag, show: context.show })
+  latest.current = { select, menuFor, act, onTag, show: context.show }
+  const [rowActions] = useState<RowActions>(() => ({
+    open: (index, card, e) => {
+      if (!latest.current.select(index, e, false)) setViewing({ id: card.id, edit: false })
+    },
+    check: (index, e) => {
+      e.stopPropagation()
+      latest.current.select(index, e, true)
+    },
+    menu: (e, card) => latest.current.show(e, latest.current.menuFor(card)),
+    change: (ids, action) => latest.current.act(ids, action),
+    tag: (tag) => latest.current.onTag(tag)
+  }))
+
   return (
     <>
       {cards.length === 0 ? (
-        <p className="muted empty-small">{query ? 'No cards match.' : 'No cards yet.'}</p>
+        loaded && <p className="muted empty-small">{empty ?? (query ? 'No cards match.' : 'No cards yet.')}</p>
       ) : (
         <div className="table-wrap">
           {chosen.length > 0 && (
@@ -215,16 +244,16 @@ export function CardList({
               )}
               {chosen.some((c) => !c.suspended) && (
                 <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'suspend')}>
-                  <PauseIcon /> Suspend
+                  <PauseIcon size={18} /> Suspend
                 </button>
               )}
               {chosen.some((c) => c.suspended) && (
                 <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'unsuspend')}>
-                  <PlayIcon /> Unsuspend
+                  <PlayIcon size={18} /> Unsuspend
                 </button>
               )}
               <button className="with-icon" onClick={() => setMoving(chosen.map((c) => c.id))}>
-                <MoveIcon /> Move to…
+                <FolderInputIcon size={18} /> Move to…
               </button>
               {chosen.some((c) => c.kind !== 'new') && (
                 <button
@@ -232,11 +261,11 @@ export function CardList({
                   title="Make the cards new again; their review history stays"
                   onClick={() => act(chosen.map((c) => c.id), 'reset')}
                 >
-                  <ResetIcon /> Reset progress
+                  <RotateCcwIcon size={18} /> Reset progress
                 </button>
               )}
               <button className="with-icon danger" onClick={() => act(chosen.map((c) => c.id), 'delete')}>
-                <TrashIcon /> Delete
+                <Trash2Icon size={18} /> Delete
               </button>
               <button onClick={() => setSelected(new Set())}>Clear</button>
             </div>
@@ -248,7 +277,7 @@ export function CardList({
               if (more && box.scrollTop + box.clientHeight > box.scrollHeight - 300) setLimit(cards.length + PAGE)
             }}
           >
-          <table className="cards">
+          <table className={`cards ${compact ? styles.compact : ''}`}>
             <thead>
               <tr>
                 <th className="col-check">
@@ -262,74 +291,13 @@ export function CardList({
                 <th className="col-num">#</th>
                 <th>Front</th>
                 <th>Back</th>
-                <th className="col-tags">Tags</th>
-                {showTypes && (
-                  <th className={typeStyles.colTypes} title="Other ways the card is asked while studying">
-                    Types
-                  </th>
-                )}
                 <th className="col-status">Status</th>
                 <th className="col-actions" />
               </tr>
             </thead>
             <tbody>
               {cards.map((c, i) => (
-                <tr
-                  key={c.id}
-                  className={`${c.suspended ? 'suspended' : ''} ${selected.has(c.id) ? 'selected' : ''}`}
-                  onClick={(e) => {
-                    if (!select(i, e, false)) setViewing({ id: c.id, edit: false })
-                  }}
-                  onContextMenu={(e) => context.show(e, menuFor(c))}
-                >
-                  <td
-                    className="col-check"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      select(i, e, true)
-                    }}
-                  >
-                    <Checkbox aria-label={`Select card ${i + 1}`} checked={selected.has(c.id)} />
-                  </td>
-                  <td className="col-num">{i + 1}</td>
-                  <td>
-                    {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
-                    <button type="button" className={styles.openCard}>
-                      {previewText(c.front)}
-                    </button>
-                  </td>
-                  <td>{previewText(c.back)}</td>
-                  <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
-                  {showTypes && (
-                    <td className={typeStyles.colTypes}>
-                      <CardTypeIcons variants={c.variants} />
-                    </td>
-                  )}
-                  <td>
-                    <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
-                      {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
-                    </span>
-                    {/* when it is due, for cards that have a date (not new, not suspended) */}
-                    {!c.suspended && c.kind !== 'new' && <span className="due">{formatDue(c, now)}</span>}
-                  </td>
-                  <td className="col-actions">
-                    <div className="row-buttons">
-                      <IconButton
-                        small
-                        className={c.bookmarked ? bookmarkStyles.on : ''}
-                        icon={<Bookmark />}
-                        title={c.bookmarked ? 'Remove bookmark' : 'Bookmark'}
-                        onClick={() => act([c.id], c.bookmarked ? 'unbookmark' : 'bookmark')}
-                      />
-                      {c.suspended ? (
-                        <IconButton small icon={<PlayIcon />} title="Unsuspend" onClick={() => act([c.id], 'unsuspend')} />
-                      ) : (
-                        <IconButton small icon={<PauseIcon />} title="Suspend" onClick={() => act([c.id], 'suspend')} />
-                      )}
-                      <IconButton small icon={<TrashIcon />} title="Delete" onClick={() => act([c.id], 'delete')} />
-                    </div>
-                  </td>
-                </tr>
+                <CardRow key={c.id} card={c} index={i} selected={selected.has(c.id)} showTypes={cardTypes.on} due={formatDue(c, now)} actions={rowActions} />
               ))}
             </tbody>
           </table>
@@ -350,7 +318,7 @@ export function CardList({
       {sharing && (
         <ExportDeckFileDialog
           // the file's deck: the one open, or on "All decks" the first card's
-          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          deck={decks.find((d) => d.id === (typeof deckId === 'number' ? deckId : cards.find((c) => c.id === sharing[0])?.deckId))!}
           cardIds={sharing}
           notify={notify}
           onClose={() => setSharing(null)}
@@ -373,6 +341,99 @@ export function CardList({
     </>
   )
 }
+
+/** The cards found, with the objects in `old` for those that did not change, so their rows need not render again. */
+function keepUnchanged(old: CardRecord[], found: CardRecord[]): CardRecord[] {
+  const before = new Map(old.map((c) => [c.id, c]))
+  return found.map((c) => {
+    const previous = before.get(c.id)
+    return previous && JSON.stringify(previous) === JSON.stringify(c) ? previous : c
+  })
+}
+
+type CardAction = 'suspend' | 'unsuspend' | 'bookmark' | 'unbookmark' | 'reset' | 'delete'
+
+type RowActions = {
+  open: (index: number, card: CardRecord, e: MouseEvent) => void
+  check: (index: number, e: MouseEvent) => void
+  menu: (e: MouseEvent, card: CardRecord) => void
+  change: (ids: number[], action: CardAction) => void
+  tag: (tag: string) => void
+}
+
+const CardRow = memo(function CardRow({
+  card: c,
+  index: i,
+  selected,
+  showTypes,
+  due,
+  actions
+}: {
+  card: CardRecord
+  index: number
+  selected: boolean
+  showTypes: boolean
+  due: string
+  actions: RowActions
+}) {
+  const hasTags = parseTags(c.tags).length > 0
+  const hasTypes = showTypes && c.variants.length > 0
+  return (
+    <tr
+      className={`${c.suspended ? 'suspended' : ''} ${selected ? 'selected' : ''}`}
+      onClick={(e) => actions.open(i, c, e)}
+      onContextMenu={(e) => actions.menu(e, c)}
+    >
+      <td className="col-check" onClick={(e) => actions.check(i, e)}>
+        <Checkbox aria-label={`Select card ${i + 1}`} checked={selected} />
+      </td>
+      <td className="col-num">{i + 1}</td>
+      <td>
+        <div className={styles.card}>
+          <div className={styles.front}>
+            {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
+            <button type="button" className={styles.openCard}>
+              <span className={styles.text}>{previewText(c.front)}</span>
+            </button>
+          </div>
+          {(hasTags || hasTypes) && (
+            <div className={styles.details}>
+              {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
+              {hasTypes && <CardTypeIcons variants={c.variants} />}
+            </div>
+          )}
+        </div>
+      </td>
+      <td>
+        <span className={styles.text}>{previewText(c.back)}</span>
+      </td>
+      <td className={styles.status} title={!c.suspended && c.kind !== 'new' ? due : undefined}>
+        <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
+          {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
+        </span>
+        {/* when it is due, for cards that have a date (not new, not suspended) */}
+        {!c.suspended && c.kind !== 'new' && <span className={styles.due}>{due}</span>}
+      </td>
+      <td className="col-actions">
+        <div className="row-buttons">
+          <IconButton
+            small
+            className={c.bookmarked ? bookmarkStyles.on : ''}
+            icon={<Bookmark />}
+            title={c.bookmarked ? 'Remove bookmark' : 'Bookmark'}
+            onClick={() => actions.change([c.id], c.bookmarked ? 'unbookmark' : 'bookmark')}
+          />
+          {c.suspended ? (
+            <IconButton small icon={<PlayIcon size={18} />} title="Unsuspend" onClick={() => actions.change([c.id], 'unsuspend')} />
+          ) : (
+            <IconButton small icon={<PauseIcon size={18} />} title="Suspend" onClick={() => actions.change([c.id], 'suspend')} />
+          )}
+          <IconButton small icon={<Trash2Icon size={18} />} title="Delete" onClick={() => actions.change([c.id], 'delete')} />
+        </div>
+      </td>
+    </tr>
+  )
+})
 
 /** Edits one card in a dialog (e.g. from the sidebar search). */
 export const CardEditor = ({
@@ -420,9 +481,16 @@ export function CardViewer({
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
   const [formDirty, setFormDirty] = useState(false)
+  const [formActions, setFormActions] = useState<HTMLElement | null>(null)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
+  // the versions of the card that the sync recorded, newest last, and when offline changes of two authors to it were
+  // merged, who they were; for the card they were read for
+  const [history, setHistory] = useState<{ cardId: number; versions: SyncCardVersion[]; conflict: string | null } | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+  // who else is editing this card right now, by name; presence older than 30 seconds is dropped
+  const [editors, setEditors] = useState<string[]>([])
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
   const found = cards.findIndex((c) => c.id === id)
@@ -443,29 +511,66 @@ export function CardViewer({
   }
 
   // ← → step through the cards, E edits, M bookmarks; not while editing or typing
-  useEffect(() => {
-    if (editing) return
-    const onKey = (e: KeyboardEvent): void => {
-      const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')
-      if (e.metaKey || e.ctrlKey || e.altKey || typing) return
-      if (e.key === 'ArrowLeft') go(-1)
-      else if (e.key === 'ArrowRight') go(1)
-      else if (e.key.toLowerCase() === 'e') setEditing(true)
-      else if (e.key.toLowerCase() === 'm') toggleBookmark()
-      else return
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  const onKey = (e: KeyboardEvent): void => {
+    const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')
+    if (editing || e.metaKey || e.ctrlKey || e.altKey || typing) return
+    if (e.key === 'ArrowLeft') go(-1)
+    else if (e.key === 'ArrowRight') go(1)
+    else if (e.key.toLowerCase() === 'e') setEditing(true)
+    else if (e.key.toLowerCase() === 'm') toggleBookmark()
+    else return
+    e.preventDefault()
+  }
 
   useEffect(() => {
     if (!card) onClose()
   }, [card, onClose])
+  useEffect(() => {
+    setShowHistory(false)
+    setHistory(null)
+    if (!card) return
+    let current = true
+    void run(async () => {
+      const versions = await window.api.syncCardVersions(card.id)
+      const conflict = await window.api.syncCardConflict(card.id)
+      // another card may be shown by now
+      if (current) setHistory({ cardId: card.id, versions, conflict })
+    })
+    return () => {
+      current = false
+    }
+  }, [card, run])
+  useEffect(() => {
+    if (!card) return
+    const seen = new Map<string, number>()
+    const off = window.api.onSyncPresence((p) => {
+      if (p.cardId !== card.id) return
+      seen.set(p.from, Date.now())
+      setEditors([...seen.keys()])
+    })
+    const timer = setInterval(() => {
+      const now = Date.now()
+      for (const [from, at] of seen) if (now - at > 30_000) seen.delete(from)
+      setEditors([...seen.keys()])
+    }, 5_000)
+    return () => {
+      off()
+      clearInterval(timer)
+    }
+  }, [card])
+  // tell the deck's other members that this card is being edited now (never while studying)
+  useEffect(() => {
+    if (!editing || !card) return
+    void window.api.syncPresence(card.id)
+    // other devices drop an editor they have not heard of for 30 seconds
+    const timer = setInterval(() => void window.api.syncPresence(card.id), 10_000)
+    return () => clearInterval(timer)
+  }, [editing, card])
   // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
   const unsaved = editing && formDirty
   const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
   if (!card) return null
+  const { versions, conflict } = history?.cardId === card.id ? history : { versions: [], conflict: null }
 
   /** Changes the toast can undo; deleting moves on to the next card. */
   const undoable = (change: () => Promise<number>, message: string): Promise<void> =>
@@ -482,15 +587,17 @@ export function CardViewer({
       wide
       className={editOnly ? '' : 'viewer'}
       onClose={() => close()}
+      onKeyDown={onKey}
       keepOpen={unsaved}
       notice={question}
+      footer={editing && <div className={styles.formActions} ref={setFormActions} />}
       actions={
         !editing && (
           <>
             {cards.length > 1 && (
               <>
-                <IconButton small className="step" icon={<ChevronIcon left />} title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
-                <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
+                <IconButton small className="step" icon={<ChevronLeftIcon size={18} />} title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
+                <IconButton small className="step" icon={<ChevronRightIcon size={18} />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
             <IconButton
@@ -507,21 +614,36 @@ export function CardViewer({
                 ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
               ]}
             />
-            <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
-              <EditIcon /> Edit
+            <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E)">
+              <PencilIcon size={18} /> Edit
             </button>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" title="Close (Esc)" onClick={() => close()}>
+              <X size={18} />
+            </Button>
           </>
         )
       }
     >
+      {editors.length > 0 && (
+        <p className="muted small">
+          {editors.join(', ')} {editors.length === 1 ? 'is' : 'are'} editing this card right now
+        </p>
+      )}
+      {conflict && (
+        <p className={historyStyles.conflict}>
+          Changed offline by two people ({conflict}): the merge kept one side of each field. The history below shows both.
+        </p>
+      )}
       {editing ? (
         <CardForm
           key={card.id}
           card={card}
           decks={decks}
+          actions={formActions}
           notify={notify}
           onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
+            void window.api.syncPresence(card.id)
             await onChanged()
             if (editOnly) onClose()
             else setEditing(false)
@@ -545,6 +667,46 @@ export function CardViewer({
           )}
         </div>
       )}
+      {!editing && versions.length > 0 && (
+        <div className={historyStyles.box}>
+          <button className={historyStyles.toggle} onClick={() => setShowHistory((s) => !s)}>
+            {showHistory ? 'Hide history' : `History (${versions.length})`}
+          </button>
+          <p className="muted small">
+            Last edited by {versions.at(-1)!.by} · {new Date(versions.at(-1)!.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+          </p>
+          {showHistory && (
+            <ul className={historyStyles.list}>
+              {[...versions].reverse().map((version, shown) => {
+                const index = versions.length - 1 - shown
+                return (
+                  <li key={`${index}-${version.at}`} className={historyStyles.item}>
+                    <span className={historyStyles.front}>{previewText(version.front)}</span>
+                    <span className={historyStyles.who}>
+                      {version.by} · {new Date(version.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={index === versions.length - 1}
+                      title={index === versions.length - 1 ? 'This is the current version' : 'Make this version the card again, as a new change'}
+                      onClick={() =>
+                        run(async () => {
+                          await window.api.syncRestoreCardVersion(card.id, version)
+                          notify('Version restored')
+                          await onChanged()
+                        })
+                      }
+                    >
+                      Restore this version
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </Modal>
   )
 }
@@ -553,6 +715,7 @@ export function CardViewer({
 function CardForm({
   card,
   decks,
+  actions,
   notify,
   onCancel,
   onSaved,
@@ -561,6 +724,7 @@ function CardForm({
 }: {
   card: CardRecord
   decks: DeckInfo[]
+  actions: HTMLElement | null
   notify: Notify
   onCancel: () => void
   onSaved: () => Promise<void>
@@ -573,6 +737,7 @@ function CardForm({
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
   const [variants, setVariants] = useState(card.variants)
+  const typesRef = useRef<VariantsEditorHandle>(null)
   const [bookmarked, setBookmarked] = useState(card.bookmarked)
   useEffect(() => setBookmarked(card.bookmarked), [card.bookmarked])
   const [cardTypes] = useCardTypeSettings()
@@ -583,15 +748,19 @@ function CardForm({
     front !== start.front || back !== start.back || tags !== start.tags || deckId !== start.deckId || JSON.stringify(variants) !== start.variants
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
-  const save = (): Promise<void> =>
-    run(async () => {
-      await window.api.updateCard(card.id, { deckId, front, back, tags, variants })
+  const save = (): void => {
+    const all = typesRef.current ? typesRef.current.finish() : variants
+    if (!all) return
+    void run(async () => {
+      await window.api.updateCard(card.id, { deckId, front, back, tags, variants: all })
       await onSaved()
     })
+  }
 
   return (
     <div className="form-grid">
-      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
+      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
+      <SameFrontNote front={front} deckId={deckId} exceptId={card.id} />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
@@ -601,31 +770,35 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
-      {cardTypes.on && <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
+      {cardTypes.on && <CardTypesSection ref={typesRef} front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>
-      <div className="row-actions form-actions">
-        <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
-          Delete
-        </button>
-        <button
-          className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
-          title="Mark the card to find it again; it is saved at once"
-          onClick={() => {
-            setBookmarked(!bookmarked)
-            return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
-          }}
-        >
-          <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
-        </button>
-        {card.kind !== 'new' && (
-          <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
-            Reset progress
-          </button>
+      {actions &&
+        createPortal(
+          <>
+            <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
+              Delete
+            </button>
+            <button
+              className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
+              title="Mark the card to find it again; it is saved at once"
+              onClick={() => {
+                setBookmarked(!bookmarked)
+                return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
+              }}
+            >
+              <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
+            </button>
+            {card.kind !== 'new' && (
+              <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
+                Reset progress
+              </button>
+            )}
+            <DialogButtons onCancel={onCancel} onConfirm={save} />
+          </>,
+          actions
         )}
-        <DialogButtons onCancel={onCancel} onConfirm={save} />
-      </div>
     </div>
   )
 }
@@ -733,7 +906,7 @@ function TypePreview({ card }: { card: CardRecord }) {
           {variant.type !== 'reversed' && (!trying || checked) && (
             <div className={typeStyles.previewTabs}>
               <button type="button" className="with-icon" onClick={retry}>
-                <PlayIcon /> {trying ? 'Try again' : 'Try it'}
+                <PlayIcon size={18} /> {trying ? 'Try again' : 'Try it'}
               </button>
               {trying && (
                 <button type="button" onClick={() => setTrying(false)}>

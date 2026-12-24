@@ -7,6 +7,7 @@
 //            BrainSpace-<version>-win-<arch>.zip              the app itself, to run from any folder
 //   Linux    brainspace_<debian version>_<amd64|arm64>.deb    the app in /opt/BrainSpace, started as `brainspace`
 //            BrainSpace-<version>-linux-<arch>.AppImage       the app in one file (needs appimagetool)
+//            BrainSpace-<version>-linux-<arch>.AppImage.zsync for AppImageUpdate (not for a prerelease)
 //
 // Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and its update files
 // (.tar.zst, update.json; the app has no release.baseUrl, so nothing updates from them) are not release packages.
@@ -22,15 +23,17 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { zipSync } from 'fflate'
+import { appImageUpdateInformation } from './lib/appimage.mjs'
 import { extractTarZst } from './lib/archive.mjs'
 import { debianText, debianVersion } from './lib/debian.mjs'
+import { FILE_TYPES, iconName, mimeXml } from './lib/mime.mjs'
 
 const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
 const root = join(import.meta.dirname, '..')
 const dist = join(root, 'dist')
 const release = join(dist, 'release')
 const work = join(root, 'out', 'package')
-const { version, description } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const { version, description, repository } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const os = { darwin: 'macos', win32: 'win', linux: 'linux' }[process.platform]
 const arch = process.arch
 if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`unsupported system ${process.platform}-${arch}`)
@@ -56,7 +59,8 @@ function unpackApp() {
   return join(dir, entries[0])
 }
 
-const run = (cmd, args, env = {}) => execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } })
+const run = (cmd, args, env = {}, cwd = undefined) =>
+  execFileSync(cmd, args, { stdio: 'inherit', cwd, env: { ...process.env, ...env } })
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -75,6 +79,15 @@ function normalizeModes(dir) {
     if (entry.isDirectory()) normalizeModes(full)
     else if (entry.isFile()) chmodSync(full, statSync(full).mode & 0o111 ? 0o755 : 0o644)
   }
+}
+
+/** The MIME types of the app's files and their icons, in the share folder of a .deb (`usr/share`) or an AppDir. */
+function installFileTypes(share) {
+  mkdirSync(join(share, 'mime/packages'), { recursive: true })
+  writeFileSync(join(share, 'mime/packages/brainspace.xml'), mimeXml())
+  const icons = join(share, 'icons/hicolor/256x256/mimetypes')
+  mkdirSync(icons, { recursive: true })
+  for (const type of FILE_TYPES) copyFileSync(join(root, 'resources', type.icon), join(icons, `${iconName(type)}.png`))
 }
 
 /** The app's .desktop entry, for the .deb and the AppImage. */
@@ -102,11 +115,12 @@ function deb(app) {
   writeFileSync(join(pkg, 'usr/share/applications/brainspace.desktop'), desktopEntry('brainspace'))
   mkdirSync(join(pkg, 'usr/share/pixmaps'), { recursive: true })
   copyFileSync(join(root, 'resources/icon.png'), join(pkg, 'usr/share/pixmaps/brainspace.png'))
+  installFileTypes(join(pkg, 'usr/share'))
   mkdirSync(join(pkg, 'usr/share/doc/brainspace'), { recursive: true })
   // the AGPL in full: Debian's /usr/share/common-licenses does not have it
   writeFileSync(
     join(pkg, 'usr/share/doc/brainspace/copyright'),
-    `${readFileSync(join(root, 'scripts/lib/debian-copyright'), 'utf8')}License: AGPL-3.0-or-later
+    `${readFileSync(join(root, 'scripts/lib/debian-copyright'), 'utf8').replace('@REPOSITORY@', repository)}License: AGPL-3.0-or-later
 ${debianText(readFileSync(join(root, 'LICENSE'), 'utf8'))}
 `
   )
@@ -124,7 +138,7 @@ Installed-Size: ${kib}
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libsoup-3.0-0, libayatana-appindicator3-1
 Section: education
 Priority: optional
-Homepage: https://github.com/JulianWer/BrainSpace
+Homepage: https://github.com/${repository}
 Description: ${description}
 ${debianText(`BrainSpace is a desktop app for learning with flashcards. It schedules
 reviews with a TypeScript port of Anki's scheduler and the FSRS memory model.
@@ -151,14 +165,23 @@ function appImage(app) {
   writeFileSync(join(appDir, 'brainspace.desktop'), desktopEntry('BrainSpace'))
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, 'brainspace.png'))
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, '.DirIcon'))
+  installFileTypes(join(appDir, 'usr/share'))
   normalizeModes(appDir)
   const out = join(release, name('.AppImage'))
-  // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE
-  run(tool, ['--no-appstream', appDir, out], {
-    ARCH: { x64: 'x86_64', arm64: 'aarch64' }[arch],
-    APPIMAGE_EXTRACT_AND_RUN: '1'
-  })
-  return out
+  const updateInformation = appImageUpdateInformation(version, arch, repository)
+  const update = updateInformation ? ['--updateinformation', updateInformation] : []
+  // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE. It writes the .zsync
+  // file into the current folder, hence release/.
+  run(
+    tool,
+    ['--no-appstream', ...update, appDir, out],
+    { ARCH: { x64: 'x86_64', arm64: 'aarch64' }[arch], APPIMAGE_EXTRACT_AND_RUN: '1' },
+    release
+  )
+  if (!updateInformation) return [out]
+  const zsync = `${out}.zsync`
+  if (!existsSync(zsync)) throw new Error(`appimagetool wrote no ${relative(root, zsync)}`)
+  return [out, zsync]
 }
 
 function zip(app) {
@@ -183,6 +206,6 @@ if (os === 'macos') {
   const app = unpackApp()
   made.push(deb(app))
   if (values['no-appimage']) console.log('AppImage skipped (--no-appimage)')
-  else made.push(appImage(app))
+  else made.push(...appImage(app))
 }
 for (const file of made) console.log(`${relative(root, file)}  ${(statSync(file).size / 1e6).toFixed(1)} MB`)

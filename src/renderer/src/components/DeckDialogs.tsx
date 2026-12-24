@@ -4,7 +4,9 @@ import { mediaUrl } from '../../../shared/api'
 import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
 import { readImage, shrinkImage } from '../images'
-import { plural, type Notify } from '../util'
+import { isLimit, isStep } from '../limits'
+import { errorMessage, plural, type Notify } from '../util'
+import { LabeledInput } from './LabeledInput'
 import { Modal } from './Modal'
 import { DialogButtons } from './ui'
 import { isMac } from '../platform'
@@ -117,6 +119,9 @@ export function DeckLookModal({
   )
 }
 
+const LIMIT_ERROR = 'Enter a whole number, 0 or more'
+const STEPS_ERROR = 'Enter minutes above 0, separated by spaces'
+
 const stepsToText = (steps: number[]): string => steps.join(' ')
 const textToSteps = (text: string): number[] =>
   text
@@ -148,6 +153,7 @@ export function DeckOptionsModal({
   const [options, setOptions] = useState<DeckOptions | null>(null)
   const [learn, setLearn] = useState('')
   const [relearn, setRelearn] = useState('')
+  const [errors, setErrors] = useState<{ name?: string; newPerDay?: string; reviewsPerDay?: string; learn?: string; relearn?: string }>({})
 
   const run = useRun(notify)
 
@@ -160,18 +166,29 @@ export function DeckOptionsModal({
     })
   }, [deck.id, run])
 
-  const save = (): Promise<void> =>
-    run(async () => {
-      if (!options) return
+  const save = async (): Promise<void> => {
+    if (!options) return
+    const learnSteps = textToSteps(learn)
+    const relearnSteps = textToSteps(relearn)
+    const found = {
+      newPerDay: isLimit(options.newPerDay) ? undefined : LIMIT_ERROR,
+      reviewsPerDay: isLimit(options.reviewsPerDay) ? undefined : LIMIT_ERROR,
+      learn: learnSteps.every(isStep) ? undefined : STEPS_ERROR,
+      relearn: relearnSteps.every(isStep) ? undefined : STEPS_ERROR
+    }
+    setErrors(found)
+    if (Object.values(found).some(Boolean)) return
+    try {
       if (name.trim() !== deck.name) await window.api.renameDeck(deck.id, name)
-      await window.api.setDeckOptions(deck.id, {
-        ...options,
-        learnSteps: textToSteps(learn),
-        relearnSteps: textToSteps(relearn)
-      })
+    } catch (e) {
+      setErrors({ name: errorMessage(e) })
+      return
+    }
+    await run(async () => {
+      await window.api.setDeckOptions(deck.id, { ...options, learnSteps, relearnSteps })
       await onSaved()
     })
-
+  }
 
   const set = <K extends keyof DeckOptions>(key: K, value: DeckOptions[K]): void =>
     setOptions((o) => (o ? { ...o, [key]: value } : o))
@@ -194,29 +211,38 @@ export function DeckOptionsModal({
     >
       {options && (
         <div className="form-grid">
-          <label>
-            Name
-            <input value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
+          <LabeledInput
+            label="Name"
+            value={name}
+            error={errors.name}
+            onChange={(e) => {
+              setName(e.target.value)
+              setErrors({ ...errors, name: undefined })
+            }}
+          />
           <div className="pair">
-            <label>
-              New cards per day
-              <input
-                type="number"
-                min={0}
-                value={options.newPerDay}
-                onChange={(e) => set('newPerDay', Number(e.target.value))}
-              />
-            </label>
-            <label>
-              Max reviews per day
-              <input
-                type="number"
-                min={0}
-                value={options.reviewsPerDay}
-                onChange={(e) => set('reviewsPerDay', Number(e.target.value))}
-              />
-            </label>
+            <LabeledInput
+              label="New cards per day"
+              type="number"
+              min={0}
+              value={options.newPerDay}
+              error={errors.newPerDay}
+              onChange={(e) => {
+                set('newPerDay', Number(e.target.value))
+                setErrors({ ...errors, newPerDay: undefined })
+              }}
+            />
+            <LabeledInput
+              label="Max reviews per day"
+              type="number"
+              min={0}
+              value={options.reviewsPerDay}
+              error={errors.reviewsPerDay}
+              onChange={(e) => {
+                set('reviewsPerDay', Number(e.target.value))
+                setErrors({ ...errors, reviewsPerDay: undefined })
+              }}
+            />
           </div>
           {subdecks > 0 && (
             <span className="muted small">
@@ -224,14 +250,26 @@ export function DeckOptionsModal({
             </span>
           )}
           <div className="pair">
-            <label>
-              Learning steps (min)
-              <input value={learn} onChange={(e) => setLearn(e.target.value)} placeholder="1 10" />
-            </label>
-            <label>
-              Relearning steps (min)
-              <input value={relearn} onChange={(e) => setRelearn(e.target.value)} placeholder="10" />
-            </label>
+            <LabeledInput
+              label="Learning steps (min)"
+              value={learn}
+              error={errors.learn}
+              onChange={(e) => {
+                setLearn(e.target.value)
+                setErrors({ ...errors, learn: undefined })
+              }}
+              placeholder="1 10"
+            />
+            <LabeledInput
+              label="Relearning steps (min)"
+              value={relearn}
+              error={errors.relearn}
+              onChange={(e) => {
+                setRelearn(e.target.value)
+                setErrors({ ...errors, relearn: undefined })
+              }}
+              placeholder="10"
+            />
           </div>
           <label className="check">
             <input
@@ -295,8 +333,10 @@ export function DeleteDeckDialog({
       footer={
         <>
           <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="danger-solid" autoFocus onClick={onConfirm}>
+          <button autoFocus onClick={onClose}>
+            Cancel
+          </button>
+          <button className="danger-solid" onClick={onConfirm}>
             Delete
           </button>
         </>
@@ -334,15 +374,17 @@ export function ForgetDeckDialog({
       footer={
         <>
           <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="danger-solid" autoFocus onClick={onConfirm}>
+          <button autoFocus onClick={onClose}>
+            Cancel
+          </button>
+          <button className="danger-solid" onClick={onConfirm}>
             Forget and relearn
           </button>
         </>
       }
     >
       <p className="dialog-text">
-        All <b>{plural(deck.total, 'card')}</b> of this deck and its subdecks start again as new cards
+        All <b>{plural(deck.total, 'card')}</b> of this deck start again as new cards
         {studied > 0 && <> ({studied} of them have been studied)</>}. Their review history stays for the statistics.
         You can undo this right afterwards.
       </p>

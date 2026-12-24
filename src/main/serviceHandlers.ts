@@ -11,6 +11,13 @@ import type { Service } from './service'
 export const graphScope = (scope: unknown): GraphScope =>
   Array.isArray(scope) ? scope.filter((id): id is number => typeof id === 'number') : typeof scope === 'number' ? scope : null
 
+export function graphNoteScope(scope: GraphScope, folder: unknown, showNotes = true): string | undefined {
+  if (!showNotes || typeof scope === 'number') return undefined
+  if (scope === null) return ''
+  if (typeof folder !== 'string' || folder.split('/').some((part) => !part || part === '.' || part === '..' || part.includes('\\'))) return undefined
+  return folder
+}
+
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
 export type Handlers = Record<string, (...args: never[]) => unknown>
 
@@ -99,8 +106,9 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     cardsChanged('moved', ids, deckId)
     return token
   })
-  handle('cards:print', (deckId: number) => service.printCards(deckId))
-  handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
+  handle('cards:print', (deckIds: number | readonly number[]) => service.printCards(deckIds))
+  handle('cards:search', (query: string, deckId: GraphScope, limit?: number) => service.searchCards(query, graphScope(deckId), limit))
+  handle('cards:sameFront', (front: string, deckId: number, exceptId: number | null) => service.sameFront(front, deckId, exceptId))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
   handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))
@@ -123,7 +131,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('folders:getRooms', () => service.folderRooms())
   handle('folders:setOptions', (path: string, options: FolderOptions) => service.setFolderOptions(path, options))
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
-  handle('study:undo', () => service.undo())
+  handle('study:undo', (reviewId?: number) => service.undo(reviewId))
   handle('stats:get', (scope: GraphScope) => service.stats(graphScope(scope)))
   handle('stats:heatmap', (scope: GraphScope) => service.heatmap(graphScope(scope)))
 

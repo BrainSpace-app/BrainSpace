@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, CardGraphResult, CardRecord } from '../../../shared/api'
 import type { PluginGraphView } from '../../../shared/pluginUi'
 import { registrationsFor, registry } from '../plugins/registry'
+import { viewOf, readView } from '../graph/registry'
 import { CardGraph } from './CardGraph'
 
 vi.mock('dompurify', () => ({ default: { addHook: () => {}, sanitize: (html: string) => html } }))
@@ -13,10 +14,10 @@ vi.mock('dompurify', () => ({ default: { addHook: () => {}, sanitize: (html: str
 
 const graphResult: CardGraphResult = {
   nodes: [
-    { id: 1, deckId: 1, label: 'Mitochondria', topic: 10 },
-    { id: 2, deckId: 1, label: 'Ribosome', topic: 10 }
+    { kind: 'card', key: 'card:1', id: 1, deckId: 1, label: 'Mitochondria', topic: 10 },
+    { kind: 'card', key: 'card:2', id: 2, deckId: 1, label: 'Ribosome', topic: 10 }
   ],
-  edges: [{ source: 1, target: 2, similarity: 0.8 }],
+  edges: [{ source: 'card:1', target: 'card:2', similarity: 0.8 }],
   topics: [{ id: 10, words: ['cell', 'organelle'], size: 2, group: null }],
   groups: [],
   method: 'words',
@@ -27,6 +28,7 @@ const graphResult: CardGraphResult = {
 let host: HTMLElement
 let root: Root
 let api: Record<string, ReturnType<typeof vi.fn>>
+const onOpenNote = vi.fn()
 const onEditCard = vi.fn()
 const notify = vi.fn()
 
@@ -71,7 +73,7 @@ afterEach(() => {
 })
 
 async function show(deckId: number | number[] | null = null): Promise<void> {
-  await act(() => Promise.resolve(root.render(<CardGraph deckId={deckId} decks={[]} onEditCard={onEditCard} onAnswered={() => {}} notify={notify} />)))
+  await act(() => Promise.resolve(root.render(<CardGraph onOpenNote={onOpenNote} deckId={deckId} decks={[]} onEditCard={onEditCard} onAnswered={() => {}} notify={notify} />)))
   await act(() => Promise.resolve())
 }
 
@@ -79,6 +81,46 @@ const items = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[data
 const tabs = (): string[] => items().map((b) => b.textContent ?? '')
 const tab = (label: string): HTMLElement => items().find((b) => b.textContent === label)!
 const click = (el: Element): void => act(() => (el as HTMLElement).click())
+
+describe('graph notes', () => {
+  it('opens a note in Explore and Practice and counts it separately', async () => {
+    const note = { kind: 'note', key: 'note:Cells.md', path: 'Cells.md', name: 'Cells', label: 'Cells', hash: 'abc', topic: 10 }
+    const view = viewOf(readView(undefined))
+    const scene = view.scene.bind(view)
+    vi.spyOn(view, 'scene').mockImplementation((...args) => ({
+      ...scene(...args),
+      hit: () => ({ kind: 'note', path: note.path })
+    }))
+    api.cardGraph.mockResolvedValue({ ...graphResult, nodes: [...graphResult.nodes, note], topics: [{ ...graphResult.topics[0], size: 3 }] })
+    await show()
+    expect(host.textContent).toContain('2 cards · 1 note · 1 link')
+    expect(host.querySelector('[class*="topicCount"]')?.textContent).toBe('2 cards · 1 note')
+    const canvas = host.querySelector('canvas')!
+    canvas.setPointerCapture = vi.fn()
+    const clickNote = () => {
+      canvas.dispatchEvent(new PointerEvent('pointerdown'))
+      canvas.dispatchEvent(new PointerEvent('pointerup'))
+    }
+    clickNote()
+    click([...host.querySelectorAll('button')].find((button) => button.textContent === 'Practice')!)
+    clickNote()
+    expect(onOpenNote).toHaveBeenCalledTimes(2)
+    expect(onOpenNote).toHaveBeenCalledWith(note.path)
+    expect(api.getCard).not.toHaveBeenCalled()
+  })
+
+  it('shows notes by default and lets an empty graph turn them back on', async () => {
+    api.cardGraph.mockResolvedValue({ ...graphResult, nodes: [], topics: [], edges: [] })
+    await show()
+    expect(api.cardGraph).toHaveBeenCalledWith(null, 'tfidf', expect.objectContaining({ showNotes: true }))
+    const toggle = () => host.querySelector('[role="switch"]')!
+    await act(() => Promise.resolve((toggle() as HTMLElement).click()))
+    expect(api.setSetting).toHaveBeenCalledWith('graphNotes', false)
+    expect(api.cardGraph).toHaveBeenLastCalledWith(null, 'tfidf', expect.objectContaining({ showNotes: false }))
+    await act(() => Promise.resolve((toggle() as HTMLElement).click()))
+    expect(api.setSetting).toHaveBeenLastCalledWith('graphNotes', true)
+  })
+})
 
 describe('graph views of plug-ins', () => {
   it('shows no switcher without plug-in views, only the built-in graph', async () => {
@@ -178,5 +220,13 @@ describe('graph views of plug-ins', () => {
     await act(() => Promise.resolve(registry.removePlugin('maps')))
     expect(tabs()).toEqual([])
     expect(host.querySelector('canvas')).not.toBeNull()
+  })
+})
+
+describe('topic list', () => {
+  it('counts a single topic in the singular', async () => {
+    await show()
+    expect(host.textContent).toContain('1 topic')
+    expect(host.textContent).not.toContain('1 topics')
   })
 })

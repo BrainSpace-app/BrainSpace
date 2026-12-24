@@ -1,5 +1,5 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force'
-import type { CardGraph, CardGraphEdge, GraphPositions } from '../../shared/api'
+import type { CardGraph, CardGraphNode, CardGraphEdge, GraphPositions } from '../../shared/api'
 import { centres, type Point } from './edgeBundles'
 
 // The card graph's layout in levels, like a map: topics are discs, laid out once, with one strand per two linked
@@ -38,8 +38,7 @@ export interface Disc {
   x: number
   y: number
   r: number
-  /** its cards' ids, in id order */
-  cards: number[]
+  nodes: string[]
   /** its group of topics (edgeBundles.ts), null when it has no links to other topics */
   group: number | null
 }
@@ -71,8 +70,8 @@ export interface GraphLayout {
   groups: Map<number, Area>
   /** the links between two groups, summed: one strand while both are closed */
   groupPairs: GroupPair[]
-  /** each card's topic key */
-  keyOf: Map<number, number>
+  /** each node's topic key */
+  keyOf: Map<string, number>
 }
 
 /** A group of topics: a circle around its discs (to tell how big it is on screen), and the discs themselves. */
@@ -185,9 +184,9 @@ export interface TopicPair {
 }
 
 export interface Prepared {
-  keyOf: Map<number, number>
+  keyOf: Map<string, number>
   /** the cards without a topic are under `LOOSE` */
-  members: Map<number, number[]>
+  members: Map<number, string[]>
   inner: Map<number, CardGraphEdge[]>
   pairs: TopicPair[]
   nodes: TopicNode[]
@@ -195,13 +194,19 @@ export interface Prepared {
   degree: Map<number, number>
 }
 
+export function nodeOrder(a: CardGraphNode, b: CardGraphNode): number {
+  if (a.kind === 'card') return b.kind === 'card' ? a.id - b.id : -1
+  if (b.kind === 'card') return 1
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+}
+
 export function prepare(graph: CardGraph): Prepared {
-  const keyOf = new Map(graph.nodes.map((n) => [n.id, topicKey(n.topic)]))
-  const members = new Map<number, number[]>()
-  for (const n of [...graph.nodes].sort((a, b) => a.id - b.id)) {
-    const key = keyOf.get(n.id)!
+  const keyOf = new Map(graph.nodes.map((n) => [n.key, topicKey(n.topic)]))
+  const members = new Map<number, string[]>()
+  for (const n of [...graph.nodes].sort(nodeOrder)) {
+    const key = keyOf.get(n.key)!
     const list = members.get(key) ?? []
-    list.push(n.id)
+    list.push(n.key)
     members.set(key, list)
   }
   const inner = new Map<number, CardGraphEdge[]>()
@@ -381,7 +386,7 @@ export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, 
   if (settling) yield* relax(linked)
   const discs = new Map<number, Disc>()
   const add = (n: TopicNode): void => {
-    discs.set(n.key, { key: n.key, x: n.x!, y: n.y!, r: n.r, cards: members.get(n.key)!, group: n.group })
+    discs.set(n.key, { key: n.key, x: n.x!, y: n.y!, r: n.r, nodes: members.get(n.key)!, group: n.group })
   }
   linked.forEach(add)
   const rightOf = (): number => Math.max(0, ...[...discs.values()].map((d) => d.x + d.r))
@@ -411,21 +416,21 @@ export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, 
     // where it was, unless a disc is there now
     const [x, y] = remembered[LOOSE] ?? [Infinity, 0]
     const free = Number.isFinite(x) && [...discs.values()].every((d) => Math.hypot(d.x - x, d.y - y) >= d.r + r + 10)
-    discs.set(LOOSE, { key: LOOSE, x: free ? x : rightOf() + 60 + r, y: free ? y : 0, r, cards: loose, group: null })
+    discs.set(LOOSE, { key: LOOSE, x: free ? x : rightOf() + 60 + r, y: free ? y : 0, r, nodes: loose, group: null })
   }
 
   return finish(prepared, discs)
 }
 
-type CardNode = SimulationNodeDatum & { id: number }
+type CardNode = SimulationNodeDatum & { id: string }
 type CardLink = SimulationLinkDatum<CardNode> & { similarity: number }
 
 /**
  * Where a disc's cards lie in it, relative to its middle: linked cards near each other (a small force layout), or a
  * sunflower pattern for cards without links. Every card stays inside the disc.
  */
-export function layoutCards(disc: Disc, edges: readonly CardGraphEdge[]): Map<number, Point> {
-  const nodes: CardNode[] = disc.cards.map((id) => ({ id }))
+export function layoutCards(disc: Disc, edges: readonly CardGraphEdge[]): Map<string, Point> {
+  const nodes: CardNode[] = disc.nodes.map((id) => ({ id }))
   if (edges.length) {
     const simulation = forceSimulation(nodes)
       .stop()

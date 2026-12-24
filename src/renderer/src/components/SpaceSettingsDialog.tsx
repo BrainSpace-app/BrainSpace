@@ -149,12 +149,12 @@ export function SpaceSettingsDialog({
             {section === 'space' && (
               <>
                 <SettingsSection title="In the sidebar">
-                  <Row label="Favorite" description="At the top of the sidebar, on the start page and in the Spaces menu.">
+                  <Row label="Starred" description="At the top of the sidebar, on Home and in the Spaces menu.">
                     <SettingsSwitch checked={favorite} onCheckedChange={onFavorite} />
                   </Row>
                 </SettingsSection>
                 <SettingsSection title="Change or remove">
-                  <Row label="Back to a folder" description="Its decks, notes and files stay in the folder; its groups, modules and look are dropped.">
+                  <Row label="Back to a folder" description="Its decks, notes and files stay in the folder; its groups, widgets and look are dropped.">
                     <Button variant="outline" size="sm" onClick={leave(onUnspace)}>
                       <Folder /> Turn into a folder
                     </Button>

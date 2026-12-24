@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
@@ -9,6 +9,7 @@ import { useHostFor } from '../plugins/host'
 import { PluginView } from '../plugins/PluginBoundary'
 import { useContributions } from '../plugins/registry'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
+import { useDiscardQuestion } from './Modal'
 
 type BuiltinType = Exclude<Variant['type'], 'plugin'>
 
@@ -21,11 +22,20 @@ function usePluginTypeLabel(): (variant: { plugin: string; kind: string }) => st
 /** Whether a variant has nothing typed in yet: a new one left like that is simply dropped. */
 function isBlank(v: Variant): boolean {
   if (v.type === 'plugin') return v.data === null || JSON.stringify(v.data) === '{}'
-  return (
-    v.type !== 'reversed' &&
-    JSON.stringify(v, (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : value.trim() ? value : undefined)) ===
-      JSON.stringify(blank(v.type), (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : undefined))
-  )
+  return v.type !== 'reversed' && Object.entries(v).every(([key, value]) => key === 'type' || isEmpty(value))
+}
+
+function withoutEmptyRows(v: Variant): Variant {
+  switch (v.type) {
+    case 'choice':
+      return { ...v, options: v.options.filter((option) => !isEmpty(option)) }
+    case 'matching':
+      return { ...v, pairs: v.pairs.filter((pair) => !isEmpty(pair)) }
+    case 'ordering':
+      return { ...v, steps: v.steps.filter((step) => !isEmpty(step)) }
+    default:
+      return v
+  }
 }
 
 /** A new variant of a type, to fill in. */
@@ -48,6 +58,14 @@ function blank(type: BuiltinType): Variant {
   }
 }
 
+export interface VariantsEditorHandle {
+  /**
+   * The variants to save, with the one still open taken over; a new one left empty is dropped. Null when the open one
+   * is half filled in: it stays open and says what is missing. AI's suggestions are not part of it.
+   */
+  finish: () => Variant[] | null
+}
+
 /**
  * A card's other types (variants, shared/cardTypes.ts) as tiles: add one by hand with the type chips, or let AI
  * suggest some, which are kept or discarded one by one. Each tile opens into its few fields to edit.
@@ -57,45 +75,67 @@ export function VariantsEditor({
   back,
   variants,
   onChange,
-  notify
+  notify,
+  ref
 }: {
   front: string
   back: string
   variants: Variant[]
   onChange: (variants: Variant[]) => void
   notify: Notify
+  ref?: Ref<VariantsEditorHandle>
 }) {
   const [settings] = useCardTypeSettings()
   const canSuggest = usePluginProvides('cards.suggestVariants')
   const editableTypes = useContributions('cardType').filter(({ item }) => item.edit)
   /**
-   * The tile open: one of the card's variants (an index in `variants`, or `variants.length` for a new one), or one of
-   * AI's suggestions (an index in `suggested`), to look at, change, and keep or discard.
+   * The tile open: one of the card's variants (an index in `variants`, or null for a new one), or one of AI's
+   * suggestions (an index in `suggested`), to look at, change, and keep or discard.
    */
-  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number; draft: Variant; error: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ from: 'card' | 'suggested'; index: number | null; start: Variant; draft: Variant; error: string | null } | null>(null)
   const [suggested, setSuggested] = useState<Variant[]>([])
   const [suggesting, setSuggesting] = useState(false)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  // also when the same error is shown again: the button that asked for it can be far from the form
+  useEffect(() => {
+    if (editing?.error) errorRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [editing])
+  const formRef = useRef<HTMLDivElement>(null)
+  const opened = editing?.start
+  useEffect(() => {
+    if (opened) formRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [opened])
   const canAsk = front.trim() !== '' && back.trim() !== ''
 
   /** The draft, checked; shows what is wrong and returns null when it cannot be studied. */
   const checked = (): Variant | null => {
     if (!editing) return null
     try {
-      return parseVariant(editing.draft)
+      return parseVariant(withoutEmptyRows(editing.draft))
     } catch (e) {
       setEditing({ ...editing, error: errorMessage(e) })
       return null
     }
   }
 
+  /** The card's variants with the open one in its place, or at the end when it is new. */
+  const withOpen = (variant: Variant): Variant[] =>
+    editing?.index == null ? [...variants, variant] : variants.map((v, i) => (i === editing.index ? variant : v))
+
   const save = (): void => {
     const variant = checked()
-    if (!variant || !editing) return
-    const next = [...variants]
-    next[editing.index] = variant
-    onChange(next)
+    if (!variant) return
+    onChange(withOpen(variant))
     setEditing(null)
   }
+
+  const finish = (): Variant[] | null => {
+    if (editing?.from !== 'card') return variants
+    if (editing.index === null && isBlank(editing.draft)) return variants
+    const variant = checked()
+    return variant && withOpen(variant)
+  }
+  useImperativeHandle(ref, () => ({ finish }))
 
   /** After a suggestion is kept or discarded, the next one opens: suggestions are gone through one by one. */
   const settle = (index: number, keep: Variant | null): void => {
@@ -103,7 +143,7 @@ export function VariantsEditor({
     const rest = suggested.filter((_, i) => i !== index)
     setSuggested(rest)
     const next = Math.min(index, rest.length - 1)
-    setEditing(next >= 0 ? { from: 'suggested', index: next, draft: rest[next], error: null } : null)
+    setEditing(next >= 0 ? { from: 'suggested', index: next, start: rest[next], draft: rest[next], error: null } : null)
   }
 
   // more suggestions join those still waiting; what is open stays open
@@ -122,24 +162,17 @@ export function VariantsEditor({
    * still to keep or discard); a new one left empty is dropped; one half filled in stays open and says what is
    * missing.
    */
-  const open = (from: 'card' | 'suggested', index: number, draft: Variant): void => {
-    if (editing) {
-      const isNew = editing.from === 'card' && editing.index >= variants.length
-      try {
-        const variant = parseVariant(editing.draft)
-        if (editing.from === 'suggested') setSuggested((all) => all.map((v, i) => (i === editing.index ? variant : v)))
-        else {
-          const next = [...variants]
-          next[editing.index] = variant
-          onChange(next)
-          // a new one was added at the end: a new tile to open goes after it
-          if (isNew && from === 'card' && index >= variants.length) index = next.length
-        }
-      } catch (e) {
-        if (!(isNew && isBlank(editing.draft))) return setEditing({ ...editing, error: errorMessage(e) })
-      }
+  const open = (from: 'card' | 'suggested', index: number | null, draft: Variant): void => {
+    if (editing?.from === 'suggested') {
+      const variant = checked()
+      if (!variant) return
+      setSuggested((all) => all.map((v, i) => (i === editing.index ? variant : v)))
+    } else if (editing) {
+      const next = finish()
+      if (!next) return
+      if (next !== variants) onChange(next)
     }
-    setEditing({ from, index, draft, error: null })
+    setEditing({ from, index, start: draft, draft, error: null })
   }
 
   /** Removes one of the card's types, also while another tile is open. */
@@ -147,7 +180,7 @@ export function VariantsEditor({
     onChange(variants.filter((_, i) => i !== index))
     if (editing?.from !== 'card') return
     if (editing.index === index) setEditing(null)
-    else if (editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
+    else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
 
   /** Drops one of the suggestions, also while another is open. */
@@ -155,18 +188,26 @@ export function VariantsEditor({
     setSuggested((all) => all.filter((_, i) => i !== index))
     if (editing?.from !== 'suggested') return
     if (editing.index === index) setEditing(null)
-    else if (editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
+    else if (editing.index !== null && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
+
+  const changed = editing !== null && JSON.stringify(editing.draft) !== JSON.stringify(editing.start)
+
+  // a card is reversed once
+  const hasReversed = variants.some((v) => v.type === 'reversed') || (editing?.from === 'card' && editing.draft.type === 'reversed')
 
   const cardForm = editing?.from === 'card' && (
     <VariantForm
+      formRef={formRef}
       draft={editing.draft}
       error={editing.error}
+      errorRef={errorRef}
+      changed={changed}
       onChange={change}
       onCancel={() => setEditing(null)}
       onSave={save}
-      saveLabel={editing.index >= variants.length ? 'Add' : 'Done'}
-      onRemove={editing.index < variants.length ? () => remove(editing.index) : undefined}
+      saveLabel={editing.index === null ? 'Add' : 'Done'}
+      onRemove={editing.index === null ? undefined : () => remove(editing.index!)}
     />
   )
 
@@ -193,14 +234,17 @@ export function VariantsEditor({
             />
           )
         )}
-        {editing?.from === 'card' && editing.index >= variants.length && cardForm}
+        {editing?.from === 'card' && editing.index === null && cardForm}
 
         {suggested.map((variant, i) =>
           editing?.from === 'suggested' && editing.index === i ? (
             <VariantForm
               key={`s${i}`}
+              formRef={formRef}
               draft={editing.draft}
               error={editing.error}
+              errorRef={errorRef}
+              changed={changed}
               onChange={change}
               suggested={`Suggestion ${i + 1} of ${suggested.length}`}
               onCancel={() => settle(i, null)}
@@ -263,14 +307,13 @@ export function VariantsEditor({
 
       <div className={styles.addRow}>
         <span className={styles.addLabel}>{variants.length || editing ? 'Add another' : 'Add yourself'}</span>
-        {/* a card is reversed once */}
-        {VARIANT_TYPES.filter((type) => type !== 'reversed' || !variants.some((v) => v.type === 'reversed')).map((type) => (
+        {VARIANT_TYPES.filter((type) => type !== 'reversed' || !hasReversed).map((type) => (
           <button
             key={type}
             type="button"
             className={styles.chip}
             title={TYPE_HINTS[type]}
-            onClick={() => open('card', variants.length, blank(type))}
+            onClick={() => open('card', null, blank(type))}
           >
             <CardTypeIcon type={type} size={14} />
             {TYPE_LABELS[type]}
@@ -282,7 +325,7 @@ export function VariantsEditor({
             type="button"
             className={styles.chip}
             title={TYPE_HINTS.plugin}
-            onClick={() => open('card', variants.length, { type: 'plugin', plugin: pluginId, kind: item.id, data: {} })}
+            onClick={() => open('card', null, { type: 'plugin', plugin: pluginId, kind: item.id, data: {} })}
           >
             <CardTypeIcon type="plugin" size={14} />
             {item.label}
@@ -346,8 +389,11 @@ export function VariantTile({
 
 /** The fields of one variant, in a tile opened for editing. Enter in a field saves it. */
 function VariantForm({
+  formRef,
   draft,
   error,
+  errorRef,
+  changed,
   onChange,
   onCancel,
   onSave,
@@ -357,8 +403,11 @@ function VariantForm({
   onClose,
   onRemove
 }: {
+  formRef: Ref<HTMLDivElement>
   draft: Variant
   error: string | null
+  errorRef: Ref<HTMLParagraphElement>
+  changed: boolean
   onChange: (draft: Variant) => void
   onCancel: () => void
   onSave: () => void
@@ -372,14 +421,16 @@ function VariantForm({
   onRemove?: () => void
 }) {
   const label = usePluginTypeLabel()
+  const { close, question } = useDiscardQuestion(changed, onClose ?? onCancel, suggested || onRemove ? 'your changes' : 'this card type')
   return (
     <div
+      ref={formRef}
       className={`${styles.variantForm} ${suggested ? styles.formSuggested : ''}`}
       // Enter saves the variant, instead of submitting the card's form around it
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
-          ;(onClose ?? onCancel)()
+          close()
         }
         if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (e.target as HTMLElement).tagName === 'INPUT') {
           e.preventDefault()
@@ -396,20 +447,25 @@ function VariantForm({
           <span className={styles.tileSummary}>{suggested ? `${suggested} · AI` : TYPE_HINTS[draft.type]}</span>
         </span>
         {onClose && (
-          <button type="button" className="icon-button" title="Fold (Esc)" onClick={onClose}>
+          <button type="button" className="icon-button" title="Fold (Esc)" onClick={() => close()}>
             <ChevronUpIcon size={15} />
           </button>
         )}
       </div>
       <VariantFields draft={draft} onChange={onChange} />
-      {error && <p className={styles.error}>{error}</p>}
+      {error && (
+        <p ref={errorRef} role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+      {question && <div className={styles.formQuestion}>{question}</div>}
       <div className={styles.formActions}>
         {onRemove && (
           <button type="button" className={`icon-button ${styles.formRemove}`} title="Remove this type" onClick={onRemove}>
             <Trash2Icon size={15} />
           </button>
         )}
-        <button type="button" onClick={onCancel}>
+        <button type="button" onClick={onClose ? onCancel : () => close()}>
           {suggested && <XIcon size={14} />} {cancelLabel}
         </button>
         <button type="button" className="primary" onClick={onSave}>
@@ -481,9 +537,9 @@ function ItemList<T>({
   )
 }
 
-/** Whether a list item has nothing typed in yet. */
-const isEmpty = (item: unknown): boolean =>
-  typeof item === 'string' ? !item.trim() : Object.values(item as Record<string, unknown>).every((v) => typeof v !== 'string' || !v.trim())
+/** Whether a field, a list item or a list has nothing typed in yet; ticks alone do not count. */
+const isEmpty = (value: unknown): boolean =>
+  typeof value === 'string' ? !value.trim() : typeof value !== 'object' || value === null || Object.values(value).every(isEmpty)
 
 const OPTIONAL_QUESTION = "Question · empty asks the card's front"
 

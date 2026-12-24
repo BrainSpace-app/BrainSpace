@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, ImportResult } from '../../../shared/api'
 import { displayPath } from '../decks'
 import { useRun } from '../hooks'
@@ -62,12 +63,14 @@ export function ExportDeckFileDialog({
   const single = cardIds?.length
   return (
     <Modal
-      title={single ? `Share ${single === 1 ? 'card' : plural(single, 'card')}` : `Share “${deck.name}”`}
+      title={single ? `Export ${single === 1 ? 'card' : plural(single, 'card')}` : `Export “${deck.name}”`}
       onClose={onClose}
       footer={<DialogButtons onCancel={onClose} onConfirm={() => void save()} confirmLabel="Save deck file…" />}
     >
       <p className="muted">
-        {single ? 'For someone else to import into BrainSpace.' : 'Send it to someone or to another device. A newer version updates the deck and keeps what was learned.'}
+        {single
+          ? 'A deck file for someone else to import into BrainSpace.'
+          : 'A deck file to send to someone or to move to another device. A newer version of the file updates the deck and keeps what was learned.'}
       </p>
       <div className="form-grid">
         <label>
@@ -102,11 +105,14 @@ export function ExportDeckFileDialog({
 export async function openDeckFile(
   show: (preview: DeckFilePreview) => void,
   imported: (result: ImportResult) => void | Promise<void>,
-  fromFinder = false
+  fromFinder = false,
+  /** A space file chosen instead is imported at once, as a folder at the top level; this is told what it made. */
+  spaceImported: (result: ImportedIntoFolder) => void = () => {}
 ): Promise<void> {
   const opened = await window.api.openDeckFile(fromFinder)
   if (!opened) return
   if ('anki' in opened) await imported(opened.anki)
+  else if ('space' in opened) spaceImported(opened.space)
   else show(opened)
 }
 
@@ -166,7 +172,8 @@ export function ImportDeckFileDialog({
   notify,
   onClose,
   onImported,
-  onUndone
+  onUndone,
+  onBusy
 }: {
   preview: DeckFilePreview
   decks: DeckInfo[]
@@ -176,6 +183,7 @@ export function ImportDeckFileDialog({
   onImported: (deckId: number) => Promise<void>
   /** After the import was undone: reload. */
   onUndone: () => Promise<void>
+  onBusy?: (busy: boolean) => void
 }) {
   const { plan } = preview
   const [progress, setProgress] = useState(preview.progress)
@@ -198,6 +206,7 @@ export function ImportDeckFileDialog({
 
   const importIt = (): void => {
     setImporting({ phase: 'images', done: 0, total: 0 })
+    onBusy?.(true)
     void run(async () => {
       const r = await window.api.importDeckFile(preview.token, {
         progress,
@@ -207,7 +216,10 @@ export function ImportDeckFileDialog({
       })
       await onImported(r.deckId)
       setResult(r)
-    }).finally(() => setImporting(null))
+    }).finally(() => {
+      setImporting(null)
+      onBusy?.(false)
+    })
   }
 
   const undo = (r: DeckFileResult): Promise<void> =>

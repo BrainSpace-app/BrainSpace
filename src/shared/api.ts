@@ -1,14 +1,16 @@
+import type { AppleRequest, AppleResult } from './appleCalendar'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
+import type { ImportedIntoFolder } from './spaceFile'
 export type { Heatmap, Stats }
 
 let mediaBase = ''
@@ -118,24 +120,22 @@ export interface CardRecord extends CardView {
   lapses: number
 }
 
-/** A card in the card graph. */
-export interface CardGraphNode {
-  id: number
-  deckId: number
-  /** The start of the card's front as plain text. */
+export type CardGraphNode = {
+  key: string
   label: string
-  /** The topic's id, or null for a card that is like no other. */
   topic: number | null
-}
+} & (
+  | { kind: 'card'; id: number; deckId: number }
+  | { kind: 'note'; path: string; name: string; hash: string }
+)
 
-/** Two similar cards (by card id), with their similarity from 0 to 1. */
 export interface CardGraphEdge {
-  source: number
-  target: number
+  source: string
+  target: string
   similarity: number
 }
 
-/** A group of similar cards, named by the words that set it apart from the other topics. */
+/** A group of similar cards and notes, named by the words that set it apart from the other topics. */
 export interface CardGraphTopic {
   /** The same as the last time the graph was shown, for a topic of mostly the same cards (main/graphMemory.ts). */
   id: number
@@ -150,7 +150,7 @@ export interface CardGraphGroup {
   /** The same as the last time the graph was shown, as far as its topics are (main/graphMemory.ts). */
   id: number
   words: string[]
-  /** Its cards. */
+  /** Total cards and notes. */
   size: number
   /** Its topics, at least two. */
   topics: number
@@ -166,6 +166,7 @@ export interface CardGraph {
 
 /** The card graph as the window gets it: with the method that made it, and why it is not the one asked for. */
 export interface CardGraphResult extends CardGraph {
+  noteScope?: string
   method: string
   /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
   notice: string | null
@@ -178,6 +179,8 @@ export type TopicSize = 'large' | 'medium' | 'small'
 
 /** What the window asks of the card graph besides the deck and method. */
 export interface GraphRequest {
+  showNotes?: boolean
+  folder?: string
   topicSize?: TopicSize
   /** Words to leave out, e.g. course names (the user's list): not in names, nor in comparing by words. */
   ignoredWords?: string[]
@@ -247,6 +250,12 @@ export interface FsrsFitStatus {
 
 /** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
 export type GraphScope = number | readonly number[] | null
+
+export interface AnswerResult {
+  reviewId: number
+  leech: boolean
+  suspended: boolean
+}
 
 export interface StudySession {
   item: StudyItem | null
@@ -393,6 +402,7 @@ export type MenuCommand =
   | 'exportAll'
   | 'importDeckFile'
   | 'exportDeckFile'
+  | 'shareDeck'
   | 'print'
   | 'backup'
   | 'settings'
@@ -423,6 +433,10 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Shows the study reminder as a system notification now, to see that notifications reach the user. */
+  testReminder(): Promise<void>
+  /** Says with a system notification that the reminder is on; on macOS the first one asks for permission. */
+  confirmReminder(time: string): Promise<void>
   /** Tells the plug-ins something that happened in the window: `deck.opened`, `folder.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
   appEvent(name: string, payload: unknown): Promise<void>
   /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
@@ -457,9 +471,10 @@ export interface BrainSpaceApi {
   /** `relocated`: cards that could not go back to their deck, because it was deleted meanwhile; they stay or go elsewhere. */
   undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
-  searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
+  searchCards(query: string, deckId: number | readonly number[] | null, limit?: number): Promise<CardRecord[]>
+  sameFront(front: string, deckId: number, exceptId: number | null): Promise<CardRecord | null>
   /** Every card of the deck and its subdecks, oldest first. */
-  printCards(deckId: number): Promise<CardRecord[]>
+  printCards(deckIds: number | readonly number[]): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
@@ -474,9 +489,8 @@ export interface BrainSpaceApi {
   setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
-  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
-  /** Undo the most recent answer. Returns false when there is nothing to undo. */
-  undo(): Promise<boolean>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  undo(reviewId?: number): Promise<boolean>
 
   stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
@@ -489,7 +503,7 @@ export interface BrainSpaceApi {
   /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
   cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
   /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
-  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): Promise<void>
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */
@@ -507,6 +521,8 @@ export interface BrainSpaceApi {
   setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
   /** Forgets the fit: the default parameters are used until the next fit. */
   resetFsrsFit(): Promise<FsrsFitStatus>
+
+  appleCalendar(request: AppleRequest): Promise<AppleResult>
 
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
@@ -529,7 +545,7 @@ export interface BrainSpaceApi {
    * comes back as what importing it would do, and nothing changes yet; an Anki package (.apkg, .colpkg) is imported
    * at once, as with `importApkg`, and its result comes back instead.
    */
-  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null>
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null>
   /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
   importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**
@@ -556,11 +572,76 @@ export interface BrainSpaceApi {
   syncConnect(input: SyncConnect): Promise<SyncConnected>
   syncNow(): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
-  syncChangePassword(password: string): Promise<SyncStatus>
+  syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
   /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */
-  syncUnlock(input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus>
+  syncUnlock(place: SyncPlace, input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus>
   /** Ends sync on this device; the data here and on the target stays. */
-  syncDisconnect(): Promise<SyncStatus>
+  syncDisconnect(place: SyncPlace): Promise<SyncStatus>
+  /** Asks a BrainSpace sync server what it is and how one signs in. */
+  syncServerInfo(address: string): Promise<SyncServerInfo>
+  /**
+   * Shows the server's sign-in page, in a window of the app or in the browser, and waits until the user has signed
+   * in. Tells whether the account has synced data already; `syncConnect` then takes the sync password.
+   */
+  syncSignIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect>
+  /** Gives up a sign-in that is waiting for the user. */
+  syncStopSignIn(): Promise<void>
+  /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */
+  syncShareInfo(deckId: number): Promise<SyncShare>
+  /** Finds another user of the server and the short code of their key. */
+  syncSharePerson(name: string): Promise<SyncPerson>
+  /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */
+  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean): Promise<SyncShare>
+  /** Marks a member of the deck as verified (owner only); `shown` is the code of the key the dialog showed (the member's `fingerprint`). Returns the refreshed share info. */
+  syncVerifyMember(deckId: number, name: string, verified: boolean, shown: string | null): Promise<SyncShare>
+  /** The versions of a card in a shared deck that the sync recorded, oldest first. */
+  syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
+  /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
+  syncCardConflict(cardId: number): Promise<string | null>
+  /** Restores an old version of a card (one of `syncCardVersions`); the restored content is a new change by this device. */
+  syncRestoreCardVersion(cardId: number, version: SyncCardVersion): Promise<void>
+  /** Tells the deck's other members that this user is editing the card now; never called while studying. */
+  syncPresence(cardId: number): Promise<void>
+  /** Another member's presence in a shared deck, as it arrives. */
+  onSyncPresence(handler: (presence: SyncPresence) => void): () => void
+  /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
+  syncDeleteUpdate(deckId: number, seq: number): Promise<void>
+  /** Offers the deck to a member with write (owner only); they become its owner when they accept the invitation. */
+  syncOfferOwnership(deckId: number, name: string): Promise<SyncShare>
+  /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
+  syncUnshare(deckId: number, name: string): Promise<SyncShare>
+  /** Finishes a removal whose rekey did not complete (e.g. after a crash); returns the refreshed share info. */
+  syncRetryRekey(deckId: number): Promise<SyncShare>
+  /** The decks offered to this account on the server, not answered yet. */
+  syncInvitations(): Promise<SyncInvitation[]>
+  /** Accepts an invitation; the deck comes with the next sync. Returns the rest. */
+  syncAcceptInvitation(owner: string, doc: string): Promise<SyncInvitation[]>
+  /** Declines an invitation; returns the rest. */
+  syncDeclineInvitation(owner: string, doc: string): Promise<SyncInvitation[]>
+  /** Blocks a user on the server; returns the blocked names. */
+  syncBlockUser(name: string): Promise<string[]>
+  /** Lifts a block; returns the blocked names. */
+  syncUnblockUser(name: string): Promise<string[]>
+  /** The names this account blocked on the server. */
+  syncBlocked(): Promise<string[]>
+  /** The account's sign-ins on the sync server, the most recently used first. */
+  syncSessions(): Promise<SyncSession[]>
+  /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */
+  syncEndSession(id: string): Promise<SyncSession[]>
+  /** Signs the account out on the server on every device, this one too, and ends the sync with it here. */
+  syncSignOutEverywhere(): Promise<SyncStatus>
+  /** How the account signs in on the sync server: whether it has a password, and the linked provider identities. */
+  syncIdentities(): Promise<SyncIdentities>
+  /** Opens the server's link that ties an identity at `provider` to the account; returns the link. */
+  syncLinkIdentity(provider: string): Promise<string>
+  /** Opens the server's link that unlinks the identity; returns the link. */
+  syncUnlinkIdentity(id: string): Promise<string>
+  /** Changes the account's password on the server; the other sign-ins end. */
+  syncChangeAccountPassword(current: string, password: string): Promise<void>
+  /** Opens the server's link that sets a first password for the account; returns the link. */
+  syncPasswordLink(): Promise<string>
+  /** What the account's own decks hold on the sync server, the total and the quota. */
+  syncStorage(): Promise<SyncStorage>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
@@ -605,7 +686,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -625,9 +706,15 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
+  /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */
+  exportFolder(path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null>
+  /** Asks for a deck file, a space file or an Anki package and imports it into a folder ('' for the top level); null when cancelled. */
+  importIntoFolder(into: string): Promise<ImportedIntoFolder | null>
+  /** Imports a file that was dropped into the window into a folder, sent over the local server. */
+  importFileInto(file: Blob, name: string, into: string): Promise<ImportedIntoFolder>
   /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
   setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
   /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
@@ -658,6 +745,8 @@ export interface BrainSpaceApi {
   /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
   pluginThemes(): Promise<PluginThemeGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
+  /** The text of a file of a plug-in's window module (`PluginUiSource.module` or `styles`). */
+  pluginUiFile(id: string, file: string): Promise<string>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
   /** Calls a function of the plug-in's script; throws its error. */
@@ -714,6 +803,8 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+  /** The mobile app: called on Android's back button or gesture. Returns the unsubscribe function. */
+  onBack(handler: () => void): () => void
 }
 
 /** The running app's version, and the git commit of its source when started with `pnpm dev`. */

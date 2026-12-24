@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The icon of plug-in files (.bsplugin): the app's tile with a puzzle piece, on a page with a folded corner, like the
+       deck and space files'. resources/plugin-file.png is made from it (rsvg-convert -w 1024 plugin-file.svg >
+       plugin-file.png), and the builds make the .icns and the Linux sizes from that. -->
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#f1f2fb" />
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#e3e5f6" />
+      <stop offset="1" stop-color="#ffffff" />
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#1e1b4b" flood-opacity="0.28" />
+    </filter>
+    <radialGradient id="tile" gradientUnits="userSpaceOnUse" cx="512" cy="380" r="700">
+      <stop offset="0" stop-color="#1f2a47" />
+      <stop offset="0.55" stop-color="#111729" />
+      <stop offset="1" stop-color="#080a12" />
+    </radialGradient>
+    <radialGradient id="halo" gradientUnits="userSpaceOnUse" cx="512" cy="500" r="400">
+      <stop offset="0" stop-color="#4a62a8" stop-opacity="0.8" />
+      <stop offset="0.45" stop-color="#2c3a6e" stop-opacity="0.45" />
+      <stop offset="1" stop-color="#1a2340" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="piece" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8a98a" />
+      <stop offset="1" stop-color="#ec6f50" />
+    </linearGradient>
+    <filter id="piece-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#05060c" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <!-- the page -->
+  <path
+    d="M236 72 H642 L840 270 V912 a40 40 0 0 1 -40 40 H236 a40 40 0 0 1 -40 -40 V112 a40 40 0 0 1 40 -40 Z"
+    fill="url(#page)"
+    stroke="#d4d7ee"
+    stroke-width="4"
+    filter="url(#shadow)"
+  />
+  <path d="M642 72 V230 a40 40 0 0 0 40 40 H840 Z" fill="url(#fold)" stroke="#d4d7ee" stroke-width="4" stroke-linejoin="round" />
+
+  <!-- the emblem: the tile of the app icon with a puzzle piece -->
+  <g transform="translate(262 256) scale(0.5)">
+    <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#tile)" stroke="#3a4668" stroke-opacity="0.55" stroke-width="2" />
+    <circle cx="512" cy="500" r="400" fill="url(#halo)" />
+    <g transform="translate(212 200) scale(25)" fill="url(#piece)" filter="url(#piece-shadow)" stroke="#fffbf6" stroke-width="0.6" stroke-linejoin="round">
+      <path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.236 3.236c-.464.18-.894.527-.967 1.02Z" />
+    </g>
+  </g>
+
+  <!-- what it is -->
+  <text
+    x="518"
+    y="842"
+    text-anchor="middle"
+    font-family="SF Pro Display, Helvetica Neue, Helvetica, Arial, sans-serif"
+    font-size="92"
+    font-weight="700"
+    letter-spacing="10"
+    fill="#5b5be0"
+  >PLUGIN</text>
+</svg>

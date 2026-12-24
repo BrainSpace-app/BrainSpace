@@ -1,3 +1,7 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.base {
 .switchRoot {
   display: inline-flex;
   align-items: center;
@@ -22,6 +26,4 @@
   transition: transform 120ms;
 }
 .thumb[data-state='checked'] { transform: translateX(1rem); }
-@media (prefers-reduced-motion: reduce) {
-  .switchRoot, .thumb { transition: none; }
 }

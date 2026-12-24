@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DependencyList, type RefObject, type SyntheticEvent } from 'react'
 import { errorMessage, type Notify } from './util'
 
 /**
@@ -55,4 +55,37 @@ export function useCopy(): { copied: boolean; copy: (text: string) => void } {
   }, [copied])
   const copy = (text: string): void => void window.api.copyText(text).then(() => setCopied(true), () => {})
   return { copied, copy }
+}
+
+/**
+ * Mounts a Radix primitive around a trigger only once it is needed: each one costs several components, which adds up
+ * in long lists. Wrapping the trigger remounts its element, so the new one takes back the focus of the old one and
+ * gets `replay`, an event the old one received before the primitive was there to handle it.
+ */
+export function useMountOnDemand<T extends HTMLElement>(): {
+  mounted: boolean
+  mount: (e: SyntheticEvent<HTMLElement>, replay?: Event) => void
+  trigger: RefObject<T | null>
+} {
+  const [mounted, setMounted] = useState(false)
+  const trigger = useRef<T>(null)
+  const refocus = useRef(false)
+  const replayed = useRef<Event | null>(null)
+  useLayoutEffect(() => {
+    if (!mounted || !refocus.current) return
+    refocus.current = false
+    trigger.current?.focus()
+  }, [mounted])
+  // an effect, not a layout effect: Radix listens on the document from its own effects
+  useEffect(() => {
+    const event = replayed.current
+    replayed.current = null
+    if (mounted && event) trigger.current?.dispatchEvent(event)
+  }, [mounted])
+  const mount = (e: SyntheticEvent<HTMLElement>, replay?: Event): void => {
+    refocus.current = document.activeElement === e.currentTarget
+    if (replay) replayed.current = replay
+    setMounted(true)
+  }
+  return { mounted, mount, trigger }
 }

@@ -10,8 +10,8 @@ You can import decks you exported from Anki as an `.apkg` file, or your whole An
 file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
-- The **⋯** menu on the **All decks** page
-- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+- The **⋯** menu on the **Home** page
+- **File › Import Deck File…** ([[⌘O]]) or **Open a deck file** on a new library's **Home**, which takes deck files and
   Anki packages alike
 - **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
@@ -20,11 +20,12 @@ are read. When it is done, a short message tells you how many cards were added, 
 
 What is taken over:
 
-- **Decks and subdecks**, with the same names and nesting as in Anki. Missing decks are created.
+- **Decks**, with the same names as in Anki. An Anki deck with subdecks becomes a folder with those decks in it.
+  Missing decks are created.
 - **The fields of each note.** The first field becomes the front. All other fields are put together on the
   back, separated by an empty line.
 - **Tags.**
-- **Images** that the cards show. Each image can be up to 64 MB.
+- **Images** that the cards show. Each image can be up to 64 MB; a larger one is left out.
 - **Your learning progress:** whether a card is new, learning, in review or relearning, when it is due next,
   its interval and ease, and whether it is suspended.
 - **Your review history**, so the statistics and the activity heatmap include your Anki reviews.
@@ -72,7 +73,7 @@ Imported cards are new cards. A CSV file has no learning progress.
 
 ### Exporting as CSV
 
-- To export one deck with its subdecks: **Export CSV…** in the deck's **⋯** menu, or **File › Export
+- To export one deck: **Export CSV…** in the deck's **⋯** menu, or **File › Export
   Current Deck as CSV…** ([[⌘E]]).
 - To export every card: **File › Export All Cards as CSV…** ([[⇧⌘E]]), or **Settings › Your data ›
   Export all cards (CSV)**.
@@ -88,27 +89,26 @@ images. For a full copy, see [Backing up](help:data#backing-up).
 
 ## Deck files
 
-A deck file ends in `.bsdeck`. It holds a deck with its subdecks, cards, images and options. Use it to give a
+A deck file ends in `.bsdeck`. It holds a deck with its cards, images and options. Use it to give a
 deck to someone else, or to move it to another device.
 
-### Sharing a deck
+### Exporting a deck file
 
-Click **Share** on the deck's dashboard, choose **Share…** in the deck's right-click menu in the sidebar, or use
-**File › Share Current Deck…**. To share only some cards, select them in the deck's card list, right-click them
-and choose **Share**.
+Choose **Export deck file (.bsdeck)…** in the **⋯** menu on the deck's dashboard or in the deck's right-click menu in
+the sidebar. **Share** is for sharing a deck with people through a sync server, with every change after that: see
+[Sync and sharing](help:sync#sharing-a-deck).
 
 You can add your name, which is optional, and choose **Include my learning progress**. Click
 **Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
 
-![The Share dialog of a deck: a field for your name, Include my learning progress, the number of cards and images and the file's size, and Save deck file….](screenshots/share.webp)
+![The Export dialog for Italiano A2 shows the optional name, Include my learning progress, the card count, file size and Save deck file… button.](screenshots/share.webp)
 
 ### Importing a deck file
 
 Start the import in one of these places:
 
-- **Import deck file** at the bottom of the sidebar
 - **File › Import Deck File…** or [[⌘O]]
-- The **⋯** menu on the **All decks** page
+- The **⋯** menu on the **Home** page
 - **Settings › Your data › Import deck file (.bsdeck)**
 - On macOS, double-click the file
 
@@ -126,24 +126,63 @@ is kept: no card starts over.
 - A card that both you and the file changed keeps your version, unless you tick **Use the file’s**.
 - Cards that are no longer in the deck stay with you, unless you choose to delete them.
 
+## Space files
+
+A space file ends in `.bsspace`. It holds a whole folder or space: its decks with your learning progress, its notes,
+PDFs with your highlights and comments, other files, its subfolders and the pages of the spaces in it. Use it to share a course, or to move it to another
+device.
+
+### Exporting a folder or space
+
+- In a space, click **Export** at the top right.
+- On a folder's page, click **Export**.
+- In the sidebar, right-click a space or folder and choose **Export space (.bsspace)…** or **Export folder
+  (.bsspace)…**.
+
+Choose where to save it. BrainSpace says how many decks, notes and files went into it.
+
+To export only one deck, right-click it in a folder or space and choose **Export deck file (.bsdeck)…**.
+
+### Importing into a folder
+
+A space file, a deck file or an Anki package can go into any folder:
+
+- **Drop it** on a space, or on a folder in the sidebar.
+- In a space, or on a folder's page, click **Import**.
+- In the sidebar, right-click a folder and choose **Import deck file, space or Anki package…**, or right-click a
+  space and choose **Import into this space…**.
+- **File › Import Deck File…**, or a double-click on macOS, imports a space file at the top level.
+
+A space file always makes a new folder named after it. If the name is taken, a number is added.
+
+A deck that you have already, for example from importing the same file before, is updated and stays in the folder it is
+in. Only decks that are new to you go into the folder you import into. This is the same for a single deck file. The
+message after the import says how many decks stayed where they are. The page of an imported space shows these decks too.
+
+**Undo** in the message takes the whole import back at once. An Anki package cannot be taken back this way.
+
 ## Printing as PDF
 
-You can turn a deck, with its subdecks, into a study sheet to print or read on a tablet. Choose
+You can turn a deck into a study sheet to print or read on a tablet. Choose
 **Print as PDF…** in the deck's **⋯** menu, in its right-click menu in the sidebar, or use
 **File › Print Current Deck as PDF…** ([[⌘P]]).
+
+To print every deck in a folder or space at once, right-click the folder or space in the sidebar and choose
+**Print as PDF…**. Each deck, with its subdecks, becomes a topic of the sheet; a folder without decks has no such
+entry.
 
 In the dialog you choose:
 
 - **A design:** Playful (colorful and cheerful), Clean (white, fine lines), Notebook (ruled paper,
   highlighter) or Classic (serif, like a book).
-- **Answers:** below each question, or at the end of each topic to test yourself.
+- **Answers:** below each question, or at the end to test yourself.
 - **Colors:** color, or black and white to save ink.
 
-![The Print dialog of a deck: the four designs Playful, Clean, Notebook and Classic, the choices for Answers and Colors, and Save as PDF….](screenshots/print.webp)
+![The Print dialog with four designs, choices for answer placement, card format and colors, and Save as PDF….](screenshots/print.webp)
 
 BrainSpace remembers your choice for next time.
 
-The sheet starts with a cover page that lists the topics (the subdecks). Then come all the cards, each with
+The sheet starts with a cover page. Then come all the cards, each with
 three small boxes to tick off when you knew it. The pages are A4, with the deck name and page numbers at the
 bottom. Images are scaled down to print size.
 
@@ -169,7 +208,8 @@ Two things to know:
 - **The backup does not include your images.** They are in a separate folder (see
   [Where your data is stored](help:data#where-your-data-is-stored)). Copy that `media` folder along with
   the backup.
-- **The backup contains your settings,** including the token of the MCP server, if you set it up. Keep the file somewhere private.
+- **The backup contains your settings,** but not those of sync and the MCP server, which hold secrets. Set these
+  up again after you go back to a backup.
 
 There is no restore button in the app yet. To go back to a backup:
 

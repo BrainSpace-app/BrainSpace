@@ -65,9 +65,12 @@ import { Spinner } from '../components/shadcn/spinner'
 import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/shadcn/tooltip'
 import { useRun } from '../hooks'
-import { useSetting } from '../settings'
+import { updateSetting, useSetting } from '../settings'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
+import { useKeysOutsideDialogs } from '../dialogLayers'
+import { inActivePane } from '../splitView'
+import { scrollBehavior } from '../motion'
 import styles from '../css/PdfViewer.module.css'
 
 type ToolMode = 'select' | 'region' | 'note'
@@ -135,7 +138,7 @@ const cropRects = (ann: PdfAnnotation): PdfRect[] => (ann.kind === 'note' ? [] :
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n))
 
 const typingTarget = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .modal') !== null
+  target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null
 
 function unionRect(rects: PdfRect[]): PdfRect | null {
   if (rects.length === 0) return null
@@ -241,12 +244,13 @@ export function PdfViewer({
   onCardsChanged: () => void
   notify: Notify
 }) {
-  const [studyPrefs, setStudyPrefs] = useSetting(PDF_STUDY_PREFS, readStudyPrefs)
+  const [studyPrefs] = useSetting(PDF_STUDY_PREFS, readStudyPrefs)
   const pref = studyPrefs[path] ?? {}
   const updatePref = useCallback(
-    (patch: Partial<PdfStudyPref>) => setStudyPrefs((prev) => patchStudyPref(prev, path, patch)),
-    [path, setStudyPrefs]
+    (patch: Partial<PdfStudyPref>) => updateSetting(PDF_STUDY_PREFS, readStudyPrefs, (prev) => patchStudyPref(prev, path, patch)),
+    [path]
   )
+  const selectSplitNote = useCallback((notePath: string | null) => updatePref({ notePath }), [updatePref])
 
   const hostRef = useRef<HTMLDivElement>(null)
   const pdf = usePdfDocumentViewer({
@@ -274,6 +278,7 @@ export function PdfViewer({
   const [quickAnnId, setQuickAnnId] = useState<string | null>(null)
   const [noteDialog, setNoteDialog] = useState<PdfSnippetPayload | null>(null)
   const [deckDialog, setDeckDialog] = useState<PdfSnippetPayload | null>(null)
+  const highlightForCard = useRef<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -340,7 +345,7 @@ export function PdfViewer({
     (id: string, pageNumber: number) => {
       showPage(pageNumber)
       requestAnimationFrame(() =>
-        hostRef.current?.querySelector(`[data-ann-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        hostRef.current?.querySelector(`[data-ann-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
       )
     },
     [showPage]
@@ -478,50 +483,40 @@ export function PdfViewer({
     else setDeckDialog(payload)
   }
 
-  const keyActions = useRef({ goToPage, openSearch, zoomIn: pdf.zoomIn, zoomOut: pdf.zoomOut, setZoom: pdf.setZoom, page })
-  useEffect(() => {
-    keyActions.current = { goToPage, openSearch, zoomIn: pdf.zoomIn, zoomOut: pdf.zoomOut, setZoom: pdf.setZoom, page }
-  })
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const act = keyActions.current
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        if (document.querySelector('.modal')) return
-        e.preventDefault()
-        act.openSearch()
-        return
-      }
-      if (typingTarget(e.target) || document.querySelector('.modal, [role="menu"]')) return
-      if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
-
-      if (e.key === 'Escape') {
-        setPendingSelection(null)
-        setQuickAnnId(null)
-        setTool('select')
-        return
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-
-      const stage = hostRef.current?.firstElementChild
-      const scrollsSideways = stage ? stage.scrollWidth > stage.clientWidth : false
-      if (e.key === 'ArrowRight' && !scrollsSideways) {
-        e.preventDefault()
-        act.goToPage(act.page + 1)
-      } else if (e.key === 'ArrowLeft' && !scrollsSideways) {
-        e.preventDefault()
-        act.goToPage(act.page - 1)
-      } else if (e.key === '+' || e.key === '=') {
-        act.zoomIn()
-      } else if (e.key === '-') {
-        act.zoomOut()
-      } else if (e.key === '0') {
-        act.setZoom('auto')
-      }
+  useKeysOutsideDialogs((e) => {
+    if (!inActivePane(hostRef.current)) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      openSearch()
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    if (typingTarget(e.target) || document.querySelector('[role="menu"]')) return
+    if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
+
+    if (e.key === 'Escape') {
+      setPendingSelection(null)
+      setQuickAnnId(null)
+      setTool('select')
+      return
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+
+    const stage = hostRef.current?.firstElementChild
+    const scrollsSideways = stage ? stage.scrollWidth > stage.clientWidth : false
+    if (e.key === 'ArrowRight' && !scrollsSideways) {
+      e.preventDefault()
+      goToPage(page + 1)
+    } else if (e.key === 'ArrowLeft' && !scrollsSideways) {
+      e.preventDefault()
+      goToPage(page - 1)
+    } else if (e.key === '+' || e.key === '=') {
+      pdf.zoomIn()
+    } else if (e.key === '-') {
+      pdf.zoomOut()
+    } else if (e.key === '0') {
+      pdf.setZoom('auto')
+    }
+  })
 
   const visibleAnnotations = useMemo(() => {
     const list = inspectorScope === 'page' ? annotations.filter((a) => a.page === page) : annotations
@@ -542,7 +537,7 @@ export function PdfViewer({
 
   useEffect(() => {
     if (!showInspector) return
-    annListRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    annListRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
   }, [page, showInspector])
 
   const quickAnn = useMemo(() => (quickAnnId ? annotations.find((a) => a.id === quickAnnId) ?? null : null), [annotations, quickAnnId])
@@ -943,7 +938,9 @@ export function PdfViewer({
                   onClick={() =>
                     void (async () => {
                       const made = await highlightSelection({ askForNote: false })
-                      if (made) setDeckDialog(await buildPayload(made.sel.page, made.ann?.id ?? null, made.sel.quote, '', made.sel.rects))
+                      if (!made) return
+                      highlightForCard.current = made.ann?.id ?? null
+                      setDeckDialog(await buildPayload(made.sel.page, made.ann?.id ?? null, made.sel.quote, '', made.sel.rects))
                     })()
                   }
                 >
@@ -981,7 +978,7 @@ export function PdfViewer({
               ref={splitNoteRef}
               pdfPath={path}
               notePath={pref.notePath ?? null}
-              onSelectNote={(notePath) => updatePref({ notePath })}
+              onSelectNote={selectSplitNote}
               onOpenFullNote={onOpenNote}
               onClose={() => setShowSplitNote(false)}
               notify={notify}
@@ -1061,8 +1058,15 @@ export function PdfViewer({
             defaultDeckId={pref.deckId ?? null}
             defaultTags={pref.tags ?? ''}
             onRemember={(deckId, tags) => updatePref({ deckId, tags })}
-            onClose={() => setDeckDialog(null)}
-            onAdded={onCardsChanged}
+            onClose={() => {
+              if (highlightForCard.current) deleteAnnotation(highlightForCard.current)
+              highlightForCard.current = null
+              setDeckDialog(null)
+            }}
+            onAdded={() => {
+              highlightForCard.current = null
+              onCardsChanged()
+            }}
             notify={notify}
           />
         )}

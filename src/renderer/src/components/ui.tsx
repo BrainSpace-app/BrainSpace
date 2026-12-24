@@ -1,10 +1,11 @@
+import { LayersIcon } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { DecksIcon } from './Icons'
+import { Hint } from './HintButton'
 
 // Small building blocks shared by the pages.
 
-/** A square button that shows only an icon; `title` is its tooltip and accessible name. */
+/** A square button that shows only an icon; `title` is its tooltip, also on keyboard focus, and its accessible name. */
 export function IconButton({
   icon,
   title,
@@ -21,25 +22,26 @@ export function IconButton({
   className?: string
 }) {
   return (
-    <button
-      type="button"
-      className={`icon-button ${small ? 'small' : ''} ${className}`}
-      title={title}
-      aria-label={title}
-      disabled={disabled}
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick()
-      }}
-    >
-      {icon}
-    </button>
+    <Hint hint={title}>
+      <button
+        type="button"
+        className={`icon-button ${small ? 'small' : ''} ${className}`}
+        aria-label={title}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation()
+          onClick()
+        }}
+      >
+        {icon}
+      </button>
+    </Hint>
   )
 }
 
 /** The deck's emoji, or the generic deck icon. */
 export function DeckIcon({ deck, className = 'tree-icon' }: { deck: DeckInfo; className?: string }) {
-  return <span className={className}>{deck.icon ?? <DecksIcon />}</span>
+  return <span className={className}>{deck.icon ?? <LayersIcon size={18} />}</span>
 }
 
 /** Pick one of a few options, like a segmented control on macOS. */

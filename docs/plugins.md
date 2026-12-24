@@ -154,8 +154,7 @@ update notice and can be dismissed; the page updates live.
 ### 1.6 Reload and change detection
 
 - `PluginManager.reload(id)` reads the plug-in's files again, stops the old process, runs the checks and starts it
-  anew. The window reloads the module because a rebuilt plug-in's module address carries a hash of its files
-  (`?v=<version>-<hash>`).
+  anew. The window reloads the module because a rebuilt plug-in's `revision` (a hash of its files) changes.
 - `PluginManager.watch()` looks every 1.5 seconds at the size and modification time of each plug-in's `plugin.json`,
   script, module and styles. A change that holds still for **two looks** (so a build that is still writing is not
   loaded half done) reloads that plug-in; a removed folder drops the plug-in; a folder copied in is taken in. A plug-in
@@ -316,9 +315,10 @@ of `themes`).
 - **Declare:** `themes: [{ "id": "…", "label": "…", "light": { … }, "dark": { … } }]`: at most 10 themes, `id` as for card
   types, `label` at most 60 characters, at least one of `light` and `dark`, and at most 60 entries in each. This adds
   the point `theme`.
-- **What a theme may set:** the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
-  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`, `--new`,
-  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy` and `--radius`. Colors are hex (`#rgb`, `#rgba`,
+- **What a theme may set:** the 18 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
+  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`,
+  `--accent-hover-mix` (mixed into the accent on hover: black for light text, white for dark), `--new`,
+  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy`, `--on-rating` (the text on the rating colors) and `--radius`. Colors are hex (`#rgb`, `#rgba`,
   `#rrggbb`, `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()`, `hsla()` with plain numbers; `--radius` is `0` or a number
   with `px`, `rem` or `em`. A value has at most 80 characters, so `url(`, `var(` and the like never pass. Anything else
   makes the manifest invalid.
@@ -353,7 +353,7 @@ of `themes`).
   charts (all decks), and in the **Statistics** module of a space and below the statistics of a folder (the decks in
   it, with those of the folders inside). In a space whose statistics the user split into parts (tiles, counts,
   progress, heatmap) the blocks go with the whole **Statistics** module only. Each is in an error boundary. This
-  differs from `dashboard.block`, which is free-form, gets no data and sits where the user put it.
+  differs from `dashboard.block`, which is free-form, gets no statistics (only the ids of the decks, in a space) and sits where the user put it.
 
 ### 1.15 Sync targets
 
@@ -414,15 +414,23 @@ trust. These are the facts behind that sentence.
   1.3). A plug-in can recognize the scratch copy.
 - **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
   folder, and the app reloads a plug-in when its files change.
-- **Plug-in settings are stored in plain text** in `<data dir>/plugin-data/<id>/settings.json`, an API key included.
-  Settings whose name starts with `_` are only kept from the window module (it never receives them); they are not
-  encrypted. The plug-in's script reads them as it likes.
+- **Plug-in settings are stored as plain JSON** in `<data dir>/plugin-data/<id>/settings.json`. On macOS and Linux only
+  the user can read the file (mode 0600, folder 0700; an older, more open file is tightened the next time the app reads
+  or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
+  with `_` are secrets, an API key for example. They are kept in the system's keychain (the Keychain on macOS, the
+  Credential Manager on Windows, the Secret Service on Linux), service `BrainSpace plug-ins`, name `<id>/<key>`, and the
+  file only lists their names under `$keychain`. **When the keychain cannot keep a secret (locked, no Secret Service,
+  no answer within a minute), `settings.set` fails with an error and nothing is stored**: a secret is never written to
+  the file instead. A secret an older version left in the file stays there, and is still given to the plug-in, until the
+  plug-in reads its settings and the app has moved it to the keychain and read it back; if that fails it is tried
+  again at the next read. An older app version does not find a moved secret. The window module never receives `_`
+  settings. The keychain protects copies of the data folder and backups, not against a plug-in or any program running
+  as the same user: the app gives a plug-in its own secrets when it asks. Uninstalling a plug-in with its data removes
+  the folder at once and deletes its secrets from the keychain in the background (before anything the plug-in stores
+  after a reinstall); if the keychain does not answer they stay there. When a plug-in clears a secret and the keychain
+  cannot delete it, the call fails and the name stays listed.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
-- **The window's content security policy allows scripts and styles from `http://127.0.0.1:*`**, any local port, so
-  that the plug-in files the app serves can load (`src/renderer/index.html`). This is a known loosening: it should be
-  narrowed to the media server's port. Until then, a script served by any other program on a local port would also be allowed
-  to load in the window.
 - **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
@@ -440,7 +448,7 @@ declares and has been told to trust the source.
   add images. A notes editor tool works on the text of the open note.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
-- A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+- A theme sets only the 18 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
   is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
   its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
   same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network
@@ -476,11 +484,12 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `author`, `description` | no | shown in the manager |
 | `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
 | `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
+| `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
-| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
+| `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
 | `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
@@ -506,10 +515,10 @@ when the app changes; keep such use small and in one place.
 
 | Point | Register with | What you give |
 | --- | --- | --- |
-| `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
-| `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
+| `page` | `register.page` | `{ id, title, icon?, hidesPanel?, render({ host, params }) }`; open it with `host.openPage(id, params)`; `hidesPanel` is the id of a panel of yours that shows the same, whose button is hidden while the page is open |
+| `nav` | `register.nav` | `{ id, label, icon?, pageId, params?, placement? }`: a sidebar entry that opens one of your pages; it goes into the sidebar's **Plug-ins** section, or below **Card graph** with `placement: 'main'` (for a page people open as often as the app's own) |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
-| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck }) }` |
+| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |
@@ -521,6 +530,18 @@ when the app changes; keep such use small and in one place.
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+
+`host.view` says where the user is, and changes as they move. A panel can use it to follow them:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `deck`, `folder`, `note`, `pdf`, or `other` for pages such as the calendar. Studying and the card graph count as the deck or folder they are for |
+| `deckId` | the deck, or null for all decks and for other kinds |
+| `path` | the path of the folder, note or PDF, else null |
+| `space` | the path of the space the page is in, else null; of a space within a space, the outer one |
+| `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
+
+It is missing in BrainSpace 0.4.0 and older.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -557,7 +578,8 @@ checks):
    negative number of days, makes the whole answer skipped.
 5. The due date is set, and the card suspended if asked. A suspension by a plug-in does not send `cards.changed`.
 6. `study.afterAnswer` is told the final `rating`, the `due` after step 5 and, when `study.rating` changed it,
-   `originalRating`. Its `suspended` tells whether the app's own leech rule suspended the card, not whether a plug-in did.
+   `originalRating`. Its `suspended` tells whether the card was suspended, by the app's own leech rule or by a plug-in
+   in step 5.
 
 A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
 the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays
@@ -705,8 +727,11 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
-    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
-    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    `notes:createNote`, `notes:createFolder`. `study:answer` returns `{ reviewId, leech, suspended }`; pass that
+    `reviewId` to `study:undo` to take back exactly that answer. Without it, the last answer made on this device since
+    its card was reset is taken back. Both answer false when the card changed since. Other channels
+    (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
+    plug-in can ask the app, not a sandbox (section 2).
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
@@ -720,7 +745,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     answer (1.9). It fails with a message when the plug-in is not listed, does not export the name or is not
     running, and always during the checks, so catch the error where a handler uses it.
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
-    with `_` are never given to the window.** They are still stored in plain text (section 2).
+    with `_` are never given to the window.** They are kept in the system's keychain; if it cannot keep one, `settings.set` rejects with an error and nothing is stored (section 2). The plug-in always gets its own secrets back.
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
   - `mcp()`: address and token of the internal MCP server (loopback, random token) for a plug-in that lets an AI use
     BrainSpace's tools; null if unavailable. It gives access to the whole tool set.
@@ -838,7 +863,7 @@ To test your own plug-in:
 - Every point you register or handle is in `extends`; every script-side point in `extends` has a handler.
 - Nothing writes to stdout in the script.
 - Secrets are stored under keys starting with `_`, so the window never sees them, and the plug-in's settings UI shows
-  only what it needs (for example "key ends in …1234"). They are still in plain text on disk: tell the user where.
+  only what it needs (for example "key ends in …1234"). They are in the system's keychain, which any program running as the user can ask; handle a rejected `settings.set` and tell the user the key was not saved.
 - Permissions in the manifest say what the plug-in really does (network, programs, files, cards). Users decide on
   them, but nothing enforces them.
 - The version is raised for every release, so that the manager shows an update and the window loads the new module

@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { XIcon } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import styles from '../css/Modal.module.css'
+import { isMobile } from '../platform'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { Dialog, DialogContent, DialogTitle } from './shadcn/dialog'
+import { IconButton } from './ui'
+
+/** What opened each open dialog: a dialog that replaces it (Delete in the deck options) gives the focus back there. */
+const openers = new WeakMap<Element, HTMLElement | null>()
+
+function focusedElement(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
 
 export function Modal({
   title,
@@ -13,7 +23,8 @@ export function Modal({
   actions,
   className = '',
   keepOpen = false,
-  notice
+  notice,
+  onKeyDown
 }: {
   title: string
   className?: string
@@ -28,45 +39,93 @@ export function Modal({
   keepOpen?: boolean
   /** Shown above the footer, e.g. the question from `useDiscardQuestion`. */
   notice?: ReactNode
+  /** Shortcuts of the dialog. Its keys never reach the window, so a listener there would miss them. */
+  onKeyDown?: (e: KeyboardEvent) => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
+  const autoFocused = useRef<EventTarget | null>(null)
+  const ownEscape = useRef<KeyboardEvent | null>(null)
+  const [returnTo] = useState(() => {
+    const opener = focusedElement()
+    const around = opener?.closest('[role="dialog"]')
+    return [opener, around ? (openers.get(around) ?? null) : null]
+  })
+  const setDialog = useCallback(
+    (element: HTMLDivElement | null) => {
+      dialog.current = element
+      if (element) openers.set(element, returnTo[0])
+    },
+    [returnTo]
+  )
+  const onKey = (e: KeyboardEvent): void => {
+    const top = [...document.querySelectorAll('[role="dialog"]')].at(-1)
+    if (dialog.current !== top || e.isComposing || e.keyCode === 229) return
+    if (e.key !== 'Escape') return onKeyDown?.(e)
+    if (ownEscape.current === e && !e.repeat) onClose()
+  }
+  const latestOnKey = useRef(onKey)
+  latestOnKey.current = onKey
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      // with a modal opened from a modal, Escape closes only the top one
-      const top = [...document.querySelectorAll('.backdrop')].at(-1)
-      if (e.key === 'Escape' && ref.current === top) onClose()
+    const onWindowKey = (e: KeyboardEvent): void => latestOnKey.current(e)
+    window.addEventListener('keydown', onWindowKey)
+    return () => window.removeEventListener('keydown', onWindowKey)
+  }, [])
+  useLayoutEffect(() => {
+    const rememberFirstFocus = (e: FocusEvent): void => {
+      autoFocused.current ??= e.type === 'focusout' ? e.relatedTarget : e.target
     }
-    window.addEventListener('keydown', onKey)
-    // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
-    // its focus events do not reach the document, where the trap listens
-    const stopFocus = (e: Event): void => e.stopPropagation()
-    const element = ref.current
-    element?.addEventListener('focusin', stopFocus)
+    document.addEventListener('focusin', rememberFirstFocus, true)
+    document.addEventListener('focusout', rememberFirstFocus, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
-      element?.removeEventListener('focusin', stopFocus)
+      document.removeEventListener('focusin', rememberFirstFocus, true)
+      document.removeEventListener('focusout', rememberFirstFocus, true)
     }
-  }, [onClose])
+  }, [])
+  const focusAutoFocused = (e: Event): void => {
+    const target = autoFocused.current
+    if (!(target instanceof HTMLElement) || !dialog.current?.contains(target)) return
+    e.preventDefault()
+    target.focus()
+  }
+  useEffect(() => () => returnTo.find((el) => el?.isConnected)?.focus(), [returnTo])
 
-  return createPortal(
-    // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
-    <div
-      ref={ref}
-      className="backdrop"
-      onKeyDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
-    >
-      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        ref={setDialog}
+        overlayClassName="backdrop"
+        className={`modal ${wide ? 'wide' : ''} ${className}`}
+        aria-modal="true"
+        aria-describedby={undefined}
+        onOpenAutoFocus={focusAutoFocused}
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          ownEscape.current = e
+          e.preventDefault()
+        }}
+        onInteractOutside={(e) => {
+          if (keepOpen || (e.target instanceof Element && e.target.closest('.toast-region'))) e.preventDefault()
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.currentTarget.contains(e.target as Node)) onKey(e.nativeEvent)
+        }}
+      >
         <div className="modal-head">
-          <h2>{title}</h2>
-          {actions && <div className="modal-actions">{actions}</div>}
+          <DialogTitle>{title}</DialogTitle>
+          {(actions || isMobile) && (
+            <div className="modal-actions">
+              {actions}
+              {/* a phone has no Escape key, and a full-screen dialog nothing beside it to tap */}
+              {isMobile && <IconButton small icon={<XIcon />} title="Close" onClick={onClose} />}
+            </div>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {notice}
         {footer && <div className="modal-footer">{footer}</div>}
-      </div>
-    </div>,
-    document.body
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -96,20 +155,40 @@ export function useDiscardQuestion(
   what = 'your changes'
 ): { close: (then?: () => void) => void; question: ReactNode } {
   const [pending, setPending] = useState<(() => void) | null>(null)
+  /** Where the focus was when the question came; its own button takes the focus, and goes with it. */
+  const askedFrom = useRef<HTMLElement | null>(null)
+  // the card editor gives up the focus on Escape before the dialog hears of the key
+  const focusAtKey = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const remember = (): void => {
+      focusAtKey.current = focusedElement()
+    }
+    window.addEventListener('keydown', remember, true)
+    return () => window.removeEventListener('keydown', remember, true)
+  }, [])
+  const asking = pending !== null && dirty
+  useEffect(() => {
+    if (asking) return
+    const from = askedFrom.current
+    askedFrom.current = null
+    if (from?.isConnected && (document.activeElement === null || document.activeElement === document.body)) from.focus()
+  }, [asking])
   // the input was undone meanwhile: nothing is asked any more, and a later close asks anew
   useEffect(() => {
     if (!dirty) setPending(null)
   }, [dirty])
   const close = (then: () => void = onClose): void => {
-    if (!dirty) then()
-    else setPending((now) => (now === then ? null : then))
+    if (!dirty) return then()
+    const focused = focusedElement()
+    if (!asking) askedFrom.current = focused === document.body ? focusAtKey.current : focused
+    setPending((now) => (now === then ? null : then))
   }
   const discard = (): void => {
     const then = pending
     setPending(null)
     then?.()
   }
-  const question = pending && dirty && (
+  const question = asking && (
     <Alert variant="destructive" className={styles.question}>
       <AlertDescription className={styles.questionBody}>
         <span className={styles.questionText}>Discard {what}?</span>

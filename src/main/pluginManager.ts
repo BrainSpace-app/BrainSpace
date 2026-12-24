@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { extname, join, posix } from 'node:path'
 import {
+  MAX_PLUGIN_ICON_BYTES,
   PLUGIN_EVENTS,
+  PLUGIN_ICON_TYPES,
   type AppReadyEvent,
   type CheckStep,
   type ExtensionPoint,
@@ -14,7 +16,8 @@ import {
   type PluginManifest,
   type PluginNotice,
   type PluginStatus,
-  type PluginUiSource
+  type PluginUiSource,
+  parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -26,6 +29,7 @@ import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
 import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
 import { PluginSettings, PluginStateFile } from './pluginStore'
+import type { SecretStore } from './secrets'
 import type { PluginTool, PluginTools } from './pluginTools'
 import { PluginProcess, type InstalledPlugin } from './plugins'
 import { safeMediaName } from './media'
@@ -61,6 +65,8 @@ export interface PluginManagerOptions {
   mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
+  secrets?: SecretStore | null
   timing?: Partial<PluginTiming>
 }
 
@@ -125,7 +131,7 @@ function moveDir(from: string, to: string): void {
 /** The size and time of change of the files a plug-in is made of, as one text; 'gone' when its folder is. */
 function signatureOf(dir: string, manifest: PluginManifest | undefined): string {
   if (!existsSync(dir)) return 'gone'
-  const files = ['plugin.json', manifest?.main, manifest?.ui, manifest?.styles].filter((f): f is string => !!f)
+  const files = ['plugin.json', manifest?.main, manifest?.ui, manifest?.styles, manifest?.icon].filter((f): f is string => !!f)
   return files
     .map((file) => {
       try {
@@ -138,9 +144,37 @@ function signatureOf(dir: string, manifest: PluginManifest | undefined): string 
     .join('|')
 }
 
+/** The files plugin.json names, also when one of them is missing, so that its return is noticed. */
+function declaredManifest(dir: string): PluginManifest | undefined {
+  try {
+    return parseManifest(JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')))
+  } catch {
+    return undefined
+  }
+}
+
+const watchedManifest = (entry: Entry): PluginManifest | undefined => entry.plugin?.manifest ?? declaredManifest(entry.dir)
+
+const icons = new Map<string, { version: string; address: string | null }>()
+
+/** A plug-in's icon file as a `data:` address, read again when the file changes; null when it is too large or cannot be read. */
+function iconAddress(path: string): string | null {
+  try {
+    const { size, mtimeMs } = statSync(path)
+    const version = `${size}:${Math.round(mtimeMs)}`
+    const cached = icons.get(path)
+    if (cached?.version === version) return cached.address
+    const type = PLUGIN_ICON_TYPES[extname(path).slice(1).toLowerCase()]
+    const address = type && size <= MAX_PLUGIN_ICON_BYTES ? `data:${type};base64,${readFileSync(path).toString('base64')}` : null
+    icons.set(path, { version, address })
+    return address
+  } catch {
+    return null
+  }
+}
+
 const revisionOf = (signature: string): string => createHash('sha1').update(signature).digest('hex').slice(0, 8)
 
-const urlPath = (file: string): string => file.split('/').map(encodeURIComponent).join('/')
 
 export class PluginManager implements Hooks {
   private readonly entries = new Map<string, Entry>()
@@ -163,7 +197,7 @@ export class PluginManager implements Hooks {
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
-    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'))
+    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'), o.secrets ?? null)
     this.stagingDir = join(o.dataDir, 'plugin-staging')
     this.backupDir = join(o.dataDir, 'plugin-backup')
     const timing = o.timing ?? {}
@@ -212,8 +246,7 @@ export class PluginManager implements Hooks {
     for (const entry of this.entries.values()) {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
-      const address = (file: string): string => `/plugin/${manifest.id}/ui/${urlPath(file)}?v=${encodeURIComponent(manifest.version)}-${revisionOf(entry.signature)}`
-      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends, requires: manifest.requires })
+      sources.push({ id: manifest.id, version: manifest.version, revision: revisionOf(entry.signature), module: manifest.ui, styles: manifest.styles ?? null, extends: manifest.extends, requires: manifest.requires })
     }
     return sources
   }
@@ -240,9 +273,9 @@ export class PluginManager implements Hooks {
     return this.settings.visible(id)
   }
 
-  setPluginSetting(id: string, key: string, value: unknown): void {
+  async setPluginSetting(id: string, key: string, value: unknown): Promise<void> {
     this.installed(id)
-    this.settings.set(id, key, value)
+    await this.settings.setWithSecrets(id, key, value)
   }
 
   /** A request of a plug-in's window module to its script. */
@@ -286,6 +319,13 @@ export class PluginManager implements Hooks {
     return declared ? join(entry.dir, declared) : null
   }
 
+  /** The text of a file of the plug-in's window module (its script or styles), which the window loads from memory. */
+  readUiFile(id: string, file: string): string {
+    const path = this.uiFile(id, file)
+    if (!path) throw new Error(`${id} has no window file ${file}`)
+    return readFileSync(path, 'utf8')
+  }
+
   /** A file the plug-in stored in its folder of files. */
   dataFile(id: string, name: string): string | null {
     if (!this.entries.get(id)?.plugin) return null
@@ -295,12 +335,12 @@ export class PluginManager implements Hooks {
 
   // --- what the core and the other parts ask ---
 
-  /** The plug-in is on and passed the checks of its script. */
   /** The card types (`pluginTypeKey`) of the plug-ins that are running: what may be asked while studying. */
   liveCardTypes(): Set<string> {
     return new Set([...this.entries.values()].flatMap((e) => (e.live && e.plugin ? e.plugin.manifest.cardTypes.map((t) => pluginTypeKey(e.id, t.id)) : [])))
   }
 
+  /** The plug-in is on and passed the checks of its script. */
   isUsable(id: string): boolean {
     return this.entries.get(id)?.live === true
   }
@@ -436,7 +476,7 @@ export class PluginManager implements Hooks {
     try {
       for (const entry of [...this.entries.values()]) {
         if (entry.checking) continue
-        const now = signatureOf(entry.dir, entry.plugin?.manifest)
+        const now = signatureOf(entry.dir, watchedManifest(entry))
         if (now === entry.signature) {
           entry.seen = null
           continue
@@ -499,7 +539,8 @@ export class PluginManager implements Hooks {
       this.state.forget(id)
       this.noticeList.delete(id)
       rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-      if (removeData) rmSync(this.settings.dir(id), { recursive: true, force: true })
+      // the keychain entries go in the background, in order with the plug-in's other calls
+      if (removeData) void this.settings.remove(id)
       this.changed()
     })
   }
@@ -734,7 +775,7 @@ export class PluginManager implements Hooks {
     } catch (e) {
       entry.problem = reason(e)
     }
-    entry.signature = signatureOf(dir, entry.plugin?.manifest)
+    entry.signature = signatureOf(dir, watchedManifest(entry))
     this.entries.set(id, entry)
     return entry
   }
@@ -996,6 +1037,7 @@ export class PluginManager implements Hooks {
       version: m?.version ?? '',
       author: m?.author ?? '',
       description: m?.description ?? entry.problem ?? '',
+      icon: m?.icon ? iconAddress(join(entry.dir, m.icon)) : null,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
       enabled,

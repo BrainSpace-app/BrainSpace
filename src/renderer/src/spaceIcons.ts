@@ -17,13 +17,18 @@ export const SUGGESTED_ICONS = [
   'Hourglass'
 ]
 
-export type IconSet = Record<string, LucideIcon>
+export interface IconSet {
+  /** The icons to pick from, by their current names. */
+  icons: Readonly<Record<string, LucideIcon>>
+  /** Every icon by its current or a former name. */
+  byAnyName: Readonly<Record<string, LucideIcon>>
+}
 
 let loaded: IconSet | null = null
 let loading: Promise<IconSet> | null = null
 
 export function loadSpaceIcons(): Promise<IconSet> {
-  loading ??= import('./spaceIconSet').then((m) => (loaded = m.icons as IconSet))
+  loading ??= import('./spaceIconSet').then((m) => (loaded = { icons: m.icons, byAnyName: m.iconsByAnyName }))
   return loading
 }
 

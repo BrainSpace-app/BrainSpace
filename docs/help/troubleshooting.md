@@ -110,3 +110,19 @@ security fix comes back after three days.
 
 To stop the check, switch off Settings › Updates › Check for updates. Nothing from your decks or cards is sent either
 way.
+
+## Updating the AppImage
+
+The AppImage can update itself in place with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) or
+an app manager built on it, such as AppImageLauncher. It finds the latest BrainSpace release on GitHub and downloads
+only the parts of the file that changed. The new version is saved next to the old one, under its own name. With
+AppImageUpdate's command line tool, `--overwrite` replaces the old file instead, so a launcher entry that points to it
+keeps working:
+
+```
+appimageupdatetool --overwrite BrainSpace-*.AppImage
+```
+
+If AppImageUpdate says the AppImage has no update information, it is an older version: download the current one once
+from the release page, and from then on it can be updated this way. A prerelease (a version such as `1.0.0-beta.1`)
+is never updated this way; download it from the release page instead.

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setMediaBase, type BrainSpaceApi, type DeckInfo } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, linkTargets, movedPath, NOTE_EXTENSION, noteName, parentPath, relink, type NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
+import { loadSettings } from '../settings'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { ContentTree } from './ContentTree'
@@ -59,7 +60,7 @@ function relocate(from: string, to: string): string {
   return to
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   folders = new Set(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
   files = new Map([
     ['Neuroscience/Synapses.md', ''],
@@ -74,6 +75,7 @@ beforeEach(() => {
   let nextId = 4
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
+    notesFolder: () => Promise.resolve('/Notes'),
     noteFiles: () =>
       Promise.resolve([...otherFiles.keys()].map((path) => ({ path, name: path.split('/').at(-1)!, bytes: 10 }))),
     noteFileIcons: () => Promise.resolve({}),
@@ -129,11 +131,13 @@ beforeEach(() => {
       decks = decks.map((d) => (d.id === id ? { ...d, parentId: null, folderPath: folder } : d))
       return Promise.resolve()
     },
+    settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
     pdfList: () =>
       Promise.resolve([...otherFiles.keys()].filter((path) => path.endsWith('.pdf')).map((path) => ({ kind: 'pdf' as const, path, name: noteName(path.split('/').at(-1)!).replace(/\.pdf$/, '') })))
   }
   window.api = api as BrainSpaceApi
+  await loadSettings()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -196,6 +200,7 @@ async function showTree(
   opts: {
     activeDeckId?: number | null
     activeNote?: string | null
+    activeFolder?: string | null
     newDeckRequest?: number
     newNoteRequest?: number
     newFolderRequest?: number
@@ -204,6 +209,8 @@ async function showTree(
     newSpaceRequest?: number
     onCreateSpace?: (path: string) => void
     onGraphFolder?: (path: string, ids: number[]) => void
+    onImported?: (result: unknown) => void
+    onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -216,6 +223,7 @@ async function showTree(
           decks={decks}
           activeDeckId={opts.activeDeckId ?? null}
           activeNote={opts.activeNote ?? null}
+          activeFolder={opts.activeFolder ?? null}
           onOpenDeck={onOpenDeck}
           onOpenNote={onOpenNote}
           onNoteMoved={onNoteMoved}
@@ -236,6 +244,8 @@ async function showTree(
           newSpaceRequest={opts.newSpaceRequest ?? 0}
           onCreateSpace={opts.onCreateSpace}
           onGraphFolder={opts.onGraphFolder}
+          onImported={opts.onImported}
+          onPrintFolder={opts.onPrintFolder}
         />
       )
     })
@@ -265,6 +275,20 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('unfolds, marks and scrolls to the folder that is open, and lets its parent be folded again', async () => {
+    const scrolled: (string | null)[] = []
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-key'))
+    })
+    await showTree({ activeFolder: 'Neuroscience/Lectures', spaceFolders: new Set(['Neuroscience/Lectures']) })
+    expect(row('Lectures').className).toContain('active')
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures'])
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Collapse Neuroscience"]')!.click())
+    await settle()
+    expect(rows()).not.toContain('Lectures')
+    scroll.mockRestore()
+  })
+
   it('has the card graph of an open space that has decks', async () => {
     decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience' } : d))
     const onGraphFolder = vi.fn()
@@ -284,6 +308,44 @@ describe('ContentTree', () => {
     expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
     await submitName('Chemistry')
     expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
+  })
+
+  it('prints the decks of a folder or a space, and has no print for a folder without decks', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience/Lectures' } : d))
+    const onPrintFolder = vi.fn()
+    await showTree({ onPrintFolder, spaceFolders: new Set(['Neuroscience']) })
+    const menuOf = (name: string): string[] => {
+      act(() => {
+        row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+      })
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.textContent ?? '')
+    }
+    expect(menuOf('Spanish')).not.toContain('Print as PDF…')
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(menuOf('Neuroscience')).toContain('Print as PDF…')
+    act(() => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Print as PDF…')!.click()
+    })
+    expect(onPrintFolder).toHaveBeenCalledWith({ path: 'Neuroscience', name: 'Neuroscience', decks: [expect.objectContaining({ id: 1, name: 'Cells' })] })
+  })
+
+  it('renames a space from its menu, and tells the app where it went', async () => {
+    const { onNoteMoved } = await showTree({ spaceFolders: new Set(['Neuroscience']) })
+    act(() => {
+      row('Neuroscience').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
+    })
+    const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+    act(() => typeInto(input, 'Brain'))
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await settle()
+    expect(onNoteMoved).toHaveBeenCalledWith('Neuroscience', 'Brain')
   })
 
   it('frames an open space with what is in it, and opens its page on a click', async () => {
@@ -325,14 +387,20 @@ describe('ContentTree', () => {
   })
 
   it('moves a deck into a shared folder and back using the organize menu', async () => {
+    const menuItems = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const pick = (label: string): void => act(() => menuItems().find((b) => b.textContent === label)!.click())
     await showTree()
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Neuroscience')!.click())
+    expect(menuItems().map((b) => b.textContent)).toEqual(['Open', 'Move to…', 'Share…', 'Print as PDF…', 'Forget & relearn…', 'Delete…'])
+    pick('Move to…')
+    expect(menuItems().map((b) => b.textContent)).toEqual(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
+    pick('Neuroscience')
     await settle()
     expect(decks.find((d) => d.id === 1)?.folderPath).toBe('Neuroscience')
     expect(row('Cells').getAttribute('aria-level')).toBe('2')
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Contents')!.click())
+    pick('Move to…')
+    pick('Contents')
     await settle()
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
   })
@@ -367,6 +435,35 @@ describe('ContentTree', () => {
     drag(contents(), 'drop')
     await settle()
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('imports a dropped deck file, space file or Anki package into the folder it lands on, instead of copying it', async () => {
+    const result = { kind: 'space', name: 'Course', into: 'Spanish', folder: 'Spanish/Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 4, skipped: [] }
+    const importFileInto = vi.fn(() => Promise.resolve(result))
+    Object.assign((window as unknown as { api: object }).api, { importFileInto })
+    const onImported = vi.fn()
+    await showTree({ onImported })
+    const course = new File(['z'], 'Course.bsspace')
+    drag(row('Spanish'), 'dragover', { files: [course] })
+    drag(row('Spanish'), 'drop', { files: [course] })
+    await vi.waitFor(() => expect(importFileInto).toHaveBeenCalledWith(course, 'Course.bsspace', 'Spanish'))
+    await vi.waitFor(() => expect(onImported).toHaveBeenCalledWith(result))
+    expect(otherFiles.has('Spanish/Course.bsspace')).toBe(false)
+  })
+
+  it('exports a folder and a space from their right-click menus, and imports into a folder', async () => {
+    const exportFolder = vi.fn(() => Promise.resolve(null))
+    const importIntoFolder = vi.fn(() => Promise.resolve(null))
+    Object.assign((window as unknown as { api: object }).api, { exportFolder, importIntoFolder })
+    await showTree({ spaceFolders: new Set(['Spanish']) })
+    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === label)!.click())
+    act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
+    choose('Export space (.bsspace)…')
+    expect(exportFolder).toHaveBeenCalledWith('Spanish')
+    act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
+    choose('Import into this space…')
+    await settle()
+    expect(importIntoFolder).toHaveBeenCalledWith('Spanish')
   })
 
   it('does not nest a deck dropped on another deck: there are no subdecks', async () => {
@@ -483,7 +580,7 @@ describe('Note integration with ContentTree', () => {
       row('Synapses').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
     })
     act(() => {
-      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
     })
     const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
     act(() => typeInto(input, 'Junctions'))
@@ -498,7 +595,7 @@ describe('Note integration with ContentTree', () => {
 
   it('renames the note from its title, in the tree too', async () => {
     files.set('Inbox.md', 'See [[Synapses]]')
-    const onRenamed = vi.fn()
+    const onMoved = vi.fn()
     act(() => {
       root.render(
         <div className="content">
@@ -518,7 +615,7 @@ describe('Note integration with ContentTree', () => {
             newDeckRequest={0}
           />
           <main>
-            <Note path="Neuroscience/Synapses.md" name="Synapses" notify={vi.fn()} onOpenNote={vi.fn()} onRenamed={onRenamed} />
+            <Note path="Neuroscience/Synapses.md" name="Synapses" notify={vi.fn()} onOpenNote={vi.fn()} onMoved={onMoved} />
           </main>
         </div>
       )
@@ -532,7 +629,7 @@ describe('Note integration with ContentTree', () => {
       title.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
     })
     await settle()
-    expect(onRenamed).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Junctions.md')
+    expect(onMoved).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Junctions.md')
     expect(files.get('Inbox.md')).toBe('See [[Junctions]]')
     act(() => row('Neuroscience').click())
     expect(rows()).toContain('Junctions')
@@ -576,7 +673,7 @@ it('renames a PDF from its right-click menu', async () => {
     row('Lecture 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
   })
   act(() => {
-    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+    ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
   })
   const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
   expect(input.value).toBe('Lecture 1')

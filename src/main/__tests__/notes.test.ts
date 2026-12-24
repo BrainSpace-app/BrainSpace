@@ -1,10 +1,10 @@
 import { Readable } from 'node:stream'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, noteDate, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, noteDate, noteExcerpt, plainLine, plainMatch, relink, resolveNotePath, withoutTitle, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -150,6 +150,22 @@ describe('searching notes', () => {
   })
 })
 
+describe('a line of a note as plain text', () => {
+  it.each([
+    ['## A **bold** and *slanted* ~~old~~ title', 'A bold and slanted old title'],
+    ['- [x] read `notes.ts` and _this_', 'read notes.ts and this'],
+    ['> see [[Week 1#Intro|the intro]] and [the site](https://example.org)', 'see the intro and the site'],
+    ['1. snake_case_name and 2 * 3 * 4', '1. snake_case_name and 2 * 3 * 4']
+  ])('turns %j into plain text', (markdown, text) => {
+    expect(plainLine(markdown)).toBe(text)
+  })
+
+  it('keeps the Markdown when a search found what it hides', () => {
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'lecture')).toBe('Lecture')
+    expect(plainMatch('[Lecture](https://example.org/dijkstra)', 'dijkstra')).toBe('[Lecture](https://example.org/dijkstra)')
+  })
+})
+
 describe('images in notes', () => {
   it('keeps a pasted image beside the note and never overwrites one', () => {
     mkdirSync(join(root, 'Neuro'), { recursive: true })
@@ -158,6 +174,37 @@ describe('images in notes', () => {
     expect(notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([3]), now)).toBe('attachments/image-20261112-093005-2.png')
     expect([...readFileSync(join(root, 'Neuro', 'attachments', 'image-20261112-093005.png'))]).toEqual([1, 2])
     expect(() => notes.saveImage('Neuro/Synapses.md', 'image/svg+xml', new Uint8Array([1]))).toThrow('Only PNG')
+  })
+
+  it('leaves the folder of the images out of the tree for the window, and keeps it in the full one', () => {
+    notes.createNote('Neuro', 'Synapses')
+    notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([1]))
+    expect(notes.treeWithoutImageFolders([])).toEqual([
+      { kind: 'folder', path: 'Neuro', name: 'Neuro', children: [{ kind: 'note', path: 'Neuro/Synapses.md', name: 'Synapses' }] }
+    ])
+    expect(notes.tree()).toMatchObject([{ path: 'Neuro', children: [{ kind: 'folder', path: 'Neuro/attachments' }, { kind: 'note' }] }])
+  })
+
+  it('leaves out only the image folders that nothing is filed in', () => {
+    for (const folder of ['Neuro', 'Bio']) {
+      notes.createNote(folder, 'Synapses')
+      notes.saveImage(`${folder}/Synapses.md`, 'image/png', new Uint8Array([1]))
+    }
+    expect(notes.treeWithoutImageFolders(['Neuro', 'Neuro/attachments'])).toMatchObject([
+      { path: 'Bio', children: [{ path: 'Bio/Synapses.md' }] },
+      { path: 'Neuro', children: [{ path: 'Neuro/attachments' }, { path: 'Neuro/Synapses.md' }] }
+    ])
+  })
+
+  it.each(['Reading.md', 'Slides.pdf'])('keeps a folder named attachments in the tree when it also holds %s', (file) => {
+    notes.saveImage('Inbox.md', 'image/png', new Uint8Array([1]))
+    writeFileSync(join(root, 'attachments', file), '')
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+  })
+
+  it('keeps an empty folder named attachments in the tree', () => {
+    notes.createFolder('', 'attachments')
+    expect(notes.treeWithoutImageFolders([])).toMatchObject([{ kind: 'folder', path: 'attachments' }])
   })
 
   it('resolves an address beside a note, inside the notes folder only', () => {
@@ -264,4 +311,59 @@ describe('names that work on Windows too', () => {
     expect(() => notes.createFolder('', 'Week 1.')).toThrow('end with a dot')
     expect(notes.createFolder('', 'Console')).toBe('Console')
   })
+})
+
+describe.skipIf(process.platform === 'win32')('links on disk out of the notes folder', () => {
+  let outside: string
+
+  beforeEach(() => {
+    notes.tree()
+    outside = join(root, '..', 'outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.md'), 'secret')
+  })
+
+  it('refuses a note that is a link to a file outside', () => {
+    symlinkSync(join(outside, 'secret.md'), join(root, 'Shared.md'))
+    expect(() => notes.read('Shared.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.write('Shared.md', 'changed')).toThrow('Not a path in the notes folder')
+    expect(readFileSync(join(outside, 'secret.md'), 'utf8')).toBe('secret')
+  })
+
+  it('refuses paths through a linked folder outside', () => {
+    symlinkSync(outside, join(root, 'Linked'))
+    expect(() => notes.read('Linked/secret.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.absolute('Linked/new.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('refuses a link that points nowhere yet', () => {
+    symlinkSync(join(outside, 'later.md'), join(root, 'Later.md'))
+    expect(() => notes.absolute('Later.md')).toThrow('Not a path in the notes folder')
+  })
+
+  it('works in a notes folder that is itself reached through a link', () => {
+    const linkedRoot = join(root, '..', 'linked-root')
+    symlinkSync(root, linkedRoot)
+    const linked = new Notes(linkedRoot)
+    linked.createNote('', 'Inside')
+    linked.write('Inside.md', 'hello')
+    expect(linked.read('Inside.md')).toBe('hello')
+  })
+
+  it('allows a link to another place inside the notes folder', () => {
+    notes.createFolder('', 'Real')
+    symlinkSync(join(root, 'Real'), join(root, 'Alias'))
+    expect(notes.absolute('Alias/new.md')).toBe(join(root, 'Alias', 'new.md'))
+  })
+})
+
+it('leaves out a first heading that only repeats the name of the note', () => {
+  expect(withoutTitle('# Dijkstra\n\nShortest paths', 'Dijkstra')).toBe('\nShortest paths')
+  expect(withoutTitle('\n#  **dijkstra**', 'Dijkstra')).toBe('')
+  expect(withoutTitle('# Dijkstra\r\nShortest paths\r\n', 'Dijkstra')).toBe('Shortest paths\r\n')
+  for (const kept of ['# Paths\ntext', '## Dijkstra\ntext', 'Dijkstra\ntext', 'text\n# Dijkstra']) expect(withoutTitle(kept, 'Dijkstra')).toBe(kept)
+})
+
+it('gives the text of a note on one line, without its Markdown', () => {
+  expect(noteExcerpt('## Idea\n\n- see **this** and [[A|that]]\n\n> quoted')).toBe('Idea see this and that quoted')
 })

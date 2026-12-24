@@ -1,8 +1,9 @@
-import { FileText, Folder, Layers, Plus, SquareDashedMousePointer } from 'lucide-react'
+import { useRef } from 'react'
+import { FileText, Folder, Layers, Plus, LayoutGrid } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import styles from '../css/CreateButtons.module.css'
 import { Button } from './shadcn/button'
 
-/** Large buttons at the foot of the sidebar: a new deck, note, folder or space. */
 export function CreateButtons({
   onDeck,
   onNote,
@@ -14,23 +15,35 @@ export function CreateButtons({
   onFolder: () => void
   onSpace?: () => void
 }) {
+  const picked = useRef<(() => void) | null>(null)
   const items = [
-    ...(onSpace ? [{ label: 'Space', Icon: SquareDashedMousePointer, onClick: onSpace, title: 'New space' }] : []),
-    { label: 'Deck', Icon: Layers, onClick: onDeck, title: 'New deck' },
-    { label: 'Note', Icon: FileText, onClick: onNote, title: 'New note' },
-    { label: 'Folder', Icon: Folder, onClick: onFolder, title: 'New folder' }
+    ...(onSpace ? [{ Icon: LayoutGrid, onClick: onSpace, title: 'New space' }] : []),
+    { Icon: Layers, onClick: onDeck, title: 'New deck' },
+    { Icon: FileText, onClick: onNote, title: 'New note' },
+    { Icon: Folder, onClick: onFolder, title: 'New folder' }
   ]
   return (
-    <div className={styles.bar} role="group" aria-label="Create">
-      {items.map(({ label, Icon, onClick, title }) => (
-        <Button key={label} type="button" variant="outline" className={styles.button} title={title} aria-label={title} onClick={onClick}>
-          <span className={styles.icon}>
-            <Icon />
-            <Plus className={styles.plus} />
-          </span>
-          <span className={styles.label}>{label}</span>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="xs" className={styles.trigger} data-tour="create">
+          <Plus /> New
         </Button>
-      ))}
-    </div>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (!picked.current) return
+          event.preventDefault()
+          picked.current()
+          picked.current = null
+        }}
+      >
+        {items.map(({ Icon, onClick, title }) => (
+          <DropdownMenuItem key={title} onSelect={() => (picked.current = onClick)}>
+            <Icon /> {title}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -7,13 +7,16 @@ import type { AddressInfo } from 'node:net'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
-import { MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
+import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
+import { wellKnownShare } from '../shared/progress'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
+import { downloadImage } from './imageDownload'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './pluginTools'
+import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
 import type { Service } from './service'
@@ -23,7 +26,6 @@ import type { Service } from './service'
 // user has switched it on in Settings, and every request needs the token shown there.
 
 export const DEFAULT_MCP: McpConfig = { enabled: false, port: 3917, token: '' }
-const SETTING = 'mcp'
 const PATH = '/mcp'
 
 export const newToken = (): string => randomBytes(24).toString('base64url')
@@ -46,7 +48,7 @@ const deckSummary = (d: DeckInfo) => ({
   ...(d.description ? { description: d.description } : {}),
   cards: d.total,
   due_today: d.counts,
-  learned_percent: d.total ? Math.round(((d.progress.young + d.progress.mature) / d.total) * 100) : 0
+  well_known_percent: wellKnownShare(d.progress)
 })
 
 /** The card id of a batch entry that did not pass, when it has one. */
@@ -141,11 +143,28 @@ Using them through the tools:
 export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
+type ToolCallback = (...args: unknown[]) => unknown
+
+/** Notes each tool call in `calls` while it runs, so stopping the server can wait for it (#203). */
+function noteCalls(server: McpServer, calls: Set<Promise<unknown>>): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const noted = (name: string, config: unknown, callback: ToolCallback) =>
+    register(name, config, (...args: unknown[]) => {
+      const call = Promise.resolve().then(() => callback(...args))
+      calls.add(call)
+      void call.catch(() => {}).finally(() => calls.delete(call))
+      return call
+    })
+  server.registerTool = noted as unknown as McpServer['registerTool']
+  return server
+}
+
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
-  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
+function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
+  const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
+  registerCalendarTools(server, service, changed)
   registerDataTools(server, service, media, data, changed, { files: addImage })
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)
@@ -482,11 +501,10 @@ export function registerTools(
       let name = file_name
       let bytes: Uint8Array
       if (url) {
-        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-        if (!res.ok) throw new Error(`Could not download the image: ${res.status} ${res.statusText}`)
-        bytes = new Uint8Array(await res.arrayBuffer())
-        const type = res.headers.get('content-type')?.match(/^image\/([a-z+]+)/)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
-        name ??= basename(new URL(url).pathname) || 'image'
+        const download = await downloadImage(url)
+        bytes = download.bytes
+        const type = /^image\/([a-z+]+)/.exec(download.type)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
+        name ??= basename(download.url.pathname) || 'image'
         if (!extname(name) && type) name += `.${type}`
       } else if (path) {
         if (!IMAGE_EXTENSIONS.includes(extname(path).slice(1).toLowerCase()) && !isHeic(path))
@@ -733,7 +751,7 @@ export function registerTools(
     ({ deck_id }) => {
       const { history: _history, forecast, ...stats } = service.stats(deck_id ?? null)
       const { days: _days, ...heatmap } = service.heatmap(deck_id ?? null)
-      return text({ ...stats, due_next_7_days: forecast.slice(0, 7), ...heatmap })
+      return text({ ...stats, reviews_next_7_days: forecast.slice(0, 7), ...heatmap })
     }
   )
 
@@ -780,9 +798,13 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
   return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
 }
 
+/** The tool calls each server is still running. */
+const callsOf = new WeakMap<Server, Set<Promise<unknown>>>()
+
 /** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
-function listenMcp(port: number, token: string, build: () => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
+function listenMcp(port: number, token: string, build: (calls: Set<Promise<unknown>>) => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
   let actual = port
+  const calls = new Set<Promise<unknown>>()
   // catches its own errors, so its promise never rejects
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
@@ -795,7 +817,7 @@ function listenMcp(port: number, token: string, build: () => McpServer): Promise
         enableDnsRebindingProtection: true,
         allowedHosts: [`127.0.0.1:${actual}`, `localhost:${actual}`]
       })
-      const mcp = build()
+      const mcp = build(calls)
       res.on('close', () => {
         void transport.close()
         void mcp.close()
@@ -808,6 +830,7 @@ function listenMcp(port: number, token: string, build: () => McpServer): Promise
     }
   }
   const http = createServer((req, res) => void handle(req, res))
+  callsOf.set(http, calls)
   return new Promise((resolve) => {
     http.once('error', (e: NodeJS.ErrnoException) => resolve({ error: e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message }))
     http.listen(port, '127.0.0.1', () => {
@@ -822,11 +845,15 @@ async function closeMcp(server: Server): Promise<void> {
   const closed = new Promise((resolve) => server.close(resolve))
   server.closeAllConnections()
   await closed
+  // a tool call still running would reach the database after quitting has closed it
+  await Promise.allSettled([...(callsOf.get(server) ?? new Set<Promise<unknown>>())])
 }
 
 /** Starts, stops and reconfigures the MCP server; the configuration is kept in the settings table. */
 export class McpController {
   private server: Server | null = null
+  // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
+  private stopping: Promise<void> = Promise.resolve()
   private error: string | null = null
 
   constructor(
@@ -839,7 +866,7 @@ export class McpController {
   ) {}
 
   config(): McpConfig {
-    const stored = this.service.settings()[SETTING] as Partial<McpConfig> | undefined
+    const stored = this.service.settings()[MCP_SETTING] as Partial<McpConfig> | undefined
     return { ...DEFAULT_MCP, ...stored }
   }
 
@@ -853,7 +880,7 @@ export class McpController {
     const next = { ...this.config(), ...change }
     if (!Number.isInteger(next.port) || next.port < 1024 || next.port > 65535) throw new Error('Choose a port from 1024 to 65535')
     if (next.enabled && !next.token) next.token = newToken()
-    this.service.setSetting(SETTING, next)
+    this.service.setSetting(MCP_SETTING, next)
     await this.stop()
     if (next.enabled) await this.start()
     return this.status()
@@ -862,7 +889,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
+    const started = await listenMcp(port, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -870,7 +897,8 @@ export class McpController {
   async stop(): Promise<void> {
     const server = this.server
     this.server = null
-    if (server) await closeMcp(server)
+    if (server) this.stopping = closeMcp(server)
+    await this.stopping
   }
 }
 
@@ -882,6 +910,8 @@ export class McpController {
 export class InternalMcp {
   private started: Promise<{ url: string; token: string } | null> | null = null
   private server: Server | null = null
+  // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
+  private stopping: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly service: Service,
@@ -899,7 +929,7 @@ export class InternalMcp {
 
   private async start(): Promise<{ url: string; token: string } | null> {
     const token = newToken()
-    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
+    const started = await listenMcp(0, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null
@@ -913,6 +943,7 @@ export class InternalMcp {
     const server = this.server
     this.server = null
     this.started = null
-    if (server) await closeMcp(server)
+    if (server) this.stopping = closeMcp(server)
+    await this.stopping
   }
 }

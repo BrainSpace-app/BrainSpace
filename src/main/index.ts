@@ -1,8 +1,8 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from 'electrobun/main'
-import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
@@ -13,29 +13,37 @@ import type { ExternalChange } from '../shared/api'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
+import { SPACE_EXTENSION } from '../shared/spaceFile'
 import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
+import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import type { SubdeckMigrationProgress } from '../shared/api'
-import { startMediaServer } from './mediaServer'
+import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import type { MenuSpace } from '../shared/menuSpaces'
+import { appleCalendarHandlers } from './appleCalendarHandlers'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
+import { remindIfDue } from './reminders'
+
+console.error = hidingMessageContents(console.error.bind(console))
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
 // connects the window to the service through RPC.
@@ -94,17 +102,23 @@ const plugins = new PluginManager({
     if (name === PLUGIN_EVENTS.changed) refreshMenu()
   },
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
-  runtime: process.execPath
+  runtime: process.execPath,
+  secrets: systemSecrets('BrainSpace plug-ins')
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
+// the window's imports of Anki packages and the MCP server's take turns
+const importAnki = ankiImporter(store, media, emit)
+const windowUrl = process.env.BRAINSPACE_RENDERER_URL || PACKAGED_WINDOW_URL
 const mediaServer = await startMediaServer(
   media,
   (path) => currentNotes(service, notesFolder).absolute(path),
   plugins,
-  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body)
+  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body),
+  (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki }),
+  windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
@@ -124,8 +138,6 @@ let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
-// the window's imports of Anki packages and the MCP server's take turns
-const importAnki = ankiImporter(store, media, emit)
 const dataAccess: DataAccess = {
   importAnki,
   sync: { status: () => sync.status(), now: () => sync.now() },
@@ -158,10 +170,27 @@ const sync = new SyncController({
     call: (pluginId, targetId, op, args) => plugins.callPlugin(pluginId, SYNC_TARGET_POINT, targetId, op, args)
   },
   emit: (status) => emit('sync:status', status),
+  onPresence: (presence) => emit('sync:presence', presence),
   changed: () => {
     emit('data:changed')
     void settleSubdecks()
-  }
+  },
+  // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
+  openLogin: (url, onClosed) => {
+    const login = new BrowserWindow({ title: 'Sign in to BrainSpace sync', url, frame: { width: 480, height: 700 }, titleBarStyle: 'default', sandbox: true })
+    let open = true
+    login.on('close', () => {
+      open = false
+      onClosed()
+    })
+    return () => {
+      if (open) login.close()
+      open = false
+    }
+  },
+  openExternal: (url) => void Utils.openExternal(url),
+  // a readable name for this device in the server's list of sign-ins
+  deviceName: () => hostname() || platform()
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -169,7 +198,7 @@ const sync = new SyncController({
 let openedFile: string | null = null
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
   const url = new URL(e.data.url)
-  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
   emit('deckFile:opened')
 })
@@ -199,7 +228,9 @@ const runMigration = async (): Promise<void> => {
     report({ phase: 'folders', done: 0, total: 0 })
     if (!backedUp) {
       mkdirSync(join(dataDir, 'backups'), { recursive: true })
-      await store.backup(join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`))
+      const copy = join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`)
+      await store.backup(copy)
+      scrubBackup(copy)
       backedUp = true
     }
     const converted = await service.foldersFromSubdecks(currentNotes(service, notesFolder), report)
@@ -213,8 +244,9 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki }, emit),
-  ...notesHandlers(service, notesFolder),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...appleCalendarHandlers(service),
+  ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -242,18 +274,21 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
 })
 
 const dev = !Electrobun.BuildConfig.getSync().isPackaged
+// set by `pnpm dev` (scripts/dev.mjs): left behind when the app quits, so the script can tell a closed window from a rebuild
+const devQuitFile = dev ? process.env.BRAINSPACE_DEV_QUIT_FILE : undefined
+if (devQuitFile) rmSync(devQuitFile, { force: true })
 
 win = new BrowserWindow({
   title: 'BrainSpace',
   frame: { width: 1040, height: 720 },
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
-  url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
+  url: windowUrl,
   // on Linux without GTK's title bar: the app's top bar is the title bar (shared/windowChrome.ts)
   titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
 })
-if (smokeTest) watchSmokeTest(win.webview, databasePath)
+if (smokeTest) watchSmokeTest(win.webview, databasePath, () => plugins.list())
 if (service.hasSubdecks()) void migrateSubdecks()
 // only the app's own window buttons (Linux) show the maximized state
 if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
@@ -313,16 +348,35 @@ void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
 
+const remind = (): void => {
+  try {
+    remindIfDue({
+      settings: () => service.settings(),
+      setSetting: (key, value) => service.setSetting(key, value),
+      decks: () => service.decks(),
+      notify: (text) => void Utils.showNotification(text)
+    })
+  } catch (error) {
+    console.error('study reminder failed', error)
+  }
+}
+if (!smokeTest) {
+  remind()
+  setInterval(remind, 60_000)
+}
+Utils.onNotificationClick(() => win?.activate())
+
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()
 
-Electrobun.events.on('before-quit', () => {
-  void sync.stop()
+const shutDown = async (): Promise<void> => {
+  if (devQuitFile) writeFileSync(devQuitFile, '')
   plugins.stop()
   graphMethods.stop()
-  void mcp.stop()
-  void internalMcp.stop()
-  void mediaServer.close()
   stopWatchingOutside()
+  await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
+}
+Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
   store.close()
-})
+  Utils.quit(Number(process.exitCode ?? 0))
+}))

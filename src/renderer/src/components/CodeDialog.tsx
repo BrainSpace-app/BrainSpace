@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from 'react'
 import { LANGUAGES } from '../code'
 import { CodeView } from './CodeView'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { keys } from '../platform'
 
 /** Edits one code block: the code, its language, and the highlighted result as you type. */
@@ -23,6 +23,8 @@ export function CodeDialog({
   const [code, setCode] = useState(initialCode)
   const [language, setLanguage] = useState(initialLanguage)
   const save = (): void => (code.trim() ? onSave(code.replace(/\s+$/, ''), language) : onDelete())
+  const dirty = code !== initialCode || language !== initialLanguage
+  const { close, question } = useDiscardQuestion(dirty, onCancel)
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -43,7 +45,9 @@ export function CodeDialog({
     <Modal
       title={isNew ? 'Insert code' : 'Edit code'}
       wide
-      onClose={onCancel}
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
       footer={
         <>
           {!isNew && (
@@ -52,7 +56,7 @@ export function CodeDialog({
             </button>
           )}
           <span className="spacer" />
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={() => close()}>
             Cancel
           </button>
           <button type="button" className="primary" onClick={save}>

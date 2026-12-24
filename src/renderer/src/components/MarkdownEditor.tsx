@@ -4,15 +4,18 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
+import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, keymap, placeholder, type Command } from '@codemirror/view'
-import { classHighlighter } from '@lezer/highlight'
+import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
 import { pdfSnippetMarkdown } from '../../../shared/pdfs'
-import { livePreview, mathSyntax, wikiLinks } from './livePreview'
+import { highlightSyntax, livePreview, mathSyntax, notesListed, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
+
+// classHighlighter has no class for strikethrough
+const strikethroughHighlighter = tagHighlighter([{ tag: tags.strikethrough, class: 'tok-strikethrough' }])
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
   view.dispatch(view.state.changeByRange((range) => {
@@ -42,6 +45,22 @@ const insertLink: Command = (view) => {
 }
 
 const WRAPPING = new Set(['*', '_', '`', '~', '=', '$'])
+
+const inCodeBlock = (state: EditorState, pos: number): boolean => {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true
+  }
+  return false
+}
+
+/** A backtick typed on a code block's fence line goes in alone, so the closing fence gets three, not a pair. */
+const plainFenceBacktick = Prec.high(EditorView.inputHandler.of((view, from, to, typed) => {
+  if (typed !== '`' || from !== to) return false
+  const line = view.state.doc.lineAt(from)
+  if (!/^\s*`*$/.test(view.state.sliceDoc(line.from, from)) || !inCodeBlock(view.state, from)) return false
+  view.dispatch({ changes: { from, insert: typed }, selection: { anchor: from + 1 }, userEvent: 'input.type' })
+  return true
+}))
 
 /** Rewrites the start of every line the selection touches; `prefix` gets the line's text after its indentation. */
 const changeLines = (prefix: (text: string) => { remove: number; insert: string }): Command => (view) => {
@@ -98,10 +117,7 @@ export function slashCommands(cx: CompletionContext): CompletionResult | null {
   if (!typed) return null
   const line = cx.state.doc.lineAt(cx.pos)
   if (cx.state.sliceDoc(line.from, typed.from).trim()) return null
-  const tree = syntaxTree(cx.state)
-  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(cx.pos, -1); node; node = node.parent) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return null
-  }
+  if (inCodeBlock(cx.state, cx.pos)) return null
   return {
     from: typed.from,
     validFor: /^\/[\w ]*$/,
@@ -153,7 +169,10 @@ const noteLinks = (names: () => string[], pdfs: () => string[]) => (cx: Completi
   }
 }
 
-export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line, onEditor }: {
+const MAX_PENDING = 50
+const anyNote = (): boolean => true
+
+export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, noteExists = anyNote, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
   onChange: (text: string) => void
   onBlur: () => void
@@ -162,6 +181,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   noteNames?: string[]
   pdfPaths?: string[]
   onOpenNote?: (name: string) => void
+  noteExists?: (link: string) => boolean
   /** Where an image's address in the note loads from; '' when it may not load. */
   imageSrc?: (address: string) => string
   /** Keeps a pasted or dropped image and gives its address for the note; null when it could not be kept. */
@@ -173,8 +193,10 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor })
-  latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor }
+  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, noteExists, imageSrc, onImage, onEditor })
+  latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, noteExists, imageSrc, onImage, onEditor }
+  // the texts sent but not yet back as `text`: a render can bring an older one of them while typing goes on (#207)
+  const pending = useRef<string[]>([])
 
   const addImages = (editor: EditorView, files: File[], at: number): boolean => {
     const keep = latest.current.onImage
@@ -206,15 +228,18 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorState.allowMultipleSelections.of(true),
           EditorState.tabSize.of(4),
           indentUnit.of('\t'),
-          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax] }),
+          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
+          syntaxHighlighting(strikethroughHighlighter),
           closeBrackets(),
+          plainFenceBacktick,
+          markdownLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '`'] } }),
           autocompletion({ override: [noteLinks(() => latest.current.noteNames, () => latest.current.pdfPaths), slashCommands], icons: false }),
           search({ top: true }),
           highlightSelectionMatches(),
           placeholder('Start writing…'),
           EditorView.contentAttributes.of({ 'aria-label': 'Note content', spellcheck: 'true', autocorrect: 'on' }),
-          livePreview((name) => latest.current.onOpenNote(name), (address) => latest.current.imageSrc(address)),
+          livePreview((name) => latest.current.onOpenNote(name), (address) => latest.current.imageSrc(address), (link) => latest.current.noteExists(link)),
           EditorView.inputHandler.of((v, _from, _to, typed) =>
             WRAPPING.has(typed) && v.state.selection.ranges.some((r) => !r.empty) ? wrap(typed, false)(v) : false),
           EditorView.domEventHandlers({
@@ -284,7 +309,8 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const value = update.state.doc.toString()
-              latest.current.text = value
+              pending.current.push(value)
+              if (pending.current.length > MAX_PENDING) pending.current.shift()
               latest.current.onChange(value)
             }
             if (update.focusChanged && !update.view.hasFocus) latest.current.onBlur()
@@ -304,10 +330,16 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   // the note was read again from disk: show what it holds now
   useEffect(() => {
     const editor = view.current
-    if (!editor || editor.state.doc.toString() === text) return
+    if (!editor) return
+    const sent = pending.current.indexOf(text)
+    if (sent >= 0) return void pending.current.splice(0, sent + 1)
+    pending.current = []
+    if (editor.state.doc.toString() === text) return
     const anchor = Math.min(editor.state.selection.main.anchor, text.length)
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, selection: { anchor }, annotations: Transaction.addToHistory.of(false) })
   }, [text])
+
+  useEffect(() => view.current?.dispatch({ effects: notesListed.of(null) }), [noteExists])
 
   useEffect(() => {
     const editor = view.current

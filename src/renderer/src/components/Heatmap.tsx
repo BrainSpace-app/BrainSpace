@@ -1,11 +1,15 @@
+import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
+import type { GraphScope } from '../../../shared/api'
 import { useLoad } from '../hooks'
 import { plural, type Notify } from '../util'
-import { ChevronIcon } from './Icons'
 import { IconButton } from './ui'
 
 const DAY = 86_400_000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// one formatter for all cells: toLocaleDateString builds a new one per call, which made the grid slow to draw in WebKit
+const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 const key = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -22,8 +26,10 @@ function formatTime(ms: number): string {
 }
 
 /** A year of study days as a calendar grid (weeks are columns, Monday on top), like Anki's Review Heatmap. */
-export function Heatmap({ deckId, version, notify }: { deckId: number | null; version: number; notify: Notify }) {
-  const data = useLoad(() => window.api.heatmap(deckId), [deckId, version], notify)
+export function Heatmap({ deckId, version, notify }: { deckId: GraphScope; version: number; notify: Notify }) {
+  // a list of decks is the same scope while it lists the same decks
+  const scope = JSON.stringify(deckId)
+  const data = useLoad(() => window.api.heatmap(JSON.parse(scope) as GraphScope), [scope, version], notify)
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
 
@@ -60,11 +66,11 @@ export function Heatmap({ deckId, version, notify }: { deckId: number | null; ve
           {t.count > 0 && <span className="muted"> ({Math.round(t.ms / t.count / 1000)} s per card)</span>}
         </p>
         <div className="heatmap-nav">
-          <IconButton small icon={<ChevronIcon left />} title="Previous year" disabled={year <= firstYear} onClick={() => setYear(year - 1)} />
+          <IconButton small icon={<ChevronLeftIcon size={18} />} title="Previous year" disabled={year <= firstYear} onClick={() => setYear(year - 1)} />
           <button className="year" title="Back to this year" onClick={() => setYear(thisYear)}>
             {year}
           </button>
-          <IconButton small icon={<ChevronIcon />} title="Next year" disabled={year >= thisYear} onClick={() => setYear(year + 1)} />
+          <IconButton small icon={<ChevronRightIcon size={18} />} title="Next year" disabled={year >= thisYear} onClick={() => setYear(year + 1)} />
         </div>
       </div>
 
@@ -129,7 +135,7 @@ function Row({
         if (!day || day.getFullYear() !== year) return <span key={i} />
         const k = key(day)
         const n = counts.get(k) ?? 0
-        const label = day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        const label = dayLabel.format(day)
         return (
           <span
             key={i}

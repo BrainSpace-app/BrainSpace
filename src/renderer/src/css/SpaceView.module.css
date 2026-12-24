@@ -1,6 +1,7 @@
 .space {
   display: grid;
-  gap: 1.2rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: 1.0667rem;
   min-width: 0;
 }
 
@@ -94,20 +95,19 @@
   min-height: 2rem;
 }
 
-/* fine rows: a module takes as many as its height needs (rowSpan.ts), and the next ones go under a short one */
-.grid.grid {
-  grid-auto-rows: 4px;
-  row-gap: 0;
-  align-items: start;
+.space .grid {
+  grid-auto-flow: row;
+  gap: 1rem;
 }
 
 .module {
+  position: relative;
   display: grid;
   min-width: 0;
-  padding-bottom: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.module > section {
+.space .module > section {
   grid-column: auto;
 }
 
@@ -120,14 +120,18 @@
 @container (max-width: 52rem) {
   .w1 { grid-column: span 2; }
   .w3 { grid-column: span 4; }
+  .module { --shown-widths: 2 4; }
 }
 @container (max-width: 32rem) {
   .w1, .w2, .w3 { grid-column: span 4; }
+  .module { --shown-widths: 4; --resizer-display: none; }
 }
 
 .dropHere {
   grid-column: span 4;
-  grid-row: span 20;
+  min-height: 5rem;
+  display: grid;
+  place-items: center;
   margin: 0;
   padding: 1.2rem;
   border: 2px dashed var(--border);
@@ -143,20 +147,20 @@
   font-size: 0.9rem;
 }
 
+/* minmax(0, 1fr): wide content inside would widen the folder past its widget and push its tools out of view */
 .folder {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.15rem;
 }
 
-/* the folder's heading: its fold, its name, and its tools on the right */
+/* the folder's heading: its fold, its name, and its tools on the right, left of the widget's grip and menu, which
+   float in the corner (.block-controls) */
 .folderTitle {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-}
-
-.toolsOnly {
-  justify-content: flex-end;
+  padding-right: max(0rem, calc(4.8rem - var(--pad)));
 }
 
 .folderName {
@@ -292,15 +296,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .groupHead svg {
-    transition: none;
-  }
-  .playful .fresh {
-    animation: none;
-  }
-}
-
 
 
 .file {
@@ -317,6 +312,10 @@
 .file:focus-visible {
   background: var(--accent-soft);
   outline: none;
+}
+
+.file:focus-visible {
+  box-shadow: inset 0 0 0 0.1333rem var(--accent);
 }
 
 .fileIcon {
@@ -396,27 +395,6 @@
   gap: 0.2rem;
 }
 
-.deckCards {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0.2rem 0 0.6rem 1.6rem;
-  padding: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  background: var(--surface-2);
-}
-
-.deckCardsHead {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.deckCardsList {
-  max-height: 24rem;
-  overflow: auto;
-}
-
 .folderActions {
   display: flex;
   flex-shrink: 0;
@@ -491,3 +469,191 @@
 .lifted {
   opacity: 0.4;
 }
+
+.hero, .identity, .actions, .heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.hero { justify-content: space-between; gap: 1.2rem; }
+.hero h1, .hero p { margin: 0; overflow-wrap: anywhere; }
+.hero h1 { font-size: 2.4rem; letter-spacing: -0.035em; }
+.hero p { margin-top: 0.3rem; }
+.identity { gap: 1.1rem; }
+.badge {
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 1rem;
+}
+.hero button, .toolbar button, .count { border-radius: 2rem; }
+.actions > button { height: 2.67rem; padding-inline: 1.2rem; }
+.actions > button:first-child svg { fill: currentColor; }
+.count {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.toolbar { gap: 0.2rem; color: var(--muted); justify-content: flex-end; }
+.groupName { overflow-wrap: anywhere; }
+
+.module :global(.tile-title .small) {
+  min-height: 2.6em;
+  line-height: 1.3;
+}
+.module :global(.tile-head) { align-items: flex-start; }
+.module :global(.section-extra):has(> button) { flex: 0 0 auto; }
+
+.space > * {
+  grid-column: 1 / -1;
+}
+
+.space > .list {
+  grid-column: auto;
+  align-content: start;
+  padding: 1.2rem 1.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  gap: .4rem;
+}
+
+.list .grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.list .module {
+  padding: 0;
+}
+
+.list .module + .module {
+  border-top: 1px solid var(--border);
+}
+
+.list :global(.deck-tile), .list :global(.dash-section) {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.list :global(.tile-body), .list :global(.section-head), .list :global(.section-body) {
+  padding: .8rem 0;
+  min-height: 0;
+}
+
+.list :global(.section-head) + :global(.section-body) {
+  padding-top: 0;
+}
+
+.list :global(.tile-head) {
+  align-items: center;
+}
+
+.module :global(.dash-section.bare .tile-head) {
+  padding-right: calc(4.8rem - 1.0667rem);
+}
+
+.list .module :global(.dash-section.bare .tile-head) {
+  padding-right: 4.8rem;
+}
+
+.list :global(.tile-title .small) {
+  min-height: 0;
+}
+
+.list .note p {
+  margin: 0;
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.list .file {
+  display: flex;
+  text-align: left;
+}
+
+.list .fileIcon {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+}
+
+.hero p { font-size: .9333rem; }
+
+.group[data-target] .grid {
+  border-radius: var(--radius);
+  outline: 2px dashed var(--accent);
+  outline-offset: .4rem;
+}
+
+.groupTools {
+  display: flex;
+  opacity: 0;
+  transition: opacity .12s;
+}
+
+.groupHead:hover .groupTools,
+.groupHead:focus-within .groupTools,
+.groupTools:has(> [data-state='open']) {
+  opacity: 1;
+}
+
+.module :global(.dash-section.dragging) {
+  opacity: .4;
+}
+
+.module :global(.drop-before)::before,
+.module :global(.drop-after)::before {
+  z-index: 2;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+@container (max-width: 52rem) {
+  .w3 :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .w3 :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+}
+
+@container (max-width: 32rem) {
+  .module :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .module :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+}
+
+@media (hover: none) {
+  .groupTools { opacity: 1; }
+}
+
+.starter {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .55rem;
+  padding: clamp(1.5rem, 4vw, 3rem) 1rem;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.starter h2, .starter p { margin: 0; }
+.starter h2 { font-size: 1.35rem; }
+.starter p { color: var(--muted); font-size: .9rem; }
+.starter div {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin-top: .75rem;
+}
+.starter button { border-radius: 2rem; }

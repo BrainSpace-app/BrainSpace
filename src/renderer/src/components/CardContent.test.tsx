@@ -198,8 +198,10 @@ describe('CardContent with card renderers', () => {
       }]
     ]
 
-    it.each(cases)('keeps the previous output when it %s, and reports once', async (_name, bad) => {
-      register('bad', bad)
+    it.each(cases)('keeps the previous output when it %s, and reports once', async (failure, bad) => {
+      // a plug-in's failure is reported once per load, and loads in the same millisecond count as one
+      const pluginId = `bad: ${failure}`
+      register(pluginId, bad)
       register('after', (html) => `${html}+after`)
       show('a')
       await act(() => Promise.resolve())
@@ -208,7 +210,7 @@ describe('CardContent with card renderers', () => {
       await act(() => Promise.resolve())
       expect(face()).toBe('b+after')
       expect(report).toHaveBeenCalledTimes(1)
-      expect(report).toHaveBeenCalledWith('bad', false, expect.stringContaining('failed to show'))
+      expect(report).toHaveBeenCalledWith(pluginId, false, expect.stringContaining('failed to show'))
     })
 
     it('gives up on a renderer after 3 seconds and passes its input on', async () => {

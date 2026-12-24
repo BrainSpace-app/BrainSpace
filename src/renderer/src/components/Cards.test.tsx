@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, CardRecord, DeckInfo } from '../../../shared/api'
 import { BookmarkFilter } from './Bookmark'
 import { CardList } from './Cards'
+import { Dialog, DialogContent, DialogTitle } from './shadcn/dialog'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -89,7 +90,7 @@ it('offers bookmarking in the right-click menu', async () => {
   act(() => {
     host.querySelectorAll('tbody tr')[1].querySelector('td')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
   })
-  const items = [...document.querySelectorAll('.context-menu button')].map((b) => b.textContent)
+  const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent)
   expect(items).toContain('Bookmark')
   expect(items).not.toContain('Remove bookmark')
 })
@@ -106,4 +107,29 @@ it('keeps the search to bookmarked cards with a toggle that writes the term into
   expect(host.querySelector('button')!.getAttribute('aria-pressed')).toBe('true')
   act(() => host.querySelector<HTMLButtonElement>('button')!.click())
   expect(onChange).toHaveBeenLastCalledWith('cell')
+})
+
+it('selects all cards with the shortcut, but not behind a shadcn dialog', async () => {
+  const selectAll = (): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true, cancelable: true })
+    act(() => void document.body.dispatchEvent(event))
+    return event
+  }
+  await renderList()
+  const over = document.createElement('div')
+  document.body.append(over)
+  const overRoot = createRoot(over)
+  act(() =>
+    overRoot.render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Help</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    )
+  )
+  expect(selectAll().defaultPrevented).toBe(false)
+  act(() => overRoot.unmount())
+  over.remove()
+  expect(selectAll().defaultPrevented).toBe(true)
 })

@@ -1,7 +1,7 @@
 import type { Rating } from '../shared/scheduler'
 import type { AnswerEvent, AnsweredEvent, AnswerOutcome, PluginExport, PluginImport, PluginProgress } from '../shared/plugins'
 import { VARIANT_TYPES, parseJudgement, parseSuggestions, parseVariant, parseVariants, readCardTypeSettings, CARD_TYPE_SETTING, type TypedJudgement, type Variant, type VariantType } from '../shared/cardTypes'
-import type { ImportResult } from '../shared/api'
+import type { AnswerResult, ImportResult } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { progressFromAnki, type AnkiCard } from './ankiSchedule'
 import type { Hooks } from './hooks'
@@ -21,19 +21,20 @@ export async function answerCard(
   cardId: number,
   given: Rating,
   takenMs: number
-): Promise<{ leech: boolean; suspended: boolean }> {
+): Promise<AnswerResult> {
   const before = service.getCard(cardId)
   const asked: AnswerEvent = { cardId, deckId: before.deckId, rating: given, takenMs }
   const event = await hooks.filter('study.rating', asked, acceptRating)
   const rating = event.rating as Rating
   await hooks.notify('study.beforeAnswer', event)
   const result = service.answer(cardId, rating, takenMs)
+  const { leech, suspended } = result
   const card = service.getCard(cardId)
   const decided: AnswerOutcome = { cardId, due: card.due, intervalDays: card.kind === 'review' ? Math.max(0, Math.round((card.due - Date.now()) / DAY)) : null }
   const adjusted = await hooks.filter('study.outcome', decided, acceptOutcome)
   if (adjusted.due !== decided.due) service.adjustDue(cardId, adjusted.due)
-  if (adjusted.suspend) service.setSuspended([cardId], true)
-  const answered: AnsweredEvent = { ...event, ...(rating === given ? {} : { originalRating: given }), ...result, due: adjusted.due }
+  const suspendedByPlugin = adjusted.suspend === true && service.suspendIfPresent(cardId)
+  const answered: AnsweredEvent = { ...event, ...(rating === given ? {} : { originalRating: given }), leech, suspended: suspended || suspendedByPlugin, due: adjusted.due }
   await hooks.notify('study.afterAnswer', answered)
   return result
 }

@@ -1,30 +1,20 @@
 # Decks and dashboards
 
-Every deck has its own page, the dashboard. It shows what is due today, your progress, the deck's subdecks and its cards. **All decks** at the top of the sidebar is the dashboard for everything together.
+Every deck has its own page, the dashboard. It shows what is due today, your progress and the deck's cards. **Home** at the top of the sidebar is the dashboard for everything together.
 
-## Nesting and moving decks
+## Sorting decks into folders
 
-Decks can sit inside other decks, as deep as you like. For example: degree, then semester, then subject. When you study, count or export a deck, its subdecks are always included.
+Decks do not sit inside other decks. You sort them into folders, as deep as you like, together with your notes and PDFs. For example: a folder for the degree, in it one for the semester, and in that one a deck for each subject. **Study** on a folder's page studies all decks in it and in its subfolders.
 
-There are several ways to make a deck inside another one:
+To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**, or right-click the folder. Type the name and press Enter, or press Escape to cancel. **New folder** is in the same menus. For a deck outside your folders, a name with two colons makes a folder as well: `Semester 1::Math` creates the folder "Semester 1" with the deck "Math" in it.
 
-- In the sidebar, hover over a deck and click its small **+**.
-- Right-click a deck in the sidebar and choose **New subdeck**.
-- On a deck's dashboard, click **New subdeck** in the **Subdecks** section, or choose **New subdeck** in the **⋯** menu.
+To move a deck, drag it onto a folder in the sidebar, or right-click it and choose **Move to…**.
 
-Type the name and press Enter, or press Escape to cancel. A name with two colons makes several levels at once: `Semester 1::Math` creates the deck "Semester 1" with "Math" inside it.
+Decks that were inside other decks, from an older version or from Anki, are turned into folders by themselves. Cards that were in the outer deck itself go into a deck named "Default (…)" in that folder. The learning progress stays.
 
-To move a deck, drag it in the sidebar:
+To rename a deck, choose **⋯** › **Options…** on its dashboard.
 
-- Drop it onto another deck to put it inside that deck.
-- Drop it onto **All decks** to move it back to the top level.
-- Hold it over a closed deck for a moment, and that deck opens, so you can drop it deeper inside.
-
-A deck cannot be dropped into one of its own subdecks. After a move, a short message says where the deck went.
-
-You can also move a deck in **⋯** › **Options…**: choose its new place under **Inside**. The same dialog renames the deck.
-
-In the sidebar, the arrow next to a deck opens and closes it. The app remembers which decks are open. With a deck selected, the right and left arrow keys open and close it, Enter opens its dashboard, and Delete asks whether to delete it.
+In the sidebar, the arrow next to a folder opens and closes it. The right and left arrow keys do the same for the selected folder. With a deck selected, Enter opens its dashboard, and Delete asks whether to delete it.
 
 ## Icons and covers
 
@@ -35,46 +25,35 @@ A deck can have an emoji as its icon and a picture as its background. To change 
 
 Click **Save** to keep your changes.
 
-The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile in its parent deck. Large photos are scaled down when you choose them, so they do not take up much space.
+The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile. Large photos are scaled down when you choose them, so they do not take up much space.
 
-![A deck's dashboard, with a flag emoji as the deck's icon and a warm-colored picture as its background at the top.](screenshots/deck.webp)
+![The Italiano A2 dashboard with its Italian flag, study counts and card list.](screenshots/deck.webp)
 
-## Edit mode
+## Arranging Home
 
-You can arrange each dashboard the way you like. Click the pencil button at the top right, or choose **⋯** › **Edit dashboard**. A bar appears at the top while you edit.
+You can arrange **Home** the way you like, right where you are: there is no separate edit mode.
 
-The dashboard is made of blocks on a grid of four columns. In edit mode, each block has a bar of its own:
+Home is made of widgets on a grid of four columns. Point at a widget to show its controls in its top right corner:
 
-- Drag a block by its bar to move it. Drop it beside or above another block to place it there.
-- Choose its width: **¼**, **½**, **¾** or **Full**. Narrow blocks sit next to each other.
-- Click **×** to take it off the dashboard.
+- Drag the handle (the dotted grip) to move the widget. Drop it beside or above another widget to place it there.
+- Open **⋯** to set its width (**Quarter**, **Half**, **Three quarters** or **Full width**), to move it earlier or
+  later, or to **Hide** it. Narrow widgets sit next to each other.
 
-The built-in sections are **Today**, **Progress**, **Subdecks** (called **Decks** on All decks), **Activity**, **Statistics** and **Cards**. **Recently studied** only appears on All decks, and **About** only on a deck. A section you took off is not lost: add it back with **+ Section** in the edit bar.
+The built-in widgets are **Today**, **Starred spaces**, **Recently studied**, **Progress**, **Decks**, **Notes**,
+**Activity**, **Statistics** and **Cards**. Home starts with Today, Starred spaces, Recently studied and Decks. A
+widget you hid is not lost: **Add widget** at the end of the page brings it back.
 
-You can also add your own blocks with the buttons in the edit bar:
+**Add widget** also adds your own widgets:
 
-- **+ Text** adds a text block. You write it with the same editor as the cards, with headings, colors, tables, formulas and images. See [The card editor](help:editor#text-and-paragraph-styles).
-- **+ Image** adds a picture. Click **Choose image…** and set its height to **Small**, **Medium** or **Large**.
+- **Text** adds a text widget. You write it with the same editor as the cards, with headings, colors, tables, formulas
+  and images. See [The card editor](help:editor#text-and-paragraph-styles). Click **Done** when it reads right, and
+  choose **Edit text** in its **⋯** menu to change it later.
+- **Image** adds a picture. Choose it and set its height to **Small**, **Medium** or **Large**.
 
-New blocks appear at the top, where you can see them. Drag them to where you want them. Clicking **×** on a text or image block deletes it.
+New widgets appear at the top, where you can see them. **Delete** in a text or image widget's **⋯** menu removes it.
+Changes are saved as you make them.
 
-![A deck's dashboard in edit mode: the edit bar with Text, Image, Reset and Done, and below it the About block with its width buttons and ×.](screenshots/edit.webp)
+You can fold a widget by clicking its title, and unfold it the same way.
 
-The **About** block holds the deck's description. In edit mode it becomes a text box: write what the deck is about, for example the lecture or the exam date. It is saved when you click somewhere else. Outside edit mode, an empty description is hidden.
-
-Click **Done** when you have finished. Changes are saved as you make them.
-
-Outside edit mode, you can fold a section by clicking its title, and unfold it the same way.
-
-## A deck's own layout
-
-All decks share one layout at first: the default layout. You set it up by editing the dashboard of **All decks**.
-
-As soon as you change the layout on a deck's dashboard, that deck gets its own layout. The edit bar reminds you of this. Folding a section on a deck's dashboard counts as a change too. Other decks keep using the default layout, and later changes to the default layout no longer affect this deck.
-
-**Reset** in the edit bar works like this:
-
-- On a deck, it removes the deck's own layout, and the deck uses the default layout again.
-- On All decks, it puts the default layout back to how it was when you started.
-
-Text and image blocks you added belong to the layout they were added to. A text block on one deck does not show on the others.
+**Reset layout** under **Add widget** puts Home back to how it was when you started. **Undo** in the message that
+appears brings your layout back.

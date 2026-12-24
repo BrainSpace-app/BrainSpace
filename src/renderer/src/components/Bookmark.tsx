@@ -13,15 +13,17 @@ export function BookmarkMark({ className = '' }: { className?: string }) {
 }
 
 /** Keeps the card search to bookmarked cards by putting `is:bookmarked` in front of it, where the learner can see it. */
-export function BookmarkFilter({ query, onChange }: { query: string; onChange: (query: string) => void }) {
+export function BookmarkFilter({ query, onChange, compact = false }: { query: string; onChange: (query: string) => void; compact?: boolean }) {
   return (
     <Toggle
-      className={styles.filter}
+      className={`${styles.filter} ${compact ? styles.compact : ''}`}
       pressed={parseSearch(query).bookmarkedOnly}
       onPressedChange={(pressed) => onChange(withBookmarkTerm(query, pressed))}
+      aria-label={compact ? 'Only bookmarked cards' : undefined}
       title={`Show only bookmarked cards (searches for ${BOOKMARKED_TERM})`}
     >
-      <Bookmark /> Bookmarked
+      <Bookmark />
+      {!compact && ' Bookmarked'}
     </Toggle>
   )
 }

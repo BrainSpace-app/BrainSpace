@@ -3,8 +3,12 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
+import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
+import { wellKnownShare } from '../shared/progress'
+import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
+import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
   SPACE_COLORS,
@@ -24,6 +28,7 @@ import {
   type SpaceModule,
   type SpaceModuleKind
 } from '../shared/spaces'
+import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -49,6 +54,8 @@ const text = (value: unknown) => ({
   ...(typeof value === 'object' && value !== null && { structuredContent: (Array.isArray(value) ? { items: value } : value) as Record<string, unknown> })
 })
 
+const examDate = z.string().refine(isLocalDate, 'Must be a real day as YYYY-MM-DD')
+
 const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('deck'), deck_id: z.number().int().describe('From list_decks') }),
   z.object({ kind: z.literal('folder'), path: z.string().describe('A folder of the notes folder, e.g. "Semester 1/Math"') }),
@@ -67,11 +74,20 @@ const moduleKind = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
-  z.object({ kind: z.literal('counts') }).describe('Today\'s new, learning and due cards, on their own'),
+  z.object({ kind: z.literal('counts') }).describe('The new cards, learning cards and reviews left today, on their own'),
   z.object({ kind: z.literal('progress') }).describe('The progress bar, on its own'),
   z.object({ kind: z.literal('study') }).describe('A button that studies the decks of its group'),
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
   z.object({ kind: z.literal('heatmap') }).describe('The activity of the last weeks'),
+  z.object({ kind: z.literal('bookmarks') }).describe('The bookmarked cards of the decks of the space, to go through and edit'),
+  z.object({ kind: z.literal('calendar') }).describe("The space's part of the calendar (its lectures, exams, deadlines, study blocks); its events are set with the calendar tools"),
+  z
+    .object({
+      kind: z.literal('exam'),
+      title: z.string().optional().describe('The name of the exam'),
+      date: examDate.nullable().optional().describe('The day of the exam, YYYY-MM-DD; without one the widget asks the user for it')
+    })
+    .describe('A countdown to an exam: the days left and how many new cards a day it takes to start every card of the space before it. It is not an event of the calendar'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -95,21 +111,29 @@ export function registerSpaceTools(
     return space
   }
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
-  const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES])
-  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): unknown => {
-    const next = change(spaceAt(path))
+  const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
+  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
+    const before = spaceAt(path)
+    const next = rememberShown(change(before), before)
     saveSpaces({ ...spaces(), [path]: next })
     changed({ summary, undoToken })
     return describeSpace(path, next)
   }
-  const tree = () => contentTree(service.decks(), access.notes().tree())
+  const tree = () => contentTree(service.decks(), access.notes().treeWithoutImageFolders(service.foldersInUse()))
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
+  /** A note, file or folder that exists, also when a note's path is given without ".md". */
+  const existing = (path: string): string => {
+    if (onDisk(path)) return path
+    if (onDisk(`${path}.md`)) return `${path}.md`
+    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+  }
 
   const nameOf = (m: SpaceModule): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
+    if (m.kind === 'exam') return m.title || m.kind
     return m.kind
   }
   const describeModule = (m: SpaceModule) => ({
@@ -123,6 +147,7 @@ export function registerSpaceTools(
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
+    ...(m.kind === 'exam' && { title: m.title, date: m.date }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
   })
   const describeSpace = (path: string, space: Space) => ({
@@ -143,9 +168,11 @@ export function registerSpaceTools(
         if (!folderExists(input.path)) throw new Error(`There is no folder "${input.path}"`)
         return { kind: 'folder', path: input.path }
       case 'note':
-      case 'file':
-        if (!onDisk(input.path) || !statSync(access.notes().absolute(input.path)).isFile()) throw new Error(`There is no ${input.kind} "${input.path}"`)
-        return { kind: input.kind, path: input.path }
+      case 'file': {
+        const path = input.kind === 'note' ? existing(input.path) : input.path
+        if (!onDisk(path) || !statSync(access.notes().absolute(path)).isFile()) throw new Error(`There is no ${input.kind} "${input.path}"`)
+        return { kind: input.kind, path }
+      }
       case 'text':
         return { kind: 'text', html: input.html }
       case 'image':
@@ -156,6 +183,8 @@ export function registerSpaceTools(
           title: input.title ?? '',
           items: (input.items ?? []).map((i) => ({ id: newId(), text: i.text, done: i.done === true }))
         }
+      case 'exam':
+        return { kind: 'exam', title: input.title ?? '', date: input.date ?? null }
       case 'plugin':
         return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id }
       default:
@@ -256,6 +285,7 @@ export function registerSpaceTools(
       const { [p]: _gone, ...rest } = spaces()
       saveSpaces(rest)
       service.setSetting(FAVORITES, favorites().filter((f) => f !== p))
+      service.setSetting(CALENDAR_SETTING, leaveSpace(readCalendarEvents(service.settings()[CALENDAR_SETTING]), p))
       changed({ summary: `"${p}" is a folder again`, undoToken })
       return text({ path: p, deleted: true })
     }
@@ -264,18 +294,20 @@ export function registerSpaceTools(
   server.registerTool(
     'add_space_group',
     {
-      description: 'Add a group (a heading that folds, with modules below) to a space, at the end or before another group.',
+      description: 'Add a group (a heading that folds, with modules below) to a space, at the end or before another group. Returns the new group_id and the space.',
       inputSchema: { path, title: z.string(), before_group_id: group.optional() }
     },
-    ({ path: p, title, before_group_id }) =>
-      text(
-        edit(p, `Added the group "${title}" to "${p}"`, (s) => {
-          const made = newGroup(title)
+    ({ path: p, title, before_group_id }) => {
+      const made = newGroup(title)
+      return text({
+        group_id: made.id,
+        ...edit(p, `Added the group "${title}" to "${p}"`, (s) => {
           const at = before_group_id ? s.groups.findIndex((g) => g.id === before_group_id) : -1
           if (before_group_id && at < 0) throw new Error(`There is no group ${before_group_id}`)
           return { ...s, groups: at < 0 ? [...s.groups, made] : [...s.groups.slice(0, at), made, ...s.groups.slice(at)] }
         })
-      )
+      })
+    }
   )
 
   server.registerTool(
@@ -319,7 +351,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards, a calendar, an exam countdown or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. If the app sorted the same thing in by itself, that module goes. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,
@@ -329,10 +361,12 @@ export function registerSpaceTools(
         width: z.number().int().min(1).max(4).optional().describe('How many of the 4 columns it spans')
       }
     },
-    ({ path: p, module, group_id, group_title, before_module_id, width }) =>
-      text(
-        edit(p, `Added a module to "${p}"`, (s) => {
-          const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+    ({ path: p, module, group_id, group_title, before_module_id, width }) => {
+      const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      return text({
+        module_id: made.id,
+        ...edit(p, `Added a module to "${p}"`, (current) => {
+          const s = withoutAutomatic(current, made, group_id)
           let groups = s.groups
           let into = group_id ?? groups[0]?.id
           if (group_title !== undefined || !into) {
@@ -350,21 +384,23 @@ export function registerSpaceTools(
             })
           }
         })
-      )
+      })
+    }
   )
 
   server.registerTool(
     'update_space_module',
     {
       description:
-        "Change a module: its width, fold, content (text html, a to-do list's title and items, an image and its size) or place (a group, before another module). Items replace the list; give id to keep an item.",
+        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size) or place (a group, before another module). Items replace the list; give id to keep an item.",
       inputSchema: {
         path,
         module_id: z.string(),
         width: z.number().int().min(1).max(4).optional(),
         collapsed: z.boolean().optional(),
         html: z.string().optional().describe('For a text module'),
-        title: z.string().optional().describe('For a to-do list'),
+        title: z.string().optional().describe('For a to-do list or an exam countdown'),
+        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null for none'),
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
         size: z.enum(['small', 'medium', 'large']).optional().describe('For an image'),
@@ -373,7 +409,7 @@ export function registerSpaceTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, items, image, size, group_id, before_module_id }) =>
+    ({ path: p, module_id, width, collapsed, html, title, date, items, image, size, group_id, before_module_id }) =>
       text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
@@ -389,6 +425,7 @@ export function registerSpaceTools(
                   title: title ?? found.title,
                   items: items ? items.map((i) => ({ id: i.id ?? newId(), text: i.text, done: i.done === true })) : found.items
                 }
+            : found.kind === 'exam' ? { ...found, ...base, title: title ?? found.title, date: date === undefined ? found.date : date }
               : { ...found, ...base }
           const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? next : m)) })) }
           const target = group_id ?? s.groups.find((g) => g.modules.some((m) => m.id === module_id))?.id
@@ -432,11 +469,13 @@ export function registerSpaceTools(
   const relocate = (from: string, to: string | null): void => {
     service.relocateDeckFolders(from, to)
     saveSpaces(relocateSpaces(spaces(), from, to))
+    service.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(service.settings()[CALENDAR_SETTING]), from, to))
     const moved = favorites().flatMap((f) => (!isWithin(f, from) ? [f] : to === null ? [] : [movedPath(f, from, to)]))
     service.setSetting(FAVORITES, moved)
+    service.setSetting(SPACE_RESUME_SETTING, relocateSpaceResume(readSpaceResume(service.settings()[SPACE_RESUME_SETTING]), from, to))
   }
   const folderPath = z.string().describe('A folder of the notes folder; "" is its top level')
-  const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro"')
+  const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro" or "Semester 1/Intro.md"')
 
   server.registerTool(
     'list_notes',
@@ -470,14 +509,17 @@ export function registerSpaceTools(
     }
   )
 
-  server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: p }) =>
-    text({ path: p, text: access.notes().read(p) })
+  server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: given }) => {
+    const p = existing(given)
+    return text({ path: p, text: access.notes().read(p) })
+  }
   )
 
   server.registerTool(
     'write_note',
     { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { idempotentHint: true } },
-    ({ path: p, text: body }) => {
+    ({ path: given, text: body }) => {
+      const p = existing(given)
       access.notes().write(p, body)
       changed({ summary: `Changed the note "${p}"` })
       return text({ path: p, written: true })
@@ -575,7 +617,8 @@ export function registerSpaceTools(
   server.registerTool(
     'rename_item',
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
-    ({ path: p, name }) => {
+    ({ path: given, name }) => {
+      const p = existing(given)
       const to = access.notes().rename(p, name)
       relocate(p, to)
       changed({ summary: `Renamed "${p}" to "${to}"` })
@@ -586,7 +629,8 @@ export function registerSpaceTools(
   server.registerTool(
     'move_item',
     { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath } },
-    ({ path: p, folder }) => {
+    ({ path: given, folder }) => {
+      const p = existing(given)
       const to = access.notes().move(p, folder)
       relocate(p, to)
       changed({ summary: `Moved "${p}" to "${to}"` })
@@ -601,7 +645,8 @@ export function registerSpaceTools(
       inputSchema: { path: notePath },
       annotations: { destructiveHint: true }
     },
-    ({ path: p }) => {
+    ({ path: given }) => {
+      const p = existing(given)
       if (!access.trash(access.notes().absolute(p))) throw new Error('Could not move it to the Trash')
       relocate(p, null)
       changed({ summary: `Moved "${p}" to the Trash` })
@@ -621,20 +666,20 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space_defaults',
-    { description: 'What every new space starts with: color, pattern, and whether it is playful (pop-in, cheering statistics).', annotations: read.annotations },
+    { description: 'What every new space starts with: color, pattern, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
     () => text(readSpaceDefaults(service.settings()[DEFAULTS]))
   )
 
   server.registerTool(
     'update_space_defaults',
     {
-      description: 'Change what new spaces start with; spaces that exist keep theirs. Only what you give changes.',
-      inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional() },
+      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes.',
+      inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional(), autoSort: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
-    ({ color: c, pattern: pt, playful }) => {
+    ({ color: c, pattern: pt, playful, autoSort }) => {
       const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
-      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful }
+      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
       service.setSetting(DEFAULTS, next)
       changed({ summary: 'Changed what new spaces start with' })
       return text(next)
@@ -686,7 +731,7 @@ export function registerSpaceTools(
   server.registerTool(
     'get_space_stats',
     {
-      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is new, learning and due today, and how much is learned.',
+      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is due today (new cards, learning cards and reviews, within the daily limits), and the share of cards that are well known (21 days or more between reviews; suspended cards are left out).',
       inputSchema: scope,
       annotations: read.annotations
     },
@@ -694,13 +739,13 @@ export function registerSpaceTools(
       const list = decksIn(p, group_id)
       const sum = (pick: (d: DeckInfo) => number): number => list.reduce((n, d) => n + pick(d), 0)
       const cards = sum((d) => d.total)
-      const learned = sum((d) => d.progress.young + d.progress.mature)
+      const progress = { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) }
       return text({
         decks: list.length,
         cards,
-        due_today: { new: sum((d) => d.counts.new), learning: sum((d) => d.counts.learning), review: sum((d) => d.counts.review) },
-        progress: { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) },
-        learned_percent: cards ? Math.round((learned / cards) * 100) : 0
+        due_today: cappedCounts(list, service.folderRooms()),
+        progress,
+        well_known_percent: wellKnownShare(progress)
       })
     }
   )
@@ -804,7 +849,7 @@ export function registerSpaceTools(
       const { id: _id, w, collapsed, ...kind } = found
       const copied: SpaceModule = { ...newModule(kind), w, collapsed }
       let after = spaces()[from]
-      if (!copy) after = { ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }
+      if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]
       const into = group_id ? target.groups.find((g) => g.id === group_id) : undefined
       if (group_id && !into) throw new Error(`There is no group ${group_id}`)
@@ -851,7 +896,7 @@ export function registerSpaceTools(
   server.registerTool(
     'search_notes',
     {
-      description: 'Find notes by their name, then by a line in them, as the sidebar search does. Returns paths, with the line and a snippet where the text matched.',
+      description: 'Find notes by their name, then by a line in them, as the search in the app does. Returns paths, with the line and a snippet where the text matched.',
       inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(100).optional() },
       annotations: read.annotations
     },

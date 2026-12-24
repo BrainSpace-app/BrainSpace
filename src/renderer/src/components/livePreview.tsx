@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { safeHref } from '../markdown'
 import { parsePdfRef } from '../../../shared/pdfs'
 import { openPdfReference } from '../pdfSession'
+import { calloutOf, CalloutTitle } from './callouts'
 import { Markdown } from './Markdown'
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
@@ -56,6 +57,24 @@ export const mathSyntax: MarkdownConfig = {
   }]
 }
 
+const HighlightDelimiter = { resolve: 'Highlight', mark: 'HighlightMark' }
+const SPACE = /\s|^$/
+
+/** Obsidian's `==highlight==`, which may hold other inline Markdown. */
+export const highlightSyntax: MarkdownConfig = {
+  defineNodes: [{ name: 'Highlight' }, { name: 'HighlightMark', style: tags.processingInstruction }],
+  parseInline: [{
+    name: 'Highlight',
+    after: 'Emphasis',
+    parse(cx, next, pos) {
+      if (next !== 61 || cx.char(pos + 1) !== 61 || cx.char(pos + 2) === 61 || cx.char(pos - 1) === 61) return -1
+      const spaceBefore = SPACE.test(cx.slice(pos - 1, pos))
+      const spaceAfter = SPACE.test(cx.slice(pos + 2, pos + 3))
+      return cx.addDelimiter(HighlightDelimiter, pos, pos + 2, !spaceAfter, !spaceBefore)
+    }
+  }]
+}
+
 type MathModule = typeof import('../math')
 let mathModule: MathModule | null = null
 let mathLoading: Promise<MathModule> | null = null
@@ -90,6 +109,7 @@ class Formula extends WidgetType {
 }
 
 const setFocus = StateEffect.define<boolean>()
+export const notesListed = StateEffect.define<null>()
 const focused = StateField.define<boolean>({
   create: () => false,
   update: (value, tr) => tr.effects.find((e) => e.is(setFocus))?.value ?? value
@@ -178,7 +198,7 @@ const headingLines = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: 
  * Obsidian's live preview: the note reads formatted, and the Markdown around the caret shows as source.
  * Block marks (`#`, `>`) show on the caret's line; inline marks (`**`, links) when the caret is inside them.
  */
-function decorate(state: EditorState, imageSrc: (address: string) => string): DecorationSet {
+function decorate(state: EditorState, imageSrc: (address: string) => string, noteExists: (link: string) => boolean): DecorationSet {
   const decorations: Range<Decoration>[] = []
   const caret = state.field(focused) ? state.selection.ranges : []
   const touches = (from: number, to: number): boolean => caret.some((r) => r.from <= to && r.to >= from)
@@ -202,6 +222,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
     const src = url ? imageSrc(state.sliceDoc(url.from, url.to)) : ''
     const marks = node.getChildren('LinkMark')
     return src ? { src, alt: marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '' } : null
+  }
+  // a picture stays in view below its source while the caret is in it, so the note does not jump
+  const preview = (from: number, to: number, widget: WidgetType, keepWhileEditing: boolean): void => {
+    if (!touches(from, to)) decorations.push(Decoration.replace({ widget }).range(from, to))
+    else if (keepWhileEditing) decorations.push(Decoration.widget({ widget, side: 1 }).range(to))
   }
   const spaceAfter = (pos: number): number => (state.sliceDoc(pos, pos + 1) === ' ' ? pos + 1 : pos)
 
@@ -231,6 +256,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           }
           return
         }
+        case 'Highlight': {
+          mark(node.from, node.to, { class: styles.highlight })
+          if (!touches(node.from, node.to)) for (const child of node.getChildren('HighlightMark')) hide(child.from, child.to)
+          return
+        }
         case 'Escape':
           if (!touches(node.from, node.to)) hide(node.from, node.from + 1)
           return false
@@ -241,8 +271,8 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const pdfRef = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : ''
           if (image && parsePdfRef(pdfRef)) {
             const shown = imageOf(image)
-            if (!shown || touches(node.from, node.to)) return
-            decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt, pdfRef) }).range(node.from, node.to))
+            if (!shown) return
+            preview(node.from, node.to, new Image(shown.src, shown.alt, pdfRef), true)
             return false
           }
           if (marks.length < 2) return
@@ -257,8 +287,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         }
         case 'Image': {
           const shown = imageOf(node)
-          if (!shown || touches(node.from, node.to)) return false
-          decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt) }).range(node.from, node.to))
+          if (shown) preview(node.from, node.to, new Image(shown.src, shown.alt), true)
           return false
         }
         case 'URL': {
@@ -282,7 +311,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
             })
           } else {
             const target = rawTarget.split('#')[0].trim()
-            mark(active ? node.from + 2 : shownFrom, node.to - 2, { class: styles.wikiLink, attributes: { 'data-note': target } })
+            const missing = target !== '' && !noteExists(target)
+            mark(active ? node.from + 2 : shownFrom, node.to - 2, {
+              class: missing ? `${styles.wikiLink} ${styles.missingNote}` : styles.wikiLink,
+              attributes: { 'data-note': target, ...(missing && { title: `There is no note “${target}” yet` }) }
+            })
           }
           if (!active) {
             hide(node.from, shownFrom)
@@ -294,12 +327,26 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const display = state.sliceDoc(node.from, node.from + 2) === '$$'
           const marks = display ? 2 : 1
           if (touches(node.from, node.to)) mark(node.from, node.to, { class: styles.mathSource })
-          else decorations.push(Decoration.replace({ widget: new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display) }).range(node.from, node.to))
+          preview(node.from, node.to, new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display), display)
           return false
         }
-        case 'Blockquote':
-          lines(node.from, node.to, Decoration.line({ class: styles.quote }))
+        case 'Blockquote': {
+          const first = state.doc.lineAt(node.from)
+          const callout = calloutOf(state.sliceDoc(node.from, first.to))
+          if (!callout) {
+            lines(node.from, node.to, Decoration.line({ class: styles.quote }))
+            return
+          }
+          const last = state.doc.lineAt(node.to)
+          const tone = { 'data-tone': callout.tone }
+          decorations.push(Decoration.line({ class: `${styles.callout} ${styles.calloutTitle}`, attributes: tone }).range(first.from))
+          if (last.number > first.number) lines(state.doc.line(first.number + 1).from, last.to, Decoration.line({ class: styles.callout, attributes: tone }))
+          decorations.push(Decoration.line({ class: styles.calloutEnd }).range(last.from))
+          if (!onCaretLine(first.from)) {
+            decorations.push(Decoration.replace({ widget: new CalloutTitle(callout) }).range(node.from + callout.markFrom, node.from + callout.markTo))
+          }
           return
+        }
         case 'QuoteMark':
           if (!onCaretLine(node.from)) hide(node.from, spaceAfter(node.to))
           return
@@ -345,13 +392,17 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
 }
 
 /** `imageSrc` gives where an image's address in the note loads from ('' when it may not load). */
-export function livePreview(onOpenNote: (name: string) => void, imageSrc: (address: string) => string = safeHref): Extension {
+export function livePreview(
+  onOpenNote: (name: string) => void,
+  imageSrc: (address: string) => string = safeHref,
+  noteExists: (link: string) => boolean = () => true
+): Extension {
   const preview = StateField.define<DecorationSet>({
-    create: (state) => decorate(state, imageSrc),
+    create: (state) => decorate(state, imageSrc, noteExists),
     update(value, tr) {
-      const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus)) ||
+      const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus) || e.is(notesListed)) ||
         syntaxTree(tr.state) !== syntaxTree(tr.startState)
-      return changed ? decorate(tr.state, imageSrc) : value
+      return changed ? decorate(tr.state, imageSrc, noteExists) : value
     },
     provide: (field) => EditorView.decorations.from(field)
   })

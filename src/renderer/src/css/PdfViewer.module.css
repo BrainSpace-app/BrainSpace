@@ -17,8 +17,9 @@
   container-type: inline-size;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -148,7 +149,7 @@
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.15rem;
   text-align: center;
@@ -242,7 +243,7 @@
   color: var(--muted);
   cursor: pointer;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 .thumb:hover:not(:disabled) { background: transparent; }
 
@@ -294,6 +295,10 @@
   inset: 0;
   overflow: auto;
   outline: none;
+}
+
+.stage:focus-visible {
+  box-shadow: inset 0 0 0 0.1333rem var(--accent);
 }
 
 .stage :global(.pdfViewer) { padding-block: 0.75rem; }
@@ -440,6 +445,7 @@
   font-size: 0.85rem;
 }
 .findInput:focus { outline: none; box-shadow: none; }
+.findInput:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 .findInput::-webkit-search-cancel-button { display: none; }
 
 .findMeta {
@@ -474,11 +480,6 @@
   from { opacity: 0; transform: translate(-50%, 0.4rem); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .floatingBar, .annPulse { animation: none; }
-}
-
 .barDivider {
   width: 1px;
   height: 1.25rem;
@@ -506,6 +507,7 @@
   font-size: 0.85rem;
 }
 .quickNoteInput:focus { outline: none; box-shadow: none; }
+.quickNoteInput:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
 .inspector {
   width: 20rem;
@@ -560,7 +562,7 @@
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -574,7 +576,7 @@
   padding: 0.05rem 0.35rem;
   border-radius: 999px;
   background: var(--accent-soft);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   letter-spacing: 0.02em;
   text-transform: none;
 }

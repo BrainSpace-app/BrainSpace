@@ -1,15 +1,90 @@
+.front {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
 .openCard {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
+}
+.openCard:hover:not(:disabled) { background: none; }
+.openCard:active:not(:disabled) { transform: none; }
+.text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.formActions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5333rem;
+}
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  min-width: 0;
+  margin-top: 0.3rem;
+}
+:global(table.cards) td.status { white-space: normal; }
+.due {
+  display: inline-block;
+  margin-left: 0.5333rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+@container (max-width: 52rem) {
+  :global(table.cards) td.status { padding-right: 0.4rem; }
+  .due { display: block; margin: 0.2rem 0 0; white-space: normal; }
+}
+.compact .card {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.compact .front {
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.compact .text {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.openCard:hover:not(:disabled) { background: none; }
-.openCard:active:not(:disabled) { transform: none; }
+.compact .details {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  max-width: 45%;
+  margin-top: 0;
+  overflow: hidden;
+}
+.compact .details > * { flex-wrap: nowrap; }
+:global(table.cards).compact td.status { white-space: nowrap; }
+@container (max-width: 52rem) {
+  .compact .details,
+  .compact .due { display: none; }
+}
+:global(table.cards).compact { min-width: 0; }
+table.compact .details > * > button {
+  flex-shrink: 1;
+  min-width: 0;
+}
+@container (max-width: 24rem) {
+  table.compact :global(.col-status),
+  table.compact td.status { display: none; }
+}

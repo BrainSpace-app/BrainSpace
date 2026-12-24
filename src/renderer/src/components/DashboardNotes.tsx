@@ -1,29 +1,15 @@
-import { useEffect, useState } from 'react'
-import { allNotes, noteName, parentPath, type NoteFile } from '../../../shared/notes'
-import { NoteIcon } from './Icons'
+import { FileTextIcon } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { allNotes, noteName, parentPath } from '../../../shared/notes'
+import { useNoteContents } from '../noteContents'
 import styles from '../css/DashboardNotes.module.css'
 
 const FILTER_FROM = 12
 
 export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
-  const [notes, setNotes] = useState<NoteFile[] | null>(null)
+  const contents = useNoteContents()
+  const notes = useMemo(() => contents && allNotes(contents.notes), [contents])
   const [query, setQuery] = useState('')
-
-  // the files can change in Finder or another editor: look again whenever the window comes back
-  useEffect(() => {
-    let live = true
-    const load = (): void =>
-      void window.api.noteTree().then(
-        (tree) => live && setNotes(allNotes(tree)),
-        () => live && setNotes((prev) => prev ?? [])
-      )
-    load()
-    window.addEventListener('focus', load)
-    return () => {
-      live = false
-      window.removeEventListener('focus', load)
-    }
-  }, [])
 
   if (!notes) return null
   if (notes.length === 0) return <p className="muted empty-small">No notes yet. Create one under Notes in the sidebar.</p>
@@ -44,7 +30,7 @@ export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
             return (
               <button key={note.path} className={styles.note} onClick={() => onOpen(note.path)} title={note.path}>
                 <span className={styles.icon}>
-                  <NoteIcon />
+                  <FileTextIcon size={18} />
                 </span>
                 <span className={styles.text}>
                   <span className={styles.name}>{note.name}</span>

@@ -13,12 +13,12 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 
 | Tool | What it does |
 | ---- | ------------ |
-| `list_decks` | Lists all decks as a tree, with what is due today and how much is learned. |
+| `list_decks` | Lists all decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out). |
 | `create_deck` | Creates a deck, with a description and icon if wanted. `Semester 1::Math` creates both levels. |
-| `get_deck` | Shows a deck's description, icon, background image, study options and subdecks. |
+| `get_deck` | Shows a deck's description, icon, background image and study options. |
 | `update_deck` | Changes a deck's name, place in the tree, description, icon, background image and study options. |
-| `delete_deck` | Deletes a deck with its subdecks and cards. Can be undone. |
-| `list_cards` | Lists all cards of a deck (with subdecks) or of all decks, page by page. |
+| `delete_deck` | Deletes a deck with its cards. Can be undone. |
+| `list_cards` | Lists all cards of a deck or of all decks, page by page. |
 | `search_cards` | Finds cards by text or tag. |
 | `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
@@ -141,8 +141,8 @@ Open a deck with due cards and click **Talk**.
 - Say "repeat" to hear the question again, or "stop" to end.
 - After the feedback you can change the grade with the four buttons, or [[1]] to [[4]].
 - **Pause** and **Continue** stop and resume. **End** ([[Esc]]) goes back to the deck.
-- The menu at the top sets the language of this deck. Its subdecks use it too. Without it, the deck uses its
-  parent's language or the default from Settings.
+- The menu at the top sets the language of this deck. Without it, the deck uses the default
+  from Settings.
 
 The model remembers the last few cards of the session, so each question can lead on from the one before.
 
@@ -165,6 +165,8 @@ voices are free.
 - **Your voice is not sent to OpenAI.** The speech recognition is done by macOS, on your Mac for languages
   that support it. For other languages, macOS may use Apple's servers. BrainSpace only sends the recognized
   text to OpenAI.
-- **Your API key** is stored as plain text in the plug-in's settings folder on this computer and only used to talk to OpenAI. The
-  BrainSpace window never sees it, but it is not encrypted: anyone who can read your files can read it. Remove it
-  when you stop using the plug-in.
+- **Your API key** is only used to talk to OpenAI. The BrainSpace window never sees it. It is kept in your system's
+  keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux). If the keychain cannot keep
+  it (it is locked, does not answer within a minute, or your system has none), BrainSpace tells you and does not save
+  the key anywhere else; enter it again once the keychain works. A key an older version saved in the plug-in's settings folder (readable only by your user account on macOS and Linux) is moved to the keychain by itself; an older BrainSpace version will not find it there. Any program that runs as you
+  can still ask the keychain. Remove the key, or uninstall the plug-in with its data, when you stop using it.

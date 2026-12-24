@@ -22,7 +22,9 @@ Plain front and back stays best for explanations and long answers. Give a card o
 
 - **While adding cards:** in **Add cards**, switch to **Advanced**. Under **Card types**, pick a type to fill
   in, or let AI suggest some with the large button at the bottom. Suggestions are shown one by one: keep or
-  discard each.
+  discard each. **Add card** also saves the type you are filling in; one left blank is dropped. If something is
+  missing in it, nothing is saved yet and the form says what. **Save types** and **Save** in the card editor do the
+  same. Suggestions you have not kept are not saved.
 - **Automatically:** with an AI plug-in installed (see [Plug-ins](help:plugins)) and **Automatically add other
   card types** switched on in Add cards (or under **New cards** in Settings › Card types), AI adds types to each
   card you add. The card is saved at once; the
@@ -40,7 +42,10 @@ AI here is a plug-in's: the card is sent to the AI service the plug-in uses. Its
 While studying, BrainSpace picks at random how a card is asked: as the plain card or as one of its types. A
 small icon at the bottom left of the card shows the type.
 
-1. Answer the question, then click **Check** or press [[↵]].
+1. Answer the question, then click **Check** or press [[↵]]. In a cloze, [[↵]] goes to the next empty gap, and
+   checks once every gap is filled in.
+   If you don't know the answer, leave the question empty and click **Don't know**: it counts as not right. An
+   ordering card has **Don't know** next to **Check**.
 2. BrainSpace shows what was right and the card's back, and suggests a rating: right → **Good**, partly right
    → **Hard**, wrong → **Again**.
 3. Click **Rate … · Next** or press [[↵]]. **Other rating** shows all four buttons, and [[1]] to [[4]] still
@@ -52,10 +57,10 @@ small icon at the bottom left of the card shows the type.
 meant, when **AI checks typed answers** is on, and explains briefly. A spinner shows while it checks.
 
 In a card's view (click a card in the list), its types appear as buttons. Each shows that type with its
-solution, and **Try it** lets you answer it. The card list shows a card's types as icons in the **Types**
-column.
+solution, and **Try it** lets you answer it. The card list shows a card's types as icons under
+its question, next to its tags.
 
-![A card's view with the buttons True or false, Matching, Cloze, Ordering and Typed answer below its back. Matching is chosen and shows its pairs and the button Try it.](screenshots/card-types-view.webp)
+![A cell biology card with Multiple choice and Matching variants. Matching shows four organelles paired with their functions and a Try it button.](screenshots/card-types-view.webp)
 
 ## Settings for card types
 

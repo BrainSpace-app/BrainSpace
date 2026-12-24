@@ -1,7 +1,7 @@
 # Third-party licenses
 
 BrainSpace is free software under the GNU Affero General Public License 3.0. It is built with the open-source
-parts below, 371 in all, whose code is in the app. Each is listed with its license, and the license texts
+parts below, 385 in all, whose code is in the app. Each is listed with its license, and the license texts
 follow, each one once with the parts that come with it.
 
 <!-- Written by scripts/licenses.mjs (pnpm licenses); do not change it by hand. -->
@@ -10,8 +10,16 @@ follow, each one once with the parts that come with it.
 
 | Part | Version | License |
 | --- | --- | --- |
+| @capacitor/android | 8.7.1 | MIT |
+| @capacitor/app | 8.1.2 | MIT |
+| @capacitor/core | 8.7.1 | MIT |
+| @capacitor/filesystem | 8.1.6 | MIT |
+| @capacitor/ios | 8.7.1 | MIT |
+| @capacitor/keyboard | 8.0.6 | MIT |
+| @capacitor/share | 8.0.3 | MIT |
+| @capacitor/synapse | 1.0.4 | ISC |
 | @codemirror/autocomplete | 6.20.4 | MIT |
-| @codemirror/commands | 6.11.1 | MIT |
+| @codemirror/commands | 6.11.2 | MIT |
 | @codemirror/lang-angular | 0.1.4 | MIT |
 | @codemirror/lang-cpp | 6.0.3 | MIT |
 | @codemirror/lang-css | 6.3.1 | MIT |
@@ -23,7 +31,7 @@ follow, each one once with the parts that come with it.
 | @codemirror/lang-json | 6.0.2 | MIT |
 | @codemirror/lang-less | 6.0.2 | MIT |
 | @codemirror/lang-liquid | 6.3.3 | MIT |
-| @codemirror/lang-markdown | 6.5.2 | MIT |
+| @codemirror/lang-markdown | 6.5.3 | MIT |
 | @codemirror/lang-php | 6.0.2 | MIT |
 | @codemirror/lang-python | 6.2.1 | MIT |
 | @codemirror/lang-rust | 6.0.2 | MIT |
@@ -36,29 +44,30 @@ follow, each one once with the parts that come with it.
 | @codemirror/language | 6.13.1 | MIT |
 | @codemirror/language-data | 6.5.2 | MIT |
 | @codemirror/legacy-modes | 6.5.5 | MIT |
-| @codemirror/search | 6.7.2 | MIT |
+| @codemirror/search | 6.7.3 | MIT |
 | @codemirror/state | 6.7.6 | MIT |
 | @codemirror/streamparser | 6.0.0 | MIT |
-| @codemirror/view | 6.43.15 | MIT |
+| @codemirror/view | 6.44.2 | MIT |
+| @date-fns/tz | 1.5.0 | MIT |
 | @floating-ui/core | 1.8.0 | MIT |
 | @floating-ui/dom | 1.8.0 | MIT |
 | @floating-ui/react-dom | 2.1.9 | MIT |
 | @floating-ui/utils | 0.2.12 | MIT |
 | @hono/node-server | 2.1.5 | MIT |
-| @lexical/a11y | 0.53.0 | MIT |
-| @lexical/clipboard | 0.53.0 | MIT |
-| @lexical/dragon | 0.53.0 | MIT |
-| @lexical/extension | 0.53.0 | MIT |
-| @lexical/history | 0.53.0 | MIT |
-| @lexical/html | 0.53.0 | MIT |
-| @lexical/list | 0.53.0 | MIT |
-| @lexical/react | 0.53.0 | MIT |
-| @lexical/rich-text | 0.53.0 | MIT |
-| @lexical/selection | 0.53.0 | MIT |
-| @lexical/table | 0.53.0 | MIT |
-| @lexical/text | 0.53.0 | MIT |
-| @lexical/utils | 0.53.0 | MIT |
-| @lezer/common | 1.5.5 | MIT |
+| @lexical/a11y | 0.54.0 | MIT |
+| @lexical/clipboard | 0.54.0 | MIT |
+| @lexical/dragon | 0.54.0 | MIT |
+| @lexical/extension | 0.54.0 | MIT |
+| @lexical/history | 0.54.0 | MIT |
+| @lexical/html | 0.54.0 | MIT |
+| @lexical/list | 0.54.0 | MIT |
+| @lexical/react | 0.54.0 | MIT |
+| @lexical/rich-text | 0.54.0 | MIT |
+| @lexical/selection | 0.54.0 | MIT |
+| @lexical/table | 0.54.0 | MIT |
+| @lexical/text | 0.54.0 | MIT |
+| @lexical/utils | 0.54.0 | MIT |
+| @lezer/common | 1.5.7 | MIT |
 | @lezer/cpp | 1.1.6 | MIT |
 | @lezer/css | 1.3.9 | MIT |
 | @lezer/go | 1.0.1 | MIT |
@@ -67,8 +76,8 @@ follow, each one once with the parts that come with it.
 | @lezer/java | 1.1.5 | MIT |
 | @lezer/javascript | 1.5.6 | MIT |
 | @lezer/json | 1.0.3 | MIT |
-| @lezer/lr | 1.4.12 | MIT |
-| @lezer/markdown | 1.8.1 | MIT |
+| @lezer/lr | 1.4.13 | MIT |
+| @lezer/markdown | 1.8.3 | MIT |
 | @lezer/php | 1.0.6 | MIT |
 | @lezer/python | 1.1.19 | MIT |
 | @lezer/rust | 1.0.3 | MIT |
@@ -81,75 +90,77 @@ follow, each one once with the parts that come with it.
 | @pdf-lib/standard-fonts | 1.0.0 | MIT |
 | @pdf-lib/upng | 1.0.1 | MIT |
 | @preact/signals-core | 1.14.5 | MIT |
-| @radix-ui/number | 1.1.3 | MIT |
-| @radix-ui/primitive | 1.2.0 | MIT |
-| @radix-ui/react-accessible-icon | 1.2.0 | MIT |
-| @radix-ui/react-accordion | 1.3.1 | MIT |
-| @radix-ui/react-alert-dialog | 1.2.1 | MIT |
-| @radix-ui/react-arrow | 1.1.17 | MIT |
-| @radix-ui/react-aspect-ratio | 1.2.0 | MIT |
-| @radix-ui/react-avatar | 1.3.1 | MIT |
-| @radix-ui/react-checkbox | 1.4.1 | MIT |
-| @radix-ui/react-collapsible | 1.2.1 | MIT |
-| @radix-ui/react-collection | 1.2.0 | MIT |
-| @radix-ui/react-compose-refs | 1.1.5 | MIT |
-| @radix-ui/react-context | 1.3.0 | MIT |
-| @radix-ui/react-context-menu | 2.4.1 | MIT |
-| @radix-ui/react-dialog | 1.3.1 | MIT |
-| @radix-ui/react-direction | 1.2.0 | MIT |
-| @radix-ui/react-dismissable-layer | 1.2.1 | MIT |
-| @radix-ui/react-dropdown-menu | 2.2.1 | MIT |
-| @radix-ui/react-focus-guards | 1.2.0 | MIT |
-| @radix-ui/react-focus-scope | 1.3.1 | MIT |
-| @radix-ui/react-form | 0.3.0 | MIT |
-| @radix-ui/react-hover-card | 1.2.1 | MIT |
-| @radix-ui/react-id | 1.1.4 | MIT |
-| @radix-ui/react-label | 2.1.17 | MIT |
-| @radix-ui/react-menu | 2.2.1 | MIT |
-| @radix-ui/react-menubar | 1.2.1 | MIT |
-| @radix-ui/react-navigation-menu | 1.4.1 | MIT |
-| @radix-ui/react-one-time-password-field | 0.2.1 | MIT |
-| @radix-ui/react-password-toggle-field | 0.2.1 | MIT |
-| @radix-ui/react-popover | 1.3.1 | MIT |
-| @radix-ui/react-popper | 1.4.0 | MIT |
-| @radix-ui/react-portal | 1.2.0 | MIT |
-| @radix-ui/react-presence | 1.1.11 | MIT |
-| @radix-ui/react-primitive | 2.2.0 | MIT |
-| @radix-ui/react-progress | 1.2.1 | MIT |
-| @radix-ui/react-radio-group | 1.5.1 | MIT |
-| @radix-ui/react-roving-focus | 1.2.1 | MIT |
-| @radix-ui/react-scroll-area | 1.4.0 | MIT |
-| @radix-ui/react-select | 2.4.1 | MIT |
-| @radix-ui/react-separator | 1.2.0 | MIT |
-| @radix-ui/react-slider | 1.6.1 | MIT |
-| @radix-ui/react-slot | 1.5.0 | MIT |
-| @radix-ui/react-switch | 1.4.1 | MIT |
-| @radix-ui/react-tabs | 1.2.1 | MIT |
-| @radix-ui/react-toast | 1.3.1 | MIT |
-| @radix-ui/react-toggle | 1.2.1 | MIT |
-| @radix-ui/react-toggle-group | 1.2.1 | MIT |
-| @radix-ui/react-toolbar | 1.2.1 | MIT |
-| @radix-ui/react-tooltip | 1.4.1 | MIT |
-| @radix-ui/react-use-callback-ref | 1.1.5 | MIT |
-| @radix-ui/react-use-controllable-state | 1.3.0 | MIT |
-| @radix-ui/react-use-effect-event | 0.0.5 | MIT |
-| @radix-ui/react-use-escape-keydown | 1.1.6 | MIT |
-| @radix-ui/react-use-is-hydrated | 0.1.3 | MIT |
-| @radix-ui/react-use-layout-effect | 1.1.4 | MIT |
-| @radix-ui/react-use-previous | 1.1.4 | MIT |
-| @radix-ui/react-use-rect | 1.1.4 | MIT |
-| @radix-ui/react-use-size | 1.1.5 | MIT |
-| @radix-ui/react-visually-hidden | 1.2.13 | MIT |
-| @radix-ui/rect | 1.1.3 | MIT |
+| @radix-ui/env-check | 0.0.2 | MIT |
+| @radix-ui/number | 1.1.4 | MIT |
+| @radix-ui/primitive | 1.2.1 | MIT |
+| @radix-ui/react-accessible-icon | 1.2.1 | MIT |
+| @radix-ui/react-accordion | 1.3.2 | MIT |
+| @radix-ui/react-alert-dialog | 1.2.2 | MIT |
+| @radix-ui/react-arrow | 1.1.18 | MIT |
+| @radix-ui/react-aspect-ratio | 1.2.1 | MIT |
+| @radix-ui/react-avatar | 1.3.2 | MIT |
+| @radix-ui/react-checkbox | 1.4.2 | MIT |
+| @radix-ui/react-collapsible | 1.2.2 | MIT |
+| @radix-ui/react-collection | 1.2.1 | MIT |
+| @radix-ui/react-compose-refs | 1.1.6 | MIT |
+| @radix-ui/react-context | 1.3.1 | MIT |
+| @radix-ui/react-context-menu | 2.4.2 | MIT |
+| @radix-ui/react-dialog | 1.3.2 | MIT |
+| @radix-ui/react-direction | 1.2.1 | MIT |
+| @radix-ui/react-dismissable-layer | 1.2.2 | MIT |
+| @radix-ui/react-dropdown-menu | 2.2.2 | MIT |
+| @radix-ui/react-focus-guards | 1.2.1 | MIT |
+| @radix-ui/react-focus-scope | 1.3.2 | MIT |
+| @radix-ui/react-form | 0.3.1 | MIT |
+| @radix-ui/react-hover-card | 1.2.2 | MIT |
+| @radix-ui/react-id | 1.1.5 | MIT |
+| @radix-ui/react-label | 2.1.18 | MIT |
+| @radix-ui/react-menu | 2.2.2 | MIT |
+| @radix-ui/react-menubar | 1.2.2 | MIT |
+| @radix-ui/react-navigation-menu | 1.4.2 | MIT |
+| @radix-ui/react-one-time-password-field | 0.2.2 | MIT |
+| @radix-ui/react-password-toggle-field | 0.2.2 | MIT |
+| @radix-ui/react-popover | 1.3.2 | MIT |
+| @radix-ui/react-popper | 1.4.1 | MIT |
+| @radix-ui/react-portal | 1.2.1 | MIT |
+| @radix-ui/react-presence | 1.1.12 | MIT |
+| @radix-ui/react-primitive | 2.2.1 | MIT |
+| @radix-ui/react-progress | 1.2.2 | MIT |
+| @radix-ui/react-radio-group | 1.5.2 | MIT |
+| @radix-ui/react-roving-focus | 1.2.2 | MIT |
+| @radix-ui/react-scroll-area | 1.4.1 | MIT |
+| @radix-ui/react-select | 2.4.2 | MIT |
+| @radix-ui/react-separator | 1.2.1 | MIT |
+| @radix-ui/react-slider | 1.6.2 | MIT |
+| @radix-ui/react-slot | 1.5.1 | MIT |
+| @radix-ui/react-switch | 1.4.2 | MIT |
+| @radix-ui/react-tabs | 1.2.2 | MIT |
+| @radix-ui/react-toast | 1.3.2 | MIT |
+| @radix-ui/react-toggle | 1.2.2 | MIT |
+| @radix-ui/react-toggle-group | 1.2.2 | MIT |
+| @radix-ui/react-toolbar | 1.2.2 | MIT |
+| @radix-ui/react-tooltip | 1.4.2 | MIT |
+| @radix-ui/react-use-callback-ref | 1.1.6 | MIT |
+| @radix-ui/react-use-controllable-state | 1.3.1 | MIT |
+| @radix-ui/react-use-effect-event | 0.0.6 | MIT |
+| @radix-ui/react-use-escape-keydown | 1.1.7 | MIT |
+| @radix-ui/react-use-is-hydrated | 0.1.4 | MIT |
+| @radix-ui/react-use-layout-effect | 1.1.5 | MIT |
+| @radix-ui/react-use-previous | 1.1.5 | MIT |
+| @radix-ui/react-use-rect | 1.1.5 | MIT |
+| @radix-ui/react-use-size | 1.1.6 | MIT |
+| @radix-ui/react-visually-hidden | 1.2.14 | MIT |
+| @radix-ui/rect | 1.1.4 | MIT |
 | @scure/bip39 | 2.4.0 | MIT |
+| @sqlite.org/sqlite-wasm | 3.54.1-build1 | Apache-2.0 |
 | @types/debug | 4.1.13 | MIT |
-| @types/estree | 1.0.10 | MIT |
+| @types/estree | 1.0.11 | MIT |
 | @types/estree-jsx | 1.0.5 | MIT |
 | @types/hast | 3.0.5 | MIT |
 | @types/katex | 0.16.8 | MIT |
 | @types/mdast | 4.0.4 | MIT |
 | @types/ms | 2.1.0 | MIT |
-| @types/react | 19.3.0 | MIT |
+| @types/react | 19.3.3 | MIT |
 | @types/react-dom | 19.3.0 | MIT |
 | @types/unist | 2.0.11 | MIT |
 | @types/unist | 3.0.3 | MIT |
@@ -157,7 +168,6 @@ follow, each one once with the parts that come with it.
 | accepts | 2.0.0 | MIT |
 | ajv | 8.20.0 | MIT |
 | ajv-formats | 3.0.1 | MIT |
-| aria-hidden | 1.2.6 | MIT |
 | bail | 2.0.2 | MIT |
 | body-parser | 2.4.0 | MIT |
 | bytes | 3.1.2 | MIT |
@@ -168,6 +178,7 @@ follow, each one once with the parts that come with it.
 | character-entities-html4 | 2.1.0 | MIT |
 | character-entities-legacy | 3.0.0 | MIT |
 | character-reference-invalid | 2.0.1 | MIT |
+| cmdk | 1.1.1 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
 | commander | 8.3.0 | MIT |
 | content-disposition | 2.0.1 | MIT |
@@ -178,21 +189,22 @@ follow, each one once with the parts that come with it.
 | cors | 2.8.6 | MIT |
 | crelt | 1.0.7 | MIT |
 | cross-spawn | 7.0.6 | MIT |
-| csstype | 3.2.3 | MIT |
+| csstype | 3.2.4 | MIT |
 | d3-dispatch | 3.0.2 | ISC |
 | d3-force | 3.0.1 | ISC |
 | d3-quadtree | 3.0.2 | ISC |
 | d3-timer | 3.0.2 | ISC |
+| date-fns | 4.4.0 | MIT |
 | debug | 4.4.3 | MIT |
 | decode-named-character-reference | 1.3.0 | MIT |
 | depd | 2.0.0 | MIT |
 | dequal | 2.0.3 | MIT |
 | detect-node-es | 1.1.0 | MIT |
 | devlop | 1.1.0 | MIT |
-| dompurify | 3.4.18 | (MPL-2.0 OR Apache-2.0) |
+| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
-| electrobun | 2.0.7 | MIT |
+| electrobun | 2.0.8 | MIT |
 | encodeurl | 2.0.0 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
@@ -244,12 +256,12 @@ follow, each one once with the parts that come with it.
 | json-schema-traverse | 1.0.0 | MIT |
 | json-schema-typed | 8.0.2 | BSD-2-Clause |
 | katex | 0.16.47 | MIT |
-| lexical | 0.53.0 | MIT |
+| lexical | 0.54.0 | MIT |
 | lib0 | 0.2.120 | MIT |
 | longest-streak | 3.1.0 | MIT |
-| lucide-react | 1.77.0 | ISC |
+| lucide-react | 1.88.0 | ISC |
 | markdown-table | 3.1.0 | MIT |
-| marked | 18.2.1 | MIT |
+| marked | 18.4.0 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
 | mathjax-full | 3.2.2 | Apache-2.0 |
 | mdast-util-find-and-replace | 3.0.4 | MIT |
@@ -320,10 +332,11 @@ follow, each one once with the parts that come with it.
 | property-information | 7.2.0 | MIT |
 | proxy-addr | 2.0.8 | MIT |
 | qs | 6.17.0 | BSD-3-Clause |
-| radix-ui | 1.8.1 | MIT |
+| radix-ui | 1.8.2 | MIT |
 | range-parser | 1.3.0 | MIT |
 | raw-body | 3.0.2 | MIT |
 | react | 19.3.1 | MIT |
+| react-day-picker | 10.0.2 | MIT |
 | react-dom | 19.3.1 | MIT |
 | react-markdown | 10.1.0 | MIT |
 | react-remove-scroll | 2.7.2 | MIT |
@@ -352,6 +365,7 @@ follow, each one once with the parts that come with it.
 | statuses | 2.0.2 | MIT |
 | stringify-entities | 4.0.4 | MIT |
 | style-mod | 4.1.4 | MIT |
+| style-mod | 4.1.5 | MIT |
 | style-to-object | 2.0.2 | MIT |
 | toidentifier | 1.0.1 | MIT |
 | trim-lines | 3.0.1 | MIT |
@@ -382,7 +396,97 @@ follow, each one once with the parts that come with it.
 | zwitch | 2.0.4 | MIT |
 | Bun | the runtime of the app | MIT, with parts under other licenses (among them WebKit’s JavaScriptCore, LGPL-2.1) |
 
+## Sounds
+
+The introduction’s sounds come from Freesound and are in the public domain (Creative Commons 0).
+
+| Sound | By | Source |
+| --- | --- | --- |
+| Ambient Space 4 | DylanTheFish | https://freesound.org/s/442181/ |
+| quick woosh | florianreichelt | https://freesound.org/s/683101/ |
+| achievement-sparkle | SkySpeira | https://freesound.org/s/715067/ |
+
 ## The license texts
+
+For **@capacitor/android**, **@capacitor/core**, **@capacitor/ios**:
+
+```text
+MIT License
+
+Copyright (c) 2017-present Drifty Co.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **@capacitor/app**, **@capacitor/keyboard**, **@capacitor/share**:
+
+```text
+Copyright 2020-present Ionic
+https://ionic.io
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+For **@capacitor/filesystem**, **@capacitor/synapse**:
+
+```text
+MIT License
+
+Copyright (c) 2025 Ionic
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 For **@codemirror/autocomplete**, **@codemirror/commands**, **@codemirror/lang-angular**, **@codemirror/lang-cpp**, **@codemirror/lang-css**, **@codemirror/lang-html**, **@codemirror/lang-java**, **@codemirror/lang-javascript**, **@codemirror/lang-json**, **@codemirror/lang-less**, **@codemirror/lang-markdown**, **@codemirror/lang-php**, **@codemirror/lang-python**, **@codemirror/lang-rust**, **@codemirror/lang-sass**, **@codemirror/lang-sql**, **@codemirror/lang-vue**, **@codemirror/lang-wast**, **@codemirror/lang-xml**, **@codemirror/language**, **@codemirror/language-data**, **@codemirror/legacy-modes**, **@codemirror/search**, **@codemirror/state**, **@codemirror/streamparser**, **@codemirror/view**:
 
@@ -486,6 +590,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+For **@date-fns/tz**:
+
+```text
+MIT License
+
+Copyright © 2024 Sasha Koss
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 For **@floating-ui/core**, **@floating-ui/dom**, **@floating-ui/react-dom**, **@floating-ui/utils**:
@@ -825,7 +943,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **@radix-ui/number**, **@radix-ui/primitive**, **@radix-ui/react-accessible-icon**, **@radix-ui/react-accordion**, **@radix-ui/react-alert-dialog**, **@radix-ui/react-arrow**, **@radix-ui/react-aspect-ratio**, **@radix-ui/react-avatar**, **@radix-ui/react-checkbox**, **@radix-ui/react-collapsible**, **@radix-ui/react-collection**, **@radix-ui/react-compose-refs**, **@radix-ui/react-context**, **@radix-ui/react-context-menu**, **@radix-ui/react-dialog**, **@radix-ui/react-direction**, **@radix-ui/react-dismissable-layer**, **@radix-ui/react-dropdown-menu**, **@radix-ui/react-focus-guards**, **@radix-ui/react-focus-scope**, **@radix-ui/react-form**, **@radix-ui/react-hover-card**, **@radix-ui/react-id**, **@radix-ui/react-label**, **@radix-ui/react-menu**, **@radix-ui/react-menubar**, **@radix-ui/react-navigation-menu**, **@radix-ui/react-one-time-password-field**, **@radix-ui/react-password-toggle-field**, **@radix-ui/react-popover**, **@radix-ui/react-popper**, **@radix-ui/react-portal**, **@radix-ui/react-presence**, **@radix-ui/react-primitive**, **@radix-ui/react-progress**, **@radix-ui/react-radio-group**, **@radix-ui/react-roving-focus**, **@radix-ui/react-scroll-area**, **@radix-ui/react-select**, **@radix-ui/react-separator**, **@radix-ui/react-slider**, **@radix-ui/react-slot**, **@radix-ui/react-switch**, **@radix-ui/react-tabs**, **@radix-ui/react-toast**, **@radix-ui/react-toggle**, **@radix-ui/react-toggle-group**, **@radix-ui/react-toolbar**, **@radix-ui/react-tooltip**, **@radix-ui/react-use-callback-ref**, **@radix-ui/react-use-controllable-state**, **@radix-ui/react-use-effect-event**, **@radix-ui/react-use-escape-keydown**, **@radix-ui/react-use-is-hydrated**, **@radix-ui/react-use-layout-effect**, **@radix-ui/react-use-previous**, **@radix-ui/react-use-rect**, **@radix-ui/react-use-size**, **@radix-ui/react-visually-hidden**, **@radix-ui/rect**, **radix-ui**:
+For **@radix-ui/env-check**, **@radix-ui/number**, **@radix-ui/primitive**, **@radix-ui/react-accessible-icon**, **@radix-ui/react-accordion**, **@radix-ui/react-alert-dialog**, **@radix-ui/react-arrow**, **@radix-ui/react-aspect-ratio**, **@radix-ui/react-avatar**, **@radix-ui/react-checkbox**, **@radix-ui/react-collapsible**, **@radix-ui/react-collection**, **@radix-ui/react-compose-refs**, **@radix-ui/react-context**, **@radix-ui/react-context-menu**, **@radix-ui/react-dialog**, **@radix-ui/react-direction**, **@radix-ui/react-dismissable-layer**, **@radix-ui/react-dropdown-menu**, **@radix-ui/react-focus-guards**, **@radix-ui/react-focus-scope**, **@radix-ui/react-form**, **@radix-ui/react-hover-card**, **@radix-ui/react-id**, **@radix-ui/react-label**, **@radix-ui/react-menu**, **@radix-ui/react-menubar**, **@radix-ui/react-navigation-menu**, **@radix-ui/react-one-time-password-field**, **@radix-ui/react-password-toggle-field**, **@radix-ui/react-popover**, **@radix-ui/react-popper**, **@radix-ui/react-portal**, **@radix-ui/react-presence**, **@radix-ui/react-primitive**, **@radix-ui/react-progress**, **@radix-ui/react-radio-group**, **@radix-ui/react-roving-focus**, **@radix-ui/react-scroll-area**, **@radix-ui/react-select**, **@radix-ui/react-separator**, **@radix-ui/react-slider**, **@radix-ui/react-slot**, **@radix-ui/react-switch**, **@radix-ui/react-tabs**, **@radix-ui/react-toast**, **@radix-ui/react-toggle**, **@radix-ui/react-toggle-group**, **@radix-ui/react-toolbar**, **@radix-ui/react-tooltip**, **@radix-ui/react-use-callback-ref**, **@radix-ui/react-use-controllable-state**, **@radix-ui/react-use-effect-event**, **@radix-ui/react-use-escape-keydown**, **@radix-ui/react-use-is-hydrated**, **@radix-ui/react-use-layout-effect**, **@radix-ui/react-use-previous**, **@radix-ui/react-use-rect**, **@radix-ui/react-use-size**, **@radix-ui/react-visually-hidden**, **@radix-ui/rect**, **radix-ui**:
 
 ```text
 MIT License
@@ -875,6 +993,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+For **@sqlite.org/sqlite-wasm**:
+
+```text
+(Apache-2.0: the package has no license file of its own)
 ```
 
 For **@types/debug**, **@types/estree**, **@types/estree-jsx**, **@types/hast**, **@types/katex**, **@types/mdast**, **@types/ms**, **@types/react**, **@types/react-dom**, **@types/unist**, **@types/unist**:
@@ -1003,32 +1127,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **aria-hidden**, **react-remove-scroll**, **react-style-singleton**, **use-callback-ref**, **use-sidecar**:
-
-```text
-MIT License
-
-Copyright (c) 2017 Anton Korzunov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 For **bail**, **ccount**, **character-entities**, **character-entities-html4**, **character-entities-legacy**, **character-reference-invalid**, **mdast-util-to-string**, **unist-util-position**:
 
 ```text
@@ -1118,6 +1216,32 @@ For **call-bind-apply-helpers**, **call-bound**, **es-define-property**, **es-er
 MIT License
 
 Copyright (c) 2024 Jordan Harband
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **cmdk**:
+
+```text
+MIT License
+
+Copyright (c) 2022 Paco Coursey
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1418,6 +1542,32 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+```
+
+For **date-fns**:
+
+```text
+MIT License
+
+Copyright (c) 2021 Sasha Koss and Lesha Koss https://kossnocorp.mit-license.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 For **debug**:
@@ -3769,12 +3919,64 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+For **react-day-picker**:
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2014-2026 Giampaolo Bellavite <io@gpbl.dev> and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 For **react-markdown**:
 
 ```text
 The MIT License (MIT)
 
 Copyright (c) Espen Hovlandsdal
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **react-remove-scroll**, **react-style-singleton**, **use-callback-ref**, **use-sidecar**:
+
+```text
+MIT License
+
+Copyright (c) 2017 Anton Korzunov
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -4050,7 +4252,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-For **style-mod**:
+For **style-mod**, **style-mod**:
 
 ```text
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others

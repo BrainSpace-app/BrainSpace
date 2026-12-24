@@ -39,10 +39,10 @@
   padding: 0.9333rem 0.4rem 0.4rem 0.5333rem;
   border-radius: 0;
   color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -52,12 +52,6 @@
 .dropTop {
   background: color-mix(in srgb, var(--accent) 14%, var(--sidebar-bg));
   color: var(--accent);
-}
-
-.labelActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
 }
 
 .empty {
@@ -80,6 +74,7 @@
   align-items: center;
   gap: 0.4rem;
   min-height: 2.1333rem;
+  font-size: 0.8667rem;
   padding-right: 0.4rem;
   border-radius: 0.5333rem;
   color: var(--text);
@@ -100,7 +95,7 @@
 
 .active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-on-soft);
   font-weight: 600;
 }
 
@@ -199,7 +194,7 @@ button.chevron:hover {
 }
 
 /* until the row is pointed at or focused, its buttons take no room, so the name gets the width */
-.row:not(:hover, :focus-within, :has([data-state='open'])) :is(.rowAdd, .more) {
+.row:not(:hover, :focus-within, :has(> [data-state='open'])) :is(.rowAdd, .more) {
   width: 0;
   min-width: 0;
   margin-left: -0.4rem;
@@ -240,12 +235,22 @@ button.chevron:hover {
   color: var(--muted);
   font-size: 0.8rem;
   line-height: 1.4;
-  opacity: 0.8;
+}
+
+.due, .study {
+  flex: none;
+  padding-inline: 0.4rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
 .study {
-  flex: none;
   color: var(--accent);
+}
+
+.active .study {
+  color: inherit;
 }
 
 /* an open space: its row and what is in it, framed together */

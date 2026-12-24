@@ -28,7 +28,7 @@ function SheetContent({
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className={styles.sheetClose} aria-label="Close">
+        <SheetPrimitive.Close data-slot="sheet-close" className={styles.sheetClose} aria-label="Close">
           <XIcon size={17} />
         </SheetPrimitive.Close>
       </SheetPrimitive.Content>

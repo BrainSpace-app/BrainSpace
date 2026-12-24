@@ -1,0 +1,34 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.head input[type='search'] {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.count {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel :global(.table-wrap) {
+  box-shadow: none;
+}
+
+.panel :global(.table-scroll) {
+  max-height: 24rem;
+}

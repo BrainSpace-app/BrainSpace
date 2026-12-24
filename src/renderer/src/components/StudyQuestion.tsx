@@ -82,11 +82,21 @@ function useCheck(checkRef: MutableRefObject<(() => void) | null>, checked: bool
   }, [checkRef, checked])
 }
 
-const CheckButton = ({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) => (
-  <button type="button" className="primary big" onClick={onClick} disabled={disabled}>
+const CheckButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="primary big" onClick={onClick}>
     Check <kbd>↵</kbd>
   </button>
 )
+
+const GiveUpButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="big" onClick={onClick}>
+    Don’t know
+  </button>
+)
+
+/** Checks what was answered; while nothing is, gives up on the question instead. */
+const CheckOrGiveUp = ({ answered, onCheck, onGiveUp }: { answered: boolean; onCheck: () => void; onGiveUp: () => void }) =>
+  answered ? <CheckButton onClick={onCheck} /> : <GiveUpButton onClick={onGiveUp} />
 
 function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'choice'> & { seed: string; question: React.ReactNode }) {
   const order = useMemo(() => shuffled(shown.options.map((_, i) => i), seed), [shown, seed])
@@ -129,7 +139,7 @@ function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'ch
           )
         })}
       </div>
-      {!checked && <CheckButton onClick={check} disabled={chosen.size === 0} />}
+      {!checked && <CheckOrGiveUp answered={chosen.size > 0} onCheck={check} onGiveUp={check} />}
     </>
   )
 }
@@ -291,8 +301,22 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
           ))}
         </div>
       </div>
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={check} />}
     </>
+  )
+}
+
+function GapAnswer({ given, answer }: { given: string; answer: string }) {
+  if (compareTyped(given, answer) === 'right') return <span className={styles.gapAnswer}>{answer}</span>
+  return (
+    <span className={`${styles.gapAnswer} ${styles.missed}`}>
+      {given.trim() && (
+        <>
+          <s>{given}</s>{' '}
+        </>
+      )}
+      <u>{answer}</u>
+    </span>
   )
 }
 
@@ -300,13 +324,18 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
   const gaps = useMemo(() => clozeGaps(shown.text), [shown])
   const parts = useMemo(() => shown.text.split(/\{\{.+?\}\}/), [shown])
   const [given, setGiven] = useState<string[]>(() => gaps.map(() => ''))
-  const first = useRef<HTMLInputElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  const inputs = useRef<(HTMLInputElement | null)[]>([])
+  useEffect(() => inputs.current[0]?.focus(), [])
   const answered = given.some((g) => g.trim())
-  const check = (): void => {
-    if (answered) onCheck({ type: 'cloze', gaps: given })
+  const check = (): void => onCheck({ type: 'cloze', gaps: given })
+  const nextEmptyOrCheck = (current: number): void => {
+    const isEmpty = (i: number): boolean => !given[i].trim()
+    const later = gaps.findIndex((_, i) => i > current && isEmpty(i))
+    const next = later >= 0 ? later : gaps.findIndex((_, i) => isEmpty(i))
+    if (next >= 0) inputs.current[next]?.focus()
+    else check()
   }
-  useCheck(checkRef, checked, answered, check)
+  useCheck(checkRef, checked, true, () => nextEmptyOrCheck(-1))
   return (
     <>
       <p className={styles.cloze}>
@@ -315,13 +344,12 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
             {part}
             {i < gaps.length &&
               (checked ? (
-                <span className={styles.gapAnswer}>
-                  {/* counted as checkAnswer counts it: "Lo" for "lo" or "l'" for "l’" is right, not struck through */}
-                  {given[i]?.trim() && compareTyped(given[i], gaps[i]) !== 'right' && <s>{given[i]}</s>} {gaps[i]}
-                </span>
+                <GapAnswer given={given[i] ?? ''} answer={gaps[i]} />
               ) : (
                 <input
-                  ref={i === 0 ? first : undefined}
+                  ref={(el) => {
+                    inputs.current[i] = el
+                  }}
                   className={styles.gap}
                   aria-label={`Gap ${i + 1}`}
                   value={given[i]}
@@ -329,20 +357,21 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return
                     e.preventDefault()
-                    check()
+                    nextEmptyOrCheck(i)
                   }}
                 />
               ))}
           </span>
         ))}
       </p>
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'cloze', gaps: given })} />}
     </>
   )
 }
 
 function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'> & { seed: string }) {
   const [order, setOrder] = useState<number[]>(() => shuffled(shown.steps.map((_, i) => i), seed))
+  const [gaveUp, setGaveUp] = useState(false)
   const move = (from: number, by: -1 | 1): void => {
     const to = from + by
     if (to < 0 || to >= order.length) return
@@ -351,13 +380,18 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
     setOrder(next)
   }
   const check = (): void => onCheck({ type: 'ordering', order })
+  const giveUp = (): void => {
+    setGaveUp(true)
+    setOrder(shown.steps.map((_, i) => i))
+    onCheck({ type: 'ordering', order: [] })
+  }
   useCheck(checkRef, checked, true, check)
   return (
     <>
       <p className={styles.question}>{shown.prompt || 'Put the steps in order'}</p>
       <ol className={styles.steps}>
         {order.map((step, place) => (
-          <li key={step} className={checked ? (shown.steps[step] === shown.steps[place] ? styles.right : styles.wrong) : ''}>
+          <li key={step} className={checked && !gaveUp ? (shown.steps[step] === shown.steps[place] ? styles.right : styles.wrong) : ''}>
             <span className={styles.place}>{place + 1}.</span>
             <span>{shown.steps[step]}</span>
             {checked ? (
@@ -376,7 +410,12 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
           </li>
         ))}
       </ol>
-      {!checked && <CheckButton onClick={check} />}
+      {!checked && (
+        <div className={styles.checkOrGiveUp}>
+          <GiveUpButton onClick={giveUp} />
+          <CheckButton onClick={check} />
+        </div>
+      )}
     </>
   )
 }
@@ -431,7 +470,7 @@ function Typed({
           <span className="spinner" /> Checking your answer…
         </p>
       ) : (
-        !checked && <CheckButton onClick={check} disabled={!answered} />
+        !checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'typed', text: '' })} />
       )}
     </>
   )

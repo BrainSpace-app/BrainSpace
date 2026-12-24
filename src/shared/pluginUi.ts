@@ -11,11 +11,26 @@ import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, Card
 
 export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
 
+export interface PluginStudiedCard {
+  id: number
+  answerShown: boolean
+  reversed: boolean
+}
+
+export interface PluginHostView {
+  kind: 'deck' | 'folder' | 'note' | 'pdf' | 'other'
+  deckId: number | null
+  path: string | null
+  space: string | null
+  card: PluginStudiedCard | null
+}
+
 /** The app, as the plug-in's parts see it. */
 export interface PluginHost {
   decks: DeckInfo[]
   /** The deck that is open, or null (all decks, a note, settings). */
   deck: DeckInfo | null
+  view: PluginHostView
   notify: Notify
   /** Reloads the decks and what shows them. */
   reload(): Promise<void>
@@ -51,6 +66,7 @@ export interface PluginPage {
   id: string
   title: string
   icon?: ReactNode
+  hidesPanel?: string
   render(props: PageProps): ReactNode
 }
 
@@ -61,6 +77,7 @@ export interface PluginNav {
   icon?: ReactNode
   pageId: string
   params?: Record<string, unknown>
+  placement?: 'main'
 }
 
 export interface PluginPanel {
@@ -71,10 +88,16 @@ export interface PluginPanel {
   render(props: PanelProps): ReactNode
 }
 
+/**
+ * A free block on the deck dashboard, and a module a user can add to a group of a space. In a space, `deckIds` are all
+ * decks of the space and `groupDeckIds` those of the group the block is in (its deck modules and the decks in its
+ * folder modules); both are null elsewhere, and `deck` is null in a space. `version` goes up each time the app reloads its
+ * data, for example after studying, so a block can load its numbers again.
+ */
 export interface PluginDashboardBlock {
   id: string
   title: string
-  render(props: { host: PluginHost; deck: DeckInfo | null }): ReactNode
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 
 /** A button among the deck dashboard's actions (like Study). */
@@ -182,11 +205,12 @@ export interface PluginStatsBlock {
 
 /** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
 export interface PluginGraphData {
+  /** Notes have kind 'note', path and name. Treat a missing kind as 'card'. Edges refer to node keys. */
   nodes: readonly Readonly<CardGraphNode>[]
   edges: readonly Readonly<CardGraphEdge>[]
   topics: readonly Readonly<CardGraphTopic>[]
   groups: readonly Readonly<CardGraphGroup>[]
-  /** The id of the method that made the graph (`words` or a plug-in's). */
+  /** The id of the method that made the graph (`tfidf` or a plug-in's). */
   method: string
 }
 

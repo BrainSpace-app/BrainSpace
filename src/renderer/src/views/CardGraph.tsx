@@ -5,13 +5,14 @@ import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
+import { Switch } from '../components/shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
 import { deckLook } from '../graph/deckLook'
 import { topicColor } from '../graph/mapScene'
 import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
-import type { DeckLook, GraphView, Recent, Scene, Strengths } from '../graph/scene'
+import { graphCounts, type DeckLook, type GraphView, type Recent, type Scene, type Strengths } from '../graph/scene'
 import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
@@ -19,7 +20,7 @@ import { PluginNode, PluginView } from '../plugins/PluginBoundary'
 import { useHostFor } from '../plugins/host'
 import { useContributions } from '../plugins/registry'
 import { useSetting } from '../settings'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import type { PluginGraphData } from '../../../shared/pluginUi'
 
 
@@ -55,12 +56,16 @@ const frozenGraph = (graph: CardGraphResult): PluginGraphData =>
 
 export function CardGraph({
   deckId,
+  folder,
+  onOpenNote,
   decks,
   onEditCard,
   onAnswered,
   notify
 }: {
   deckId: GraphScope
+  folder?: string
+  onOpenNote: (path: string) => void
   decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
@@ -75,15 +80,16 @@ export function CardGraph({
   )
   // words to leave out, e.g. course names (kept across openings)
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
+  const [showNotes, setShowNotes] = useSetting('graphNotes', (stored) => stored !== false)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
   // a list of decks is the same graph while it lists the same decks
   const scopeKey = JSON.stringify(deckId)
   const scopeIds = useMemo(() => (deckId === null ? null : typeof deckId === 'number' ? [deckId] : [...deckId]), [scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const graph = useLoad(
-    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords, showNotes, folder }),
     // the words by their content, not the array
-    [scopeKey, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey, showNotes, folder],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -137,16 +143,30 @@ export function CardGraph({
       </div>
     )
   }
-  if (graph.nodes.length === 0) return <div className={styles.empty}>No cards yet</div>
+  const notesToggle = typeof deckId !== 'number' && (
+    <label className={styles.bundle}>
+      <Switch checked={showNotes} onCheckedChange={setShowNotes} />
+      Show notes
+    </label>
+  )
+  if (!graph.nodes.length) return <div className={styles.empty}><div>No cards yet{notesToggle}</div></div>
+
+  const topicNotes = new Map<number, number>()
+  let notes = 0
+  for (const node of graph.nodes) {
+    if (node.kind !== 'note') continue
+    notes++
+    if (node.topic !== null) topicNotes.set(node.topic, (topicNotes.get(node.topic) ?? 0) + 1)
+  }
 
   const study = (id: number): void => {
-    const topic = graph.nodes.find((n) => n.id === id)?.topic ?? null
-    const others = topic === null ? [] : graph.nodes.filter((n) => n.topic === topic && n.id !== id).map((n) => n.id)
+    const topic = graph.nodes.find((n) => n.kind === 'card' && n.id === id)?.topic ?? null
+    const others = topic === null ? [] : graph.nodes.flatMap((n) => n.kind === 'card' && n.topic === topic && n.id !== id ? [n.id] : [])
     setStudying([id, ...others])
   }
 
   const selectCard = (id: number): void => {
-    const node = graph.nodes.find((n) => n.id === id)
+    const node = graph.nodes.find((n) => n.kind === 'card' && n.id === id)
     if (!node) return
     setSelectedCard(id)
     setSelected(node.topic)
@@ -196,6 +216,8 @@ export function CardGraph({
           recent={glow && view.strengths ? recent : null}
           variant={rearranged[view.id] ?? 0}
           look={look}
+          notes={notes}
+          onOpenNote={onOpenNote}
           onOpenCard={study}
           onColors={(color) => setColorOf(() => color)}
         />
@@ -294,6 +316,7 @@ export function CardGraph({
             onChange={setTopicSize}
           />
         </div>
+        {notesToggle}
         {view.bundling && (
           <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
             <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />
@@ -348,16 +371,16 @@ export function CardGraph({
         >
           Rearrange
         </button>
-        <h3 className={styles.topicsTitle}>{graph.topics.length} topics</h3>
+        <h3 className={styles.topicsTitle}>{plural(graph.topics.length, 'topic')}</h3>
         {graph.topics.map((t) => (
           <button
             key={t.id}
-            className={`${styles.topic} ${selected === t.id ? styles.topicActive : ''}`}
+            className={`${styles.topic} ${notes ? styles.mixedTopic : ''} ${selected === t.id ? styles.topicActive : ''}`}
             onClick={() => setSelected(selected === t.id ? null : t.id)}
           >
             <span className={styles.swatch} style={{ background: colorOf(t.id) }} />
             <span className={styles.topicWords}>{t.words.join(', ')}</span>
-            <span className={styles.topicCount}>{t.size}</span>
+            <span className={styles.topicCount}>{notes ? graphCounts(t.size, topicNotes.get(t.id) ?? 0) : t.size}</span>
           </button>
         ))}
       </aside>
@@ -377,6 +400,8 @@ function GraphCanvas({
   recent,
   variant,
   look,
+  notes,
+  onOpenNote,
   onOpenCard,
   onColors
 }: {
@@ -392,6 +417,8 @@ function GraphCanvas({
   /** Changes when the user asks to lay this view out anew. */
   variant: number
   look: DeckLook
+  notes: number
+  onOpenNote: (path: string) => void
   onOpenCard: (id: number) => void
   onColors: (color: (topic: number) => string) => void
 }) {
@@ -412,22 +439,25 @@ function GraphCanvas({
   const [laying, setLaying] = useState(false)
   const [fading, setFading] = useState(false)
   // the latest callback, so that a new one does not lay the graph out again
+  const openNote = useRef(onOpenNote)
   const openCard = useRef(onOpenCard)
   const colors = useRef(onColors)
   useEffect(() => {
+    openNote.current = onOpenNote
     openCard.current = onOpenCard
     colors.current = onColors
   })
 
   useEffect(() => {
     const made = createStage(canvasRef.current!, {
+      onOpenNote: (path) => openNote.current(path),
       onOpenCard: (id) => openCard.current(id),
       tip: tipRef.current!,
       overlay: overlayRef.current!,
       onMoved: () => {
         const now = shown.current
         if (!now) return
-        window.api.saveGraphPositions(now.deckId, now.graph.method, now.view.id, now.view.positions(now.layout)).catch((e: unknown) => console.error('Card graph:', e))
+        window.api.saveGraphPositions(now.deckId, now.graph.method, now.view.id, now.view.positions(now.layout), now.graph.noteScope).catch((e: unknown) => console.error('Card graph:', e))
         // a lobe put elsewhere may have another color
         colors.current((topic) => now.scene.topicColor(topic))
       }
@@ -496,7 +526,7 @@ function GraphCanvas({
           layouts.current.set(graph, ofGraph.set(view.id, { variant, layout: step.value }))
           const positions = view.positions(step.value)
           if (JSON.stringify(positions) !== JSON.stringify(start)) {
-            window.api.saveGraphPositions(deckId, graph.method, view.id, positions).catch((e: unknown) => console.error('Card graph:', e))
+            window.api.saveGraphPositions(deckId, graph.method, view.id, positions, graph.noteScope).catch((e: unknown) => console.error('Card graph:', e))
           }
           reveal(step.value)
           return
@@ -531,7 +561,7 @@ function GraphCanvas({
         </div>
       </div>
       <div className={styles.status}>
-        {graph.nodes.length} cards · {graph.edges.length} links
+        {notes ? graphCounts(graph.nodes.length, notes) : `${graph.nodes.length} cards`} · {graph.edges.length} {graph.edges.length === 1 ? 'link' : 'links'}
       </div>
       {laying && (
         <div className={styles.working}>

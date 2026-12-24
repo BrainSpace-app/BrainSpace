@@ -1,8 +1,8 @@
+import { PencilIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import styles from '../css/IgnoredWords.module.css'
 import { addWords, removeWord, renameWord, searchWords } from '../ignoredWords'
-import { EditIcon, SearchIcon, TrashIcon } from './Icons'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { DialogButtons, IconButton } from './ui'
 
 /**
@@ -18,6 +18,8 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
   // Escape leaves the field, which would otherwise keep the change
   const cancelled = useRef(false)
   const shown = searchWords(list, query)
+  const dirty = adding.trim() !== '' || list.join('\n') !== words.join('\n')
+  const { close, question } = useDiscardQuestion(dirty, onClose)
 
   const add = (): void => {
     setList(addWords(list, adding))
@@ -36,8 +38,10 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
   return (
     <Modal
       title="Ignored words"
-      onClose={onClose}
-      footer={<DialogButtons onCancel={onClose} onConfirm={() => onSave(list)} />}
+      onClose={() => close()}
+      keepOpen={dirty}
+      notice={question}
+      footer={<DialogButtons onCancel={() => close()} onConfirm={() => onSave(list)} />}
     >
       <p className={styles.help}>
         Words the card graph leaves out of topic names and of comparing cards by words, such as course names or
@@ -62,7 +66,7 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
         </button>
       </form>
       <label className={`search ${styles.search}`}>
-        <SearchIcon />
+        <SearchIcon size={18} />
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search ignored words" />
       </label>
       <ul className={styles.list}>
@@ -76,6 +80,7 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') finishEditing()
                   if (e.key === 'Escape') {
+                    e.stopPropagation()
                     cancelled.current = true
                     setEditing(null)
                   }
@@ -89,8 +94,8 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
                 {word}
               </button>
             )}
-            <IconButton small icon={<EditIcon />} title={`Change ${word}`} onClick={() => startEditing(word)} />
-            <IconButton small icon={<TrashIcon />} title={`Remove ${word}`} onClick={() => setList(removeWord(list, word))} />
+            <IconButton small icon={<PencilIcon size={18} />} title={`Change ${word}`} onClick={() => startEditing(word)} />
+            <IconButton small icon={<Trash2Icon size={18} />} title={`Remove ${word}`} onClick={() => setList(removeWord(list, word))} />
           </li>
         ))}
       </ul>
