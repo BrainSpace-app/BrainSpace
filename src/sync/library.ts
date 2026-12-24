@@ -383,10 +383,12 @@ class Exchange {
       const there = byPlace.get(childKey(parent, name))
       const adopted = there !== undefined && !claimed.has(there) && !this.onDisk.has(there) && tree.nodes.get(there)?.kind === kind ? there : null
       const uid = adopted ?? crypto.randomUUID()
+      const known = adopted ? (index.get(adopted) ?? null) : null
+      if (adopted) claimed.add(adopted)
       this.scanned.set(path, uid)
       if (kind === 'folder') folders.set(path, uid)
       if (!adopted) tree.add(uid, kind, holder(parentPath(path)), name, disk)
-      this.place(tree, uid, disk, null, adopted && this.holds(tree.nodes.get(uid)!, disk) ? null : [])
+      this.place(tree, uid, disk, known, adopted && this.holds(tree.nodes.get(uid)!, disk) ? null : [])
     }
     this.takeOut(tree, claimed, index)
     tree.repair()
