@@ -9,6 +9,7 @@ import { CARRY_TYPE } from '../dragItem'
 import { loadSettings } from '../settings'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
+import { SharedSpacesContext } from '../sharedSpaces'
 import { ContentTree } from './ContentTree'
 
 ignoreSelectionChange()
@@ -214,6 +215,9 @@ async function showTree(
     onGraphFolder?: (path: string, ids: number[]) => void
     onImported?: (result: unknown) => void
     onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
+    sharedPath?: string
+    onShareSpace?: (path: string) => void
+    mayRemove?: () => boolean
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -222,6 +226,16 @@ async function showTree(
   const render = (): void => {
     act(() => {
       root.render(
+        <SharedSpacesContext.Provider
+          value={{
+            spaces: opts.sharedPath ? [{ doc: 's-00000000', path: opts.sharedPath, role: 'write', owner: 'ada', members: [] }] : [],
+            dialog: null,
+            share: opts.onShareSpace ?? (() => {}),
+            join: () => {},
+            close: () => {},
+            mayRemove: opts.mayRemove ?? (() => true)
+          }}
+        >
         <ContentTree
           decks={decks}
           activeDeckId={opts.activeDeckId ?? null}
@@ -250,6 +264,7 @@ async function showTree(
           onImported={opts.onImported}
           onPrintFolder={opts.onPrintFolder}
         />
+        </SharedSpacesContext.Provider>
       )
     })
   }
@@ -686,4 +701,67 @@ it('renames a PDF from its right-click menu', async () => {
   })
   await settle()
   expect(renameNote).toHaveBeenCalledWith('Neuroscience/Lecture 1.pdf', 'Lecture 2')
+})
+
+describe('a shared space', () => {
+  const menuOf = (name: string): void =>
+    act(() => {
+      row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+    })
+  const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  const labels = (): (string | null)[] => items().map((item) => item.textContent)
+  const pick = async (label: string): Promise<void> => {
+    act(() => items().find((item) => item.textContent === label)!.click())
+    await settle()
+    await settle()
+  }
+  const open = { sharedPath: 'Neuroscience', activeNote: 'Neuroscience/Synapses.md', spaceFolders: new Set(['Neuroscience']) }
+
+  it('is shared from its menu and marked in the tree', async () => {
+    const onShareSpace = vi.fn()
+    await showTree({ ...open, onShareSpace })
+    expect(row('Neuroscience').querySelector('[aria-label="Shared"]')).not.toBeNull()
+    menuOf('Neuroscience')
+    await pick('Share space…')
+    expect(onShareSpace).toHaveBeenCalledWith('Neuroscience')
+  })
+
+  it('moves a note to “Only for me” and shares it again', async () => {
+    await showTree(open)
+    menuOf('Synapses')
+    await pick('Move to “Only for me”')
+    expect(files.has('Neuroscience/Private/Synapses.md')).toBe(true)
+    expect(rows()).toContain('Only for me')
+    menuOf('Synapses')
+    await pick('Share with this space')
+    expect(files.has('Neuroscience/Synapses.md')).toBe(true)
+  })
+
+  it('moves a deck to “Only for me”', async () => {
+    decks = [...decks, makeDeck(9, 'Axons', null, 'Neuroscience')]
+    await showTree(open)
+    menuOf('Axons')
+    await pick('Move to “Only for me”')
+    expect(decks.find((deck) => deck.id === 9)?.folderPath).toBe('Neuroscience/Private')
+  })
+
+  it('keeps the private folder from being renamed or moved, which would share it', async () => {
+    folders.add('Neuroscience/Private')
+    await showTree(open)
+    menuOf('Only for me')
+    expect(labels()).not.toContain('Rename…')
+    expect(labels()).not.toContain('Move to…')
+    act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    drag(row('Only for me'), 'dragstart')
+    drag(row('Spanish'), 'drop')
+    await settle()
+    expect(folders.has('Neuroscience/Private')).toBe(true)
+  })
+
+  it('does not trash a folder that holds a shared space', async () => {
+    await showTree({ sharedPath: 'Neuroscience/Lectures', activeNote: 'Neuroscience/Synapses.md', mayRemove: () => false })
+    menuOf('Neuroscience')
+    await pick('Move to Trash')
+    expect(folders.has('Neuroscience')).toBe(true)
+  })
 })

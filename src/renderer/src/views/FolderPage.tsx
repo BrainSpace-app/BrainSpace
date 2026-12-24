@@ -17,6 +17,7 @@ import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import { useNoteContents } from '../noteContents'
+import { placeName, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/FolderPage.module.css'
 import dashboard from '../css/Dashboard.module.css'
 
@@ -121,7 +122,8 @@ export function FolderPage({
     () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
     [contents, decks, path]
   )
-  const name = noteName(path.split('/').at(-1) ?? path)
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const name = placeName(sharedSpaces, path) ?? noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
       <div className="page wide">

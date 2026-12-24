@@ -31,6 +31,8 @@ import { useFolderRooms } from '../folderRooms'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
+import { SharedMark } from './SharedSpaceMarks'
+import { isPrivateFolder, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/Sidebar.module.css'
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
@@ -163,6 +165,7 @@ export function Sidebar({
   const [copyTarget, setCopyTarget] = useState('Contents')
   const { copying, start: startCopy } = useCopyProgress()
   const run = useRun(notify)
+  const { spaces: sharedSpaces } = useSharedSpaces()
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -191,7 +194,7 @@ export function Sidebar({
       const deck = decks.find((d) => d.id === item.id)
       return !deck || deck.parentId !== null || (deck.folderPath ?? '') !== targetFolder
     }
-    if (parentPath(item.path) === targetFolder) return false
+    if (parentPath(item.path) === targetFolder || isPrivateFolder(sharedSpaces, item.path)) return false
     return !(item.kind === 'folder' && isWithin(targetFolder, item.path))
   }
 
@@ -455,6 +458,7 @@ export function Sidebar({
                     <SpaceIcon path={path} size={16} />
                   </span>
                   <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                  <SharedMark path={path} />
                   {due > 0 && <span className={styles.count}>{due}</span>}
                 </button>
               )

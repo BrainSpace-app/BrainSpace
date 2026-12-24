@@ -101,6 +101,8 @@ import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
+import { ShareSpaceItem, SpaceMembers } from './SharedSpaceMarks'
+import { isPrivateFolder, placeItems, placeName, useSharedSpaces } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -679,7 +681,7 @@ export function SpaceView({
             moved()
             return { ...item }
           } else {
-            if (item.path === into || isWithin(into, item.path)) {
+            if (item.path === into || isWithin(into, item.path) || isPrivateFolder(sharedSpaces, item.path)) {
               undo()
               return null
             }
@@ -772,6 +774,16 @@ export function SpaceView({
     if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
     await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
+  const { spaces: sharedSpaces, mayRemove } = useSharedSpaces()
+  const placeItem = (item: Carried): MenuItem[] =>
+    item.kind === 'image'
+      ? []
+      : placeItems(
+          sharedSpaces,
+          item.kind === 'deck' ? { kind: 'deck', folder: decks.find((d) => d.id === item.id)?.folderPath ?? null } : item,
+          notify,
+          (into) => moveInto(item, into)
+        )
   const context = useContextMenu()
   const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
   const newMenu = (where: string): MenuItem[] => [
@@ -1136,7 +1148,7 @@ export function SpaceView({
     const takeOut: MenuItem = [`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]
     switch (m.kind) {
       case 'note':
-        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], trashItem(m.path, 'note')]
+        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], ...placeItem({ kind: 'note', path: m.path }), trashItem(m.path, 'note')]
       case 'file':
         return fileMenu(m.path)
       case 'folder':
@@ -1148,6 +1160,7 @@ export function SpaceView({
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
               ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
+              ...placeItem({ kind: 'deck', id: deck.id }),
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
@@ -1174,7 +1187,7 @@ export function SpaceView({
                     <div
                       className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
                       {...carry({ kind: 'note', path: n.entry.path })}
-                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
+                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], ...placeItem({ kind: 'note', path: n.entry.path }), trashItem(n.entry.path, 'note')])}
                       {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, inPath))}
                     >
                       <span />
@@ -1198,6 +1211,7 @@ export function SpaceView({
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
                                 ['Export deck file (.bsdeck)…', () => onExportDeck(n.deck)],
+                                ...placeItem({ kind: 'deck', id: n.deck.id }),
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1276,6 +1290,7 @@ export function SpaceView({
    * (macOS and Linux), and on Windows stops there, saying that it is in the Trash, rather than take back something older.
    */
   const trash = async (path: string): Promise<void> => {
+    if (!mayRemove(path)) return
     setLeaving((now) => [...now, path])
     const name = path.split('/').at(-1) ?? path
     const decksInside = decks.flatMap((d) => (typeof d.folderPath === 'string' && isWithin(d.folderPath, path) ? [{ id: d.id, folder: d.folderPath }] : []))
@@ -1326,6 +1341,7 @@ export function SpaceView({
     openWithItem(path, false),
     ['Show in folder', () => void window.api.revealNote(path)],
     ['Save a copy…', () => saveCopy(path)],
+    ...placeItem({ kind: 'file', path }),
     trashItem(path, 'file')
   ]
   const exportFolder = (path: string): void =>
@@ -1338,9 +1354,9 @@ export function SpaceView({
       (result) => result && onImported(result),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
-  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), ...placeItem({ kind: 'folder', path }), trashItem(path, 'folder')]
 
-  const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const nameOf = (path: string): string => placeName(sharedSpaces, path) ?? path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
       case 'deck':
@@ -1397,6 +1413,7 @@ export function SpaceView({
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
                 ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
+                ...placeItem({ kind: 'deck', id: deck.id }),
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
@@ -1492,7 +1509,7 @@ export function SpaceView({
             tabIndex={0}
             onClick={() => onOpenNote(m.path)}
             onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
-            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
+            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], ...placeItem({ kind: 'note', path: m.path }), trashItem(m.path, 'note')])}
           >
             <NotePreview path={m.path} />
           </div>
@@ -1604,6 +1621,7 @@ export function SpaceView({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
+          <ShareSpaceItem path={folder} />
           <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
           <DropdownMenuItem disabled={read === null} onSelect={() => setChoosingTemplate(true)}><LayoutTemplate /> Apply a template…</DropdownMenuItem>
           {showGroups && canFold(true) && <DropdownMenuItem onSelect={() => foldAll(true)}><ChevronsDownUp /> Collapse all</DropdownMenuItem>}
@@ -1682,6 +1700,7 @@ export function SpaceView({
               >
                 <Star /> {favorite ? 'Starred' : 'Star'}
               </Button>
+              <SpaceMembers path={folder} />
             </div>
             <p className="muted">{summary}</p>
           </div>

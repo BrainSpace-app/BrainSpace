@@ -12,6 +12,7 @@ import { useFolderRooms } from '../folderRooms'
 import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
 import { SpaceIcon } from './SpaceIcon'
+import { SharedBadge } from './SharedSpaceMarks'
 
 function useSpaceContents(decks: DeckInfo[]): ContentNode[] | null {
   const contents = useNoteContents()
@@ -78,6 +79,7 @@ export function SpaceTiles({
               </Button>
             </CardHeader>
             <p>{summary || (tree ? 'Empty' : 'Loading…')}</p>
+            <SharedBadge path={path} />
             <CardFooter className={styles.footer}>
               {due > 0 ? (
                 <Button size="sm" variant="ghost" className={styles.due} aria-label={`Study ${name}, ${due} due`}

@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
+import { ChevronRight, FileText, Folder, Lock, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
@@ -36,6 +36,9 @@ import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
+import { SharedMark } from './SharedSpaceMarks'
+import { isMobile } from '../platform'
+import { isPrivateFolder, placeItems, placeName, spaceName, useSharedSpaces } from '../sharedSpaces'
 
 const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
 const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
@@ -176,6 +179,10 @@ export function ContentTree({
   const context = useContextMenu()
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
+
+  const { spaces: sharedSpaces, share: shareSpace, mayRemove } = useSharedSpaces()
+  const isAlone = (node: ContentNode): boolean => node.kind === 'folder' && isPrivateFolder(sharedSpaces, node.entry.path)
+  const folderTitle = (path: string): string => placeName(sharedSpaces, path) ?? spaceName(path)
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
@@ -323,13 +330,15 @@ export function ContentTree({
       setEditing(null)
     })
 
-  const trash = (entry: NoteEntry | PdfFile | TreeFile): void =>
+  const trash = (entry: NoteEntry | PdfFile | TreeFile): void => {
+    if (!mayRemove(entry.path)) return
     void run(async () => {
       await window.api.deleteNote(entry.path)
       await Promise.all([reloadNotes(), reload()])
       onNoteMoved(entry.path, null)
       notify(`Moved “${entry.name}” to the Trash`)
     })
+  }
 
   const exportFolder = (folder: string, what: 'folder' | 'space'): void =>
     void run(async () => {
@@ -374,7 +383,7 @@ export function ContentTree({
           : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path))
       )
       .map((folder) => [
-        folder === '' ? 'Contents' : folder,
+        folder === '' ? 'Contents' : placeName(sharedSpaces, folder) ? `${parentPath(folder)}/${folderTitle(folder)}` : folder,
         () =>
           void run(async () => {
             if (node.kind === 'deck') {
@@ -388,9 +397,18 @@ export function ContentTree({
       ])
 
   const moveItem = (node: ContentNode, e: MouseEvent): MenuItem[] => {
+    if (isAlone(node)) return []
     const targets = moveTargets(node)
     return targets.length ? [['Move to…', () => context.show(e, targets)]] : []
   }
+
+  const placeItem = (node: ContentNode): MenuItem[] =>
+    placeItems(
+      sharedSpaces,
+      node.kind === 'deck' ? { kind: 'deck', folder: node.deck.folderPath ?? null } : { kind: node.kind, path: node.entry.path },
+      notify,
+      (folder) => moveCarried(carriedOf(node), folder)
+    )
 
   const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
     onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
@@ -401,6 +419,7 @@ export function ContentTree({
       return [
         ['Open', () => onOpenDeck(deck.id)],
         ...moveItem(node, e),
+        ...placeItem(node),
         ['Share…', () => onShareDeck(deck)],
         ...(onExportDeck ? [['Export deck file (.bsdeck)…', () => onExportDeck(deck)] satisfies MenuItem] : []),
         ['Print as PDF…', () => onPrintDeck(deck)],
@@ -416,6 +435,8 @@ export function ContentTree({
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
+        ...(isMobile ? [] : [['Share space…', () => shareSpace(entry.path)] satisfies MenuItem]),
+        ...placeItem(node),
         ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
         ['Import into this space…', () => importInto(entry.path)],
         ...printItem,
@@ -441,7 +462,8 @@ export function ContentTree({
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
             : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
       ...moveItem(node, e),
-      ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
+      ...placeItem(node),
+      ...(entry.kind !== 'file' && !isAlone(node) ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
     ]
@@ -469,7 +491,7 @@ export function ContentTree({
       if (!deck) return true
       return deck.parentId !== null || (deck.folderPath ?? '') !== folder
     }
-    if (parentPath(item.path) === folder) return false
+    if (parentPath(item.path) === folder || isPrivateFolder(sharedSpaces, item.path)) return false
     return !(item.kind === 'folder' && isWithin(folder, item.path))
   }
 
@@ -520,7 +542,7 @@ export function ContentTree({
         notesChanged()
         const name = deck?.name ?? 'deck'
         notify(
-          folder ? `Moved “${name}” into “${folder.split('/').at(-1)!}”` : `Moved “${name}” to the top level`,
+          folder ? `Moved “${name}” into “${folderTitle(folder)}”` : `Moved “${name}” to the top level`,
           'ok',
           async () => {
             if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
@@ -538,7 +560,7 @@ export function ContentTree({
       const to = await relocate(item.path, () => window.api.moveNote(item.path, folder))
       if (folder) toggleFolders([folder], true)
       notify(
-        folder ? `Moved “${itemName}” into “${folder.split('/').at(-1)!}”` : `Moved “${itemName}” to the top level`,
+        folder ? `Moved “${itemName}” into “${folderTitle(folder)}”` : `Moved “${itemName}” to the top level`,
         'ok',
         async () => {
           await relocate(to, () => window.api.moveNote(to, prevFolder))
@@ -564,7 +586,7 @@ export function ContentTree({
     if (external && dropped.length) {
       e.preventDefault()
       e.stopPropagation()
-      setCopyTarget(folder ? `“${folder.split('/').at(-1)!}”` : 'Contents')
+      setCopyTarget(folder ? `“${folderTitle(folder)}”` : 'Contents')
       void copyDroppedFiles(dropped, folder, {
         copy: { start: startCopy },
         notify,
@@ -792,6 +814,7 @@ export function ContentTree({
                     ].join(' ')
               }
               space={isSpace(node)}
+              alone={isAlone(node)}
               canStudyDeck={!!onStudyDeck}
               canStudyFolder={!!onStudyFolder}
               canGraph={!!onGraphFolder}
@@ -810,7 +833,7 @@ export function ContentTree({
       {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
       {externalDrag && dropFolder !== null && (
         <div className={styles.dropBanner} role="status">
-          Drop to add to {dropFolder ? `“${dropFolder.split('/').at(-1)!}”` : 'Contents'}
+          Drop to add to {dropFolder ? `“${folderTitle(dropFolder)}”` : 'Contents'}
         </div>
       )}
       {context.menu}
@@ -881,6 +904,7 @@ const TreeRow = memo(function TreeRow({
   dragging,
   frame,
   space,
+  alone,
   canStudyDeck,
   canStudyFolder,
   canGraph,
@@ -897,6 +921,7 @@ const TreeRow = memo(function TreeRow({
   /** The classes that frame an open space and what is in it. */
   frame: string
   space: boolean
+  alone: boolean
   canStudyDeck: boolean
   canStudyFolder: boolean
   canGraph: boolean
@@ -957,6 +982,8 @@ const TreeRow = memo(function TreeRow({
               <FileIcon path={node.entry.path} />
             ) : space ? (
               <SpaceIcon path={node.entry.path} aria-label="Has a space" />
+            ) : alone ? (
+              <Lock />
             ) : (
               <Folder />
             )}
@@ -967,6 +994,7 @@ const TreeRow = memo(function TreeRow({
         ) : (
           <span className={styles.name}>{name}</span>
         )}
+        {space && node.kind === 'folder' && <SharedMark path={node.entry.path} />}
         {node.kind === 'folder' && !renaming && (
           <MenuButton
             align="end"

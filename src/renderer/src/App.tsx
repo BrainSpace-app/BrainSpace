@@ -31,6 +31,10 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ShareDialog } from './components/ShareDialog'
+import { SharedSpaceDialogs } from './components/SharedSpaceDialogs'
+import { SharedPlace } from './components/SharedSpaceMarks'
+import { placeName, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
+import { sharedWith } from '../../shared/sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
@@ -163,6 +167,7 @@ export function App() {
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {
+    if (!shared.mayRemove(path)) return
     setSpaces((now) => {
       const next = { ...now }
       delete next[path]
@@ -269,6 +274,21 @@ export function App() {
       if (entry) dropUndo(entry)
     }, undo ? 7000 : 3500)
   }, [])
+
+  const shared = useSharedSpacesState(notify)
+  const folderOf = (deck: DeckInfo | undefined): string | null => {
+    let root = deck
+    while (root && root.parentId !== null) root = deckOf(root.parentId)
+    return root?.folderPath ?? null
+  }
+  const shareDeck = (deck: DeckInfo): void => {
+    const mount = sharedWith(shared.spaces, folderOf(deck) ?? '')
+    if (mount) shared.share(mount.path)
+    else setSharing(deck)
+  }
+  const askDeleteSpace = (path: string): void => {
+    if (shared.mayRemove(path)) setDeletingSpace(path)
+  }
 
   const undoToast = (undo: Undoable): void => {
     setToast(null)
@@ -433,7 +453,7 @@ export function App() {
       },
       shareDeck: () => {
         const deck = current === null ? undefined : deckOf(current)
-        if (deck) setSharing(deck)
+        if (deck) shareDeck(deck)
         else notify('Open the deck to share first')
       },
       print: () => {
@@ -654,7 +674,7 @@ export function App() {
       const path = parts.slice(0, i + 1).join('/')
       const space = spaceFolders.has(path)
       return {
-        label: noteName(part),
+        label: placeName(shared.spaces, path) ?? noteName(part),
         icon: space ? <SpaceIcon path={path} size={16} /> : undefined,
         space,
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
@@ -733,7 +753,7 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={printDeck}
-        onShareDeck={setSharing}
+        onShareDeck={shareDeck}
         onExportDeck={setExporting}
         reload={reload}
         notify={notify}
@@ -852,7 +872,7 @@ export function App() {
         version={version}
         notify={notify}
         spaceFolders={spaceFolders}
-        onDeleteSpace={() => setDeletingSpace(route.path)}
+        onDeleteSpace={() => askDeleteSpace(route.path)}
         onUnspace={() => unspace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
@@ -880,6 +900,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <SharedSpacesContext.Provider value={shared}>
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
@@ -897,7 +918,7 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={printDeck}
           onPrintFolder={(folder) => setPrinting({ folder })}
-          onShareDeck={setSharing}
+          onShareDeck={shareDeck}
           onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
@@ -908,7 +929,7 @@ export function App() {
           onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
-          onDeleteSpace={setDeletingSpace}
+          onDeleteSpace={askDeleteSpace}
           onUnspace={unspace}
           favoriteSpaces={shownFavorites}
           onReorderFavorites={setFavorites}
@@ -960,6 +981,7 @@ export function App() {
               }
             />
             <UpdateNotice />
+            <SharedPlace path={'path' in route ? route.path : 'id' in route ? folderOf(deckOf(route.id)) : null} />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}
@@ -1032,6 +1054,7 @@ export function App() {
             }}
           />
         )}
+        <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} />
         {exporting && <ExportDeckFileDialog deck={exporting} notify={notify} onClose={() => setExporting(null)} />}
 
         {deckFile && (
@@ -1148,6 +1171,7 @@ export function App() {
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
       </FolderRoomsContext.Provider>
+      </SharedSpacesContext.Provider>
     </HelpContext.Provider>
   )
 }
