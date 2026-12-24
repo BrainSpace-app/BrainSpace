@@ -87,6 +87,25 @@ it('shows a wrong daily limit of a deck at its field and saves nothing', async (
   expect(onSaved).toHaveBeenCalledOnce()
 })
 
+it('shows wrong learning steps at their field, before the name is saved', async () => {
+  await showDeckOptions()
+  fill('Name', 'Cells')
+  fill('Learning steps (min)', '1 abc')
+  fill('Relearning steps (min)', '0')
+  await save()
+  expect(errorOf('Learning steps (min)')).toBe('Enter minutes above 0, separated by spaces')
+  expect(errorOf('Relearning steps (min)')).toBe('Enter minutes above 0, separated by spaces')
+  expect(renameDeck).not.toHaveBeenCalled()
+  expect(setDeckOptions).not.toHaveBeenCalled()
+
+  fill('Learning steps (min)', '1 15')
+  expect(errorOf('Learning steps (min)')).toBeNull()
+  fill('Relearning steps (min)', '')
+  await save()
+  expect(setDeckOptions).toHaveBeenCalledExactlyOnceWith(1, { ...options, learnSteps: [1, 15], relearnSteps: [] })
+  expect(notify).not.toHaveBeenCalled()
+})
+
 it('shows a name the deck cannot have at the name', async () => {
   renameDeck.mockRejectedValueOnce(new Error('A deck with that name already exists here'))
   await showDeckOptions()

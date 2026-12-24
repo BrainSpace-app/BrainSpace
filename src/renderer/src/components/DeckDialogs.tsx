@@ -4,7 +4,7 @@ import { mediaUrl } from '../../../shared/api'
 import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
 import { readImage, shrinkImage } from '../images'
-import { isLimit } from '../limits'
+import { isLimit, isStep } from '../limits'
 import { errorMessage, plural, type Notify } from '../util'
 import { LabeledInput } from './LabeledInput'
 import { Modal } from './Modal'
@@ -120,6 +120,7 @@ export function DeckLookModal({
 }
 
 const LIMIT_ERROR = 'Enter a whole number, 0 or more'
+const STEPS_ERROR = 'Enter minutes above 0, separated by spaces'
 
 const stepsToText = (steps: number[]): string => steps.join(' ')
 const textToSteps = (text: string): number[] =>
@@ -152,7 +153,7 @@ export function DeckOptionsModal({
   const [options, setOptions] = useState<DeckOptions | null>(null)
   const [learn, setLearn] = useState('')
   const [relearn, setRelearn] = useState('')
-  const [errors, setErrors] = useState<{ name?: string; newPerDay?: string; reviewsPerDay?: string }>({})
+  const [errors, setErrors] = useState<{ name?: string; newPerDay?: string; reviewsPerDay?: string; learn?: string; relearn?: string }>({})
 
   const run = useRun(notify)
 
@@ -167,10 +168,16 @@ export function DeckOptionsModal({
 
   const save = async (): Promise<void> => {
     if (!options) return
-    const newPerDay = isLimit(options.newPerDay) ? undefined : LIMIT_ERROR
-    const reviewsPerDay = isLimit(options.reviewsPerDay) ? undefined : LIMIT_ERROR
-    setErrors({ newPerDay, reviewsPerDay })
-    if (newPerDay || reviewsPerDay) return
+    const learnSteps = textToSteps(learn)
+    const relearnSteps = textToSteps(relearn)
+    const found = {
+      newPerDay: isLimit(options.newPerDay) ? undefined : LIMIT_ERROR,
+      reviewsPerDay: isLimit(options.reviewsPerDay) ? undefined : LIMIT_ERROR,
+      learn: learnSteps.every(isStep) ? undefined : STEPS_ERROR,
+      relearn: relearnSteps.every(isStep) ? undefined : STEPS_ERROR
+    }
+    setErrors(found)
+    if (Object.values(found).some(Boolean)) return
     try {
       if (name.trim() !== deck.name) await window.api.renameDeck(deck.id, name)
     } catch (e) {
@@ -178,11 +185,7 @@ export function DeckOptionsModal({
       return
     }
     await run(async () => {
-      await window.api.setDeckOptions(deck.id, {
-        ...options,
-        learnSteps: textToSteps(learn),
-        relearnSteps: textToSteps(relearn)
-      })
+      await window.api.setDeckOptions(deck.id, { ...options, learnSteps, relearnSteps })
       await onSaved()
     })
   }
@@ -247,8 +250,26 @@ export function DeckOptionsModal({
             </span>
           )}
           <div className="pair">
-            <LabeledInput label="Learning steps (min)" value={learn} onChange={(e) => setLearn(e.target.value)} placeholder="1 10" />
-            <LabeledInput label="Relearning steps (min)" value={relearn} onChange={(e) => setRelearn(e.target.value)} placeholder="10" />
+            <LabeledInput
+              label="Learning steps (min)"
+              value={learn}
+              error={errors.learn}
+              onChange={(e) => {
+                setLearn(e.target.value)
+                setErrors({ ...errors, learn: undefined })
+              }}
+              placeholder="1 10"
+            />
+            <LabeledInput
+              label="Relearning steps (min)"
+              value={relearn}
+              error={errors.relearn}
+              onChange={(e) => {
+                setRelearn(e.target.value)
+                setErrors({ ...errors, relearn: undefined })
+              }}
+              placeholder="10"
+            />
           </div>
           <label className="check">
             <input
