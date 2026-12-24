@@ -244,7 +244,9 @@ it('shows the summary when a session with answers is ended with End, and leaves 
   await answerOneCard(onDone)
 
   act(() => buttonLabelled('End')!.click())
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
+  expect(host.textContent).toContain('1 card left to study in “Verbs”')
+  expect(host.textContent).not.toContain('Session complete')
   expect(host.querySelector('.flashcard')).toBeNull()
   expect(onDone).not.toHaveBeenCalled()
 
@@ -261,7 +263,7 @@ it('shows the summary on Esc after an answer, and leaves on a second Esc', async
     })
 
   escape()
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
   expect(onDone).not.toHaveBeenCalled()
   escape()
   expect(onDone).toHaveBeenCalledTimes(1)

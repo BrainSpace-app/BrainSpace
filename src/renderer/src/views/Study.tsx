@@ -555,6 +555,7 @@ export function Study({
           ratings={ratings.current}
           elapsedMs={(stoppedAt ?? startedAt) - startedAt}
           nextLearningAt={ended ? null : session.nextLearningAt}
+          cardsLeft={ended ? left : 0}
           scope={`“${deckName}”`}
           onDone={onDone}
         />
