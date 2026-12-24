@@ -315,7 +315,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc) })
   }
 
   /**
@@ -879,12 +879,24 @@ export class SyncCore {
       await this.spaces.beforeSync()
     }
     for (const place of places) changed = (await this.syncWith(place)) || changed
+    if (places.includes('server') && this.config.server) await this.decideDecks()
     // what a later place brought goes to the earlier ones at once
     for (const place of places) {
       if (this.config[place] && !this.live[place].error && this.engine.hasWork([this.target(place)])) changed = (await this.syncWith(place)) || changed
     }
     if (places.includes('server') && this.config.server) await this.spaces.afterSync()
     if (changed) this.deps.changed()
+  }
+
+  private async decideDecks(): Promise<void> {
+    const docs = this.engine.undecidedDecks()
+    if (!docs.length || this.live.server.error || this.locked('server')) return
+    try {
+      await this.spaces.decide(docs)
+      this.engine.placeDecidedDecks()
+    } catch {
+      return
+    }
   }
 
   /** Syncs with one place; whether the database changed. An error shows in the place's status. */
@@ -1457,7 +1469,12 @@ export class SyncCore {
     return readSharedSpaces(this.deps.service.settings()[SHARED_SPACES_SETTING])
   }
 
-  private readonly sharedAlone = new Set<string>()
+  private readonly sharedAlone = new Map<string, boolean>()
+
+  private isSharedAlone(doc: string): boolean | null {
+    if (!this.config.server) return false
+    return this.config.othersDocs?.includes(doc) || (this.sharedAlone.get(doc) ?? null)
+  }
 
   private decksIn(folder: string): DeckInSpace[] {
     const places = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
@@ -1494,10 +1511,10 @@ export class SyncCore {
 
   private spaceHost(): SpaceSharingHost {
     return {
-      mounts: () => this.deps.platform.spaceFolders ?? null,
+      mounts: () => this.deps.platform.spaceFolders ?? (this.deps.platform.library ? this.engine.sharedSpaces : null),
       isSpace: (path) => Object.hasOwn(readSpaces(this.deps.service.settings().spaces), path),
       decksIn: (path) => this.decksIn(path),
-      noteSharedAlone: (doc, shared) => void (shared ? this.sharedAlone.add(doc) : this.sharedAlone.delete(doc)),
+      noteSharedAlone: (doc, shared) => void this.sharedAlone.set(doc, shared),
       clock: () => this.clock(),
       account: () => (this.config.server?.target.kind === 'server' ? { url: this.config.server.target.url, user: this.config.server.target.user } : null),
       signedOut: () => this.live.server.signedOut,

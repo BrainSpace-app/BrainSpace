@@ -450,6 +450,7 @@ export class SyncEngine {
     isSent: (doc, target) => this.rows.isSent(doc, target)
   }
   private readonly isSharedAlone: IsSharedAlone
+  private readonly undecided = new Set<string>()
   private readonly rows: SyncRows
   private readonly docs = new Map<string, Loaded>()
   private readonly device: string
@@ -1376,6 +1377,15 @@ export class SyncEngine {
     return this.rows.decks().filter((deck) => deck.parent_id === null && this.holder(deck.uid) === doc)
   }
 
+  undecidedDecks(): string[] {
+    return [...this.undecided]
+  }
+
+  placeDecidedDecks(): void {
+    this.open()
+    this.guarded(() => this.settleHomes())
+  }
+
   private deckFolders(): Record<string, string> {
     return { ...(this.options.library?.settings().deckFolders as Record<string, string> | undefined) }
   }
@@ -1400,7 +1410,12 @@ export class SyncEngine {
       const doc = folder ? this.library.ownerOf(folder) : null
       if (doc === held && held !== null) return held
       const mount = doc === null ? undefined : mounts.get(doc)
-      if (doc !== null && (!mount || mount.readOnly !== false || !this.hasContent(doc) || isLost(doc) || (this.isSharedAlone(own) && this.docs.has(own)))) return held !== null && !isSharedDoc(held) ? held : own
+      const stays = held !== null && !isSharedDoc(held) ? held : own
+      if (doc !== null && (!mount || mount.readOnly !== false || !this.hasContent(doc) || isLost(doc))) return stays
+      const alone = doc !== null && this.docs.has(own) && held === own ? this.isSharedAlone(own) : false
+      if (alone === null) this.undecided.add(own)
+      else this.undecided.delete(own)
+      if (alone !== false) return stays
       this.rows.setHome(root.uid, folder)
       return doc ?? own
     }
@@ -1417,7 +1432,7 @@ export class SyncEngine {
   private noteHomes(): void {
     if (!this.library || !this.rows.mounts().length) return
     const folders = this.deckFolders()
-    for (const root of this.rows.decks()) if (root.parent_id === null) this.rows.setHome(root.uid, folders[String(root.id)] ?? '')
+    for (const root of this.rows.decks()) if (root.parent_id === null && !this.undecided.has(deckDocId(root.uid))) this.rows.setHome(root.uid, folders[String(root.id)] ?? '')
   }
 
   private placeDecks(): void {
@@ -1646,7 +1661,7 @@ export class SyncEngine {
     const folders = this.deckFolders()
     const alone = this.rows.decks().find((deck) => {
       const inside = deck.parent_id === null ? insideOf(path, folders[String(deck.id)] ?? '') : null
-      return inside !== null && !isPrivateIn(inside) && this.isSharedAlone(deckDocId(deck.uid))
+      return inside !== null && !isPrivateIn(inside) && this.isSharedAlone(deckDocId(deck.uid)) === true
     })
     return alone ? { kind: 'deck-shared', deck: alone.name } : null
   }

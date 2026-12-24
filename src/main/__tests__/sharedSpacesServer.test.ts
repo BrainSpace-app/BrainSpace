@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
-import { fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
+import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
 import { SYNC_FILES_SETTING } from '../../sync/controller'
 import { serverInfo, SHARED_SPACES_FEATURES } from '../../sync/server'
 import { Store } from '../db'
@@ -82,9 +82,9 @@ async function sharedAlgebra(d: Device): Promise<string> {
   return (await d.sync.sharedSpaceCreateLink('Algebra', ANY_LINK)).links[0].url!
 }
 
-describe.skip('shared spaces with BrainSpace\'s server', () => {
+describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'carl', 'dora'])
     const { features } = await serverInfo(server.url)
     able = SHARED_SPACES_FEATURES.every((feature) => features.includes(feature))
   }, 180_000)
@@ -146,33 +146,33 @@ describe.skip('shared spaces with BrainSpace\'s server', () => {
     expect(ada.read('Algebra/Later.md')).toBe('after Bob')
   }, 60_000)
 
-  it('invites an account, tells who is here, and keeps everything for who leaves', async () => {
-    const eve = await device('eve')
-    const url = await sharedAlgebra(eve)
-    const bob = await device('bob')
-    const { fingerprint } = await eve.sync.sharePerson('bob')
-    expect((await eve.sync.sharedSpaceAdd('Algebra', 'bob', 'write', fingerprint)).members[1]).toMatchObject({ name: 'bob', state: 'invited' })
-    const [invitation] = await bob.sync.serverInvitations()
-    expect(invitation).toMatchObject({ owner: 'eve', deckName: 'Algebra' })
-    await bob.sync.acceptServerInvitation('eve', invitation.doc)
+  it('invites an account, tells who is here, and keeps dorarything for who leaves', async () => {
+    const dora = await device('dora')
+    const url = await sharedAlgebra(dora)
+    const carl = await device('carl')
+    const { fingerprint } = await dora.sync.sharePerson('carl')
+    expect((await dora.sync.sharedSpaceAdd('Algebra', 'carl', 'write', fingerprint)).members[1]).toMatchObject({ name: 'carl', state: 'invited' })
+    const [invitation] = await carl.sync.serverInvitations()
+    expect(invitation).toMatchObject({ owner: 'dora', deckName: 'Algebra' })
+    await carl.sync.acceptServerInvitation('dora', invitation.doc)
     await settle()
-    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n')
+    expect(carl.read('Algebra/Groups.md')).toBe('# Groups\n')
 
     await expect.poll(async () => {
-      await bob.sync.sharedSpaceHere('Algebra')
-      return eve.sync.sharedSpaces()[0].members.find((member) => member.name === 'bob')?.here
+      await carl.sync.sharedSpaceHere('Algebra')
+      return dora.sync.sharedSpaces()[0].members.find((member) => member.name === 'carl')?.here
     }, { timeout: 30_000, interval: 1000 }).toBe(true)
 
-    await bob.sync.sharedSpaceLeave('Algebra')
-    eve.write('Algebra/Later.md', 'after Bob')
+    await carl.sync.sharedSpaceLeave('Algebra')
+    dora.write('Algebra/Later.md', 'after Carl')
     await settle()
-    expect(bob.read('Algebra/Groups.md')).toBe('# Groups\n')
-    expect(fronts(bob)).toEqual(['What is a ring?'])
-    expect(bob.read('Algebra/Later.md')).toBeNull()
-    await eve.sync.sharedSpaceLeave('Algebra')
+    expect(carl.read('Algebra/Groups.md')).toBe('# Groups\n')
+    expect(fronts(carl)).toEqual(['What is a ring?'])
+    expect(carl.read('Algebra/Later.md')).toBeNull()
+    await dora.sync.sharedSpaceLeave('Algebra')
     await settle()
-    expect(eve.read('Algebra/Later.md')).toBe('after Bob')
-    expect(fronts(eve)).toEqual(['What is a ring?'])
-    await expect(bob.sync.sharedSpaceOpenLink(url)).rejects.toThrow(/does not work/)
+    expect(dora.read('Algebra/Later.md')).toBe('after Carl')
+    expect(fronts(dora)).toEqual(['What is a ring?'])
+    await expect(carl.sync.sharedSpaceOpenLink(url)).rejects.toThrow(/does not work/)
   }, 60_000)
 })

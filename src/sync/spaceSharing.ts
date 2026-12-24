@@ -109,6 +109,7 @@ const CHECKS_AT_ONCE = 8
 
 const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
+const isSharedList = (list: readonly { role: SyncRole }[]): boolean => list.length > 1 || list.some((member) => member.role !== 'owner')
 const SERVER_TOO_OLD = 'This sync server cannot share spaces yet. Ask whoever runs it to update it.'
 const FILES_OFF = 'Turn on the sync of notes and files in Settings › Sync first: a shared space consists of them.'
 const OWN_COPY = 'Your account on the sync server already has a document of its own for this space, so it cannot join. Ask whoever sent the link to share the space anew, or whoever runs the server for help.'
@@ -624,12 +625,17 @@ export class SpaceSharing {
     }
   }
 
+  async decide(docs: readonly string[]): Promise<void> {
+    const server = await this.host.open()
+    for (const doc of docs) this.host.noteSharedAlone(doc, isSharedList(await members(server.client, doc)))
+  }
+
   private async deckSharedAlone(server: SpaceServer, path: string): Promise<string | null> {
     const decks = this.host.decksIn(path).filter((deck) => !isPrivatePath([{ doc: '', path }], deck.path))
     for (let at = 0; at < decks.length; at += CHECKS_AT_ONCE) {
       const some = decks.slice(at, at + CHECKS_AT_ONCE)
       const lists = await Promise.all(some.map((deck) => members(server.client, deck.doc)))
-      const shared = lists.map((list) => list.length > 1 || list.some((member) => member.role !== 'owner'))
+      const shared = lists.map(isSharedList)
       some.forEach((deck, i) => this.host.noteSharedAlone(deck.doc, shared[i]))
       if (shared.includes(true)) return some[shared.indexOf(true)].name
     }

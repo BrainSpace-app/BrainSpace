@@ -16,4 +16,4 @@ export interface SharedSpaceEngine {
   isSent(doc: string, target: string): boolean
 }
 
-export type IsSharedAlone = (deckDoc: string) => boolean
+export type IsSharedAlone = (deckDoc: string) => boolean | null
