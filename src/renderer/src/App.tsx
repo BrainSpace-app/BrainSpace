@@ -65,6 +65,7 @@ import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageInfo, type OpenPanel } from './plugins/slots'
+import type { Printed } from './components/PrintDialog'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -244,7 +245,8 @@ export function App() {
   /** The deck waiting for the user to confirm forgetting its progress. */
   const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
   /** The deck whose print dialog is open. */
-  const [printing, setPrinting] = useState<DeckInfo | null>(null)
+  const [printing, setPrinting] = useState<Printed | null>(null)
+  const printDeck = (deck: DeckInfo): void => setPrinting({ deck })
   /** The deck whose share dialog (saving it as a deck file) is open. */
   const [sharing, setSharing] = useState<DeckInfo | null>(null)
   const [exporting, setExporting] = useState<DeckInfo | null>(null)
@@ -435,7 +437,7 @@ export function App() {
       },
       print: () => {
         const deck = current === null ? undefined : deckOf(current)
-        if (deck) setPrinting(deck)
+        if (deck) printDeck(deck)
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
@@ -729,7 +731,7 @@ export function App() {
         onAdd={setAddingTo}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
+        onPrintDeck={printDeck}
         onShareDeck={setSharing}
         onExportDeck={setExporting}
         reload={reload}
@@ -892,7 +894,8 @@ export function App() {
           onSyncSettings={() => openSettings('sync')}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
-          onPrintDeck={setPrinting}
+          onPrintDeck={printDeck}
+          onPrintFolder={(folder) => setPrinting({ folder })}
           onShareDeck={setSharing}
           onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
@@ -1013,7 +1016,7 @@ export function App() {
 
         {printing && (
           <Suspense fallback={null}>
-            <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
+            <PrintDialog printed={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
           </Suspense>
         )}
 

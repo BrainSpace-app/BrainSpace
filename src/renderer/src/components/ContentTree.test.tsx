@@ -210,6 +210,7 @@ async function showTree(
     onCreateSpace?: (path: string) => void
     onGraphFolder?: (path: string, ids: number[]) => void
     onImported?: (result: unknown) => void
+    onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -244,6 +245,7 @@ async function showTree(
           onCreateSpace={opts.onCreateSpace}
           onGraphFolder={opts.onGraphFolder}
           onImported={opts.onImported}
+          onPrintFolder={opts.onPrintFolder}
         />
       )
     })
@@ -306,6 +308,27 @@ describe('ContentTree', () => {
     expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
     await submitName('Chemistry')
     expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
+  })
+
+  it('prints the decks of a folder or a space, and has no print for a folder without decks', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience/Lectures' } : d))
+    const onPrintFolder = vi.fn()
+    await showTree({ onPrintFolder, spaceFolders: new Set(['Neuroscience']) })
+    const menuOf = (name: string): string[] => {
+      act(() => {
+        row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+      })
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.textContent ?? '')
+    }
+    expect(menuOf('Spanish')).not.toContain('Print as PDF…')
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(menuOf('Neuroscience')).toContain('Print as PDF…')
+    act(() => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Print as PDF…')!.click()
+    })
+    expect(onPrintFolder).toHaveBeenCalledWith({ path: 'Neuroscience', name: 'Neuroscience', decks: [expect.objectContaining({ id: 1, name: 'Cells' })] })
   })
 
   it('renames a space from its menu, and tells the app where it went', async () => {

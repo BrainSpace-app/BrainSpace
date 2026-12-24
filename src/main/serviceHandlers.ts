@@ -106,7 +106,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     cardsChanged('moved', ids, deckId)
     return token
   })
-  handle('cards:print', (deckId: number) => service.printCards(deckId))
+  handle('cards:print', (deckIds: number | readonly number[]) => service.printCards(deckIds))
   handle('cards:search', (query: string, deckId: GraphScope, limit?: number) => service.searchCards(query, graphScope(deckId), limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))

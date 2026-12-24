@@ -47,6 +47,7 @@ export function Sidebar({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onPrintFolder,
   onShareDeck,
   onExportDeck,
 
@@ -98,6 +99,8 @@ export function Sidebar({
   onForgetDeck: (deck: DeckInfo) => void
   /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to print the cards of the decks in a folder or space. */
+  onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
@@ -486,6 +489,7 @@ export function Sidebar({
           onDeleteDeck={onDeleteDeck}
           onForgetDeck={onForgetDeck}
           onPrintDeck={onPrintDeck}
+          onPrintFolder={onPrintFolder}
           onShareDeck={onShareDeck}
           onExportDeck={onExportDeck}
           reload={reload}
