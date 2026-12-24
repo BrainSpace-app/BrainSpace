@@ -12,31 +12,39 @@ mark what matters and turn it into notes and cards that link back to the page.
 
 ## Reading
 
-- **Layout:** scroll through all pages, or show one page at a time. The page list on the left jumps to a page.
-- **Zoom:** use [[+]] and [[−]], pinch, or hold [[⌘]] while you scroll. [[0]] goes back to the automatic zoom.
+- **Sidebar:** **Pages** shows every page as a small picture. If the PDF has a table of contents, **Contents** next to
+  it jumps to a chapter and marks the one you are in.
+- **Zoom:** use [[+]] and [[−]], pinch, or hold [[⌘]] while you scroll. [[0]] goes back to the automatic zoom. Click the
+  percentage to fit the page or its width.
 - **Finding text:** [[⌘F]] searches the PDF. [[↵]] goes to the next match and [[⇧↵]] to the previous one.
-- **Where you left off:** a PDF opens again on the page you last read, with the note you last used next to it.
+- **Going back:** after a jump through a link, the contents or an annotation, **Back to page …** at the bottom takes you
+  to where you were. [[⌥←]] does the same.
+- **Layout:** scroll through all pages, or show one page at a time. Choose it in the **⋯** menu.
+- **Where you left off:** a PDF opens again on the page you last read, with the same zoom and layout, and the note you
+  last used.
 
 ## Marking up
 
-Pick a tool in the toolbar:
+- **Highlight:** select text and click a color. [[H]] highlights in the color you last used. A selection can go on over
+  the next page. The same small bar adds a comment, sends the text to a note, makes a card or copies it.
+- **Region:** choose **Region** or press [[R]], then drag a box over a diagram or a formula.
+- **Pin:** choose **Pin** or press [[P]], then click the page to comment on that spot.
+- **Changing one:** click a highlight, region or pin to write a comment, change its color or delete it. Undo brings a
+  deleted one back.
 
-- **Text:** select text to highlight it, send it to a note, make a card from it, or copy it.
-- **Region:** drag a box over any part of a page, such as a diagram or a formula.
-- **Pin:** click the page to pin a comment there.
-
-**Show annotations** lists them all by page. Click one to go to it, and use its menu to change its color or delete it.
+The button at the right end of the toolbar opens the side panel. **Annotations** lists them all by page: click one to go
+to it.
 
 ## Notes and cards from a PDF
 
-- **A note side by side:** **Split note** opens a note next to the PDF. What you send to the note goes in at its end
-  with a link back to the page.
+- **A note side by side:** **Note** in the side panel opens a note next to the PDF. While it is open, what you send to a
+  note goes in at its end with a link back to the page.
 - **Split view:** drag a note or PDF from the sidebar onto the left or right half of the window to open it there,
   for example the lecture slides on one side and your notes on the other. Drop another one on the pane to replace it,
   or on the other half to open it there instead. Drag the pane by its title bar to move it to the other side, and drag
   the line between the panes to resize them (double-click it for half and half). **Open in split view** in a note's
   or PDF's right-click menu does the same without dragging.
-- **Cards:** **Make card** turns a highlight or region into a flashcard. The card can show the crop of the page, and
+- **Cards:** **Make card** turns selected text, a region or, in the **⋯** menu, the whole page into a flashcard. The card can show the crop of the page, and
   its link opens the PDF on that page.
 - **Copy and paste:** **Copy image & reference** copies a crop of the page and a link to it. Paste it into a note or a
   card field. In a note the crop itself is the link: click it to open the PDF on that page.
