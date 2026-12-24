@@ -46,6 +46,7 @@ beforeEach(async () => {
     decks: () => Promise.resolve([]),
     undoChange,
     deleteNote,
+    getFolderRooms: () => Promise.resolve({}),
     notesFolder: () => Promise.resolve('/Notes')
   }
   // the rest of the app's calls: subscriptions give their unsubscribe function, requests give nothing
@@ -128,4 +129,45 @@ it('hides the button of the panel that an open plug-in page stands in for, and n
   await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
   expect(buttons()).toEqual(['Open Chat', 'Open Timer'])
   act(() => registry.clear())
+})
+
+const openedPlaces = (): unknown => stored.spaceResume
+const continueButton = (): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent.startsWith('Continue:'))
+
+it('goes on from the space at the note opened last, and stops offering it once it is in the Trash', async () => {
+  const note = { kind: 'note', path: 'Old/Week 1/Cells.md', name: 'Cells' }
+  Object.assign(window.api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', path: 'Old', name: 'Old', children: [{ kind: 'folder', path: 'Old/Week 1', name: 'Week 1', children: [note] }] }]),
+    noteFiles: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null })
+  })
+  const settle = (change: () => void): Promise<void> => act(async () => {
+    change()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  await settle(() => sidebar.onOpenFolder('Old'))
+  expect(host.querySelector('h1')?.textContent).toBe('Old')
+  expect(continueButton()).toBeUndefined()
+
+  await settle(() => sidebar.onOpenNote(note.path))
+  expect(openedPlaces()).toEqual({ Old: { kind: 'note', path: note.path } })
+  await settle(() => sidebar.onOpenFolder('Old'))
+  expect(continueButton()?.textContent).toContain('Cells')
+
+  await settle(() => continueButton()!.click())
+  expect(sidebar.activeNote).toBe(note.path)
+
+  await settle(() => sidebar.onOpenFolder('Old'))
+  await settle(() => sidebar.onNoteMoved(note.path, null))
+  expect(openedPlaces()).toEqual({})
+  expect(continueButton()).toBeUndefined()
+})
+
+it('follows a renamed space with the place opened in it, and ignores notes outside every space', async () => {
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  await act(() => Promise.resolve(sidebar.onNoteMoved('Old', 'New')))
+  expect(openedPlaces()).toEqual({ New: { kind: 'note', path: 'New/Cells.md' } })
+  await act(() => Promise.resolve(sidebar.onOpenNote('Elsewhere.md')))
+  expect(openedPlaces()).toEqual({ New: { kind: 'note', path: 'New/Cells.md' } })
 })

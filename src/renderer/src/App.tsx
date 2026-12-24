@@ -8,6 +8,8 @@ import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { reviseSpace } from '../../shared/spaceAutoSort'
+import { hasSeenWithin } from '../../shared/spaceSeen'
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
 import { updateCalendar } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
@@ -52,6 +54,7 @@ import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
 import { splitAfterMove, type OpenPane } from './splitView'
 import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
@@ -209,9 +212,11 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const [decksLoaded, setDecksLoaded] = useState(false)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const folderRooms = useLoadedFolderRooms(version)
+  useRememberedPlace(route, decks, spaceFolders)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
@@ -222,6 +227,7 @@ export function App() {
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
   const [split, setSplit] = useState<OpenPane | null>(null)
+  useRememberedPlace(split, decks, spaceFolders)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   const [studiedCard, setStudiedCard] = useState<PluginStudiedCard | null>(null)
@@ -267,7 +273,10 @@ export function App() {
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
   }
 
-  const loadDecks = useCallback(async () => setDecks(unlessSame(await window.api.decks())), [])
+  const loadDecks = useCallback(async () => {
+    setDecks(unlessSame(await window.api.decks()))
+    setDecksLoaded(true)
+  }, [])
   const reload = useCallback(async () => {
     await loadDecks()
     setVersion((v) => v + 1)
@@ -378,7 +387,7 @@ export function App() {
 
   // the menu bar; its shortcuts (⌘N, ⌘K, ⌘[, …) arrive here too
   const [newDeckRequest, setNewDeckRequest] = useState(0)
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState<'everything' | 'space' | null>(null)
   const run = useRun(notify)
   const ankiImported = useCallback(
     async (result: ImportResult): Promise<void> => {
@@ -437,7 +446,7 @@ export function App() {
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
-        if (searchOpen || !dialogOpen()) setSearchOpen(!searchOpen)
+        if (searchOpen || !dialogOpen()) setSearchOpen(searchOpen ? null : 'everything')
       },
       study: () => (current === null && route.page !== 'deck' ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
@@ -578,10 +587,11 @@ export function App() {
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || hasSeenWithin(spaces[path], from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
+    moveRememberedPlaces(from, to)
     followMove(from, to)
     setSplit((now) => now && splitAfterMove(now, from, to))
     if (to !== null) void window.api.notesFolder().then((folder) => notesMoved(folder, from, to), () => {})
@@ -817,6 +827,7 @@ export function App() {
       <FolderPage
         key={route.path}
         decks={decks}
+        decksLoaded={decksLoaded}
         path={route.path}
         onOpenDeck={open}
         onOpenNote={openNote}
@@ -833,7 +844,7 @@ export function App() {
             return next
           })
         }
-        onReviseSpace={(update) => setSpaces((now) => (now[route.path] ? { ...now, [route.path]: update(now[route.path]) } : now))}
+        onReviseSpace={(update) => setSpaces((now) => reviseSpace(now, route.path, update))}
         undoShortcut={undoShortcut}
         version={version}
         notify={notify}
@@ -843,6 +854,7 @@ export function App() {
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
         onAddCards={setAddingTo}
+        onSearch={() => setSearchOpen('space')}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
@@ -873,7 +885,7 @@ export function App() {
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
           onOpen={open}
-          onSearch={() => setSearchOpen(true)}
+          onSearch={() => setSearchOpen('everything')}
           onGraph={() => go({ page: 'graph', id: null })}
           graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
@@ -964,7 +976,9 @@ export function App() {
           <SearchDialog
             decks={decks}
             spaceFolders={spaceFolders}
-            onClose={() => setSearchOpen(false)}
+            openSpace={pageSpace}
+            startInSpace={searchOpen === 'space'}
+            onClose={() => setSearchOpen(null)}
             onOpenDeck={open}
             onOpenFolder={openFolder}
             onOpenNote={openNote}

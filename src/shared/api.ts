@@ -685,7 +685,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -705,7 +705,7 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */

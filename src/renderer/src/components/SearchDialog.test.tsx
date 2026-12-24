@@ -6,10 +6,11 @@ import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { SearchDialog } from './SearchDialog'
 
-const deck = (id: number, name: string): DeckInfo => ({
+const deck = (id: number, name: string, folderPath: string | null = null, parentId: number | null = null): DeckInfo => ({
   id,
   name,
-  parentId: null,
+  folderPath,
+  parentId,
   path: name,
   depth: 0,
   showQuestionWithAnswer: true,
@@ -60,18 +61,23 @@ const opened = {
   onGraph: vi.fn(),
   onCalendar: vi.fn()
 }
+const decks = [deck(1, 'Biology'), deck(2, 'Chemistry'), deck(3, 'Tenses', 'Spanish/Verbs'), deck(4, 'Past', null, 3), deck(5, 'Past simple', 'Spanish/Verbs 2')]
 const notify = vi.fn()
-const searchCards = vi.fn((_query: string) => Promise.resolve([] as CardRecord[]))
+const searchCards = vi.fn((_query: string, _deckIds: readonly number[] | null) => Promise.resolve([] as CardRecord[]))
+const searchNotes = vi.fn()
+const searchPdfs = vi.fn()
 let root: Root
 let host: HTMLElement
 let opener: HTMLButtonElement
 
-function Harness() {
+function Harness({ openSpace, startInSpace }: { openSpace?: string; startInSpace?: boolean }) {
   const [open, setOpen] = useState(true)
   return open ? (
     <SearchDialog
-      decks={[deck(1, 'Biology'), deck(2, 'Chemistry')]}
+      decks={decks}
       spaceFolders={new Set(['Spanish/Verbs'])}
+      openSpace={openSpace}
+      startInSpace={startInSpace}
       onClose={() => setOpen(false)}
       notify={notify}
       {...opened}
@@ -100,11 +106,15 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   searchCards.mockImplementation(() => Promise.resolve([]))
+  searchNotes.mockImplementation((query: string) =>
+    Promise.resolve(query === 'verb' ? [{ path: 'Spanish/Ser.md', name: 'Ser', line: 4, snippet: 'an **irregular** verb, see [[Estar]]' }] : [])
+  )
+  searchPdfs.mockResolvedValue([])
   ;(window as unknown as { api: object }).api = {
     recentDecks: () => Promise.resolve([2]),
     noteTree: () => Promise.resolve(notes),
-    searchNotes: (query: string) => Promise.resolve(query === 'verb' ? [{ path: 'Spanish/Ser.md', name: 'Ser', line: 4, snippet: 'an **irregular** verb, see [[Estar]]' }] : []),
-    searchPdfs: () => Promise.resolve([]),
+    searchNotes,
+    searchPdfs,
     searchCards
   }
   host = document.createElement('div')
@@ -181,4 +191,87 @@ it('closes on Escape, opens nothing and gives the focus back', async () => {
 it('shows the line found in a note without its Markdown', async () => {
   await type('verb')
   expect(document.querySelector('[data-value="note:Spanish/Ser.md"]')?.textContent).toContain('an irregular verb, see Estar')
+})
+
+const button = (text: string): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((el) => el.textContent === text)
+const reopen = async (props: { openSpace?: string; startInSpace?: boolean }): Promise<void> => {
+  act(() => root.unmount())
+  await settle(10)
+  root = createRoot(host)
+  act(() => root.render(<Harness {...props} />))
+  await settle(10)
+}
+
+it('searches only the space it was opened from, with its subdecks', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs', startInSpace: true })
+  expect(document.activeElement).toBe(input())
+  expect(document.body.textContent).toContain('Type to search in “Verbs”')
+  await type('past')
+  expect(searchCards).toHaveBeenLastCalledWith('past', [3], 13)
+  expect(searchNotes).toHaveBeenLastCalledWith('past', 'Spanish/Verbs')
+  expect(searchPdfs).toHaveBeenLastCalledWith('past', 'Spanish/Verbs')
+  expect([...document.querySelectorAll('[cmdk-item]')].map((el) => el.getAttribute('data-value'))).toEqual(['deck:4'])
+  await type('home')
+  expect(document.body.textContent).toContain('No results for “home” in “Verbs”')
+})
+
+it('lists folders inside the space by their name in it, not by the name of the space', async () => {
+  await reopen({ openSpace: 'Spanish', startInSpace: true })
+  await type('spanish')
+  expect(headings()).toEqual([])
+  await type('verbs')
+  expect(headings()).toEqual(['Spaces', 'Folders'])
+})
+
+it('searches everything once the chip is clicked, and keeps the text and the focus', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs', startInSpace: true })
+  await type('past')
+  act(() => button('Verbs')!.click())
+  await settle(300)
+  expect(input().value).toBe('past')
+  expect(document.activeElement).toBe(input())
+  expect(searchCards).toHaveBeenLastCalledWith('past', null, 13)
+  expect(document.querySelector('[data-value="deck:5"]')).not.toBeNull()
+})
+
+it('leaves the space with Backspace only in the empty field, and not while the key is held', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs', startInSpace: true })
+  await type('past')
+  await press('Backspace')
+  expect(button('Verbs')).toBeDefined()
+  await type('')
+  act(() => void input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: true, bubbles: true })))
+  expect(button('Verbs')).toBeDefined()
+  await press('Backspace')
+  expect(button('Verbs')).toBeUndefined()
+  expect(headings()).toContain('Go to')
+})
+
+it('starts with everything while a space is open, and offers to search only the space', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs' })
+  await type('past')
+  expect(searchCards).toHaveBeenLastCalledWith('past', null, 13)
+  act(() => button('Only in Verbs')!.click())
+  await settle(300)
+  expect(searchCards).toHaveBeenLastCalledWith('past', [3], 13)
+  expect(button('Verbs')).toBeDefined()
+})
+
+it('does not open a result with Enter on the chip', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs', startInSpace: true })
+  await type('past')
+  act(() => void button('Verbs')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+  await settle(10)
+  expect(opened.onOpenDeck).not.toHaveBeenCalled()
+  expect(input()).not.toBeNull()
+})
+
+it('hides hits from elsewhere at once when it is limited to the space', async () => {
+  await reopen({ openSpace: 'Spanish/Verbs' })
+  searchCards.mockImplementationOnce(() => Promise.resolve([card(1)]))
+  await type('verb')
+  expect(headings()).toContain('Cards')
+  act(() => button('Only in Verbs')!.click())
+  expect(headings()).not.toContain('Cards')
+  expect(document.body.textContent).not.toContain('No results')
 })
