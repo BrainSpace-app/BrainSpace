@@ -63,6 +63,11 @@ export const clashFreeName = (name: string, hash: string): string => {
   return `${stem}-${hash.slice(0, 8)}${ext}`
 }
 
+const missingName = (name: string): string => {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? `${name.slice(0, dot)}-missing${name.slice(dot)}` : `${name}-missing`
+}
+
 const LOCAL = 'local'
 const REMOTE = 'remote'
 /** The name of the target when there is only one. */
@@ -521,7 +526,12 @@ export class SyncEngine {
           rootDecks: (doc) => this.rootDecks(doc).map((deck) => deck.id),
           transact: (fn) => this.transact(LOCAL, fn),
           clock: this.clock,
-          device: this.device
+          device: this.device,
+          images: {
+            noteOwn: (scope, names) => names.forEach((name) => this.rows.noteImage(scope, name, true)),
+            here: (scope, names) => this.hiddenImages(this.docs.get(scope), names),
+            there: (scope) => this.namesThere(scope)
+          }
         })
       : null
     this.isSharedAlone = options.isSharedAlone ?? (() => false)
@@ -852,8 +862,10 @@ export class SyncEngine {
           continue
         }
         const target = homeOf(row)
+        const fields = this.withNamesThere(target, deckFields(isSharedDoc(target) ? { ...row, name: this.rows.nameThere(row.uid, row.name) } : row, tree.id(row.parent_id)?.uid ?? null))
+        this.noteOwnImages(target, 'decks', uid, fields)
         const moved = only('decks', uid, target)
-        this.setFields(this.entries(this.docs.get(target)!, 'decks'), uid, deckFields(isSharedDoc(target) ? { ...row, name: this.rows.nameThere(row.uid, row.name) } : row, tree.id(row.parent_id)?.uid ?? null))
+        this.setFields(this.entries(this.docs.get(target)!, 'decks'), uid, fields)
         if (!moved) continue
         // it came from another top-level deck: its subdecks and cards come with it
         const below = tree.below(row)
@@ -872,9 +884,8 @@ export class SyncEngine {
           continue
         }
         const target = homeOf(deck)
-        only('cards', uid, target)
         const shown = (html: string): string => (isSharedDoc(target) ? this.toShared(target, html) : html)
-        this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, {
+        const fields = this.withNamesThere(target, {
           deck: deck.uid,
           front: shown(row.front),
           back: shown(row.back),
@@ -882,6 +893,9 @@ export class SyncEngine {
           variants: row.variants,
           createdAt: row.created_at
         })
+        this.noteOwnImages(target, 'cards', uid, fields)
+        only('cards', uid, target)
+        this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, fields)
         this.noteCardEdit(target, uid)
         // the version goes into the same transaction, so one change is one update that carries it
         this.noteVersion(target, uid, this.author)
@@ -985,7 +999,8 @@ export class SyncEngine {
   private placeDeck(uid: string, entry: Entry, parent: DeckRow | null, repaired: boolean): void {
     if (!isDeckUid(uid)) throw new Error('its uid is not valid')
     const local = this.rows.deck(uid)
-    const fields = this.fields(entry)
+    const holder = this.find('decks', uid)?.loaded
+    const fields = this.withImagesHere(holder, this.fields(entry))
     let parentId = parent?.id ?? null
     if (local && parentId !== null && this.within(parentId, local.id)) {
       parentId = null
@@ -1140,14 +1155,14 @@ export class SyncEngine {
       repaired = true
     }
     if (!deck) return
-    const fields = {
+    const fields = this.withImagesHere(found.loaded, {
       deck_id: deck.id,
       front: this.toLocal(str(found.entry.get('front'))),
       back: this.toLocal(str(found.entry.get('back'))),
       tags: str(found.entry.get('tags')),
       variants: strOrNull(found.entry.get('variants')),
       created_at: num(found.entry.get('createdAt'), this.clock())
-    }
+    })
     if (local) this.rows.updateCard(local.id, fields)
     else {
       this.rows.insertCard({ uid, ...fields })
@@ -2073,21 +2088,58 @@ export class SyncEngine {
   private referenced(loaded: Loaded): Set<string> {
     if (loaded.id === USER_DOC) return this.library?.images(loaded.doc) ?? new Set()
     const names = new Set<string>(isSharedDoc(loaded.id) ? this.library?.images(loaded.doc) : [])
-    this.each(loaded, 'cards', (card) => {
-      for (const field of ['front', 'back']) for (const name of imageRefs(str(card.get(field)))) names.add(name)
-    })
-    this.each(loaded, 'decks', (deck) => {
-      const cover = strOrNull(deck.get('cover'))
-      if (cover) names.add(cover)
-      const dashboard = strOrNull(deck.get('dashboard'))
-      if (!dashboard) return
-      try {
-        for (const name of this.layoutImages(JSON.parse(dashboard))) names.add(name)
-      } catch {
-        // not a layout: no images
-      }
-    })
+    this.each(loaded, 'cards', (card) => this.imagesIn(card.toJSON()).forEach((name) => names.add(name)))
+    this.each(loaded, 'decks', (deck) => this.imagesIn(deck.toJSON()).forEach((name) => names.add(name)))
     return names
+  }
+
+  private imagesIn(fields: Record<string, unknown>): string[] {
+    const cover = strOrNull(fields.cover)
+    return [...imageRefs(str(fields.front)), ...imageRefs(str(fields.back)), ...(cover ? [cover] : []), ...this.layoutImages(storedLayout(strOrNull(fields.dashboard)))]
+  }
+
+  private renamedIn<T extends object>(fields: T, renamed: ReadonlyMap<string, string>): T {
+    if (!renamed.size) return fields
+    const next = { ...fields } as Record<string, unknown>
+    for (const field of ['front', 'back']) if (typeof next[field] === 'string') next[field] = renameMediaRefs(next[field], renamed)
+    if (typeof next.cover === 'string') next.cover = renamed.get(next.cover) ?? next.cover
+    if (typeof next.dashboard === 'string') next.dashboard = this.renamedLayout(next.dashboard, renamed)
+    return next as T
+  }
+
+  private withNamesThere(doc: string, fields: Fields): Fields {
+    return this.renamedIn(fields, this.namesThere(doc))
+  }
+
+  private namesThere(doc: string): Map<string, string> {
+    return new Map([...this.rows.images(doc, false)].map((name) => [missingName(name), name]))
+  }
+
+  private withImagesHere<T extends object>(loaded: Loaded | undefined, fields: T): T {
+    return this.renamedIn(fields, this.hiddenImages(loaded, new Set(this.imagesIn(fields as Record<string, unknown>))))
+  }
+
+  private hiddenImages(loaded: Loaded | undefined, names: ReadonlySet<string>): Map<string, string> {
+    if (!this.media || !loaded || loaded.id === USER_DOC || !names.size) return new Map()
+    const known = loaded.doc.getMap('media')
+    const own = this.rows.images(loaded.id, true)
+    const hidden = this.rows.images(loaded.id, false)
+    const missing = [...names].filter((name) => !isHash(known.get(name)) && !own.has(name) && (hidden.has(name) || this.media!.has(name)))
+    for (const name of missing) if (!hidden.has(name)) this.rows.noteImage(loaded.id, name, false)
+    return new Map(missing.map((name) => [name, missingName(name)]))
+  }
+
+  private noteOwnImages(doc: string, kind: 'decks' | 'cards', uid: string, fields: Fields): void {
+    const names = this.media ? this.imagesIn(fields) : []
+    if (!names.length) return
+    const there = this.entries(this.docs.get(doc)!, kind).get(uid)
+    const prior = there instanceof Y.Map ? { loaded: this.docs.get(doc)!, entry: there } : this.find(kind, uid)
+    const before = new Set(prior ? this.imagesIn(prior.entry.toJSON()) : [])
+    const own = prior && this.rows.images(prior.loaded.id, true)
+    for (const name of names) {
+      const isKnown = before.has(name)
+      if (!isKnown || (prior!.loaded.id !== doc && (own!.has(name) || isHash(prior!.loaded.doc.getMap('media').get(name))))) this.rows.noteImage(doc, name, true)
+    }
   }
 
   /** Points the document's cards, deck covers and dashboards here at the images' new names; the triggers note it as an edit. */
@@ -2135,7 +2187,9 @@ export class SyncEngine {
       if (!loaded) continue
       const known = loaded.doc.getMap('media')
       const add: [string, string][] = []
+      const own = this.rows.images(id, true)
       for (const name of this.referenced(loaded)) {
+        if (id !== USER_DOC && !own.has(name)) continue
         if (isHash(known.get(name)) || !this.media.has(name)) continue
         const hash = await this.hash(name)
         if (hash) add.push([name, hash])
@@ -2162,6 +2216,7 @@ export class SyncEngine {
       const send: [string, string][] = []
       const fetch: { name: string; as: string; hash: string }[] = []
       const renamed = new Map<string, string>()
+      const missing = this.rows.images(loaded.id, false)
       const referenced = known.length ? this.referenced(loaded) : new Set<string>()
       // the server was found to hold other bytes under this image's id: the own copy goes again, under a new id
       const corrupt = (hash: string): boolean => transport instanceof ServerTransport && transport.corrupt(loaded.id, hash)
@@ -2201,6 +2256,12 @@ export class SyncEngine {
           if (as !== name) renamed.set(name, as)
           fetched = true
         }
+      }
+      for (const [name] of known) {
+        const as = renamed.get(name) ?? name
+        if (!missing.has(name) || !this.media.has(as)) continue
+        renamed.set(missingName(name), as)
+        this.rows.forgetImage(loaded.id, name)
       }
       if (renamed.size) {
         this.pointAt(loaded, renamed)

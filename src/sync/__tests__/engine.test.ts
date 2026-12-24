@@ -758,6 +758,37 @@ describe('images', () => {
     await settle(a, b)
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
   })
+  it('does not send an own image because another device refers to its name', async () => {
+    const [a, b] = await pair()
+    const passport = new Uint8Array([9, 9, 9])
+    b.media.set('passport.png', passport)
+    const biology = deckId(a, 'Biology')
+    a.service.addCard({ deckId: biology, front: '<img src="passport.png">', back: 'x', tags: '' })
+    a.store.setDeckLook(biology, null, 'passport.png', '')
+    a.store.setDeckDashboard(biology, JSON.stringify([{ id: 'img', kind: 'image', image: 'passport.png' }]))
+    await settle(a, b)
+    expect(target.media.size).toBe(0)
+    expect(b.service.searchCards('', null, 10).map((c) => c.front)).toContain('<img src="passport-missing.png">')
+    expect(b.service.decks().find((d) => d.path === 'Biology')).toMatchObject({ cover: 'passport-missing.png', dashboard: [{ image: 'passport-missing.png' }] })
+
+    const card = b.service.searchCards('missing', null, 10)[0]
+    b.service.updateCard(card.id, { deckId: card.deckId, front: card.front, back: 'edited', tags: '' })
+    b.service.renameDeck(deckId(b, 'Biology'), 'Biology 2')
+    await settle(b, a)
+    expect(target.media.size).toBe(0)
+    expect(cards(a).find((c) => c.back === 'edited')?.front).toBe('<img src="passport.png">')
+    expect(a.service.decks().find((d) => d.path === 'Biology 2')?.cover).toBe('passport.png')
+
+    const photo = new Uint8Array([1, 2])
+    a.media.set('passport.png', photo)
+    a.service.updateCard(cardId(a, '<img src="passport.png">'), { deckId: biology, front: '<img src="passport.png"> again', back: 'edited', tags: '' })
+    await settle(a, b)
+    const shown = /src="([^"]+)"/.exec(cards(b).find((c) => c.back === 'edited')!.front)![1]
+    expect(b.media.get(shown)).toEqual(photo)
+    expect(b.media.get('passport.png')).toEqual(passport)
+    expect([...target.media.values()].map((data) => [...data])).toEqual([[1, 2]])
+  })
+
   it('keeps two different images of the same name apart', async () => {
     const [a, b] = await pair()
     const cell = new Uint8Array([1, 1, 1])

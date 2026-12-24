@@ -768,6 +768,12 @@ export class Store {
           scope TEXT PRIMARY KEY,
           root  TEXT NOT NULL
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_images (
+          doc_id TEXT NOT NULL,
+          name   TEXT NOT NULL,
+          own    INTEGER NOT NULL,
+          PRIMARY KEY (doc_id, name)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_mounts (
           doc_id    TEXT PRIMARY KEY,
           uid       TEXT NOT NULL,

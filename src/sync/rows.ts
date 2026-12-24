@@ -397,7 +397,7 @@ export class SyncRows {
   }
 
   dropDoc(docId: string): void {
-    for (const table of ['sync_log', 'sync_docs', 'sync_cursors', 'sync_sent', 'sync_unsent']) this.db.prepare(`DELETE FROM ${table} WHERE doc_id = ?`).run(docId)
+    for (const table of ['sync_log', 'sync_docs', 'sync_cursors', 'sync_sent', 'sync_unsent', 'sync_images']) this.db.prepare(`DELETE FROM ${table} WHERE doc_id = ?`).run(docId)
   }
 
   isSent(docId: string, target: string): boolean {
@@ -406,6 +406,19 @@ export class SyncRows {
 
   sharedDocs(): string[] {
     return (this.db.prepare(`SELECT doc_id FROM sync_docs WHERE substr(doc_id, 1, 2) = 's-' ORDER BY doc_id`).all() as { doc_id: string }[]).map((row) => row.doc_id)
+  }
+
+  images(docId: string, own: boolean): Set<string> {
+    const rows = this.db.prepare(`SELECT name FROM sync_images WHERE doc_id = ? AND own = ?`).all(docId, own ? 1 : 0) as { name: string }[]
+    return new Set(rows.map((row) => row.name))
+  }
+
+  noteImage(docId: string, name: string, own: boolean): void {
+    this.db.prepare(`INSERT OR REPLACE INTO sync_images (doc_id, name, own) VALUES (?, ?, ?)`).run(docId, name, own ? 1 : 0)
+  }
+
+  forgetImage(docId: string, name: string): void {
+    this.db.prepare(`DELETE FROM sync_images WHERE doc_id = ? AND name = ?`).run(docId, name)
   }
 
   // --- the stored documents ---

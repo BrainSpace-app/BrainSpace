@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import type { PdfAnnotation } from '../../shared/pdfs'
 import { SyncEngine, unwrapUpdate } from '../engine'
+import { sha256 } from '../transport'
 import { contents, remove, rename, text, tree } from './libraryHarness'
 import { addDeck, decksOf, editCard, PeopleBench, placeDeck, spacesOf, type PersonDevice } from './spacesHarness'
 
@@ -84,6 +85,26 @@ describe('a member who writes nonsense', () => {
       expect(ada.engine.libraryStatus().left, JSON.stringify(junk)).toEqual([])
     }
     expect(decksOf(bob)['Algebra/Rings']).toEqual(['What is a ring?'])
+  })
+
+  it('does not get an image of the others by its name', async () => {
+    const doc = await joined()
+    ada.media.set('passport.png', new Uint8Array([9]))
+    setPage(bob, 'Algebra', [
+      { kind: 'image', image: 'passport.png', id: 'i', w: 2, collapsed: false },
+      { kind: 'text', html: '<img src="passport.png">', id: 't', w: 2, collapsed: false }
+    ])
+    await people.settle(bob, ada)
+    expect(people.server.media.has(`${doc}/${await sha256(new Uint8Array([9]))}`)).toBe(false)
+    expect(modulesOf(ada, 'Uni/Algebra').map((module) => module.image ?? module.html)).toEqual(['passport-missing.png', '<img src="passport-missing.png">'])
+    setPage(ada, 'Uni/Algebra', modulesOf(ada, 'Uni/Algebra').map((module) => ({ ...module, w: 1 })))
+    await people.settle(ada, bob)
+    expect(people.server.media.has(`${doc}/${await sha256(new Uint8Array([9]))}`)).toBe(false)
+    expect(modulesOf(bob, 'Algebra')).toMatchObject([{ image: 'passport.png', w: 1 }, { html: '<img src="passport.png">', w: 1 }])
+    bob.media.set('passport.png', new Uint8Array([1]))
+    setPage(bob, 'Algebra', [{ kind: 'image', image: 'passport.png', id: 'new', w: 2, collapsed: false }, ...modulesOf(bob, 'Algebra')])
+    await people.settle(bob, ada)
+    for (const module of modulesOf(ada, 'Uni/Algebra').filter((other) => other.kind === 'image')) expect(ada.media.get(String(module.image))).toEqual(new Uint8Array([1]))
   })
 
   it('stops only the space that needs a newer version', async () => {

@@ -5,7 +5,7 @@ import { isWithin, movedPath, parentPath } from '../shared/notes'
 import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
-import { BLOCK, decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
+import { BLOCK, decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
 import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
@@ -88,6 +88,12 @@ function decodeText(data: Uint8Array): string | null {
   }
 }
 
+export interface SharedImages {
+  noteOwn(scope: string, names: ReadonlySet<string>): void
+  here(scope: string, names: ReadonlySet<string>): Map<string, string>
+  there(scope: string): Map<string, string>
+}
+
 export interface LibraryDeps {
   rows: SyncRows
   host: LibraryHost
@@ -98,6 +104,7 @@ export interface LibraryDeps {
   transact: Transact
   clock: () => number
   device: string
+  images: SharedImages
 }
 
 interface Area {
@@ -579,12 +586,12 @@ export class Library {
         const mine = locals.get(part.scope)!
         if (!part.live) return mine
         const places = part.places(false)
-        const here = encodeValues(mine, places)
+        const here = renameValueImages(encodeValues(mine, places), this.deps.images.there(part.scope))
         this.deps.transact(() => this.sendValues(part.scope, here, part.fresh))
         const shared = this.deps.doc(part.scope).getMap<string>(VALUES)
         const usable: Values = new Map([...shared.entries()].filter(([key, json]) => typeof json === 'string' && (own.withFiles || !key.startsWith(MARK))))
         values.set(part.scope, usable)
-        const after = decodeValues(usable, places, mine)
+        const after = decodeValues(renameValueImages(usable, this.deps.images.here(part.scope, imagesIn(usable))), places, mine)
         if (part.scope === USER_SCOPE) return after
         const folders = after.settings.deckFolders as Record<string, string>
         for (const id of rootDecks(part.scope)) folders[id] ??= part.path
@@ -599,7 +606,7 @@ export class Library {
       const settled = split(this.local())
       for (const part of parts) {
         if (!part.live) continue
-        rows.scoped(part.scope).setValues(encodeValues(settled.get(part.scope)!, part.places(true)), values.get(part.scope)!)
+        rows.scoped(part.scope).setValues(renameValueImages(encodeValues(settled.get(part.scope)!, part.places(true)), this.deps.images.there(part.scope)), values.get(part.scope)!)
         this.edited.delete(part.scope)
       }
       for (const { mount } of spaces) if (mount.fresh && running.has(mount.doc)) rows.setMount({ ...rows.mounts().find((row) => row.doc === mount.doc)!, fresh: false })
@@ -641,12 +648,17 @@ export class Library {
 
   private sendValues(scope: string, here: Values, fresh: boolean): void {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
-    const there = new Map(shared.entries())
+    const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
+    const imagesThere = imagesIn(there)
+    const send = (key: string, mine: string): void => {
+      shared.set(key, mine)
+      this.deps.images.noteOwn(scope, new Set([...imagesIn(new Map([[key, mine]]))].filter((name) => !imagesThere.has(name))))
+    }
     if (fresh) {
       const edited = this.edited.get(scope) ?? new Set<string>()
       const isEdited = (key: string): boolean => edited.has(key.startsWith(BLOCK) ? SPACE + key.slice(BLOCK.length, key.indexOf('/', BLOCK.length)) : key)
-      for (const [key, mine] of here) if (isEdited(key) && there.get(key) !== mine) shared.set(key, mine)
+      for (const [key, mine] of here) if (isEdited(key) && there.get(key) !== mine) send(key, mine)
       return
     }
     const base = this.deps.rows.scoped(scope).values()
@@ -661,7 +673,7 @@ export class Library {
           shared.delete(key)
           there.delete(key)
         }
-      } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) shared.set(key, mine)
+      } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) send(key, mine)
     }
   }
 

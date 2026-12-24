@@ -267,6 +267,18 @@ export function imagesIn(values: ReadonlyMap<string, string>): Set<string> {
   return names
 }
 
+export function renameValueImages(values: Values, renamed: ReadonlyMap<string, string>): Values {
+  if (!renamed.size) return values
+  return new Map(
+    [...values].map(([key, json]): [string, string] => {
+      const module = key.startsWith(BLOCK) ? objectOf(parse(json)) : {}
+      if (module.kind === 'image' && typeof module.image === 'string' && renamed.has(module.image)) return [key, JSON.stringify({ ...module, image: renamed.get(module.image) })]
+      const html = module.kind === 'text' && typeof module.html === 'string' ? renameMediaRefs(module.html, renamed) : null
+      return html === null || html === module.html ? [key, json] : [key, JSON.stringify({ ...module, html })]
+    })
+  )
+}
+
 export function renameSpaceImages(stored: unknown, renamed: ReadonlyMap<string, string>): Record<string, Space> {
   const module = (m: SpaceModule): SpaceModule => {
     if (m.kind === 'image' && m.image) return { ...m, image: renamed.get(m.image) ?? m.image }
