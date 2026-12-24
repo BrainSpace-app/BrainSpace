@@ -2,13 +2,12 @@ import { Bike, CalendarCheck, Footprints, GraduationCap, Plane, Rabbit, Rocket, 
 import type { CSSProperties, ReactNode } from 'react'
 import { fromLocalDate } from '../../../shared/calendar'
 import type { ExamCountdown, ExamEvent } from '../../../shared/exam'
-import type { SpaceColor, SpacePattern } from '../../../shared/spaces'
+import type { SpaceColor } from '../../../shared/spaces'
 import { timeText } from '../calendarText'
 import styles from '../css/SpaceExamScene.module.css'
 
 export interface SpaceLook {
   color: SpaceColor
-  pattern: SpacePattern
   playful: boolean
 }
 
@@ -96,7 +95,7 @@ export function SpaceExamScene({
 }) {
   const details = [fromLocalDate(exam.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), timeText(exam), exam.room].filter(Boolean).join(' · ')
   return (
-    <div className={[styles.scene, styles[`color-${look.color}`], styles[`pattern-${look.pattern}`], look.playful ? styles.playful : ''].join(' ')}>
+    <div className={[styles.scene, styles[`color-${look.color}`], look.playful ? styles.playful : ''].join(' ')}>
       <Leaf exam={exam} countdown={countdown} />
       <div className={styles.story}>
         <div className={styles.head}>
