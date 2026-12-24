@@ -180,14 +180,14 @@ it('makes the folder and the space of the sidebar’s New space only when it is 
     pdfList: () => Promise.resolve([]),
     noteFiles: () => Promise.resolve([])
   })
-  await act(async () => sidebar.onNewSpace!())
+  await act(() => Promise.resolve(sidebar.onNewSpace!()))
   const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
   act(() => {
     Reflect.set(HTMLInputElement.prototype, 'value', 'Music', input)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(createNoteFolder).not.toHaveBeenCalled()
-  await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Skip and create')!.click())
+  await act(() => Promise.resolve([...document.querySelectorAll('button')].find((b) => b.textContent === 'Skip and create')!.click()))
   expect(createNoteFolder).toHaveBeenCalledExactlyOnceWith('', 'Music')
   expect(stored.spaces).toMatchObject({ Old: space, Music: { color: 'sky', pattern: 'dots' } })
   expect(sidebar.activeFolder).toBe('Music')
