@@ -24,6 +24,13 @@ function settle(mine: Hunk, both: Hunk): { lines: string; keepsMine: boolean } {
 }
 
 export function separate(base: string, mine: string, merged: string): Separated {
+  const keepsFirstLine = diffLines(splitLines(`\n${base}`), splitLines(`\n${mine}`)).every((hunk) => hunk.from > 0 || inserts(hunk))
+  if (!keepsFirstLine) return separateLines(base, mine, merged)
+  const { text, keepsMine } = separateLines(`\n${base}`, `\n${mine}`, `\n${merged}`)
+  return { text: text.slice(1), keepsMine }
+}
+
+function separateLines(base: string, mine: string, merged: string): Separated {
   const lines = splitLines(base)
   const own = diffLines(lines, splitLines(mine))
   const all = diffLines(lines, splitLines(merged))
