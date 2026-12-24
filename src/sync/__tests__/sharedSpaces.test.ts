@@ -527,6 +527,20 @@ describe('leaving', () => {
     expect(decksOf(other)).toEqual(decksOf(bob))
   })
 
+  it('keeps a new card in its deck when the deck left the space at the same time', async () => {
+    const doc = await joined()
+    const other = people.person('bob', 'bob-two')
+    await people.settle(other, bob)
+    bob.service.addCard({ deckId: bob.store.listDecks().find((d) => d.name === 'Rings')!.id, front: 'New here', back: 'x', tags: '' })
+    placeDeck(ada, ada.store.listDecks().find((d) => d.name === 'Rings')!.id, 'Uni/Algebra/Private')
+    bob.engine.flush()
+    await people.sync(ada, other)
+    await other.engine.sharedSpaces.unmount(doc)
+    await people.sync(other)
+    await people.sync(bob)
+    expect(Object.entries(decksOf(bob)).filter(([, cards]) => cards.includes('New here')).map(([path]) => path)).toEqual(['Algebra/Rings'])
+  })
+
   it('and joining again brings the progress back', async () => {
     const doc = await joined()
     bob.service.answer(bob.service.searchCards('', null, 1)[0].id, 3, 1000)
@@ -611,6 +625,20 @@ describe('what other members send', () => {
     await people.settle(ada, bob, other)
     for (const d of [ada, other]) expect(decksOf(d)['Uni/Algebra/Private/Rings']).toEqual(['What is a ring?'])
     expect(decksOf(bob)['Algebra/Rings']).toEqual(['Back again'])
+  })
+
+  it('keeps a card added on another device with the private deck that got an id of its own', async () => {
+    const other = people.person('ada', 'ada-two')
+    await joined()
+    await people.settle(other)
+    placeDeck(ada, ada.store.listDecks().find((d) => d.name === 'Rings')!.id, 'Uni/Algebra/Private')
+    await people.settle(ada, bob, other)
+    const { id, uid } = other.store.connection().prepare(`SELECT id, uid FROM decks WHERE name = 'Rings'`).get() as { id: number; uid: string }
+    other.service.addCard({ deckId: id, front: 'Added meanwhile', back: 'x', tags: '' })
+    await forge([...people.server.members.keys()][0], (shared) => shared.getMap('decks').set(uid, new Y.Map<unknown>(Object.entries({ name: 'Rings', parent: null }))))
+    await people.sync(ada, ada, ada)
+    await people.settle(other, ada)
+    for (const d of [ada, other]) expect(decksOf(d)['Uni/Algebra/Private/Rings']).toEqual(['Added meanwhile', 'What is a ring?'])
   })
 
   it('leaves the reviews with a private deck whose ids come back into the space', async () => {

@@ -1887,7 +1887,26 @@ export class SyncEngine {
     for (const uid of allCards) this.changed.cards.add(uid)
   }
 
+  private followCopies(): void {
+    const own = this.separable()
+    const isOwn = (deck: string): boolean => own.some((loaded) => this.entries(loaded, 'decks').has(deck))
+    const copies = new Map([...this.changed.decks].filter((uid) => stemOf(uid) !== uid && isOwn(uid)).map((uid) => [stemOf(uid), uid]))
+    if (!copies.size) return
+    this.transact(LOCAL, () => {
+      for (const loaded of own) {
+        this.each(loaded, 'cards', (card, uid) => {
+          const deck = str(card.get('deck'))
+          const copy = copies.get(stemOf(deck))
+          if (!copy || isOwn(deck)) return
+          card.set('deck', copy)
+          this.changed.cards.add(uid)
+        })
+      }
+    })
+  }
+
   private followMovedCards(): void {
+    this.followCopies()
     if (!this.rows.mounts().length) return
     for (const uid of this.changed.cards) {
       const found = this.find('cards', uid)
@@ -1935,6 +1954,7 @@ export class SyncEngine {
   private dissolve(mount: MountRow): KeptSpace {
     const loaded = this.docs.get(mount.doc)
     let kept: KeptSpace = { path: null, notDownloaded: [] }
+    if (loaded) this.keepDecksOfLeftCards(loaded)
     this.transact(LOCAL, () => {
       if (loaded && this.library) kept = this.library.release(mount)
       else this.user.getMap(VALUES).delete(SHARED + mount.doc)
