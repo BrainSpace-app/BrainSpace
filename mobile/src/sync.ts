@@ -1,6 +1,7 @@
 import type { Store } from '../../src/main/db'
 import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
+import type { MemberRole, SharedSpaceLinkInput } from '../../src/shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
 import { FileExists, type Files } from '../../src/sync/files'
@@ -71,7 +72,8 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     platform: mobilePlatform(host, media),
     emit: (status) => host.emit('sync:status', status),
     changed: () => host.emit('data:changed', undefined),
-    onPresence: (presence) => host.emit('sync:presence', presence)
+    onPresence: (presence) => host.emit('sync:presence', presence),
+    onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces)
   })
 }
 
@@ -120,6 +122,19 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:changeAccountPassword': (current: string, password: string) => sync.serverChangePassword(current, password),
     'sync:passwordLink': () => sync.serverPasswordLink(),
     'sync:storage': () => sync.serverStorage(),
+    'sharedSpaces:list': () => sync.sharedSpaces(),
+    'sharedSpaces:info': (path: string) => sync.sharedSpaceInfo(path),
+    'sharedSpaces:share': (path: string) => sync.shareSpace(path),
+    'sharedSpaces:person': (name: string) => sync.sharePerson(name),
+    'sharedSpaces:add': (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed),
+    'sharedSpaces:verify': (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown),
+    'sharedSpaces:remove': (path: string, name: string) => sync.sharedSpaceRemove(path, name),
+    'sharedSpaces:createLink': (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input),
+    'sharedSpaces:revokeLink': (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id),
+    'sharedSpaces:openLink': (url: string) => sync.sharedSpaceOpenLink(url),
+    'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
+    'sharedSpaces:leave': (path: string) => sync.sharedSpaceLeave(path),
+    'sharedSpaces:here': (path: string) => sync.sharedSpaceHere(path),
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]

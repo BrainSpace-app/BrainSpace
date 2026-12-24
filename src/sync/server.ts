@@ -868,7 +868,7 @@ const OWNER_LIMIT = 200
 export async function readLink(client: ServerClient, id: string, proof: string): Promise<OpenedLink> {
   const response = await client.call('GET', `/links/${id}`, { headers: { 'X-Link-Proof': proof } })
   if (!response.ok) throw await refusedLink(response)
-  const answer = (await response.json().catch(() => null)) as unknown
+  const answer: unknown = await response.json().catch(() => null)
   const data = isRecord(answer) && typeof answer.data === 'string' && answer.data.length <= LINK_DATA_LIMIT * 2 ? decodeBase64(answer.data) : null
   if (!isRecord(answer) || !data || !isSharedDoc(answer.doc) || !isLinkRole(answer.role) || typeof answer.owner !== 'string' || !answer.owner || answer.owner.length > OWNER_LIMIT) {
     throw new Error('The sync server answered with something that is not a shared space.')
