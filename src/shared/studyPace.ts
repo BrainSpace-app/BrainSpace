@@ -15,8 +15,8 @@ export const STUDY_PACES: readonly StudyPace[] = [
   { id: 'gentle', name: 'Gentle', description: 'A little every day', options: { newPerDay: 5, reviewsPerDay: 50 } },
   { id: 'steady', name: 'Steady', description: 'For a whole semester', options: { newPerDay: 10, reviewsPerDay: 100 } },
   { id: 'focused', name: 'Focused', description: 'When it matters now', options: { newPerDay: 20, reviewsPerDay: 200 } },
-  { id: 'sprint', name: 'Sprint', description: 'Shortly before an exam', options: { newPerDay: 40, reviewsPerDay: 400 } },
-  { id: 'repeat', name: 'Only repeat', description: 'To catch up on reviews', options: { newPerDay: 0, reviewsPerDay: null } },
+  { id: 'sprint', name: 'Sprint', description: 'Just before an exam', options: { newPerDay: 40, reviewsPerDay: 400 } },
+  { id: 'repeat', name: 'Only repeat', description: 'To catch up', options: { newPerDay: 0, reviewsPerDay: null } },
   { id: 'free', name: 'No limit', description: 'Everything that is due', options: NO_LIMITS }
 ]
 

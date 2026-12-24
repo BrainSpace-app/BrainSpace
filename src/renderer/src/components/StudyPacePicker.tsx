@@ -29,7 +29,7 @@ const shownLimit = (limit: number | null): string => (limit === null ? 'All' : S
 const limitsText = ({ newPerDay, reviewsPerDay }: FolderOptions): string =>
   `${shownLimit(newPerDay)} new · ${shownLimit(reviewsPerDay).toLowerCase()} reviews`
 
-function Summary({ value, newCards, icon: Icon, name, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; playful: boolean }) {
+function Summary({ value, newCards, icon: Icon, name, description, playful }: { value: FolderOptions; newCards: number; icon: LucideIcon; name: string; description?: string; playful: boolean }) {
   const effort = effortOf(value)
   const minutes = minutesPerDay(value)
   const days = daysToStart(value, newCards)
@@ -55,6 +55,7 @@ function Summary({ value, newCards, icon: Icon, name, playful }: { value: Folder
       </div>
       <p className={styles.facts}>
         <strong>{name}</strong>
+        {minutes === null && days === null && description && <span>{description}</span>}
         {minutes !== null && (
           <span title="A rough guess: 20 seconds for a new card, 8 for a review, and about 8 reviews a day for each new card a day">
             <Clock /> about {minutes} min a day
@@ -77,13 +78,11 @@ function PaceCard({ icon: Icon, name, description, limits, badge, chosen, disabl
         <Icon />
       </span>
       <span className={styles.text}>
-        <span className={styles.name}>
-          <strong>{name}</strong>
-          {badge && <span className={styles.badge}>{badge}</span>}
-        </span>
+        <strong>{name}</strong>
         <span className={styles.description}>{description}</span>
         <span className={styles.limits}>{limitsText(limits)}</span>
       </span>
+      {badge && <span className={styles.badge}>{badge}</span>}
     </Button>
   )
 }
@@ -138,7 +137,7 @@ export function StudyPacePicker({
   const icon = forExam ? GraduationCap : pace ? ICONS[pace.id] : SlidersHorizontal
   return (
     <div className={styles.picker}>
-      <Summary value={value} newCards={newCards} icon={icon} name={name} playful={playful} />
+      <Summary value={value} newCards={newCards} icon={icon} name={name} description={pace?.description} playful={playful} />
       <div className={styles.cards} role="group" aria-label="Pace">
         {exam && examOptions && (
           <PaceCard
