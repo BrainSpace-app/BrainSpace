@@ -45,7 +45,7 @@ function PagePopover({
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => {
           e.preventDefault()
-          if (document.activeElement === document.body) boundary?.querySelector<HTMLElement>('[tabindex]')?.focus({ preventScroll: true })
+          if (document.activeElement === document.body) boundary?.querySelector<HTMLElement>('[tabindex]')?.focus({ preventScroll: true, focusVisible: false })
         }}
       >
         {children}

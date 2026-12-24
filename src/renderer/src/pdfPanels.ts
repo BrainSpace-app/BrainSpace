@@ -26,7 +26,7 @@ export function readPdfPanels(stored: unknown): PdfPanels {
   }
 }
 
-const COMPACT_BELOW = 900
+const COMPACT_BELOW = 1100
 const NARROW_BELOW = 560
 
 export const roomFor = (width: number): PdfRoom => (width < NARROW_BELOW ? 'narrow' : width < COMPACT_BELOW ? 'compact' : 'wide')

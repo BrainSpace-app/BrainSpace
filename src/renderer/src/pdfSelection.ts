@@ -28,6 +28,12 @@ function relativeRect(r: DOMRect, box: DOMRect): PdfRect {
   }
 }
 
+export function boundsOf(rects: PdfRect[]): PdfRect {
+  const x = Math.min(...rects.map((r) => r.x))
+  const y = Math.min(...rects.map((r) => r.y))
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y }
+}
+
 const WORD_GAP = 0.02
 const SAME_LINE = 0.6
 
@@ -35,9 +41,7 @@ function joinedOnLine(a: PdfRect, b: PdfRect): PdfRect | null {
   const overlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
   const gap = Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w)
   if (overlap < SAME_LINE * Math.min(a.h, b.h) || gap > WORD_GAP) return null
-  const x = Math.min(a.x, b.x)
-  const y = Math.min(a.y, b.y)
-  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
+  return boundsOf([a, b])
 }
 
 export function mergeLineRects(rects: PdfRect[]): PdfRect[] {

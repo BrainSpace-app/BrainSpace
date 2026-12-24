@@ -365,6 +365,8 @@
   box-shadow: inset 0 0 0 0.1333rem var(--accent);
 }
 
+.stage :global(.textLayer:focus) { outline: none; }
+
 .stage :global(.pdfViewer) { padding-block: 0.75rem; }
 
 /* pdf.js sizes its pages for content-box, and the app's own global .page class (styles.css) would restyle them */
@@ -445,6 +447,8 @@
   outline-offset: 2px;
   z-index: 3;
 }
+
+.annHighlight.annSelected { outline-width: 1px; outline-offset: 0; }
 
 .annPulse { animation: pdfAnnPulse 1.4s ease-out 2; }
 

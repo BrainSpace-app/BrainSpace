@@ -24,7 +24,7 @@ import { copyPdfSnippet } from '../pdfClipboard'
 import { readPdfZoom, usePdfDocumentViewer } from '../pdfDocumentViewer'
 import { cropAround, renderPageImage } from '../pdfPageImage'
 import { PDF_PANELS, readPdfPanels, roomFor, visibleSides, type PdfPanels, type PdfRoom, type PdfSide } from '../pdfPanels'
-import { readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
+import { boundsOf, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
 import { onPdfsChanged, pdfsChanged } from '../pdfSession'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { updateSetting, useSetting } from '../settings'
@@ -388,7 +388,7 @@ export function PdfViewer({
     if (!pageDiv || target?.closest('a')) return setSelectedId(null)
     const pageNumber = Number(pageDiv.getAttribute('data-page-number'))
     const hit = highlightAt(pageDiv, marksByPage.get(pageNumber) ?? [], e)
-    if (hit) openAnnotation(hit.ann, { page: pageNumber, rect: hit.rect, side: 'bottom' })
+    if (hit) openAnnotation(hit, { page: pageNumber, rect: boundsOf(hit.rects), side: 'bottom' })
     else setSelectedId(null)
   }
 

@@ -1,16 +1,17 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PdfRect } from '../../shared/pdfs'
-import { clamp01 } from './pdfSelection'
+import { boundsOf, clamp01 } from './pdfSelection'
 
 const CROP_WIDTH = 1600
 const CROP_PADDING = 0.015
 
 export function cropAround(rects: PdfRect[]): PdfRect | null {
   if (rects.length === 0) return null
-  const x = clamp01(Math.min(...rects.map((r) => r.x)) - CROP_PADDING)
-  const y = clamp01(Math.min(...rects.map((r) => r.y)) - CROP_PADDING)
-  const w = clamp01(Math.max(...rects.map((r) => r.x + r.w)) + CROP_PADDING) - x
-  const h = clamp01(Math.max(...rects.map((r) => r.y + r.h)) + CROP_PADDING) - y
+  const bounds = boundsOf(rects)
+  const x = clamp01(bounds.x - CROP_PADDING)
+  const y = clamp01(bounds.y - CROP_PADDING)
+  const w = clamp01(bounds.x + bounds.w + CROP_PADDING) - x
+  const h = clamp01(bounds.y + bounds.h + CROP_PADDING) - y
   return w > 0.01 && h > 0.01 ? { x, y, w, h } : null
 }
 

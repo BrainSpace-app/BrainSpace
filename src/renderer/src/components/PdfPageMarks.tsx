@@ -25,15 +25,11 @@ const pointRect = ({ x, y }: Point): PdfRect => ({ x, y, w: 0, h: 0 })
 
 const contains = (r: PdfRect, { x, y }: Point): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 
-export function highlightAt(page: Element, annotations: PdfAnnotation[], e: { clientX: number; clientY: number }): { ann: PdfAnnotation; rect: PdfRect } | null {
+export function highlightAt(page: Element, annotations: PdfAnnotation[], e: { clientX: number; clientY: number }): PdfAnnotation | null {
   const overlay = page.querySelector('[data-pdf-overlay]')
   const point = overlay && pointIn(overlay, e)
   if (!point) return null
-  for (const ann of [...annotations].reverse()) {
-    const rect = ann.kind === 'highlight' ? ann.rects.find((r) => contains(r, point)) : undefined
-    if (rect) return { ann, rect }
-  }
-  return null
+  return annotations.findLast((ann) => ann.kind === 'highlight' && ann.rects.some((r) => contains(r, point))) ?? null
 }
 
 export function PdfPageMarks({
