@@ -53,12 +53,16 @@ export function SpaceSettingsDialog({
 }) {
   const [section, setSection] = useState<SectionId>('look')
   const current = SECTIONS.find((s) => s.id === section)!
-  const leave = (then: () => void) => (): void => {
+  const close = (): void => {
+    setSection('look')
     onClose()
+  }
+  const leave = (then: () => void) => (): void => {
+    close()
     then()
   }
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className={styles.dialog} aria-modal="true">
         <header className={styles.header}>
           <div className={styles.headerText}>

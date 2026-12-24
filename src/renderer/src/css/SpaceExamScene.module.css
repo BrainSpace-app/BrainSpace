@@ -1,5 +1,6 @@
 .scene {
-  --tone: var(--accent);
+  --hue: var(--accent);
+  --tone: light-dark(var(--hue), color-mix(in srgb, var(--hue) 62%, var(--text)));
   --paper: color-mix(in srgb, var(--tone) 11%, var(--surface));
   --ink: color-mix(in srgb, var(--tone) 22%, transparent);
   display: flex;
@@ -12,11 +13,11 @@
   & p { margin: 0; }
 }
 
-.color-sky { --tone: var(--tag-0); }
-.color-mint { --tone: var(--tag-5); }
-.color-sun { --tone: var(--hard); }
-.color-peach { --tone: var(--tag-3); }
-.color-lilac { --tone: var(--tag-1); }
+.color-sky { --hue: var(--tag-0); }
+.color-mint { --hue: var(--tag-5); }
+.color-sun { --hue: var(--hard); }
+.color-peach { --hue: var(--tag-3); }
+.color-lilac { --hue: var(--tag-1); }
 
 .pattern-dots {
   background-image: radial-gradient(var(--ink) 1.5px, transparent 1.6px);
