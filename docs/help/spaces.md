@@ -13,6 +13,8 @@ its design, and the preview beside them shows the space as you choose:
 2. **Icon:** one of about 2,000 icons, or the one every space has.
 3. **Background:** its color and pattern. They start as set in **Settings › Spaces**.
 4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
+5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
+   a limit. These are the [daily limits](help:studying#daily-limits-of-a-folder-or-space) of the space.
 
 **Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
 yet, [[↵]] picks it first. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.

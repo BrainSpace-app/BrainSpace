@@ -277,7 +277,7 @@ export function SpaceExam({
         />
       )}
       {folderLimits !== null && (
-        <FolderLimitsDialog path={folderLimits} name={folderName(folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
+        <FolderLimitsDialog path={folderLimits} name={folderName(folderLimits)} newCards={newCards} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
       )}
       {deckOptions && (
         <DeckOptionsModal
