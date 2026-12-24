@@ -58,6 +58,7 @@ interface OnDisk {
 type Transact = (fn: () => void) => void
 type Fetch = (hash: string) => Promise<Uint8Array | null>
 
+const NAME_TAKEN = 'something else has this name here'
 const depthOf = (path: string): number => path.split('/').length
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const sameItem = (a: LibraryItem | null, b: LibraryItem): boolean =>
@@ -178,6 +179,7 @@ class Exchange {
   private readonly matched = new Map<string, OnDisk>()
   private readonly lostHere = new Set<string>()
   private readonly sentTo = new Map<string, string[] | null>()
+  private readonly listed = new Set<string>()
   private readonly withFiles: boolean
 
   constructor(
@@ -192,6 +194,7 @@ class Exchange {
 
   async run(): Promise<boolean> {
     const listed = this.host.list()
+    for (const item of listed ?? []) this.listed.add(same(item.path))
     const index = this.index(listed)
     if (index === null) return false
     const items = (listed ?? []).filter((item) => (this.withFiles || item.kind === 'folder') && this.nameFits(item))
@@ -205,8 +208,37 @@ class Exchange {
     await this.trashEmptied(gone)
     await this.fill(tree, paths, blocked)
     this.remember(tree, index)
-    this.exchangeValues()
+    if (listed && this.changedMeanwhile(listed)) this.waiting = true
+    else this.exchangeValues()
     return this.changed
+  }
+
+  private changedMeanwhile(before: LibraryItem[]): boolean {
+    const now = this.host.list()
+    if (!now) return true
+    const untracked = new Set(before.filter((item) => !this.scanned.has(item.path)).map((item) => item.path))
+    const tracked = new Map([...this.current].map(([uid, path]) => [path, uid]))
+    return now.some((item) => {
+      if (!this.withFiles && item.kind !== 'folder') return false
+      const uid = tracked.get(item.path)
+      if (uid === undefined) return !untracked.has(item.path)
+      return item.kind === 'folder' && !this.isFolderOf(uid, item)
+    })
+  }
+
+  private isFolderOf(uid: string, item: LibraryItem | null): boolean {
+    const known = (this.onDisk.get(uid) ?? this.matched.get(uid))?.item.fileId
+    return item?.kind === 'folder' && (!known || !item.fileId || known === item.fileId)
+  }
+
+  private folderIsInPlace(uid: string): boolean {
+    return uid === '' || this.isFolderOf(uid, this.host.item(this.pathNow(uid)))
+  }
+
+  private hasUnlistedItem(path: string): boolean {
+    const parts = path.split('/')
+    const first = parts.map((_, i) => parts.slice(0, i + 1).join('/')).find((at) => !this.listed.has(same(at)))
+    return first !== undefined && this.host.item(first) !== null
   }
 
   private tree(): Tree {
@@ -396,7 +428,7 @@ class Exchange {
     const lost = [...index.values()].filter((row) => !claimed.has(row.uid) && !row.kept).sort((a, b) => depthOf(b.path) - depthOf(a.path))
     for (const row of lost) {
       const node = tree.nodes.get(row.uid)
-      if (!node) continue
+      if (!node || this.hasUnlistedItem(row.path)) continue
       const unchanged = node.kind === 'folder' ? !tree.children(node.uid).length : node.kind === 'note' ? node.text!.toJSON() === row.text : node.hash === row.hash
       if (!unchanged) continue
       tree.remove(node.uid)
@@ -472,10 +504,10 @@ class Exchange {
       const there = this.host.item(to)
       try {
         if (this.current.has(uid)) {
-          if (there && other !== uid) return block(uid, 'something else has this name here'), true
+          if (there && other !== uid) return block(uid, NAME_TAKEN), true
           this.moveTo(uid, to)
         } else {
-          if (there && there.kind !== 'folder') return block(uid, 'something else has this name here'), true
+          if (there && there.kind !== 'folder') return block(uid, NAME_TAKEN), true
           const item = there ?? this.host.makeFolder(to)
           this.changed ||= !there
           this.onDisk.set(uid, { item, text: null, hash: null })
@@ -493,7 +525,7 @@ class Exchange {
       const stuck = [...open].find((node) => this.current.has(node.uid))
       const from = stuck && this.pathNow(stuck.uid)
       if (!stuck || !from || nameOf(from).startsWith('moving-')) {
-        for (const node of open) block(node.uid, 'something else has this name here')
+        for (const node of open) block(node.uid, NAME_TAKEN)
         break
       }
       try {
@@ -518,9 +550,13 @@ class Exchange {
         this.failed.push({ path, reason: 'this name does not work on this device' })
         continue
       }
+      if (!disk && this.host.item(path)) {
+        this.failed.push({ path, reason: NAME_TAKEN })
+        continue
+      }
       try {
         const data = text !== null ? new TextEncoder().encode(text) : await this.fetch(node.hash)
-        if (!data) {
+        if (!data || !this.folderIsInPlace(node.parent)) {
           this.waiting = true
           continue
         }
@@ -541,6 +577,7 @@ class Exchange {
         this.current.set(node.uid, path)
       } catch (e) {
         this.failed.push({ path, reason: message(e) })
+        this.waiting = true
       }
     }
   }

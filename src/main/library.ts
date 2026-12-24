@@ -1,8 +1,8 @@
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import { CALENDAR_SETTING } from '../shared/calendar'
-import { NOTE_EXTENSION } from '../shared/notes'
+import { NOTE_EXTENSION, parentPath } from '../shared/notes'
 import type { PdfAnnotation } from '../shared/pdfs'
 import type { ItemKind, LibraryItem } from '../sync/library'
 import { safeName, type Notes } from './notes'
@@ -72,7 +72,8 @@ export class DiskLibrary implements SyncLibrary {
   signature(): string {
     const settings = this.deps.service.settings()
     const withFiles = this.withFiles()
-    const items = (this.list() ?? []).filter((item) => withFiles || item.kind === 'folder')
+    const { items: all, links } = this.scan()
+    const items = all.filter((item) => withFiles || item.kind === 'folder')
     const marks = withFiles ? this.annotationFiles() : []
     return JSON.stringify([
       this.root(),
@@ -80,6 +81,7 @@ export class DiskLibrary implements SyncLibrary {
       existsSync(this.root()),
       SYNCED_SETTINGS.map((key) => settings[key]),
       items.map((item) => (item.kind === 'folder' ? item.path : [item.path, item.modified, item.size])),
+      links,
       marks
     ])
   }
@@ -104,28 +106,38 @@ export class DiskLibrary implements SyncLibrary {
   }
 
   item(path: string): LibraryItem | null {
-    const stats = statSync(this.file(path), { bigint: true, throwIfNoEntry: false })
-    return stats ? this.describe(path, stats) : null
+    const folder = this.file(parentPath(path))
+    const name = basename(path)
+    const stats = lstatSync(join(folder, name), { bigint: true, throwIfNoEntry: false })
+    const occupied: LibraryItem = { path, kind: 'file', fileId: '', modified: 0, size: 0 }
+    if (stats) return this.describe(path, stats) ?? occupied
+    return existsSync(join(folder, `.${name}.icloud`)) ? occupied : null
   }
 
   list(): LibraryItem[] | null {
-    if (!existsSync(this.root())) return null
-    const found: LibraryItem[] = []
+    return existsSync(this.root()) ? this.scan().items : null
+  }
+
+  private scan(): { items: LibraryItem[]; links: string[] } {
+    const items: LibraryItem[] = []
+    const links: string[] = []
+    if (!existsSync(this.root())) return { items, links }
     const syncFolder = this.syncFolder()
     const visit = (folder: string): void => {
       for (const entry of readdirSync(join(this.root(), folder), { withFileTypes: true })) {
-        if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isFile())) continue
         const path = folder ? `${folder}/${entry.name}` : entry.name
+        if (entry.isSymbolicLink()) links.push(path)
+        if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isFile())) continue
         if (join(this.root(), path) === syncFolder) continue
         const stats = statSync(join(this.root(), path), { bigint: true, throwIfNoEntry: false })
         const item = stats && this.describe(path, stats)
         if (!item) continue
-        found.push(item)
+        items.push(item)
         if (item.kind === 'folder') visit(path)
       }
     }
     visit('')
-    return found
+    return { items, links }
   }
 
   nameWorks(name: string): boolean {
