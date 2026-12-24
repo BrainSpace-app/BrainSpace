@@ -1,4 +1,4 @@
-import { Bike, CalendarCheck, Footprints, GraduationCap, Plane, Rabbit, Rocket, Turtle, type LucideIcon } from 'lucide-react'
+import { Bird, Sailboat, Snail, TrainFront, Bike, CalendarCheck, Footprints, GraduationCap, Plane, Rabbit, Rocket, Turtle, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { fromLocalDate } from '../../../shared/calendar'
 import type { ExamCountdown, ExamEvent } from '../../../shared/exam'
@@ -12,7 +12,9 @@ export interface SpaceLook {
   playful: boolean
 }
 
-const TRAVELERS: Record<SpaceColor, LucideIcon> = { plain: Footprints, sky: Plane, mint: Turtle, sun: Bike, peach: Rabbit, lilac: Rocket }
+const TRAVELERS: Record<SpaceColor, LucideIcon> = {
+  plain: Footprints, sky: Plane, aqua: Sailboat, mint: Turtle, sun: Bike, sand: Snail, peach: Rabbit, rose: Bird, lilac: Rocket, slate: TrainFront
+}
 const STONES = 13
 const LAST = STONES - 1
 

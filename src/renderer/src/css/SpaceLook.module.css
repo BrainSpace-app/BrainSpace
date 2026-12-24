@@ -1,0 +1,41 @@
+.surface {
+  --grid: 24px;
+  --pattern-ink: var(--space-ink);
+  background-color: var(--space-plain);
+  background-attachment: local;
+}
+
+.color-plain { background-color: var(--space-plain); }
+.color-sky { background-color: var(--space-sky); --bg: var(--space-sky); }
+.color-aqua { background-color: var(--space-aqua); --bg: var(--space-aqua); }
+.color-mint { background-color: var(--space-mint); --bg: var(--space-mint); }
+.color-sun { background-color: var(--space-sun); --bg: var(--space-sun); }
+.color-sand { background-color: var(--space-sand); --bg: var(--space-sand); }
+.color-peach { background-color: var(--space-peach); --bg: var(--space-peach); }
+.color-rose { background-color: var(--space-rose); --bg: var(--space-rose); }
+.color-lilac { background-color: var(--space-lilac); --bg: var(--space-lilac); }
+.color-slate { background-color: var(--space-slate); --bg: var(--space-slate); }
+
+.own {
+  --own-color: var(--own-light);
+  --own-tile: var(--own-tile-light);
+  --pattern-ink: var(--own-ink-light);
+  --bg: var(--own-color);
+  background-color: var(--own-color);
+}
+:global(:root[data-theme='dark']) .own {
+  --own-color: var(--own-dark);
+  --own-tile: var(--own-tile-dark);
+  --pattern-ink: var(--own-ink-dark);
+}
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .own {
+    --own-color: var(--own-dark);
+    --own-tile: var(--own-tile-dark);
+    --pattern-ink: var(--own-ink-dark);
+  }
+}
+.tiled {
+  background-image: var(--own-tile);
+  background-size: var(--own-tile-size) var(--own-tile-size);
+}

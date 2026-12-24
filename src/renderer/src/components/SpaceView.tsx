@@ -120,8 +120,12 @@ import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
-const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
-const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
+const COLOR_NAMES: Record<SpaceColor, string> = {
+  plain: 'Plain', sky: 'Sky', aqua: 'Aqua', mint: 'Mint', sun: 'Sun', sand: 'Sand', peach: 'Peach', rose: 'Rose', lilac: 'Lilac', slate: 'Slate'
+}
+const PATTERN_NAMES: Record<SpacePattern, string> = {
+  none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines', stripes: 'Stripes', diamonds: 'Diamonds', checks: 'Checks', rings: 'Rings', waves: 'Waves'
+}
 
 const hasNote = (list: readonly ContentNode[], path: string): boolean =>
   list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
