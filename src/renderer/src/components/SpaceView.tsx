@@ -87,6 +87,7 @@ import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slot
 import { plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
+import linkStyles from '../css/LinkBlock.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
@@ -116,6 +117,7 @@ import {
   DropdownMenuTrigger
 } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
+import { Switch } from './shadcn/switch'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
@@ -1041,7 +1043,7 @@ export function SpaceView({
   }
 
   const pointer = useRef<{ x: number; y: number } | null>(null)
-  const [pasting, setPasting] = useState<{ url: string | null; files: File[]; place: { into?: string; group?: string; before?: string }; name: string } | null>(null)
+  const [pasting, setPasting] = useState<{ url: string | null; files: File[]; place: { into?: string; group?: string; before?: string }; name: string; embed: boolean } | null>(null)
   const pasteAt = useRef<(e: ClipboardEvent) => void>(() => {})
   pasteAt.current = (e) => {
     const at = pointer.current
@@ -1053,7 +1055,7 @@ export function SpaceView({
     e.preventDefault()
     const under = document.elementFromPoint(at.x, at.y)
     const place = under instanceof HTMLElement ? dropPlace(under, at.x, at.y) : {}
-    setPasting({ url, files, place, name: url ? suggestedLinkName(url) : '' })
+    setPasting({ url, files, place, name: url ? suggestedLinkName(url) : '', embed: true })
   }
   useEffect(() => {
     const onPaste = (e: ClipboardEvent): void => pasteAt.current(e)
@@ -1066,12 +1068,12 @@ export function SpaceView({
       : `into ${groups.find((g) => g.id === place.group)?.title ? `the group “${groups.find((g) => g.id === place.group)!.title}”` : 'this space'}`
   const confirmPaste = async (): Promise<void> => {
     if (!pasting) return
-    const { url, files, place } = pasting
+    const { url, files, place, embed } = pasting
     const name = pasting.name.trim() || (url ? suggestedLinkName(url) : '')
     setPasting(null)
     if (!url) return dropFiles(files.map((file) => ({ file, entry: null })), place)
     if (place.into === undefined) {
-      insertModules([newModule({ kind: 'link', url, title: name, embed: true })], place)
+      insertModules([newModule({ kind: 'link', url, title: name, embed })], place)
       return
     }
     const into = place.into
@@ -2039,13 +2041,21 @@ export function SpaceView({
             </DialogDescription>
           </DialogHeader>
           {pasting?.url && (
-            <Input
-              value={pasting.name}
-              aria-label="Name"
-              placeholder="Name"
-              onChange={(e) => setPasting({ ...pasting, name: e.target.value })}
-              onKeyDown={(e) => e.key === 'Enter' && void confirmPaste()}
-            />
+            <div className={styles.pasteForm}>
+              <Input
+                value={pasting.name}
+                aria-label="Name"
+                placeholder="Name"
+                onChange={(e) => setPasting({ ...pasting, name: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && void confirmPaste()}
+              />
+              {pasting.place.into === undefined && (
+                <label className={linkStyles.toggle}>
+                  <Switch checked={pasting.embed} onCheckedChange={(embed) => setPasting({ ...pasting, embed })} />
+                  Show it in the space
+                </label>
+              )}
+            </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPasting(null)}>
