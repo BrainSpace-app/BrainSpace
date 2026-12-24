@@ -16,6 +16,7 @@ export function CreateButtons({
   onSpace?: () => void
 }) {
   const picked = useRef<(() => void) | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const items = [
     ...(onSpace ? [{ Icon: LayoutGrid, onClick: onSpace, title: 'New space' }] : []),
     { Icon: Layers, onClick: onDeck, title: 'New deck' },
@@ -25,7 +26,7 @@ export function CreateButtons({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="xs" className={styles.trigger} data-tour="create">
+        <Button ref={trigger} variant="ghost" size="xs" className={styles.trigger} data-tour="create">
           <Plus /> New
         </Button>
       </DropdownMenuTrigger>
@@ -34,6 +35,7 @@ export function CreateButtons({
         onCloseAutoFocus={(event) => {
           if (!picked.current) return
           event.preventDefault()
+          trigger.current?.focus()
           picked.current()
           picked.current = null
         }}

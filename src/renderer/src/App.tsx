@@ -7,7 +7,7 @@ import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XI
 import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
-import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
@@ -33,6 +33,8 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ShareDialog } from './components/ShareDialog'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
+import { SpaceOnboarding } from './components/SpaceOnboarding'
+import type { SpacePlace, SpaceTarget } from './spaceOnboarding'
 import { SpacesPage } from './views/SpacesPage'
 import { CalendarPage } from './views/CalendarPage'
 import { spaceBackdrop } from './components/SpaceView'
@@ -555,9 +557,14 @@ export function App() {
   const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
   const openFolder = (path: string): void => go({ page: 'folder', path })
-  const createSpace = (path: string): void => {
-    setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
-    openFolder(path)
+  const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
+  const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
+  const createSpace = async (place: SpacePlace, space: Space): Promise<void> => {
+    const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
+    if (place.kind === 'new') notesChanged()
+    setSpaces((now) => ({ ...now, [path]: space }))
+    setSpaceTarget(null)
+    if (place.kind === 'new') openFolder(path)
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
@@ -817,11 +824,7 @@ export function App() {
         onOpen={openFolder}
         onFavorite={favorite}
         onStudy={(path, ids) => go({ page: 'studyFolder', path, ids })}
-        onCreate={async (parent, name) => {
-          const path = await window.api.createNoteFolder(parent, name)
-          notesChanged()
-          createSpace(path)
-        }}
+        onCreate={designSpace}
       />
     )
   } else if (route.page === 'folder') {
@@ -838,14 +841,7 @@ export function App() {
         onStudy={(id) => go({ page: 'study', id })}
         space={spaces[route.path] ?? null}
         spaceDefaults={spaceDefaults}
-        onSpace={(space: Space | null) =>
-          setSpaces((now) => {
-            const next = { ...now }
-            if (space) next[route.path] = space
-            else delete next[route.path]
-            return next
-          })
-        }
+        onMakeSpace={() => setSpaceTarget({ kind: 'folder', path: route.path })}
         onReviseSpace={(update) => setSpaces((now) => reviseSpace(now, route.path, update))}
         undoShortcut={undoShortcut}
         version={version}
@@ -915,7 +911,7 @@ export function App() {
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
-          onCreateSpace={createSpace}
+          onNewSpace={() => designSpace()}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           calendarOpen={route.page === 'calendar'}
@@ -1004,6 +1000,10 @@ export function App() {
               notify={notify}
             />
           </Suspense>
+        )}
+
+        {spaceTarget && (
+          <SpaceOnboarding target={spaceTarget} decks={decks} defaults={spaceDefaults} onCreate={createSpace} onClose={() => setSpaceTarget(null)} />
         )}
 
         {deleting && (

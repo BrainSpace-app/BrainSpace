@@ -210,10 +210,6 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
@@ -245,13 +241,11 @@ it('marks a space as taking dropped items itself, which the split view leaves to
   expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
 })
 
-it('makes the folder a space with its decks, folders and notes in groups', async () => {
-  const space = await withSpace(null)
+it('asks for the design when the folder is made a space', async () => {
+  const onMakeSpace = vi.fn()
+  await withSpace(null, decks, { onMakeSpace })
   act(() => button('Make it a space').click())
-  await settle()
-  expect(space.get()?.groups.map((g) => g.title)).toEqual(['Overview', 'Decks', 'Folders', 'Notes'])
-  expect(host.querySelector('[aria-label="Space of Spanish"]')).not.toBeNull()
-  expect(host.textContent).toContain('Grammar')
+  expect(onMakeSpace).toHaveBeenCalledOnce()
 })
 
 it('opens the search of the space from its header', async () => {
@@ -1395,10 +1389,10 @@ describe('importing and exporting a folder or a space', () => {
     const saveNoteFile = vi.fn((_f: string, name: string) => Promise.resolve(`Spanish/${name}`))
     Object.assign((window as unknown as { api: object }).api, { importFileInto, saveNoteFile })
     const onImported = vi.fn()
-    let space: Space | null = twoTextsSpace()
+    const space = twoTextsSpace()
     act(() =>
       root.render(
-        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSpace={(next) => (space = next)} onImported={onImported} />
+        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onImported={onImported} />
       )
     )
     await settle()
@@ -1644,10 +1638,6 @@ it('does not bring back a space that became a folder while a new deck was being 
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
