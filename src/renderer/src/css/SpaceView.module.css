@@ -552,6 +552,14 @@
   align-items: center;
 }
 
+.module :global(.dash-section.bare .tile-head) {
+  padding-right: calc(4.8rem - 1.0667rem);
+}
+
+.list .module :global(.dash-section.bare .tile-head) {
+  padding-right: 4.8rem;
+}
+
 .list :global(.tile-title .small) {
   min-height: 0;
 }
