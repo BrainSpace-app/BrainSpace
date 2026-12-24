@@ -33,19 +33,31 @@ const MAX_PATH = 4000
 const ID = /^[a-z][a-z0-9-]{0,39}$/
 const OPAQUE = /^#[0-9a-fA-F]{6}$/
 const INK = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9 ,.+-]+$/
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const PATH = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.+-]+$/
 const LIGHT_FROM = 0.6
 const DARK_TO = 0.12
+const LIGHT_INK_FROM = 0.25
+const DARK_INK_TO = 0.15
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isBetween = (v: unknown, from: number, to: number): v is number => typeof v === 'number' && v >= from && v <= to
 
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((at) => {
-    const part = parseInt(hex.slice(at, at + 2), 16) / 255
+function luminance(rgb: number[]): number {
+  const [r, g, b] = rgb.map((channel) => {
+    const part = channel / 255
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
   })
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+const channels = (hex: string): number[] => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
+const opacityOf = (ink: string): number => (ink.length === 9 ? parseInt(ink.slice(7), 16) / 255 : 1)
+
+function inkOn(background: string, ink: string): number {
+  const under = channels(background)
+  const opacity = opacityOf(ink)
+  return luminance(channels(ink).map((part, i) => part * opacity + under[i] * (1 - opacity)))
 }
 
 function parseColors(raw: unknown, name: string, mode: 'light' | 'dark'): BackgroundColors {
@@ -53,9 +65,13 @@ function parseColors(raw: unknown, name: string, mode: 'light' | 'dark'): Backgr
     throw new Error(`${name} needs “${mode}” with a background like #e6f0ff`)
   }
   if (typeof raw.ink !== 'string' || !INK.test(raw.ink)) throw new Error(`${name} needs “${mode}” with an ink like #1b1f2a1f`)
-  const light = luminance(raw.background)
+  const light = luminance(channels(raw.background))
   if (mode === 'light' ? light < LIGHT_FROM : light > DARK_TO) {
     throw new Error(`${name} has a ${mode} background that is too ${mode === 'light' ? 'dark' : 'light'} to read text on`)
+  }
+  const pattern = inkOn(raw.background, raw.ink)
+  if (mode === 'light' ? pattern < LIGHT_INK_FROM : pattern > DARK_INK_TO) {
+    throw new Error(`${name} has a ${mode} ink that is too strong to read text on; give it an opacity, like #1b1f2a1f`)
   }
   return { background: raw.background, ink: raw.ink }
 }
@@ -63,7 +79,7 @@ function parseColors(raw: unknown, name: string, mode: 'light' | 'dark'): Backgr
 function parseTile(raw: unknown, name: string): BackgroundTile {
   if (!isObject(raw) || !isBetween(raw.size, 8, 240)) throw new Error(`${name} needs a tile size from 8 to 240`)
   if (typeof raw.path !== 'string' || raw.path.length > MAX_PATH || !PATH.test(raw.path)) {
-    throw new Error(`${name} needs a tile path: the d of an SVG path, at most ${MAX_PATH} characters`)
+    throw new Error(`${name} needs a tile path: the d of an SVG path, starting with M, at most ${MAX_PATH} characters`)
   }
   if (raw.line !== undefined && !isBetween(raw.line, 0.25, 12)) throw new Error(`${name} needs a tile line from 0.25 to 12`)
   return { size: raw.size, path: raw.path, ...(raw.line !== undefined && { line: raw.line }) }
@@ -110,7 +126,7 @@ export function parseBackgrounds(raw: unknown): PluginBackground[] {
 export function sanitizeBackgroundGroups(raw: unknown): PluginBackgroundGroup[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((group: unknown): PluginBackgroundGroup[] => {
-    if (!isObject(group) || typeof group.pluginId !== 'string' || typeof group.pluginName !== 'string') return []
+    if (!isObject(group) || typeof group.pluginId !== 'string' || !PLUGIN_ID.test(group.pluginId) || typeof group.pluginName !== 'string') return []
     try {
       const backgrounds = parseBackgrounds(group.backgrounds)
       return backgrounds.length ? [{ pluginId: group.pluginId, pluginName: group.pluginName, backgrounds }] : []
@@ -132,7 +148,7 @@ export function findBackground(groups: readonly PluginBackgroundGroup[], key: st
 
 export function tileImage({ size, path, line }: BackgroundTile, ink: string): string {
   const color = ink.slice(0, 7)
-  const opacity = ink.length === 9 ? (parseInt(ink.slice(7), 16) / 255).toFixed(3) : '1'
+  const opacity = opacityOf(ink).toFixed(3)
   const paint = line === undefined ? `fill="${color}"` : `fill="none" stroke="${color}" stroke-width="${line}" stroke-linecap="round" stroke-linejoin="round"`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><path d="${path}" ${paint} opacity="${opacity}"/></svg>`
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
