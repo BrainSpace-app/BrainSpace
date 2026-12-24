@@ -228,7 +228,7 @@ export function SpaceExam({
           {countdown.state !== 'past' && cards > 0 && (
             <div className={styles.facts}>
               {countdown.state === 'ahead' && newCards > 0 && (
-                <p className={styles.fact} title="Today counts as a study day, the exam day does not">
+                <p className={styles.fact}>
                   <Sparkles aria-hidden="true" />
                   <span>
                     <strong>{countdown.newPerDay}</strong> new {countdown.newPerDay === 1 ? 'card' : 'cards'} a day
