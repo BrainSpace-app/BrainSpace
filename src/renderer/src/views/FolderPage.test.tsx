@@ -1312,6 +1312,20 @@ describe('stat and action modules', () => {
     expect(text).toContain('4Due today')
   })
 
+  it('makes the decks of the space new again from the menu of the statistics, without a button for it', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 's', kind: 'stats', w: 4 }]), started, { onForgetAll })
+    expect(button('Forget & relearn…')).toBeUndefined()
+    act(() => void button('Options for Statistics').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Forget & relearn…')!.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.body.textContent).toContain('Forget & relearn “Spanish”?')
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+
   it('studies the decks of its group from a button in the group', async () => {
     const onStudyAll = vi.fn()
     await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
