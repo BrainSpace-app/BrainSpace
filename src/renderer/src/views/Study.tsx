@@ -15,7 +15,7 @@ import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
-import type { PluginCardTypeAnswer } from '../../../shared/pluginUi'
+import type { PluginCardTypeAnswer, PluginStudiedCard } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { dialogOpen } from '../dialogLayers'
@@ -32,6 +32,7 @@ const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) 
 
 const RATE_AFTER_REVEAL_MS = 400
 const LEAVE_AFTER_SUMMARY_MS = 400
+const PRESSABLE = 'button, [role="treeitem"], a'
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -46,6 +47,7 @@ export function Study({
   deckName,
   decks,
   onDone,
+  onCard,
   onChanged,
   notify
 }: {
@@ -56,6 +58,7 @@ export function Study({
   deckName: string
   decks: DeckInfo[]
   onDone: () => void
+  onCard?: (card: PluginStudiedCard | null) => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
   notify: Notify
@@ -162,6 +165,11 @@ export function Study({
   const pluginType = asked ? cardTypeOf(pluginTypes, asked) : undefined
   const question = item ? (reversed ? item.card.back : item.card.front) : ''
   const solution = item ? (reversed ? item.card.front : item.card.back) : ''
+  const cardId = item?.card.id
+  useEffect(() => {
+    onCard?.(cardId === undefined ? null : { id: cardId, answerShown: revealed, reversed })
+  }, [onCard, cardId, revealed, reversed])
+  useEffect(() => () => onCard?.(null), [onCard])
   /** The rating checking suggests; Enter or space picks it. */
   const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
   /** The card whose four ratings were asked for, instead of the one suggested. */
@@ -319,11 +327,27 @@ export function Study({
     window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
   }
 
+  const clickedControl = useRef<Element | null>(null)
+  const reachedWithKeyboard = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return false
+    const control = target.closest(PRESSABLE)
+    return control !== null && control !== clickedControl.current
+  }
+
   // a second press of the reveal key that follows too fast is a double press, not a rating
   const justRevealed = (): boolean => performance.now() - revealedAt.current < RATE_AFTER_REVEAL_MS
 
   useEffect(() => {
+    const onPointerDown = (e: PointerEvent): void => {
+      clickedControl.current = e.target instanceof Element ? e.target.closest(PRESSABLE) : null
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') clickedControl.current = null
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const target = e.target as HTMLElement
       const tag = target.tagName
@@ -333,7 +357,7 @@ export function Study({
       // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
       // a dialog over the study keeps its keys
       if (dialogOpen()) return
-      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
+      if ((e.key === ' ' || e.key === 'Enter') && reachedWithKeyboard(target)) return
       // a key still held from closing a dialog does not end the session too
       if (e.key === 'Escape' && e.repeat) return
       if (e.key === 'Escape') return ended ? onDone() : end()

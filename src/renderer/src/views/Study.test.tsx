@@ -460,3 +460,83 @@ it('leaves its keys to a shadcn dialog open over the study, and keeps them with 
   await press(window, '3')
   expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
 })
+
+describe('Enter on a choice card', () => {
+  const choiceSession = {
+    ...session,
+    item: {
+      ...session.item!,
+      presentation: { type: 'choice', question: 'Capital of Italy?', options: [{ text: 'Rome', correct: true }, { text: 'Milan', correct: false }] }
+    }
+  } as unknown as StudySession
+
+  const option = (text: string): HTMLButtonElement => buttonLabelled(text)!
+
+  const showFocusRing = (button: HTMLButtonElement): void => {
+    const matches = button.matches.bind(button)
+    vi.spyOn(button, 'matches').mockImplementation((selector: string) => selector === ':focus-visible' || matches(selector))
+    button.focus()
+  }
+
+  const press = (target: HTMLElement, key: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => void target.dispatchEvent(event))
+    return event
+  }
+
+  beforeEach(async () => {
+    Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(choiceSession) })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    await vi.waitFor(() => expect(option('Rome')).toBeTruthy(), { timeout: 10_000 })
+  })
+
+  const clickRome = (): void => {
+    const rome = option('Rome')
+    act(() => {
+      rome.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      showFocusRing(rome)
+      rome.click()
+    })
+  }
+
+  it('checks the answer that was clicked instead of pressing it again', async () => {
+    clickRome()
+    expect(press(option('Rome'), 'Enter').defaultPrevented).toBe(true)
+    await settle()
+    expect(host.textContent).toContain('to be')
+  })
+
+  it('still presses an answer that was reached with Tab, also after a click', async () => {
+    clickRome()
+    press(option('Rome'), 'Tab')
+    showFocusRing(option('Milan'))
+    expect(press(option('Milan'), 'Enter').defaultPrevented).toBe(false)
+    await settle()
+    expect(host.textContent).not.toContain('to be')
+  })
+})
+
+it('reports the card, whether its answer is shown, and that the session is over', async () => {
+  const onCard = vi.fn()
+  const study = vi.fn(() => Promise.resolve(session))
+  ;(window.api as unknown as { study: typeof study }).study = study
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: false })
+
+  act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })))
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: true, reversed: false })
+
+  act(() => root.render(<></>))
+  expect(onCard).toHaveBeenLastCalledWith(null)
+})
+
+it('says when a card is asked with its sides swapped', async () => {
+  const onCard = vi.fn()
+  const swapped = { ...session, item: { ...session.item!, presentation: { type: 'reversed', index: 0 } } } as unknown as StudySession
+  ;(window.api as unknown as { study: () => Promise<StudySession> }).study = () => Promise.resolve(swapped)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
+})

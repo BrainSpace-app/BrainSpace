@@ -11,6 +11,7 @@ import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Spac
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
 import { updateCalendar } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import type { PluginStudiedCard } from '../../shared/pluginUi'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { importedMessage } from './importFiles'
 import { SpaceIcon } from './components/SpaceIcon'
@@ -57,9 +58,10 @@ import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
 import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
+import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
-import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageInfo, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -76,7 +78,7 @@ const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.To
 const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
-type Route =
+export type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number | null }
   /** The decks of a folder or a space, studied together. */
@@ -222,6 +224,7 @@ export function App() {
   const [split, setSplit] = useState<OpenPane | null>(null)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
+  const [studiedCard, setStudiedCard] = useState<PluginStudiedCard | null>(null)
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
   const [helpAt, setHelpAt] = useState<string | null>(null)
   const [onboardingSeen, setOnboardingSeen] = useSetting(ONBOARDING_SETTING, readOnboardingSeen)
@@ -598,9 +601,23 @@ export function App() {
     setPanel({ pluginId, panelId, request: request ?? null, requestId: ++panelRequests.current })
   const leavePluginPage = (): void => (history.at > 0 ? step(-1) : open(null))
 
+  // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
+  const spaceOf = (path: string | null | undefined): string | null => {
+    const parts = path ? path.split('/') : []
+    for (let i = 1; i <= parts.length; i++) {
+      const folder = parts.slice(0, i).join('/')
+      if (spaceFolders.has(folder)) return folder
+    }
+    return null
+  }
+  const pageSpace = spaceOf(
+    'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
+  )
+
   const pluginHost: HostBase = {
     decks,
     deck: 'id' in route ? deckOf(route.id) ?? null : null,
+    view: hostView(route, pageSpace, studiedCard),
     notify,
     reload,
     openDeck: open,
@@ -615,7 +632,7 @@ export function App() {
 
   runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
 
-  const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
+  const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
   /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
@@ -655,19 +672,6 @@ export function App() {
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <GraduationCapIcon size={18} /> })
     if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} /> })
   }
-
-  // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
-  const spaceOf = (path: string | null | undefined): string | null => {
-    const parts = path ? path.split('/') : []
-    for (let i = 1; i <= parts.length; i++) {
-      const folder = parts.slice(0, i).join('/')
-      if (spaceFolders.has(folder)) return folder
-    }
-    return null
-  }
-  const pageSpace = spaceOf(
-    'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
-  )
 
   const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
@@ -768,6 +772,7 @@ export function App() {
         deckName={deck?.name ?? 'All decks'}
         decks={decks}
         onDone={() => open(route.id)}
+        onCard={setStudiedCard}
         onChanged={() => void reload()}
         notify={notify}
       />
@@ -784,6 +789,7 @@ export function App() {
         deckName={noteName(path.split('/').at(-1)!)}
         decks={decks}
         onDone={() => openFolder(path)}
+        onCard={setStudiedCard}
         onChanged={() => void reload()}
         notify={notify}
       />
@@ -929,6 +935,7 @@ export function App() {
                   <PluginPanelToggles
                     className={styles.companionToggle}
                     open={panel}
+                    hidden={route.page === 'plugin' && pluginPage?.hidesPanel ? { pluginId: route.pluginId, panelId: pluginPage.hidesPanel } : null}
                     onToggle={(pluginId, panelId) =>
                       panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
                     }
