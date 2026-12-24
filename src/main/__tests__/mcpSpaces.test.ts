@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { sortNewIn } from '../../shared/spaceAutoSort'
@@ -392,4 +392,51 @@ it('remembers what an assistant removed, and takes over what the app sorted in b
   service.setSetting('spaces', { Math: { ...readSpaces(service.settings().spaces).Math, seen: [] } })
   call('remove_space_module', { path: 'Math', module_id })
   expect(readSpaces(service.settings().spaces).Math.seen).toEqual([`note:${path}`])
+})
+
+describe('a background of a plug-in', () => {
+  const background = 'plugin:nature/hills'
+  const listed = (): unknown => (call('list_spaces').items as unknown[])[0]
+  const setDefaults = (): void => service.setSetting('spaceDefaults', { color: 'mint', pattern: 'grid', background, playful: true, autoSort: true })
+  const setSpace = (): void => service.setSetting('spaces', { Math: { color: 'mint', pattern: 'grid', background, groups: [] } })
+
+  beforeEach(() => notes.createFolder('', 'Math'))
+
+  it('is reported, and null without one', () => {
+    setSpace()
+    expect(listed()).toMatchObject({ color: 'mint', background })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'mint', background })
+    call('update_space', { path: 'Math', color: 'sun' })
+    expect(listed()).toMatchObject({ background: null })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ background: null })
+  })
+
+  it.each([{ color: 'sun' }, { pattern: 'dots' }, { color: 'mint' }])('is removed by update_space with %o, which undo takes back', (change) => {
+    setSpace()
+    expect(call('update_space', { path: 'Math', ...change })).toMatchObject({ color: 'mint', pattern: 'grid', ...change, background: null })
+    expect(readSpaces(service.settings().spaces).Math).not.toHaveProperty('background')
+    call('undo_space_change', { undo_token: reported.at(-1)!.undoToken! })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'mint', pattern: 'grid', background })
+  })
+
+  it('stays when update_space changes something else', () => {
+    setSpace()
+    call('update_space', { path: 'Math', icon: 'Atom', favorite: true })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ icon: 'Atom', background })
+  })
+
+  it.each([true, false])('comes from the defaults into a new space (empty: %s) unless a color or pattern is given', (empty) => {
+    setDefaults()
+    expect(call('create_space', { path: 'Math', empty })).toMatchObject({ color: 'mint', pattern: 'grid', background })
+    call('delete_space', { path: 'Math' })
+    expect(call('create_space', { path: 'Math', empty, pattern: 'dots' })).toMatchObject({ color: 'mint', pattern: 'dots', background: null })
+  })
+
+  it('stays in the defaults until a color or pattern is given', () => {
+    setDefaults()
+    expect(call('update_space_defaults', { playful: false })).toMatchObject({ playful: false, background })
+    expect(call('get_space_defaults')).toMatchObject({ background })
+    call('update_space_defaults', { color: 'sun' })
+    expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
+  })
 })
