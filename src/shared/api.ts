@@ -254,6 +254,12 @@ export interface FsrsFitStatus {
 /** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
 export type GraphScope = number | readonly number[] | null
 
+export interface AnswerResult {
+  reviewId: number
+  leech: boolean
+  suspended: boolean
+}
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -485,9 +491,8 @@ export interface BrainSpaceApi {
   setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
-  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
-  /** Undo the most recent answer. Returns false when there is nothing to undo. */
-  undo(): Promise<boolean>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  undo(reviewId?: number): Promise<boolean>
 
   stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
@@ -683,7 +688,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -703,7 +708,7 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */

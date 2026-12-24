@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -44,6 +44,7 @@ describe('spaces', () => {
       ['Folders', ['folder']],
       ['Notes', ['note']]
     ])
+    expect(space.groups[2].modules[0].w).toBe(COLUMNS)
     expect(space).toMatchObject({ color: 'sky', pattern: 'dots' })
     expect(unsorted(space, children)).toEqual([])
   })

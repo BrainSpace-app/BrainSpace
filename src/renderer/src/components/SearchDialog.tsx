@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CalendarDays, CornerDownLeft, FileTextIcon, Folder as FolderIcon, House, LayoutGrid, NetworkIcon, Presentation, WalletCards } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { CalendarDays, CornerDownLeft, FileTextIcon, Folder as FolderIcon, House, LayoutGrid, NetworkIcon, Presentation, WalletCards, X } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import { foldersIn, parentPath, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import { foldersIn, parentPath, plainMatch, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
+import { cardScopeOf, decksInFolder, folderName, isBelow } from '../../../shared/searchScope'
 import { displayPath } from '../decks'
 import { useLoad } from '../hooks'
 import { errorMessage, previewText, type Notify } from '../util'
+import { Button } from './shadcn/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './shadcn/command'
 import { Dialog, DialogContent, DialogTitle } from './shadcn/dialog'
 import { SpaceIcon } from './SpaceIcon'
@@ -18,14 +20,15 @@ const SEARCH_DELAY_MS = 150
 
 interface Found {
   query: string
+  folder: string | null
   notes: NoteMatch[]
   pdfs: PdfMatch[]
   cards: CardRecord[]
 }
 
-const NOTHING_FOUND: Found = { query: '', notes: [], pdfs: [], cards: [] }
+const NOTHING_FOUND: Found = { query: '', folder: null, notes: [], pdfs: [], cards: [] }
 
-function useFound(query: string, notify: Notify): Found {
+function useFound(query: string, folder: string | null, deckIds: readonly number[] | null, notify: Notify): Found {
   const [found, setFound] = useState(NOTHING_FOUND)
   useEffect(() => {
     if (!query) return setFound(NOTHING_FOUND)
@@ -36,17 +39,17 @@ function useFound(query: string, notify: Notify): Found {
     }
     const timer = setTimeout(() => {
       void Promise.all([
-        window.api.searchNotes(query).catch(() => []),
-        window.api.searchPdfs(query).catch(() => []),
-        window.api.searchCards(query, null, CARD_RESULTS + 1).catch(cardsFailed)
-      ]).then(([notes, pdfs, cards]) => current && setFound({ query, notes, pdfs, cards }))
+        window.api.searchNotes(query, folder ?? '').catch(() => []),
+        window.api.searchPdfs(query, folder ?? '').catch(() => []),
+        window.api.searchCards(query, deckIds, CARD_RESULTS + 1).catch(cardsFailed)
+      ]).then(([notes, pdfs, cards]) => current && setFound({ query, folder, notes, pdfs, cards }))
     }, SEARCH_DELAY_MS)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [query, notify])
-  return found
+  }, [query, folder, deckIds, notify])
+  return found.folder === folder ? found : NOTHING_FOUND
 }
 
 function Result({ value, icon, name, detail, onSelect }: { value: string; icon: ReactNode; name: string; detail?: string; onSelect: () => void }) {
@@ -60,9 +63,29 @@ function Result({ value, icon, name, detail, onSelect }: { value: string; icon: 
   )
 }
 
+function ScopeButton({ path, label, removable = false, onClick }: { path: string; label: string; removable?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      className={styles.scope}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()}
+    >
+      <SpaceIcon path={path} />
+      <span className={styles.scopeName}>{removable ? folderName(path) : `Only in ${folderName(path)}`}</span>
+      {removable && <X aria-hidden="true" />}
+    </Button>
+  )
+}
+
 export function SearchDialog({
   decks,
   spaceFolders,
+  openSpace = null,
+  startInSpace = false,
   onClose,
   onOpenDeck,
   onOpenFolder,
@@ -76,6 +99,8 @@ export function SearchDialog({
 }: {
   decks: DeckInfo[]
   spaceFolders: ReadonlySet<string>
+  openSpace?: string | null
+  startInSpace?: boolean
   onClose: () => void
   onOpenDeck: (id: number | null) => void
   onOpenFolder: (path: string) => void
@@ -89,7 +114,11 @@ export function SearchDialog({
 }) {
   const [text, setText] = useState('')
   const query = text.trim()
-  const found = useFound(query, notify)
+  const [folder, setFolder] = useState(startInSpace ? openSpace : null)
+  const input = useRef<HTMLInputElement>(null)
+  const scopedDecks = useMemo(() => (folder === null ? decks : decksInFolder(decks, folder)), [decks, folder])
+  const cardScope = useMemo(() => (folder === null ? null : cardScopeOf(decks, folder)), [decks, folder])
+  const found = useFound(query, folder, cardScope, notify)
   const recent = useLoad(() => window.api.recentDecks().catch(() => []), [], notify)
   const tree = useLoad(() => window.api.noteTree().catch(() => []), [], notify)
   const opener = useRef(document.activeElement as HTMLElement | null)
@@ -100,29 +129,37 @@ export function SearchDialog({
     onClose()
   }
 
+  const searchIn = (next: string | null): void => {
+    input.current?.focus()
+    setFolder(next)
+  }
+  const leaveScopeWhenEmpty = (e: KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Backspace' && !e.repeat && !e.currentTarget.value) setFolder(null)
+  }
+
   const wanted = query.toLowerCase()
   const matches = (name: string): boolean => name.toLowerCase().includes(wanted)
   const shownDecks = query
-    ? decks.filter((d) => matches(d.path)).slice(0, GROUP_RESULTS)
-    : (recent ?? []).flatMap((id) => decks.find((d) => d.id === id) ?? [])
-  const folders = query ? foldersIn(tree ?? []).filter((f) => matches(f.path)) : []
+    ? scopedDecks.filter((d) => matches(d.path)).slice(0, GROUP_RESULTS)
+    : (recent ?? []).flatMap((id) => scopedDecks.find((d) => d.id === id) ?? [])
+  const folders = query ? foldersIn(tree ?? []).filter((f) => (folder === null ? matches(f.path) : isBelow(f.path, folder) && matches(f.path.slice(folder.length + 1)))) : []
   const spaces = folders.filter((f) => spaceFolders.has(f.path)).slice(0, GROUP_RESULTS)
   const plainFolders = folders.filter((f) => !spaceFolders.has(f.path)).slice(0, GROUP_RESULTS)
-  const pages = [
+  const pages = folder !== null ? [] : [
     { name: 'Home', icon: <House />, open: () => onOpenDeck(null) },
     { name: 'All spaces', icon: <LayoutGrid />, open: onSpaces },
     { name: 'Card graph', icon: <NetworkIcon />, open: onGraph },
     { name: 'Calendar', icon: <CalendarDays />, open: onCalendar }
   ].filter((page) => matches(page.name))
 
-  const folderResult = (folder: NoteFolder, icon: ReactNode): ReactNode => (
+  const folderResult = (entry: NoteFolder, icon: ReactNode): ReactNode => (
     <Result
-      key={folder.path}
-      value={`folder:${folder.path}`}
+      key={entry.path}
+      value={`folder:${entry.path}`}
       icon={icon}
-      name={folder.name}
-      detail={parentPath(folder.path)}
-      onSelect={choose(() => onOpenFolder(folder.path))}
+      name={entry.name}
+      detail={parentPath(entry.path)}
+      onSelect={choose(() => onOpenFolder(entry.path))}
     />
   )
 
@@ -141,9 +178,23 @@ export function SearchDialog({
       >
         <DialogTitle hidden>Search</DialogTitle>
         <Command shouldFilter={false} loop label="Search">
-          <CommandInput value={text} onValueChange={setText} placeholder="Search decks, spaces, notes, PDFs and cards" />
+          <CommandInput
+            ref={input}
+            autoFocus
+            value={text}
+            onValueChange={setText}
+            onKeyDown={leaveScopeWhenEmpty}
+            placeholder={folder === null ? 'Search decks, spaces, notes, PDFs and cards' : 'Search cards, notes and PDFs'}
+            before={folder !== null && <ScopeButton path={folder} label={`Remove “${folderName(folder)}” and search everything`} removable onClick={() => searchIn(null)} />}
+            after={folder === null && openSpace !== null && <ScopeButton path={openSpace} label={`Search only in “${folderName(openSpace)}”`} onClick={() => searchIn(openSpace)} />}
+          />
           <CommandList label="Results">
-            {found.query === query && <CommandEmpty>No results for “{query}”</CommandEmpty>}
+            {query && found.query === query && (
+              <CommandEmpty>
+                No results for “{query}”{folder !== null && ` in “${folderName(folder)}”`}
+              </CommandEmpty>
+            )}
+            {!query && folder !== null && recent && <CommandEmpty>Type to search in “{folderName(folder)}”</CommandEmpty>}
             {shownDecks.length > 0 && (
               <CommandGroup heading={query ? 'Decks' : 'Recent decks'}>
                 {shownDecks.map((deck) => (
@@ -159,7 +210,7 @@ export function SearchDialog({
               </CommandGroup>
             )}
             {spaces.length > 0 && <CommandGroup heading="Spaces">{spaces.map((space) => folderResult(space, <SpaceIcon path={space.path} />))}</CommandGroup>}
-            {plainFolders.length > 0 && <CommandGroup heading="Folders">{plainFolders.map((folder) => folderResult(folder, <FolderIcon />))}</CommandGroup>}
+            {plainFolders.length > 0 && <CommandGroup heading="Folders">{plainFolders.map((entry) => folderResult(entry, <FolderIcon />))}</CommandGroup>}
             {recent && pages.length > 0 && (
               <CommandGroup heading="Go to">
                 {pages.map((page) => (
@@ -175,7 +226,7 @@ export function SearchDialog({
                     value={`note:${note.path}`}
                     icon={<FileTextIcon />}
                     name={note.name}
-                    detail={note.snippet}
+                    detail={plainMatch(note.snippet, found.query)}
                     onSelect={choose(() => onOpenNote(note.path, note.line ?? undefined))}
                   />
                 ))}

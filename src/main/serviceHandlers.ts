@@ -130,7 +130,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('folders:getRooms', () => service.folderRooms())
   handle('folders:setOptions', (path: string, options: FolderOptions) => service.setFolderOptions(path, options))
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
-  handle('study:undo', () => service.undo())
+  handle('study:undo', (reviewId?: number) => service.undo(reviewId))
   handle('stats:get', (scope: GraphScope) => service.stats(graphScope(scope)))
   handle('stats:heatmap', (scope: GraphScope) => service.heatmap(graphScope(scope)))
 

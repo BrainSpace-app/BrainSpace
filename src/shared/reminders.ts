@@ -51,14 +51,14 @@ export interface ReminderText {
 
 /** Shown when the reminder is switched on; the first notification is what makes macOS ask for permission. */
 export function confirmationText(time: string): ReminderText {
-  return { title: 'Study reminders are on', body: `Every day from ${time}, BrainSpace tells you here when cards are due.` }
+  return { title: 'Study reminders are on', body: `Every day from ${time}, BrainSpace tells you here when cards are ready for review.` }
 }
 
 export function reminderText({ cards, decks }: DueSummary): ReminderText | null {
   if (cards === 0) return null
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
   return {
-    title: cards === 1 ? '1 card is due' : `${cards} cards are due`,
+    title: `${plural(cards, 'card')} to review`,
     body: `${plural(cards, 'card')} in ${plural(decks, 'deck')} ${cards === 1 ? 'is' : 'are'} ready for review.`
   }
 }

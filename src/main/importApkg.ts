@@ -1,10 +1,20 @@
 import type { ImportProgress, ImportResult } from '../shared/api'
-import { NotAnAnkiPackageError, readCollection, readMediaFiles, type OpenCollection } from './apkg'
+import { AnkiPackageError, readCollection, readMediaFiles, type OpenCollection } from './apkg'
 import type { Store } from './db'
 import { renameMediaRefs, type MediaFiles } from './media'
 
 const IMAGE_BATCH = 100
 const CARD_BATCH = 500
+const MAX_UNWRITTEN_IMAGE_BYTES = 64 * 1024 * 1024
+
+interface ImportOptions {
+  open?: OpenCollection
+  /** Called with the names of each batch of images before they are saved, e.g. to load the files of those names
+   * that are there already, to compare them (mobile/src). */
+  beforeImages?: (names: string[]) => Promise<void>
+  /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (mobile/src). */
+  afterImages?: () => Promise<void>
+}
 
 /** Lets the event loop run, so progress messages go out and the window stays responsive. */
 const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -20,19 +30,26 @@ export async function importApkgFile(
   store: Store,
   media: MediaFiles,
   onProgress: (progress: ImportProgress) => void,
-  { name, open, beforeImages, afterImages }: {
-    name?: string
-    open?: OpenCollection
-    /** Called with the names of each batch of images before they are saved, e.g. to load the files of those names
-     * that are there already, to compare them (mobile/src). */
-    beforeImages?: (names: string[]) => Promise<void>
-    /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (mobile/src). */
-    afterImages?: () => Promise<void>
-  } = {}
+  { name, ...options }: ImportOptions & { name?: string } = {}
+): Promise<ImportResult> {
+  try {
+    return await importPackage(data, store, media, onProgress, options)
+  } catch (e) {
+    if (name && e instanceof AnkiPackageError) throw new Error(e.messageFor(name), { cause: e })
+    throw e
+  }
+}
+
+async function importPackage(
+  data: Uint8Array,
+  store: Store,
+  media: MediaFiles,
+  onProgress: (progress: ImportProgress) => void,
+  { open, beforeImages, afterImages }: ImportOptions
 ): Promise<ImportResult> {
   onProgress({ phase: 'reading', done: 0, total: 1 })
   await pause()
-  const { rows, skipped, media: wanted } = readNamedCollection(data, name, open)
+  const { rows, skipped, media: wanted } = readCollection(data, open)
   onProgress({ phase: 'reading', done: 1, total: 1 })
   await pause()
 
@@ -42,9 +59,15 @@ export async function importApkgFile(
   for (let i = 0; i < entries.length; i += IMAGE_BATCH) {
     const batch = new Map(entries.slice(i, i + IMAGE_BATCH))
     await beforeImages?.([...batch.values()])
+    let unwrittenBytes = 0
     for (const image of readMediaFiles(data, batch)) {
       const stored = media.save(image.name, image.data)
       if (stored !== image.name) renamed.set(image.name, stored)
+      unwrittenBytes += image.data.length
+      if (unwrittenBytes >= MAX_UNWRITTEN_IMAGE_BYTES) {
+        await afterImages?.()
+        unwrittenBytes = 0
+      }
     }
     await afterImages?.()
     onProgress({ phase: 'images', done: Math.min(i + IMAGE_BATCH, entries.length), total: entries.length })
@@ -66,13 +89,4 @@ export async function importApkgFile(
     await pause()
   }
   return result
-}
-
-function readNamedCollection(data: Uint8Array, name: string | undefined, open: OpenCollection | undefined): ReturnType<typeof readCollection> {
-  try {
-    return readCollection(data, open)
-  } catch (e) {
-    if (name && e instanceof NotAnAnkiPackageError) throw new Error(`“${name}” is not an Anki package, or it is damaged. Export it from Anki again.`, { cause: e })
-    throw e
-  }
 }

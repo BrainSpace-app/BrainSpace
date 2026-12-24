@@ -8,13 +8,34 @@ of widgets, with to-do lists, texts, pictures and statistics next to them.
 Open a folder from the sidebar and choose **Make it a space**, or choose **New space** in **All spaces** to make a
 new folder and choose its **Location**. The current folder filter sets the initial location. A space starts with an **Overview** group for its statistics and a group
 each for its decks, its folders, its notes and its PDFs. A space with nothing in it yet offers **New deck**,
-**New note** and **Add files** right on its page.
+**New note** and **Add files** right on its page, and the templates to start from.
 
 **All spaces** in the sidebar ([[⇧⌘J]]) shows every space as a tile, with what is in it and how many cards are due.
 Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
 starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
+## Templates
+
+A template gives a space its groups and widgets at once:
+
+- **Lecture:** slides, decks, notes, to-dos and an exam countdown with a calendar.
+- **Language:** vocabulary, grammar and statistics.
+- **Exam prep:** an exam countdown, progress, to-dos, decks and bookmarked cards.
+- **Empty:** one blank group to fill yourself.
+
+Pick one on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
+use. There it adds only the groups the space does not have yet, by their names, and removes nothing. Decks, notes and
+files that are in the folder but in no group yet go into the matching groups; folders stay under **New in this space**.
+**Undo** takes the whole template back.
+
+## Continuing where you were
+
+**Continue** at the top of a space opens the deck, note or PDF you had open last in that space, also one in a folder
+or another space inside it. The button shows its name, and for a PDF the page you last read, where it opens again.
+It follows a note, PDF or folder you rename or move, and is not there when that item was deleted or taken out of the
+space. Each device remembers its own place.
 
 ## Groups and widgets
 
@@ -28,6 +49,9 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck widgets and the decks in its folder widgets), or makes their cards new again after asking.
   The Study button shows the due count, **Nothing due**, or **No decks in this group**.
+- **Adding cards in place:** fold a deck of a folder widget open to see its cards, and type a new one in the row below
+  them: front, [[↵]], back, [[↵]]. The cursor goes back to the front for the next card, and [[Esc]] empties the row.
+  The same row is there on the page of a folder. For pictures, formatting or tags use **Add cards**.
 - **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
   card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
   the preview: the card then leaves the widget.
@@ -44,14 +68,26 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
   it, or into the group at that spot. A link in a folder is saved as an internet shortcut (`.url`) file, which travels
   with the folder and opens in the browser from Finder or Explorer too. A link file in the space shows as a link, and a
   video in it plays there.
+- **Exam countdown:** add an **Exam countdown** and enter the exam's name and date. It shows the days left and how many
+  new cards a day you need to have started every card of the space before the exam. Today counts as a study day, the
+  exam day does not, and suspended cards are left out. The reviews due today are listed next to it; later reviews come on
+  top and are not predicted. If your daily limits allow too few new cards, it says so and opens the limits of the folder or
+  deck that holds you back; it never changes them itself. The pencil changes the name and date. **Add to calendar** puts the exam into the
+  [calendar](help:calendar); if you change the date later, choose **Update calendar**.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
-  another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
+  another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
+  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
   earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
   lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
-  arrow to fold it. Widgets themselves don't fold.
+  arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also
+  **New in this space**. Widgets themselves don't fold.
+- **New items:** a deck, folder, note or file that is new in the folder goes into a group by itself: into **Decks**,
+  **Folders**, **Notes** or **PDFs** (for all other files too), else into **Vocabulary**, **Grammar** or **Slides**, else into the
+  group that mostly holds things of its kind, else into a new group of that name. Turn this off for all spaces in **Settings › Spaces › Sort new items in**.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
-  **Sort into…**, or by dragging it into a group by its handle.
+  **Sort into…**, or by dragging it into a group by its handle. What you remove from the space waits here and does not
+  go back into a group by itself.
 
 ## Files and folders
 
@@ -65,6 +101,14 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 - **Taking out:** **Save a copy…** in the right-click menu copies a file, note or folder into a folder you choose.
   Dragging a file out of the window onto Finder does not copy it.
 
+## Searching in a space
+
+**Search** at the top of a space finds only what is in it: its cards, decks, folders, notes and PDFs, with everything in
+the folders and spaces inside it. PDFs are found by name and by the text of their highlights and comments, not by the
+text on their pages. The space shows as a chip in the search: click it, or press [[Backspace]] in the empty field, to
+search everything. The search opened with [[⌘K]] covers everything; while a space is open, **Only in …** next to the
+field limits it to that space.
+
 ## Finding spaces
 
 The search ([[⌘K]]) lists matching spaces under their own heading, before the folders. On macOS and Windows the
@@ -74,7 +118,7 @@ for each folder that holds spaces, by the folders' paths.
 ## Undo
 
 [[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a widget added, moved, resized or
-removed, a group added, renamed, moved or deleted, something dragged into a folder, files copied in, a deck, note or
+removed, a group added, renamed, moved or deleted, all groups collapsed or expanded, something dragged into a folder, files copied in, a deck, note or
 folder made. What was made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
 deleted in the space comes back out of the Trash on macOS and Linux, with its decks and widgets, unless the Trash was emptied
 or something of that name is there again; on Windows, put it back from the Recycle Bin yourself. Set another shortcut in

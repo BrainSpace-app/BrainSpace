@@ -1,4 +1,5 @@
 import type {
+  AnswerResult,
   GraphScope,
   SubdeckMigrationProgress,
   CardGraph,
@@ -394,7 +395,7 @@ export class Service {
   setFolderOptions(path: string, options: FolderOptions): void {
     if (!path) throw new Error('Choose a folder')
     for (const [label, value] of [['New cards/day', options.newPerDay], ['Reviews/day', options.reviewsPerDay]] as const) {
-      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be 0 or more, or empty for no limit`)
+      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be a whole number, 0 or more, or empty for no limit`)
     }
     const limits = this.folderLimits()
     if (options.newPerDay === null && options.reviewsPerDay === null) delete limits[path]
@@ -450,9 +451,9 @@ export class Service {
   }
 
   setDeckOptions(id: number, o: DeckOptions): void {
-    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be 0 or more')
+    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be a whole number, 0 or more')
     if (!Number.isInteger(o.reviewsPerDay) || o.reviewsPerDay < 0)
-      throw new Error('Reviews/day must be 0 or more')
+      throw new Error('Reviews/day must be a whole number, 0 or more')
     if (!(o.desiredRetention >= 0.7 && o.desiredRetention <= 0.99))
       throw new Error('Desired retention must be between 70% and 99%')
     this.store.setDeckConfig(id, {
@@ -1031,7 +1032,7 @@ export class Service {
    * `takenMs` is how long the answer took; like Anki, at most a minute counts. Returns whether the card just
    * became a leech: forgotten as often as the leech threshold (8, then every 4 more lapses), as in Anki.
    */
-  answer(cardId: number, rating: Rating, takenMs = 0): { leech: boolean; suspended: boolean } {
+  answer(cardId: number, rating: Rating, takenMs = 0): AnswerResult {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
@@ -1040,8 +1041,8 @@ export class Service {
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched
-    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
-    return { leech, suspended: leech && config.leechAction === 'suspend' }
+    const reviewId = this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
+    return { reviewId, leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
   /** Moves the due date of an answered card, for what a plug-in decided about the outcome. */
@@ -1071,8 +1072,8 @@ export class Service {
     return [label('again'), label('hard'), label('good'), label('easy')]
   }
 
-  undo(): boolean {
-    return this.store.undoLast() !== null
+  undo(reviewId?: number): boolean {
+    return reviewId === undefined ? this.store.undoLast() : this.store.undoAnswer(reviewId)
   }
 
   stats(deckId: GraphScope): Stats {

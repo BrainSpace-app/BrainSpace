@@ -41,7 +41,8 @@ export function CardList({
   onChanged,
   onTag,
   notify,
-  empty
+  empty,
+  compact = false
 }: {
   decks: DeckInfo[]
   deckId: number | readonly number[] | null
@@ -56,6 +57,7 @@ export function CardList({
   notify: Notify
   /** Shown when no card is listed, in place of the usual message. */
   empty?: ReactNode
+  compact?: boolean
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   /** Until the first search answers, an empty list says nothing. */
@@ -273,7 +275,7 @@ export function CardList({
               if (more && box.scrollTop + box.clientHeight > box.scrollHeight - 300) setLimit(cards.length + PAGE)
             }}
           >
-          <table className="cards">
+          <table className={`cards ${compact ? styles.compact : ''}`}>
             <thead>
               <tr>
                 <th className="col-check">
@@ -385,21 +387,25 @@ const CardRow = memo(function CardRow({
       </td>
       <td className="col-num">{i + 1}</td>
       <td>
-        {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
-        <button type="button" className={styles.openCard}>
-          <span className={styles.text}>{previewText(c.front)}</span>
-        </button>
-        {(hasTags || hasTypes) && (
-          <div className={styles.details}>
-            {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
-            {hasTypes && <CardTypeIcons variants={c.variants} />}
+        <div className={styles.card}>
+          <div className={styles.front}>
+            {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
+            <button type="button" className={styles.openCard}>
+              <span className={styles.text}>{previewText(c.front)}</span>
+            </button>
           </div>
-        )}
+          {(hasTags || hasTypes) && (
+            <div className={styles.details}>
+              {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
+              {hasTypes && <CardTypeIcons variants={c.variants} />}
+            </div>
+          )}
+        </div>
       </td>
       <td>
         <span className={styles.text}>{previewText(c.back)}</span>
       </td>
-      <td className={styles.status}>
+      <td className={styles.status} title={!c.suspended && c.kind !== 'new' ? due : undefined}>
         <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
           {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
         </span>

@@ -18,6 +18,7 @@ Most things in BrainSpace can be done from the keyboard; here are the shortcuts 
 | [[E]] | Edit the current card |
 | [[M]] | Bookmark the current card, or take the bookmark off |
 | [[Esc]] | End the session and go back to the deck |
+| [[Enter]] | Leave the summary at the end of the session |
 
 ### In the dialog mode plug-in
 
@@ -61,6 +62,7 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | [[⌘K]] | Open the search, or close it again |
 | [[↑]] and [[↓]] | Move through the results |
 | [[Enter]] | Open the selected result |
+| [[Backspace]] | In the empty field: search everything instead of only the space |
 | [[Esc]] | Close the search |
 
 ### In the sidebar

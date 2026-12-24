@@ -33,6 +33,8 @@ Next to it are the buttons for **B** (bold, [[⌘B]]), *I* (italic, [[⌘I]]) an
 
 The alignment button lines the paragraph up on the left, in the center, on the right, or on both sides. Text without an alignment is centered, as it is on the cards.
 
+The toolbar's menus also work with the keyboard: Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
+
 ## Colors
 
 The **A** button colors the selected text. It has two rows:
@@ -69,7 +71,7 @@ To add one, open **+ Insert** and choose **∑ Formula**. A dialog opens:
 
 If you select some text before you open the dialog, it starts with that text.
 
-You can also type a formula straight into the field, as in Anki. Write an inline formula as `\( x^2 \)` and a display formula as `\[ \sum_{i=1}^n i \]`. As soon as you type the closing part, it turns into a typeset formula.
+You can also type a formula straight into the field, as in Anki. Write an inline formula as `\( x^2 \)` and a display formula as `\[ \sum_{i=1}^n i \]`. As soon as you type the closing part, it turns into a typeset formula. In code, these delimiters stay as you wrote them.
 
 To change a formula, click it. The same dialog opens with **Save** and **Remove**. Saving an empty formula removes it too.
 

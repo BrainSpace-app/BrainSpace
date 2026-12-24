@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Command as CommandPrimitive } from 'cmdk'
 import { SearchIcon } from 'lucide-react'
 import styles from '../../css/command.module.css'
@@ -7,11 +7,18 @@ function Command({ className = '', ...props }: ComponentProps<typeof CommandPrim
   return <CommandPrimitive data-slot="command" className={`${styles.command} ${className}`} {...props} />
 }
 
-function CommandInput({ className = '', ...props }: ComponentProps<typeof CommandPrimitive.Input>) {
+function CommandInput({
+  className = '',
+  before,
+  after,
+  ...props
+}: ComponentProps<typeof CommandPrimitive.Input> & { before?: ReactNode; after?: ReactNode }) {
   return (
     <div data-slot="command-input-wrapper" className={styles.inputWrapper}>
       <SearchIcon size={18} aria-hidden="true" />
+      {before}
       <CommandPrimitive.Input data-slot="command-input" className={`${styles.input} ${className}`} {...props} />
+      {after}
     </div>
   )
 }

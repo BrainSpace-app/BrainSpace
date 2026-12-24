@@ -1,6 +1,8 @@
 import { sha1 } from '@noble/hashes/legacy.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { decompress, Decompress } from 'fzstd'
+import { maxWindowWork, zstdFrames } from '../../src/main/zstdFrames'
 
 // Stands in for Node's modules in the mobile app's bundle (mobile/vite.config.ts). The worker runs the desktop's
 // Store and Service, whose modules also hold what only the desktop uses: opening a database file (main/sqlite.ts)
@@ -62,3 +64,33 @@ export const join = unavailable('join')
 export const dirname = unavailable('dirname')
 export const resolve = unavailable('resolve')
 export { extensionOf as extname } from '../../src/shared/mediaNames'
+
+const tooLarge = (): Error => Object.assign(new RangeError('The output is too large.'), { code: 'ERR_BUFFER_TOO_LARGE' })
+
+export function zstdDecompressSync(bytes: Uint8Array, { maxOutputLength }: { maxOutputLength: number }): Uint8Array {
+  const chunks: Uint8Array[] = []
+  let length = 0
+  let windowWork = 0
+  const add = (chunk: Uint8Array): void => {
+    length += chunk.length
+    if (length > maxOutputLength) throw tooLarge()
+    chunks.push(chunk)
+  }
+  for (const frame of zstdFrames(bytes)) {
+    if (frame.contentSize !== null) {
+      if (length + frame.contentSize > maxOutputLength) throw tooLarge()
+      add(decompress(frame.bytes, new Uint8Array(frame.contentSize)))
+      continue
+    }
+    windowWork += (frame.blocks + 1) * frame.windowSize
+    if (windowWork > maxWindowWork(maxOutputLength)) throw new Error('The compressed data takes too much work to unpack.')
+    new Decompress(add).push(frame.bytes, true)
+  }
+  const out = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.length
+  }
+  return out
+}

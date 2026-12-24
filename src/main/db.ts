@@ -219,6 +219,23 @@ const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_a
  * came after when its id is not higher than the reset's marker.
  */
 const SINCE_RESET = `(c.reset_at IS NULL OR r.reviewed_at > c.reset_at OR (r.reviewed_at = c.reset_at AND r.id > c.reset_after_review_id))`
+const UNDOABLE_REVIEWS = `SELECT r.*, c.due AS card_due, c.last_review AS card_last_review
+  FROM revlog r JOIN cards c ON c.id = r.card_id WHERE r.made_here = 1 AND ${SINCE_RESET}`
+
+interface UndoableReview {
+  id: number
+  card_id: number
+  reviewed_at: number
+  due: number
+  state_before: string
+  prev_due: number | null
+  prev_last_review: number | null
+  leech_tagged: number
+  leech_suspended: number
+  card_due: number
+  card_last_review: number | null
+}
+
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -306,7 +323,16 @@ export class Store {
           UNION ALL
           SELECT d.id, p.path || '${PATH_SEPARATOR}' || d.name FROM decks d JOIN paths p ON d.parent_id = p.id
         )
-        SELECT id, path FROM paths
+        SELECT id, path FROM paths;
+      CREATE TEMP VIEW IF NOT EXISTS answers_of_deleted_cards AS
+        WITH RECURSIVE ancestors (deck_id, ancestor_id) AS (
+          SELECT id, parent_id FROM deleted_decks
+          UNION
+          SELECT a.deck_id, d.parent_id FROM ancestors a JOIN deleted_decks d ON d.id = a.ancestor_id
+        )
+        SELECT IFNULL(a.ancestor_id, k.deck_id) AS deck_id, k.rating, k.reviewed_at, k.kind, k.taken_ms, k.since_reset
+        FROM deleted_card_answers k
+        LEFT JOIN ancestors a ON a.deck_id = k.deck_id AND a.ancestor_id IN (SELECT id FROM decks)
     `)
   }
 
@@ -589,7 +615,47 @@ export class Store {
           UPDATE cards SET reset_at = (SELECT reviewed_at FROM revlog WHERE id = cards.reset_after_review_id) WHERE reset_after_review_id > 0;`)
       })()
     }
+    if (missing('revlog', 'made_here')) this.db.exec(`ALTER TABLE revlog ADD COLUMN made_here INTEGER NOT NULL DEFAULT 0;`)
     this.migrateSync(missing)
+    this.keepAnswersOfDeletedCards()
+  }
+
+  private keepAnswersOfDeletedCards(): void {
+    this.db.transaction(() => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS deleted_card_answers (
+          uid         TEXT    PRIMARY KEY,
+          deck_id     INTEGER NOT NULL,
+          rating      INTEGER NOT NULL,
+          reviewed_at INTEGER NOT NULL,
+          kind        TEXT    NOT NULL,
+          taken_ms    INTEGER NOT NULL,
+          since_reset INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS deleted_card_answers_at ON deleted_card_answers (reviewed_at);
+        CREATE TABLE IF NOT EXISTS deleted_decks (
+          id        INTEGER PRIMARY KEY,
+          parent_id INTEGER NOT NULL
+        );
+        DROP TRIGGER IF EXISTS keep_answers_of_deleted_card;
+        CREATE TRIGGER keep_answers_of_deleted_card BEFORE DELETE ON cards
+          BEGIN
+            INSERT OR REPLACE INTO deleted_card_answers (uid, deck_id, rating, reviewed_at, kind, taken_ms, since_reset)
+              SELECT r.uid, c.deck_id, r.rating, r.reviewed_at, IFNULL(json_extract(r.state_before, '$.kind'), 'new'), r.taken_ms, ${SINCE_RESET}
+              FROM revlog r JOIN cards c ON c.id = r.card_id
+              WHERE r.card_id = OLD.id AND r.imported = 0 AND r.uid IS NOT NULL;
+          END;
+        DROP TRIGGER IF EXISTS drop_kept_answer_of_restored_card;
+        CREATE TRIGGER drop_kept_answer_of_restored_card AFTER INSERT ON revlog WHEN NEW.uid IS NOT NULL
+          BEGIN DELETE FROM deleted_card_answers WHERE uid = NEW.uid; END;
+        DROP TRIGGER IF EXISTS keep_parent_of_deleted_deck;
+        CREATE TRIGGER keep_parent_of_deleted_deck AFTER DELETE ON decks WHEN OLD.parent_id IS NOT NULL
+          BEGIN INSERT OR REPLACE INTO deleted_decks (id, parent_id) VALUES (OLD.id, OLD.parent_id); END;
+        DROP TRIGGER IF EXISTS drop_kept_parent_of_restored_deck;
+        CREATE TRIGGER drop_kept_parent_of_restored_deck AFTER INSERT ON decks
+          BEGIN DELETE FROM deleted_decks WHERE id = NEW.id; END;
+      `)
+    })()
   }
 
   /**
@@ -1255,13 +1321,18 @@ export class Store {
   answeredToday(scope: string | null, todayStart: number): QueueData['answered'] {
     return this.db
       .prepare(
-        `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
-         FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
-           AND ${SINCE_RESET}
-         GROUP BY c.deck_id, json_extract(r.state_before, '$.kind')`
+        `SELECT deckId, kind, COUNT(*) AS n FROM (
+           SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind
+           FROM revlog r JOIN cards c ON c.id = r.card_id
+           WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
+             AND ${SINCE_RESET}
+           UNION ALL
+           SELECT deck_id, kind FROM answers_of_deleted_cards
+           WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ? AND since_reset = 1
+             AND deck_id IN (SELECT id FROM decks)
+         ) GROUP BY deckId, kind`
       )
-      .all(scope, scope, todayStart) as QueueData['answered']
+      .all(scope, scope, todayStart, scope, scope, todayStart) as QueueData['answered']
   }
 
   /**
@@ -1393,7 +1464,7 @@ export class Store {
 
   /**
    * Saves an answer: the card's new state and a review. For a leech (`leech` says what to do with it) the tag and the
-   * suspension are part of the same change, and the review records them, so `undoLast` takes back exactly those.
+   * suspension are part of the same change, and the review records them, so undoing takes back exactly those. Returns the review's id.
    */
   saveAnswer(
     card: StoredCard,
@@ -1403,18 +1474,18 @@ export class Store {
     now: number,
     takenMs: number,
     leech: 'tag' | 'suspend' | null = null
-  ): void {
-    this.db.transaction(() => {
+  ): number {
+    return this.db.transaction(() => {
       this.db
         .prepare(`UPDATE cards SET state = ?, due = ?, reps = reps + 1, last_review = ? WHERE id = ?`)
         .run(JSON.stringify(next), due, now, card.id)
       const tagged = leech !== null && this.addTag(card.id, 'leech')
       const suspended = leech === 'suspend' && !card.suspended
       if (suspended) this.setSuspended([card.id], true)
-      this.db
+      const { lastInsertRowid } = this.db
         .prepare(
-          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, leech_tagged, leech_suspended)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, leech_tagged, leech_suspended, made_here)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .run(
           card.id,
@@ -1429,6 +1500,7 @@ export class Store {
           tagged ? 1 : 0,
           suspended ? 1 : 0
         )
+      return Number(lastInsertRowid)
     })()
   }
 
@@ -1499,7 +1571,7 @@ export class Store {
     this.db.transaction(() => {
       this.db.prepare(`UPDATE cards SET due = ? WHERE id = ?`).run(due, cardId)
       this.db
-        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT MAX(id) FROM revlog WHERE card_id = ? AND imported = 0)`)
+        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT id FROM revlog WHERE card_id = ? AND imported = 0 ORDER BY reviewed_at DESC, id DESC LIMIT 1)`)
         .run(due, cardId)
     })()
   }
@@ -1511,34 +1583,35 @@ export class Store {
     return result === 'ok' && broken.length === 0 ? 'ok' : `${String(result)}${broken.length ? `; ${broken.length} broken references` : ''}`
   }
 
-  /** Revert the most recent answer. Returns the card it belonged to, or null if there is none. */
-  undoLast(): { cardId: number; deckId: number } | null {
+  undoAnswer(reviewId: number): boolean {
     return this.db.transaction(() => {
-      const row = this.db.prepare(`SELECT * FROM revlog WHERE imported = 0 ORDER BY id DESC LIMIT 1`).get() as
-        | {
-            id: number
-            card_id: number
-            reviewed_at: number
-            state_before: string
-            prev_due: number | null
-            prev_last_review: number | null
-            leech_tagged: number
-            leech_suspended: number
-          }
-        | undefined
-      if (!row) return null
-      this.db
-        .prepare(
-          `UPDATE cards SET state = ?, due = ?, reps = MAX(reps - 1, 0), last_review = ? WHERE id = ?`
-        )
-        .run(row.state_before, row.prev_due ?? row.reviewed_at, row.prev_last_review, row.card_id)
-      // a leech: the tag and the suspension this answer made go too, so the card is back in the study queue
-      if (row.leech_tagged) this.removeTag(row.card_id, 'leech')
-      if (row.leech_suspended) this.setSuspended([row.card_id], false)
-      this.db.prepare(`DELETE FROM revlog WHERE id = ?`).run(row.id)
-      const card = this.getCard(row.card_id)!
-      return { cardId: card.id, deckId: card.deckId }
+      const review = this.db.prepare(`${UNDOABLE_REVIEWS} AND r.id = ?`).get(reviewId) as UndoableReview | undefined
+      return review !== undefined && this.takeBack(review)
     })()
+  }
+
+  undoLast(): boolean {
+    return this.db.transaction(() => {
+      const review = this.db.prepare(`${UNDOABLE_REVIEWS} ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 1`).get() as UndoableReview | undefined
+      return review !== undefined && this.takeBack(review)
+    })()
+  }
+
+  private takeBack(review: UndoableReview): boolean {
+    if (this.changedSince(review)) return false
+    this.db
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = MAX(reps - 1, 0), last_review = ? WHERE id = ?`)
+      .run(review.state_before, review.prev_due ?? review.reviewed_at, review.prev_last_review, review.card_id)
+    if (review.leech_tagged) this.removeTag(review.card_id, 'leech')
+    if (review.leech_suspended) this.setSuspended([review.card_id], false)
+    this.db.prepare(`DELETE FROM revlog WHERE id = ?`).run(review.id)
+    return true
+  }
+
+  private changedSince(review: UndoableReview): boolean {
+    if (review.card_last_review !== review.reviewed_at || review.card_due !== review.due) return true
+    const newest = this.db.prepare(`SELECT id FROM revlog WHERE card_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1`).get(review.card_id) as { id: number }
+    return newest.id !== review.id
   }
 
   // --- stats ---
@@ -1565,9 +1638,12 @@ export class Store {
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?`
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?
+         UNION ALL
+         SELECT reviewed_at, rating, kind FROM answers_of_deleted_cards
+         WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ?`
       )
-      .all(scope, scope, since) as ReviewStatRow[]
+      .all(scope, scope, since, scope, scope, since) as ReviewStatRow[]
     return rows
   }
 
@@ -1578,9 +1654,12 @@ export class Store {
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.taken_ms AS takenMs
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
+         UNION ALL
+         SELECT reviewed_at, taken_ms FROM answers_of_deleted_cards
+         WHERE (? IS NULL OR deck_id ${IN_SCOPE})`
       )
-      .all(scope, scope) as HeatmapRow[]
+      .all(scope, scope, scope, scope) as HeatmapRow[]
   }
 
   // --- the card graph's memory ---

@@ -34,4 +34,10 @@ describe('cascade layers of the shadcn components', () => {
     expect(fields.length).toBeGreaterThan(10)
     expect(fields.filter((selector) => !selector.includes(':where(:not([data-slot]))'))).toEqual([])
   })
+
+  it.each(['main.tsx', '../../../mobile/src/ui/main.tsx'])('loads the base styles in %s as plain CSS, since the build drops a CSS module without used classes', (entry) => {
+    const sideEffectStyles = [...read(entry).matchAll(/^import '([^']+\.css)'/gm)].map((match) => match[1])
+    expect(sideEffectStyles.filter((path) => path.endsWith('/shadcnBase.css'))).toHaveLength(1)
+    expect(sideEffectStyles.filter((path) => path.endsWith('.module.css'))).toEqual([])
+  })
 })

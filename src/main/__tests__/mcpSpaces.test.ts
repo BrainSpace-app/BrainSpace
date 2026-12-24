@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
+import { sortNewIn } from '../../shared/spaceAutoSort'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -148,6 +149,19 @@ it('keeps spaces, favorites and deck filing with their folders when renamed, mov
   expect(service.settings().favoriteSpaces).toEqual([])
 })
 
+it('keeps the place to continue at when its folder is renamed and moved, and forgets it when deleted', () => {
+  notes.createFolder('', 'Math')
+  notes.createFolder('', 'Archive')
+  notes.createNote('Math', 'Intro')
+  service.setSetting('spaceResume', { Math: { kind: 'note', path: 'Math/Intro.md' } })
+  call('rename_item', { path: 'Math', name: 'Maths' })
+  expect(service.settings().spaceResume).toEqual({ Maths: { kind: 'note', path: 'Maths/Intro.md' } })
+  call('move_item', { path: 'Maths', folder: 'Archive' })
+  expect(service.settings().spaceResume).toEqual({ 'Archive/Maths': { kind: 'note', path: 'Archive/Maths/Intro.md' } })
+  call('delete_item', { path: 'Archive/Maths/Intro.md' })
+  expect(service.settings().spaceResume).toEqual({})
+})
+
 it('reads, writes and creates notes', () => {
   call('create_folder', { parent: '', name: 'Math' })
   expect(call('create_note', { folder: 'Math', name: 'Intro', text: '# Hi' })).toEqual({ path: 'Math/Intro.md' })
@@ -181,8 +195,8 @@ it('copies files from this computer into a folder and shows them in its space', 
 
 it('reads and changes what new spaces start with', () => {
   expect(call('get_space_defaults')).toMatchObject({ color: 'sky', pattern: 'dots', playful: true })
-  call('update_space_defaults', { color: 'sun', playful: false })
-  expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'dots', playful: false })
+  call('update_space_defaults', { color: 'sun', playful: false, autoSort: false })
+  expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'dots', playful: false, autoSort: false })
   notes.createFolder('', 'Math')
   expect(call('create_space', { path: 'Math', empty: true })).toMatchObject({ color: 'sun', pattern: 'dots' })
 })
@@ -300,6 +314,16 @@ it('studies, counts and forgets across the decks of a space or a group, with und
   expect(() => call('get_space_stats', { path: 'Nope' })).toThrow('no folder')
 })
 
+it('counts what is due in a folder within its daily limits, as studying it does', () => {
+  notes.createFolder('', 'Math')
+  const deck = call('create_deck_in_folder', { name: 'Algebra', folder: 'Math' }).deck_id as number
+  for (const front of ['a', 'b', 'c']) service.addCard({ deckId: deck, front, back: 'x', tags: '' })
+  service.setFolderOptions('Math', { newPerDay: 1, reviewsPerDay: null })
+  const due = { new: 1, learning: 0, review: 0 }
+  expect(call('get_space_stats', { path: 'Math' }).due_today).toEqual(due)
+  expect(call('study_next_in_space', { path: 'Math' }).left_today).toEqual(due)
+})
+
 it('moves or copies a module to another space, lists plug-in blocks, finds notes and makes a deck in a folder', () => {
   notes.createFolder('', 'A')
   notes.createFolder('', 'B')
@@ -339,4 +363,32 @@ it('tells an assistant where the user is, so that what it makes goes into that s
   expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'space', path: 'Italian', is_space: true })
   view = { kind: 'deck', deckId: deck.deck_id as number }
   expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'deck', deck: 'Verbs 2', folder: 'Italian', space: 'Italian' })
+})
+
+it('adds an exam countdown and changes its name and date, but takes no day that does not exist', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const { module_id } = call('add_space_module', { path: 'Math', module: { kind: 'exam', title: 'Analysis', date: '2027-02-10' } })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ kind: 'exam', name: 'Analysis', title: 'Analysis', date: '2027-02-10', width: 2 })
+  call('update_space_module', { path: 'Math', module_id, date: '2027-02-12' })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Analysis', date: '2027-02-12' })
+  call('update_space_module', { path: 'Math', module_id, title: 'Oral', date: null })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Oral', date: null })
+  expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-30' })).toThrow('real day')
+})
+
+it('remembers what an assistant removed, and takes over what the app sorted in by itself', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math' })
+  const path = notes.createNote('Math', 'Intro')
+  const { Math: made } = readSpaces(service.settings().spaces)
+  service.setSetting('spaces', { Math: sortNewIn(made, [{ kind: 'note', entry: { kind: 'note', path, name: 'Intro' } }], [], true) })
+  const { module_id } = call('add_space_module', { path: 'Math', group_title: 'Reading', module: { kind: 'note', path } })
+  expect(groupsOf('Math').map((g) => [g.title, g.modules.map((m) => m.id)])).toEqual([
+    ['Overview', [expect.any(String)]],
+    ['Reading', [module_id]]
+  ])
+  service.setSetting('spaces', { Math: { ...readSpaces(service.settings().spaces).Math, seen: [] } })
+  call('remove_space_module', { path: 'Math', module_id })
+  expect(readSpaces(service.settings().spaces).Math.seen).toEqual([`note:${path}`])
 })

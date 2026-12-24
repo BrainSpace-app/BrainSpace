@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudySession } from '../../../shared/api'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover'
@@ -267,6 +267,55 @@ it('shows the summary on Esc after an answer, and leaves on a second Esc', async
   expect(onDone).toHaveBeenCalledTimes(1)
 })
 
+describe('the summary of a session without cards left', () => {
+  const press = (key: string, repeat = false) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })))
+
+  const finish = async (onDone: () => void, nextLearningAt: number | null = null) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const study = vi.fn().mockResolvedValueOnce(session).mockResolvedValue({ ...session, item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt })
+    Object.assign((window as unknown as { api: object }).api, { study })
+    await answerOneCard(onDone)
+    return clock
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('closes on the first Esc', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    expect(host.textContent).toContain('Session complete')
+    press('Escape')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on the first click on End', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    act(() => buttonLabelled('End')!.click())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on Enter, but not on the one that rated the last card', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone)
+    press('Enter')
+    clock.mockReturnValue(5_000)
+    press('Enter', true)
+    expect(onDone).not.toHaveBeenCalled()
+    press('Enter')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays on Enter while a learning card is about to come back', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone, 60_000)
+    expect(host.textContent).toContain('Short break')
+    clock.mockReturnValue(5_000)
+    press('Enter')
+    expect(onDone).not.toHaveBeenCalled()
+  })
+})
+
 it('leaves at once when a session is ended before any answer', async () => {
   const onDone = vi.fn()
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -305,6 +354,61 @@ it('tells plug-ins once that the session ended, with its latest decks, also when
   act(() => root.render(<></>))
   expect(appEvent).toHaveBeenCalledTimes(1)
   expect(appEvent).toHaveBeenCalledWith('study.ended', { deckId: null, deckIds: [1, 2], answered: 1 })
+})
+
+describe('undo', () => {
+  const press = async (key: string): Promise<void> => {
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+    await settle()
+  }
+  const answerWith = async (label: string): Promise<void> => {
+    act(() => buttonLabelled('Show answer space')!.click())
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click())
+    await settle()
+  }
+  const start = async (undone: (reviewId: number) => boolean) => {
+    const notify = vi.fn()
+    const undo = vi.fn((reviewId: number) => Promise.resolve(undone(reviewId)))
+    let reviewId = 40
+    Object.assign((window as unknown as { api: object }).api, {
+      answer: () => Promise.resolve({ reviewId: ++reviewId, leech: false, suspended: false }),
+      appEvent: () => Promise.resolve(),
+      undo
+    })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={notify} />))
+    await settle()
+    return { notify, undo }
+  }
+
+  it('does nothing before the first answer and keeps the shown answer on screen', async () => {
+    const { notify, undo } = await start(() => true)
+    act(() => buttonLabelled('Show answer space')!.click())
+    await press('z')
+    expect(undo).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('Nothing to undo')
+    expect(host.textContent).toContain('to be')
+  })
+
+  it('takes back the answers of this session by their review, latest first', async () => {
+    const { undo } = await start(() => true)
+    await answerWith('Good')
+    await answerWith('Again')
+    await press('z')
+    await press('u')
+    await press('z')
+    expect(undo.mock.calls).toEqual([[42], [41]])
+  })
+
+  it('says so when the card changed since, and still counts that answer', async () => {
+    const { notify } = await start((reviewId) => reviewId !== 42)
+    await answerWith('Good')
+    await answerWith('Again')
+    await press('z')
+    expect(notify).toHaveBeenLastCalledWith('The card has changed since that answer, so it was not undone')
+    await press('z')
+    act(() => buttonLabelled('End')!.click())
+    expect(host.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Again 1, Hard 0, Good 0, Easy 0')
+  })
 })
 
 it('leaves its keys to a shadcn dialog open over the study, and keeps them with a popover open', async () => {
@@ -355,4 +459,84 @@ it('leaves its keys to a shadcn dialog open over the study, and keeps them with 
   await show('popover')
   await press(window, '3')
   expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
+})
+
+describe('Enter on a choice card', () => {
+  const choiceSession = {
+    ...session,
+    item: {
+      ...session.item!,
+      presentation: { type: 'choice', question: 'Capital of Italy?', options: [{ text: 'Rome', correct: true }, { text: 'Milan', correct: false }] }
+    }
+  } as unknown as StudySession
+
+  const option = (text: string): HTMLButtonElement => buttonLabelled(text)!
+
+  const showFocusRing = (button: HTMLButtonElement): void => {
+    const matches = button.matches.bind(button)
+    vi.spyOn(button, 'matches').mockImplementation((selector: string) => selector === ':focus-visible' || matches(selector))
+    button.focus()
+  }
+
+  const press = (target: HTMLElement, key: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => void target.dispatchEvent(event))
+    return event
+  }
+
+  beforeEach(async () => {
+    Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(choiceSession) })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    await vi.waitFor(() => expect(option('Rome')).toBeTruthy(), { timeout: 10_000 })
+  })
+
+  const clickRome = (): void => {
+    const rome = option('Rome')
+    act(() => {
+      rome.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      showFocusRing(rome)
+      rome.click()
+    })
+  }
+
+  it('checks the answer that was clicked instead of pressing it again', async () => {
+    clickRome()
+    expect(press(option('Rome'), 'Enter').defaultPrevented).toBe(true)
+    await settle()
+    expect(host.textContent).toContain('to be')
+  })
+
+  it('still presses an answer that was reached with Tab, also after a click', async () => {
+    clickRome()
+    press(option('Rome'), 'Tab')
+    showFocusRing(option('Milan'))
+    expect(press(option('Milan'), 'Enter').defaultPrevented).toBe(false)
+    await settle()
+    expect(host.textContent).not.toContain('to be')
+  })
+})
+
+it('reports the card, whether its answer is shown, and that the session is over', async () => {
+  const onCard = vi.fn()
+  const study = vi.fn(() => Promise.resolve(session))
+  ;(window.api as unknown as { study: typeof study }).study = study
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: false })
+
+  act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })))
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: true, reversed: false })
+
+  act(() => root.render(<></>))
+  expect(onCard).toHaveBeenLastCalledWith(null)
+})
+
+it('says when a card is asked with its sides swapped', async () => {
+  const onCard = vi.fn()
+  const swapped = { ...session, item: { ...session.item!, presentation: { type: 'reversed', index: 0 } } } as unknown as StudySession
+  ;(window.api as unknown as { study: () => Promise<StudySession> }).study = () => Promise.resolve(swapped)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
 })

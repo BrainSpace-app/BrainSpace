@@ -357,7 +357,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
           <h1>{deckName}</h1>
           {counts && (
             <div className="counts">
-              {([['new', 'New'], ['learning', 'Learning'], ['review', 'Due']] as const).map(([key, label]) => (
+              {([['new', 'New'], ['learning', 'Learning'], ['review', 'Reviews']] as const).map(([key, label]) => (
                 <div key={key} className={`count ${key} ${item?.queue === key ? 'active' : ''}`}>
                   <b>{counts[key]}</b>
                   <span>{label}</span>

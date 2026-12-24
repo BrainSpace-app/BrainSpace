@@ -21,7 +21,7 @@ import {
 import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { keys } from '../platform'
-import { PluginNavSection } from '../plugins/slots'
+import { PluginMainNav, PluginNavSection } from '../plugins/slots'
 import { copyDroppedFiles } from '../sidebarDrop'
 import type { Notify } from '../util'
 import { ContentTree } from './ContentTree'
@@ -352,6 +352,7 @@ export function Sidebar({
           </span>
           <span className="tree-name">Card graph</span>
         </button>
+        <PluginMainNav active={activePluginPage} onOpen={onOpenPluginPage} />
         <button className={`tree-row ${calendarOpen ? 'active' : ''}`} data-tour="calendar" onClick={onCalendar}>
           <span className="tree-icon">
             <CalendarDays size={16} />
