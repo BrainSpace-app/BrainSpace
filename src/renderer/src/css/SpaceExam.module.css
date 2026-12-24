@@ -29,6 +29,8 @@
   gap: 0.5rem;
 }
 
+.tools { display: flex; }
+
 .days, .need {
   font-variant-numeric: tabular-nums;
 }

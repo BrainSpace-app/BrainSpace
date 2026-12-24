@@ -17,6 +17,8 @@ import {
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
+import { CALENDAR_SETTING, readCalendarEvents, toLocalDate } from '../shared/calendar'
+import { withOwnExamDate } from '../shared/exam'
 import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
@@ -112,9 +114,15 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   }
   const deckIndex = new Map(decks.map((d, i) => [d.id, i]))
   const folders = new Set(['', ...dirs])
+  const events = readCalendarEvents(service.settings()[CALENDAR_SETTING])
+  const today = toLocalDate(new Date())
+  const withExamDates = (space: Space, path: string): Space => ({
+    ...space,
+    groups: space.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.kind === 'exam' ? withOwnExamDate(m, path, events, today) : m)) }))
+  })
   const spaces = Object.entries(readSpaces(service.settings().spaces)).flatMap(([path, space]): SpaceFileSpace[] => {
     const folder = below(root, path)
-    return folder === null || !folders.has(folder) ? [] : [{ folder, space: toFileSpace(space, root, deckIndex, imageKey) }]
+    return folder === null || !folders.has(folder) ? [] : [{ folder, space: toFileSpace(withExamDates(space, path), root, deckIndex, imageKey) }]
   })
 
   const pdfs = new PdfAnnotations(notes)

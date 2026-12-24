@@ -7,7 +7,8 @@ import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
-import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
+import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
+import { ownExam, ownExamId, shownExam, type ExamModule } from '../shared/exam'
 import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -87,7 +88,7 @@ const moduleKind = z.discriminatedUnion('kind', [
       title: z.string().optional().describe('The name of the exam'),
       date: examDate.nullable().optional().describe('The day of the exam, YYYY-MM-DD; without one the widget asks the user for it')
     })
-    .describe('A countdown to an exam: the days left and how many new cards a day it takes to start every card of the space before it. It is not an event of the calendar'),
+    .describe('A countdown to an exam: the days left and how many new cards a day it takes to start every card of the space before it. It shows an exam of the calendar: with a date it adds that exam there, without one it shows the next exam of the space'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -129,17 +130,35 @@ export function registerSpaceTools(
     throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
   }
 
-  const nameOf = (m: SpaceModule): string => {
+  const calendar = (): CalendarEvent[] => readCalendarEvents(service.settings()[CALENDAR_SETTING])
+  const examOf = (path: string, m: ExamModule) => shownExam(m, path, calendar(), toLocalDate(new Date()))
+  const saveExam = (event: CalendarEvent): void => {
+    const events = calendar()
+    service.setSetting(CALENDAR_SETTING, events.some((e) => e.id === event.id) ? events.map((e) => (e.id === event.id ? event : e)) : [...events, event])
+  }
+  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
+    const { eventId: _eventId, ...unlinked } = m
+    if (date === null) {
+      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => e.id !== ownExamId(m)))
+      return { ...unlinked, title: title ?? m.title, date: null }
+    }
+    const shown = examOf(path, m)?.event
+    const event = shown ?? (date === undefined ? null : ownExam(m, date, path))
+    if (event && (title !== undefined || date !== undefined)) saveExam({ ...event, title: title ?? event.title, date: date ?? event.date })
+    return { ...m, title: title ?? m.title, date: event && date !== undefined ? null : m.date }
+  }
+
+  const nameOf = (m: SpaceModule, path: string): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
-    if (m.kind === 'exam') return m.title || m.kind
+    if (m.kind === 'exam') return examOf(path, m)?.event.title || m.title || m.kind
     return m.kind
   }
-  const describeModule = (m: SpaceModule) => ({
+  const describeModule = (m: SpaceModule, path: string) => ({
     id: m.id,
     kind: m.kind,
-    name: nameOf(m),
+    name: nameOf(m, path),
     width: m.w,
     collapsed: m.collapsed,
     ...(m.kind === 'deck' && { deck_id: m.deckId }),
@@ -147,7 +166,7 @@ export function registerSpaceTools(
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
-    ...(m.kind === 'exam' && { title: m.title, date: m.date }),
+    ...(m.kind === 'exam' && { title: examOf(path, m)?.event.title || m.title, date: examOf(path, m)?.event.date ?? null }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
   })
   const describeSpace = (path: string, space: Space) => ({
@@ -156,7 +175,7 @@ export function registerSpaceTools(
     pattern: space.pattern,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
-    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map(describeModule) }))
+    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
   })
 
   const toKind = (input: ModuleInput): SpaceModuleKind => {
@@ -362,7 +381,8 @@ export function registerSpaceTools(
       }
     },
     ({ path: p, module, group_id, group_title, before_module_id, width }) => {
-      const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      const wanted: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      const made: SpaceModule = wanted.kind === 'exam' ? { ...wanted, date: null } : wanted
       return text({
         module_id: made.id,
         ...edit(p, `Added a module to "${p}"`, (current) => {
@@ -375,6 +395,7 @@ export function registerSpaceTools(
             into = fresh.id
           }
           if (!groups.some((g) => g.id === into)) throw new Error(`There is no group ${into}`)
+          if (wanted.kind === 'exam' && wanted.date) saveExam(ownExam(wanted, wanted.date, p))
           return {
             ...s,
             groups: groups.map((g) => {
@@ -414,6 +435,7 @@ export function registerSpaceTools(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
+          if (group_id && !s.groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
@@ -425,7 +447,7 @@ export function registerSpaceTools(
                   title: title ?? found.title,
                   items: items ? items.map((i) => ({ id: i.id ?? newId(), text: i.text, done: i.done === true })) : found.items
                 }
-            : found.kind === 'exam' ? { ...found, ...base, title: title ?? found.title, date: date === undefined ? found.date : date }
+            : found.kind === 'exam' ? { ...changeExam(p, found, title, date), ...base }
               : { ...found, ...base }
           const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? next : m)) })) }
           const target = group_id ?? s.groups.find((g) => g.modules.some((m) => m.id === module_id))?.id
@@ -847,7 +869,8 @@ export function registerSpaceTools(
       if (!found) throw new Error(`There is no module ${module_id}`)
       const undoToken = undoPoint()
       const { id: _id, w, collapsed, ...kind } = found
-      const copied: SpaceModule = { ...newModule(kind), w, collapsed }
+      const exam = found.kind === 'exam' ? examOf(from, found) : null
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id }), w, collapsed }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]

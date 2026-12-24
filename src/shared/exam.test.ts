@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { examCountdown, foldersAround, limitShortfall, type ExamDeck } from './exam'
+import type { CalendarEvent } from './calendar'
+import { examCountdown, examsToChoose, foldersAround, limitShortfall, shownExam, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
 import { newModule, readSpaces } from './spaces'
 
 const deck = (id: number, newCards: number, newPerDay: number, more: Partial<ExamDeck> = {}): ExamDeck => ({
@@ -74,5 +75,41 @@ describe('the stored widget', () => {
 
   it('stays without its date when the date is broken', () => {
     for (const date of ['2027-02-30', 'soon', 5, undefined, null]) expect(read({ kind: 'exam', title: 4, date })).toEqual([{ kind: 'exam', title: '', date: null, id: 'm', w: 2, collapsed: false }])
+  })
+})
+
+describe('the exam of the calendar', () => {
+  const today = '2026-12-24'
+  const event = (id: string, date: string, space: string | null = 'Math'): CalendarEvent => ({ id, kind: 'exam', title: id, date, time: null, room: '', space })
+  const module = (more: Partial<ExamModule> = {}): ExamModule => ({ id: 'm', kind: 'exam', title: 'Mine', date: null, w: 2, collapsed: false, ...more })
+  const shown = (m: ExamModule, events: CalendarEvent[]) => {
+    const found = shownExam(m, 'Math', events, today)
+    return found && [found.event.id, found.event.date, found.inCalendar]
+  }
+
+  it('is the chosen one, else its own, else the next of the space', () => {
+    const events = [event('next', '2027-01-01'), event('exam-m', '2027-02-01'), event('chosen', '2027-03-01', null)]
+    expect(shown(module({ eventId: 'chosen' }), events)).toEqual(['chosen', '2027-03-01', true])
+    expect(shown(module(), events)).toEqual(['exam-m', '2027-02-01', true])
+    expect(shown(module(), events.slice(0, 1))).toEqual(['next', '2027-01-01', true])
+    expect(shown(module(), [event('past', '2026-12-01'), event('else', '2027-01-01', 'Mathematics')])).toBeNull()
+  })
+
+  it('keeps a stored date that is not in the calendar, and joins an exam of that day', () => {
+    expect(shown(module({ date: '2027-01-05' }), [event('next', '2027-01-01')])).toEqual(['exam-m', '2027-01-05', false])
+    expect(shown(module({ date: '2027-01-05' }), [event('same', '2027-01-05')])).toEqual(['same', '2027-01-05', true])
+  })
+
+  it('is not an event that became something else', () => {
+    const lecture: CalendarEvent = { id: 'exam-m', kind: 'other', title: '', date: '2027-01-01', time: null, minutes: null, room: '', space: 'Math', repeat: null }
+    expect(shown(module({ eventId: 'exam-m' }), [lecture])).toBeNull()
+  })
+
+  it('goes along with a shared space without the link', () => {
+    expect(withOwnExamDate(module({ eventId: 'chosen' }), 'Math', [event('chosen', '2027-03-01')], today)).toEqual(module({ title: 'chosen', date: '2027-03-01' }))
+  })
+
+  it('offers the coming exams of the space in order', () => {
+    expect(examsToChoose('Math', [event('b', '2027-02-01'), event('a', '2027-01-01'), event('past', '2026-01-01'), event('x', '2027-01-01', null)], today).map((e) => e.id)).toEqual(['a', 'b'])
   })
 })

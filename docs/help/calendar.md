@@ -19,7 +19,8 @@ move across periods, and **Today** (`T`) to jump back.
 
 - **Lecture:** a start time, a length and a room. Tick **Every week** and set the **Last week** (the end of the
   semester), and it shows on that weekday every week until then.
-- **Exam:** a time and a room, both optional. The bar at the top counts the days to the next exam.
+- **Exam:** a time and a room, both optional. The bar at the top counts the days to the next exam, and the
+  [exam countdown](help:spaces) of its subject's space shows the cards you need each day until then.
 - **Deadline:** due at a time, 23:59 unless you set one. Tick it off when it is handed in. The bar at the top names
   the next deadline that is not ticked off.
 - **Study block:** a start time and a length of 15 minutes to 3 hours, to time-box your studying. Tick it off when it

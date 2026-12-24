@@ -37,8 +37,8 @@ const onLimitsChanged = vi.fn()
 const setFolderOptions = vi.fn(() => Promise.resolve())
 
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
-async function render(date: string | null, decks: DeckInfo[] = [deck(100)], title = 'Analysis'): Promise<void> {
-  const module = { id: 'm', kind: 'exam', title, date, w: 2, collapsed: false } as Extract<SpaceModule, { kind: 'exam' }>
+async function render(date: string | null, decks: DeckInfo[] = [deck(100)], title = 'Analysis', more: { eventId?: string } = {}): Promise<void> {
+  const module = { id: 'm', kind: 'exam', title, date, w: 2, collapsed: false, ...more } as Extract<SpaceModule, { kind: 'exam' }>
   act(() =>
     root.render(
       <SpaceExam module={module} space="Uni/Math" decks={decks} allDecks={decks} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
@@ -97,11 +97,14 @@ it('asks for the exam first, and saves the name once and not with every key', as
   expect(onChange.mock.calls).toEqual([[{ title: 'Ana' }]])
 })
 
-it('saves the picked day as a local date', async () => {
+it('puts the picked day into the calendar and counts down to it', async () => {
   await render(null)
   await click('Pick a date')
   act(() => [...document.querySelectorAll<HTMLButtonElement>('td:not([data-outside]) button')].find((b) => b.firstChild?.textContent === '31')!.click())
-  expect(onChange).toHaveBeenCalledWith({ date: '2026-12-31' })
+  expect(calendar).toEqual([{ id: 'exam-m', kind: 'exam', title: 'Analysis', date: '2026-12-31', time: null, room: '', space: 'Uni/Math' }])
+  expect(onChange).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('7 days left')
+  expect(host.textContent).toContain('In the calendar')
 })
 
 it('shows the days left, the new cards a day and what is due today, without a warning when the limits suffice', async () => {
@@ -138,8 +141,9 @@ it('knows the exam day, a past exam, no new cards, no cards and no decks', async
   expect(host.textContent).not.toContain('a day')
   await render('2026-12-23')
   expect(host.textContent).toContain('The exam was yesterday')
-  await click('Set a new date')
-  expect(host.querySelector('input')).not.toBeNull()
+  await click('New exam…')
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('New event')
+  await click('Cancel')
   await render('2026-12-30', [deck(0)])
   expect(host.textContent).toContain('No new cards left to start')
   await render('2026-12-30', [deck(0, { total: 0 })])
@@ -148,12 +152,48 @@ it('knows the exam day, a past exam, no new cards, no cards and no decks', async
   expect(host.textContent).toContain('This space has no decks yet')
 })
 
-it('puts the exam into the calendar once, and moves it there when the date changed', async () => {
+const exam = (id: string, date: string, more: Partial<Extract<CalendarEvent, { kind: 'exam' }>> = {}): CalendarEvent => ({ id, kind: 'exam', title: id, date, time: null, room: '', space: 'Uni/Math', ...more })
+
+async function withCalendar(events: CalendarEvent[]): Promise<void> {
+  window.api.settings = () => Promise.resolve({ calendar: events })
+  await loadSettings()
+}
+
+it('takes a date it had on its own into the calendar', async () => {
   await render('2027-01-03')
   await click('Add to calendar')
-  expect(calendar).toEqual([{ id: 'exam-m', kind: 'exam', title: 'Analysis', date: '2027-01-03', time: null, room: '', space: 'Uni/Math' }])
+  expect(calendar).toEqual([exam('exam-m', '2027-01-03', { title: 'Analysis' })])
   expect(host.textContent).toContain('In the calendar')
-  await render('2027-01-05')
-  await click('Update calendar')
-  expect(calendar.map((e) => e.date)).toEqual(['2027-01-05'])
+})
+
+it('shows the next exam of its space by itself, with time and room, and not one of another space', async () => {
+  await withCalendar([exam('Other', '2026-12-26', { space: 'Uni/Stats' }), exam('Later', '2027-02-01'), exam('Next', '2027-01-03', { time: '09:00', room: 'Audimax' })])
+  await render(null)
+  expect(host.textContent).toContain('10 days left')
+  expect(host.textContent).toContain('09:00 · Audimax')
+  expect(host.querySelector('input')).toBeNull()
+})
+
+it('shows the exam it was given, and falls back to the next one when that is deleted', async () => {
+  await withCalendar([exam('Later', '2027-02-02'), exam('Next', '2027-01-03')])
+  await render(null, undefined, '', { eventId: 'Later' })
+  expect(host.textContent).toContain('40 days left')
+  await render(null, undefined, '', { eventId: 'Gone' })
+  expect(host.textContent).toContain('10 days left')
+})
+
+it('changes the exam in the calendar itself', async () => {
+  await withCalendar([exam('Next', '2027-01-03', { time: '09:00' })])
+  await render(null)
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Change the exam"]')!.click())
+  await settle()
+  const room = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].at(-1)!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(room, 'Hall 1')
+    room.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('Save')
+  expect(calendar).toEqual([exam('Next', '2027-01-03', { time: '09:00', room: 'Hall 1' })])
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(onChange).not.toHaveBeenCalled()
 })

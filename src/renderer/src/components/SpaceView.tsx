@@ -57,6 +57,9 @@ import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
 import { SpaceCalendar } from './SpaceCalendar'
 import { SpaceExam } from './SpaceExam'
+import { SpaceLink } from './SpaceLink'
+import { CALENDAR_SETTING, readCalendarEvents, toLocalDate } from '../../../shared/calendar'
+import { shownExam } from '../../../shared/exam'
 import { SpaceContinue } from './SpaceContinue'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
@@ -1209,6 +1212,8 @@ export function SpaceView({
                     >
                     {n.kind === 'deck' ? (
                       <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
+                    ) : spaceFolders?.has(n.entry.path) ? (
+                      <span />
                     ) : (
                       <Button
                         variant="ghost"
@@ -1225,7 +1230,7 @@ export function SpaceView({
                       size="sm"
                       className={styles.folderDeck}
                       title={n.kind === 'deck' ? n.deck.name : n.entry.path}
-                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : spaceFolders?.has(n.entry.path) ? onOpenFolder(n.entry.path) : toggleFolder(n.entry.path))}
                     >
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
@@ -1235,7 +1240,7 @@ export function SpaceView({
                     {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
                     )}
-                    {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
+                    {n.kind === 'folder' && !spaceFolders?.has(n.entry.path) && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
                   </li>
                 )
               )}
@@ -1341,6 +1346,7 @@ export function SpaceView({
   const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const [calendarEvents] = useSetting(CALENDAR_SETTING, readCalendarEvents)
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
       case 'deck':
@@ -1374,7 +1380,7 @@ export function SpaceView({
       case 'calendar':
         return 'Calendar'
       case 'exam':
-        return m.title || 'Exam'
+        return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
     }
@@ -1410,6 +1416,7 @@ export function SpaceView({
         const here = m.path
         const inner = findFolderNode(nodes, here)
         if (!inner) return null
+        const isSpace = spaceFolders?.has(here) === true
         return (
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
@@ -1420,10 +1427,11 @@ export function SpaceView({
               context.show(e, folderMenu(here))
             }}
           >
-            {!isLoose(m) && (
+            {isSpace && <SpaceLink node={inner} onOpen={onOpenFolder} />}
+            {!isSpace && !isLoose(m) && (
               <div className={styles.folderTitle}>
                 <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                  {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                  <Folder />
                   <span>{inner.entry.name}</span>
                 </button>
                 <span className={styles.folderActions}>
@@ -1461,7 +1469,7 @@ export function SpaceView({
                 </span>
               </div>
             )}
-            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
+            {!isSpace && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
           </div>
         )
       }

@@ -42,7 +42,7 @@ export type SpaceModuleKind =
   | { kind: 'bookmarks' }
   /** The part of the app's calendar that belongs to the space. */
   | { kind: 'calendar' }
-  | { kind: 'exam'; title: string; date: string | null }
+  | { kind: 'exam'; title: string; date: string | null; eventId?: string }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -161,7 +161,7 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'calendar':
       return { kind: r.kind }
     case 'exam':
-      return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null }
+      return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null, ...(typeof r.eventId === 'string' && r.eventId && { eventId: r.eventId }) }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
       return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null

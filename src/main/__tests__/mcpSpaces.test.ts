@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { sortNewIn } from '../../shared/spaceAutoSort'
+import { readCalendarEvents } from '../../shared/calendar'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -357,6 +358,24 @@ it('adds an exam countdown and changes its name and date, but takes no day that 
   call('update_space_module', { path: 'Math', module_id, title: 'Oral', date: null })
   expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Oral', date: null })
   expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-30' })).toThrow('real day')
+})
+
+it('keeps the exam countdown and the calendar one exam, also in a copy and when it is taken back', () => {
+  const exams = () => readCalendarEvents(service.settings().calendar).map((e) => [e.title, e.date, e.space])
+  for (const name of ['Math', 'Stats']) {
+    notes.createFolder('', name)
+    call('create_space', { path: name, empty: true })
+  }
+  const { module_id } = call('add_space_module', { path: 'Math', module: { kind: 'exam', title: 'Analysis', date: '2027-02-10' } })
+  expect(exams()).toEqual([['Analysis', '2027-02-10', 'Math']])
+  expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-11', group_id: 'gone' })).toThrow('no group')
+  expect(exams()).toEqual([['Analysis', '2027-02-10', 'Math']])
+  call('update_space_module', { path: 'Math', module_id, date: '2027-02-12' })
+  expect(exams()).toEqual([['Analysis', '2027-02-12', 'Math']])
+  call('move_space_module', { path: 'Math', module_id, to: 'Stats', copy: true })
+  expect(groupsOf('Stats').at(-1)!.modules[0]).toMatchObject({ title: 'Analysis', date: '2027-02-12' })
+  call('update_space_module', { path: 'Math', module_id, date: null })
+  expect(exams()).toEqual([])
 })
 
 it('remembers what an assistant removed, and takes over what the app sorted in by itself', () => {

@@ -61,8 +61,12 @@ space. Each device remembers its own place.
   new cards a day you need to have started every card of the space before the exam. Today counts as a study day, the
   exam day does not, and suspended cards are left out. The reviews due today are listed next to it; later reviews come on
   top and are not predicted. If your daily limits allow too few new cards, it says so and opens the limits of the folder or
-  deck that holds you back; it never changes them itself. The pencil changes the name and date. **Add to calendar** puts the exam into the
-  [calendar](help:calendar); if you change the date later, choose **Update calendar**.
+  deck that holds you back; it never changes them itself. The exam is one and the same in the
+  [calendar](help:calendar): the date you enter goes there, and what you change in one place shows in the other. If the
+  space already has an exam in the calendar, the widget shows the next one by itself. The pencil changes its name, date, time
+  and room, and the button beside it picks another exam of the space or adds a new one. Removing the widget keeps the exam in the calendar.
+- **A space in a space:** a folder that is a space itself shows as one button that opens it, with its decks and due cards.
+  You can still drop decks, notes and files onto it.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
   cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
