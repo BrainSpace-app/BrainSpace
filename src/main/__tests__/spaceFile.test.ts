@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CALENDAR_SETTING, readCalendarEvents, type CalendarEvent } from '../../shared/calendar'
+import { shownExam, type ExamModule } from '../../shared/exam'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
 import { writeDeckFile } from '../deckFile'
@@ -381,5 +383,107 @@ describe('packing and unpacking a space', () => {
     expect(b.notes.read('Italian/Week 1/Verbs.md')).toContain('essere')
     const space = readSpaces(b.service.settings().spaces).Italian
     expect(space.groups[0].modules.map((m) => m.kind)).not.toContain('deck')
+  })
+
+  describe('the exams of a space', () => {
+    const exam = (id: string, title: string, date: string, time: string | null, room: string, space: string | null): CalendarEvent => ({ id, kind: 'exam', title, date, time, room, space })
+    const calendarOf = (side: Side): CalendarEvent[] => readCalendarEvents(side.service.settings()[CALENDAR_SETTING])
+    const examsIn = (side: Side, space: string): CalendarEvent[] => calendarOf(side).filter((e) => e.kind === 'exam' && e.space === space)
+    const widgets = (side: Side, space: string): ExamModule[] => readSpaces(side.service.settings().spaces)[space].groups.flatMap((g) => g.modules).filter((m): m is ExamModule => m.kind === 'exam')
+    const shownBy = (side: Side, space: string, m: ExamModule) => shownExam(m, space, calendarOf(side), '2099-01-01')
+
+    function buildExams(path: string): void {
+      a.notes.createFolder('', 'Uni')
+      a.notes.createFolder('Uni', 'Math')
+      const page: Space = {
+        color: 'sky',
+        pattern: 'dots',
+        groups: [
+          {
+            id: 'g',
+            title: 'Exams',
+            collapsed: false,
+            modules: [
+              { id: 'w1', kind: 'exam', title: 'Midterm', date: null, eventId: 'e1', w: 2, collapsed: false },
+              { id: 'w2', kind: 'exam', title: 'Final', date: '2099-02-01', w: 2, collapsed: false }
+            ]
+          }
+        ]
+      }
+      a.service.setSetting('spaces', { [path]: page })
+      a.service.setSetting(CALENDAR_SETTING, [
+        exam('e1', 'Midterm', '2099-01-10', '09:00', 'A1', path),
+        exam('exam-w2', 'Final', '2099-02-01', null, '', path),
+        exam('e3', 'Oral', '2099-03-01', '14:30', 'B2', path),
+        exam('e4', 'Elsewhere', '2099-04-01', null, '', 'Other'),
+        { id: 'l1', kind: 'lecture', title: 'Lecture', date: '2099-01-05', time: '10:00', minutes: 90, room: 'H1', repeat: null, space: path }
+      ])
+    }
+
+    const expectAllBack = (side: Side, space: string, ids: string[]): void => {
+      const events = examsIn(side, space)
+      expect(events.map((e) => [e.title, e.date, e.time, 'room' in e && e.room]).sort()).toEqual(
+        [['Final', '2099-02-01', null, ''], ['Midterm', '2099-01-10', '09:00', 'A1'], ['Oral', '2099-03-01', '14:30', 'B2']].sort()
+      )
+      expect(events.some((e) => ids.includes(e.id))).toBe(false)
+      expect(calendarOf(side).some((e) => e.kind === 'lecture' && e.space === space)).toBe(false)
+      const [midterm, final] = widgets(side, space)
+      for (const widget of [midterm, final]) expect(shownBy(side, space, widget)).toMatchObject({ inCalendar: true, event: { title: widget.title } })
+      expect(midterm.eventId).toBe(events.find((e) => e.title === 'Midterm')!.id)
+      expect(final.eventId).toBe(events.find((e) => e.title === 'Final')!.id)
+    }
+
+    it('go with a nested space into a folder of another name, in the calendar and at their widgets', async () => {
+      buildExams('Uni/Math')
+      const { bytes } = packFolder({ ...a, root: 'Uni/Math', app: '' })
+      await applySpaceFile({ file: readSpaceFile(bytes), into: 'Courses', ...b })
+      expectAllBack(b, 'Courses/Math', ['e1', 'exam-w2', 'e3'])
+      expect(calendarOf(b).filter((e) => e.space === 'Other')).toEqual([])
+
+      const nested = packFolder({ ...a, root: 'Uni', app: '' })
+      b.service.setSetting(CALENDAR_SETTING, [])
+      const second = await applySpaceFile({ file: readSpaceFile(nested.bytes), into: 'Deep/Down', ...b })
+      expectAllBack(b, `${second.folder}/Math`, ['e1', 'exam-w2', 'e3'])
+    })
+
+    it('are new events with their own ids when the file comes back into the app it came from', async () => {
+      buildExams('Uni/Math')
+      const before = calendarOf(a)
+      const { bytes } = packFolder({ ...a, root: 'Uni/Math', app: '' })
+      const result = await applySpaceFile({ file: readSpaceFile(bytes), into: 'Copy', ...a })
+      expectAllBack(a, 'Copy/Math', ['e1', 'exam-w2', 'e3'])
+      expect(calendarOf(a).filter((e) => before.some((o) => o.id === e.id))).toEqual(before)
+      expect(examsIn(a, 'Uni/Math')).toHaveLength(3)
+      const original = widgets(a, 'Uni/Math')
+      expect(original.map((m) => shownBy(a, 'Uni/Math', m)!.event.id)).toEqual(['e1', 'exam-w2'])
+      const imported = widgets(a, 'Copy/Math')
+      expect(imported.map((m) => m.id)).toEqual(original.map((m) => m.id))
+      expect(new Set(imported.map((m) => shownBy(a, 'Copy/Math', m)!.event.id)).size).toBe(2)
+
+      a.service.undoChange(result.undoToken!)
+      expect(calendarOf(a)).toEqual(before)
+    })
+
+    it('are not added again for the same space, title, date and time', async () => {
+      buildExams('Uni/Math')
+      const { bytes } = packFolder({ ...a, root: 'Uni/Math', app: '' })
+      await applySpaceFile({ file: readSpaceFile(bytes), into: 'Courses', ...b })
+      rmSync(b.notes.absolute('Courses/Math'), { recursive: true })
+      await applySpaceFile({ file: readSpaceFile(bytes), into: 'Courses', ...b })
+      expectAllBack(b, 'Courses/Math', [])
+    })
+
+    it('still import from older files without exams, and with a widget that only has a date', async () => {
+      buildExams('Uni/Math')
+      const zip = unzipSync(packFolder({ ...a, root: 'Uni/Math', app: '' }).bytes)
+      const listed = JSON.parse(strFromU8(zip['spaces.json'])) as { folder: string; space: { groups: { modules: object[] }[] }; exams?: unknown }[]
+      delete listed[0].exams
+      listed[0].space.groups[0].modules = [{ id: 'w2', kind: 'exam', title: 'Final', date: '2099-02-01', w: 2, collapsed: false }]
+      const old = zipSync({ ...zip, 'spaces.json': strToU8(JSON.stringify(listed)) })
+      await applySpaceFile({ file: readSpaceFile(old), into: 'Courses', ...b })
+      expect(calendarOf(b)).toEqual([])
+      expect(widgets(b, 'Courses/Math')).toMatchObject([{ id: 'w2', date: '2099-02-01' }])
+      expect(shownBy(b, 'Courses/Math', widgets(b, 'Courses/Math')[0])).toMatchObject({ inCalendar: false })
+    })
   })
 })
