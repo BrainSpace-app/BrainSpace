@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CalendarEvent } from './calendar'
-import { examCountdown, examsToChoose, foldersAround, limitShortfall, shownExam, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
+import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
 import { newModule, readSpaces } from './spaces'
 
 const deck = (id: number, newCards: number, newPerDay: number, more: Partial<ExamDeck> = {}): ExamDeck => ({
@@ -98,6 +98,15 @@ describe('the exam of the calendar', () => {
   it('keeps a stored date that is not in the calendar, and joins an exam of that day', () => {
     expect(shown(module({ date: '2027-01-05' }), [event('next', '2027-01-01')])).toEqual(['exam-m', '2027-01-05', false])
     expect(shown(module({ date: '2027-01-05' }), [event('same', '2027-01-05')])).toEqual(['same', '2027-01-05', true])
+  })
+
+  it('does not take the own-id exam of another space, and does not overwrite it', () => {
+    const elsewhere = [event('exam-m', '2027-02-01', 'Stats')]
+    expect(shown(module(), elsewhere)).toBeNull()
+    expect(shown(module({ date: '2027-01-05' }), elsewhere)).toEqual(['exam-m', '2027-01-05', false])
+    expect(examToAdd(module(), '2027-01-05', 'Math', elsewhere).id).toBe('exam-m@Math')
+    expect(examToAdd(module(), '2027-01-05', 'Math', [event('exam-m', '2027-02-01')]).id).toBe('exam-m')
+    expect(examToAdd(module(), '2027-01-05', 'Math', []).id).toBe('exam-m')
   })
 
   it('is not an event that became something else', () => {

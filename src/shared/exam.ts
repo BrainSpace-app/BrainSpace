@@ -6,7 +6,7 @@ import type { SpaceModule } from './spaces'
 export type ExamModule = Extract<SpaceModule, { kind: 'exam' }>
 export type ExamEvent = EventOf<'exam'>
 
-const isExam = (event: CalendarEvent): event is ExamEvent => event.kind === 'exam'
+export const isExam = (event: CalendarEvent): event is ExamEvent => event.kind === 'exam'
 
 export const ownExamId = (module: Pick<ExamModule, 'id'>): string => `exam-${module.id}`
 
@@ -20,6 +20,11 @@ export const ownExam = (module: Pick<ExamModule, 'id' | 'title'>, date: LocalDat
   space
 })
 
+export const examToAdd = (module: Pick<ExamModule, 'id' | 'title'>, date: LocalDate, space: string, events: CalendarEvent[]): ExamEvent => {
+  const own = ownExam(module, date, space)
+  return events.some((e) => e.id === own.id && !(isExam(e) && e.space === space)) ? { ...own, id: `${own.id}@${space}` } : own
+}
+
 export interface ShownExam {
   event: ExamEvent
   inCalendar: boolean
@@ -30,7 +35,7 @@ export function shownExam(module: ExamModule, space: string, events: CalendarEve
   const inSpaceExams = inSpace(exams, space)
   const linked =
     exams.find((e) => e.id === module.eventId) ??
-    exams.find((e) => e.id === ownExamId(module)) ??
+    exams.find((e) => e.id === ownExamId(module) && e.space === space) ??
     (module.date === null ? nextExam(inSpaceExams, today)?.event : inSpaceExams.filter(isExam).find((e) => e.date === module.date))
   if (linked) return { event: linked, inCalendar: true }
   return module.date === null ? null : { event: ownExam(module, module.date, space), inCalendar: false }
