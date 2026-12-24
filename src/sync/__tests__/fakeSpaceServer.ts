@@ -18,9 +18,27 @@ interface FakeDoc {
   owner: string
   members: Map<string, { role: Role; state: 'member' | 'invited'; deckName: string }>
   keys: { id: string; wrapped: Map<string, string> }[]
+  updates: { seq: number; data: Uint8Array }[]
+  media: Map<string, Uint8Array>
 }
 
 const text = (body: RequestInit['body']): string => (typeof body === 'string' ? body : new TextDecoder().decode(body as Uint8Array))
+const bytes = (body: RequestInit['body']): Uint8Array => (typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body as Uint8Array))
+const placeOf = (id: string, user: string): string => (id === 'user' ? `user/${user}` : id)
+
+function framed(updates: FakeDoc['updates']): Response {
+  const out = new Uint8Array(updates.reduce((size, { data }) => size + 12 + data.length, 0))
+  const view = new DataView(out.buffer)
+  let at = 0
+  for (const { seq, data } of updates) {
+    view.setBigUint64(at, BigInt(seq))
+    view.setUint32(at + 8, data.length)
+    out.set(data, at + 12)
+    at += 12 + data.length
+  }
+  return new Response(out)
+}
+
 const reply = (status: number, body?: unknown): Response => new Response(body === undefined ? null : JSON.stringify(body), { status })
 
 export class FakeSpaceServer {
@@ -40,7 +58,7 @@ export class FakeSpaceServer {
   }
 
   create(doc: string, owner: string): void {
-    if (!this.docs.has(doc)) this.docs.set(doc, { owner, members: new Map([[owner, { role: 'owner', state: 'member', deckName: '' }]]), keys: [] })
+    if (!this.docs.has(doc)) this.docs.set(doc, { owner, members: new Map([[owner, { role: 'owner', state: 'member', deckName: '' }]]), keys: [], updates: [], media: new Map() })
   }
 
   readonly fetch = (async (input: string, init?: RequestInit) => {
@@ -53,18 +71,18 @@ export class FakeSpaceServer {
     if (url.origin !== this.url) throw new Error(`a request to ${url.origin}`)
     const failure = this.fail(line)
     if (failure === 'before') throw new Error('connection lost')
-    const response = this.answer(method, url.pathname.replace('/api/v1', '').split('/').slice(1).map(decodeURIComponent), user, init ?? {})
+    const response = this.answer(method, url.pathname.replace('/api/v1', '').split('/').slice(1).map(decodeURIComponent), user, init ?? {}, url.searchParams)
     if (failure === 'after') throw new Error('connection lost')
     return Promise.resolve(response)
   }) as typeof fetch
 
-  private answer(method: string, path: string[], user: string, init: RequestInit): Response {
+  private answer(method: string, path: string[], user: string, init: RequestInit, query: URLSearchParams): Response {
     if (path[0] === 'info') return reply(200, { name: 'brainspace-sync', api: 1, features: this.features, auth: { local: true } })
     if (path[0] === 'keys') return this.vault(method, user, init)
     if (path[0] === 'users') return this.key(path[1])
     if (path[0] === 'links') return this.link(method, path, user, init)
     if (path[0] === 'invitations') return this.invitation(path, user)
-    if (path[0] === 'docs') return path.length === 1 ? this.list(user) : this.doc(method, path, user, init)
+    if (path[0] === 'docs') return path.length === 1 ? this.list(user) : this.doc(method, path, user, init, query)
     return reply(404, {})
   }
 
@@ -83,19 +101,38 @@ export class FakeSpaceServer {
   }
 
   private list(user: string): Response {
-    return reply(200, [...this.docs].flatMap(([id, doc]) => (this.has(id, user) ? [{ id, role: doc.members.get(user)!.role, owner: doc.owner, seq: 0 }] : [])))
+    return reply(200, [...this.docs].flatMap(([id, doc]) => (this.has(id, user) ? [{ id: id.replace(/\/.*/, ''), role: doc.members.get(user)!.role, owner: doc.owner, seq: 0 }] : [])))
   }
 
-  private doc(method: string, [, id, part, name]: string[], user: string, init: RequestInit): Response {
-    if (part === 'keys' && method === 'PUT') this.create(id, user)
+  private doc(method: string, [, given, part, name]: string[], user: string, init: RequestInit, query: URLSearchParams): Response {
+    const id = placeOf(given, user)
+    if ((part === 'keys' && method === 'PUT') || (part === 'updates' && method === 'POST')) this.create(id, user)
     const doc = this.docs.get(id)
-    if (!doc || !this.has(id, user)) return part === 'updates' && method === 'POST' ? reply(200, { seq: 1 }) : reply(404, {})
-    if (part === 'updates') return method === 'POST' ? reply(200, { seq: 1 }) : new Response(new Uint8Array())
+    if (!doc || !this.has(id, user)) return reply(404, {})
+    if (method !== 'GET' && ['updates', 'media', 'snapshot'].includes(part) && name !== 'query' && doc.members.get(user)!.role === 'read') return reply(403, {})
+    if (part === 'updates') {
+      if (method === 'GET') return framed(doc.updates.filter(({ seq }) => seq > Number(query.get('after'))))
+      const seq = (doc.updates.at(-1)?.seq ?? 0) + 1
+      doc.updates.push({ seq, data: bytes(init.body) })
+      return reply(200, { seq })
+    }
+    if (part === 'snapshot') {
+      const upto = Number(query.get('upto'))
+      doc.updates = [{ seq: upto, data: bytes(init.body) }, ...doc.updates.filter(({ seq }) => seq > upto)]
+      return reply(204)
+    }
     if (part === 'presence') {
       this.presence.push({ user, doc: id })
       return reply(204)
     }
-    if (part === 'media') return reply(200, [])
+    if (part === 'media') {
+      if (name === 'query') return reply(200, (JSON.parse(text(init.body)) as string[]).filter((media) => doc.media.has(media)))
+      if (method === 'PUT') doc.media.set(name, bytes(init.body))
+      if (method === 'DELETE') doc.media.delete(name)
+      if (method !== 'GET') return reply(204)
+      const media = doc.media.get(name)
+      return media ? new Response(new Uint8Array(media)) : reply(404, {})
+    }
     const owner = doc.owner === user
     if (part === 'keys') {
       if (method === 'GET') return reply(200, [...doc.keys].reverse().flatMap((key) => (key.wrapped.has(user) ? [{ id: key.id, wrapped: key.wrapped.get(user) }] : [])))
