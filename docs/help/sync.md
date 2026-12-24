@@ -1,7 +1,8 @@
 # Sync and sharing
 
 Sync keeps your decks, cards, learning progress, review history, folders, spaces, calendar, notes, PDFs with their
-highlights and other files the same on all your devices. Appearance settings and assistant chats are not synced.
+highlights and other files the same on all your devices. The mobile app gets the decks, cards, images, progress and
+reviews, but not the folders, spaces, notes and files yet. Appearance settings and assistant chats are not synced.
 It is off until you set it up in **Settings › Sync**. BrainSpace works as before while a sync target cannot be
 reached; changes wait and are sent later.
 
@@ -25,6 +26,8 @@ editor. **Settings › Sync › Sync notes and files** turns this off on a devic
   the note keeps one version and the other is a note beside it, named "… (conflict 2026-12-21)".
 - **Deleting**: what you delete on one device goes to the Trash on the others. If the notes folder is missing or
   suddenly empty, nothing is deleted anywhere.
+- **Links**: a linked folder or file is not synced. When another device has something with the same name, that stays
+  there, and the settings list it.
 - **Size**: files over 50 MB and notes over 2 MB stay on their device. The settings list them.
 - **Storage**: when a file changes, its old version still counts towards your storage on a sync server.
 

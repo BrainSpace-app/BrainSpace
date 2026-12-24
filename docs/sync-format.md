@@ -133,8 +133,10 @@ folder above it (nothing at the top), `/` and the rest of the path. `<folder>` a
 what changed here. It first reads the documents, then takes in its own changes, then sends. After reading, it repairs
 what two devices can do together, always in the order of the uids so that every device does the same: a parent that is
 missing or not a folder becomes the top, a circle of folders is cut, and two entries with one name (capitals do not
-matter) become one or get a number. A name with `/` or `\`, or that starts with a dot, is ignored. A change beats a
-deletion, and what another device deleted goes to the Trash. A file's bytes are sent before the entry that names them.
+matter) become one or get a number. When the entry of an item here became another one that way and the contents differ
+by now, the text or file here is kept as a conflict copy. A name with `/` or `\`, or that starts with a dot, is
+ignored. A change beats a deletion, also a change that was taken in but not sent yet, and what another device deleted
+goes to the Trash. A file's bytes are sent before the entry that names them.
 
 Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
 the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in

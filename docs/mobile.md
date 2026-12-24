@@ -17,7 +17,8 @@ Everything else is for the desktop: editing and browsing cards, deck options, ca
 reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
 the calendar, CSV import or export, printing, and backups.
 
-Folders, spaces and the notes folder are not part of the sync yet, so the phone shows a flat list of decks. A deck
+The desktop app syncs folders, spaces and the notes folder too, but the phone does not read them yet, so it shows a flat
+list of decks. A deck
 with subdecks that the desktop turned into a folder arrives as separate decks, plus a "Default (<name>)" deck with
 the parent deck's own cards. No cards or progress are lost, only the grouping. Syncing folders and spaces is
 [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244); syncing notes, PDFs and other files is
