@@ -160,6 +160,25 @@ describe('images in notes', () => {
     expect(() => notes.saveImage('Neuro/Synapses.md', 'image/svg+xml', new Uint8Array([1]))).toThrow('Only PNG')
   })
 
+  it('leaves the folder of the images out of the tree', () => {
+    notes.createNote('Neuro', 'Synapses')
+    notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([1]))
+    expect(notes.tree()).toEqual([
+      { kind: 'folder', path: 'Neuro', name: 'Neuro', children: [{ kind: 'note', path: 'Neuro/Synapses.md', name: 'Synapses' }] }
+    ])
+  })
+
+  it.each(['Reading.md', 'Slides.pdf'])('keeps a folder named attachments in the tree when it also holds %s', (file) => {
+    notes.saveImage('Inbox.md', 'image/png', new Uint8Array([1]))
+    writeFileSync(join(root, 'attachments', file), '')
+    expect(notes.tree()).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+  })
+
+  it('keeps an empty folder named attachments in the tree', () => {
+    notes.createFolder('', 'attachments')
+    expect(notes.tree()).toMatchObject([{ kind: 'folder', path: 'attachments' }])
+  })
+
   it('resolves an address beside a note, inside the notes folder only', () => {
     expect(resolveNotePath('Neuro/Synapses.md', 'attachments/a.png')).toBe('Neuro/attachments/a.png')
     expect(resolveNotePath('Neuro/Synapses.md', '../shared/a.png')).toBe('shared/a.png')
