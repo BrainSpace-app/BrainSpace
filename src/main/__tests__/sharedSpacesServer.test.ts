@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
 import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
 import { SYNC_FILES_SETTING } from '../../sync/controller'
-import { serverInfo, SHARED_SPACES_FEATURES } from '../../sync/server'
+import { DELETE_SPACE_FEATURE, joinedDocs, serverInfo, SHARED_SPACES_FEATURES, storage, type ServerClient } from '../../sync/server'
 import { Store } from '../db'
 import { DiskLibrary } from '../library'
 import { MediaStore } from '../media'
@@ -17,6 +17,7 @@ let server: TestServer
 let dir: string
 let devices: Device[]
 let able = false
+let refused: (line: string) => boolean = () => false
 
 interface Device {
   service: Service
@@ -41,6 +42,7 @@ async function device(user: string, name = user): Promise<Device> {
     backupDir: join(dir, `${name}-backups`),
     emit: () => {},
     changed: () => {},
+    fetch: ((url: string, init?: RequestInit) => (refused(`${init?.method ?? 'GET'} ${new URL(url).pathname}`) ? Promise.reject(new Error('connection lost')) : fetch(url, init))) as typeof fetch,
     openExternal: (page) => void fillInSignIn(page, user, `password of ${user}`).then((back) => fetch(back), () => sync.stopSignIn()),
     library: new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
   })
@@ -64,6 +66,8 @@ async function device(user: string, name = user): Promise<Device> {
 async function settle(): Promise<void> {
   for (let round = 0; round < 3; round++) for (const { sync } of devices) expect((await sync.now()).server.error).toBeNull()
 }
+
+const clientOf = (d: Device): ServerClient => (d.sync as unknown as { live: { server: { server: { client: ServerClient } } } }).live.server.server.client
 
 const fronts = (d: Device): string[] => d.service.searchCards('', null, 100).map((card) => card.front).sort()
 
@@ -95,6 +99,7 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     skip(!able, 'this server cannot share spaces yet')
     dir = mkdtempSync(join(tmpdir(), 'brainspace-shared-'))
     devices = []
+    refused = () => false
   })
   afterEach(async () => {
     for (const { sync, store } of devices) {
@@ -198,5 +203,44 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     second.service.addCard({ deckId: second.store.listDecks().find((one) => one.name === 'Handover')!.id, front: 'second Gina', back: 'x', tags: '' })
     await settle()
     for (const one of devices) expect(fronts(one)).toEqual(['again Finn', 'from Finn', 'from Gina', 'second Gina'])
+  }, 60_000)
+
+  it('deletes the space on the server when its owner ends it, once the owner has all of it', async ({ skip }) => {
+    skip(!(await serverInfo(server.url)).features.includes(DELETE_SPACE_FEATURE), 'this server deletes no spaces')
+    const hana = await device('hana')
+    hana.write('Algebra/Sheet.pdf', 'a file')
+    const url = await sharedAlgebra(hana)
+    const laptop = await device('hana', 'laptop')
+    const ivo = await device('ivo')
+    await ivo.sync.sharedSpaceJoin(url)
+    ivo.write('Algebra/Ivo.md', 'from Ivo')
+    await settle()
+    const [{ doc }] = hana.sync.sharedSpaces()
+    expect(laptop.read('Algebra/Ivo.md')).toBe('from Ivo')
+    ivo.write('Algebra/Late.md', 'just before the end')
+    await ivo.sync.now()
+    laptop.write('Algebra/Offline.md', 'not sent yet')
+
+    refused = (line) => line === 'POST /api/v1/docs/user/updates'
+    await hana.sync.sharedSpaceLeave('Algebra')
+    await hana.sync.now()
+    expect(await joinedDocs(clientOf(hana))).toContain(doc)
+    refused = () => false
+    await settle()
+    expect(await joinedDocs(clientOf(hana))).not.toContain(doc)
+    expect((await storage(clientOf(hana))).decks.map(({ id }) => id).filter((id) => id.startsWith('s-'))).toEqual([])
+
+    const later = await device('hana', 'later')
+    await settle()
+    for (const one of [hana, laptop, later]) {
+      expect(one.sync.sharedSpaces()).toEqual([])
+      expect(['Groups', 'Ivo', 'Late', 'Offline'].map((name) => one.read(`Algebra/${name}.md`))).toEqual(['# Groups\n', 'from Ivo', 'just before the end', 'not sent yet'])
+      expect(one.read('Algebra/Sheet.pdf')).toBe('a file')
+      expect(fronts(one)).toEqual(['What is a ring?'])
+    }
+    expect(ivo.sync.sharedSpaces()).toEqual([])
+    expect(ivo.read('Algebra/Groups.md')).toBe('# Groups\n')
+    expect(fronts(ivo)).toEqual(['What is a ring?'])
+    expect(await joinedDocs(clientOf(hana))).not.toContain(doc)
   }, 60_000)
 })

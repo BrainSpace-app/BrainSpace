@@ -15,6 +15,7 @@ import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, wr
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Rekeying, type Tokens } from './server'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
+import { contentOf } from './spaceContent'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
@@ -1630,6 +1631,26 @@ export class SyncCore {
     this.writeSettings()
   }
 
+  private filesOfWholeSpace(doc: string): string[] | null {
+    const { transport } = this.live.server
+    const state = this.engine.state(doc)
+    if (!state || this.engine.hasUnread(doc) || !(transport instanceof ServerTransport) || transport.problems.some((problem) => problem.startsWith(`${doc} `))) return null
+    const { files, images } = contentOf(state)
+    const { media } = this.deps.platform
+    return images.every((name) => media.has(name)) ? files : null
+  }
+
+  private async isKept(server: SpaceServer, files: string[]): Promise<boolean> {
+    if (this.live.server.error || this.engine.hasWork([this.target('server')])) return false
+    const decks = this.deps.store.listDecks().flatMap((deck) => this.engine.deckDoc(deck.id) ?? [])
+    if (!['user', ...decks].every((doc) => this.engine.sharedSpaces.isSent(doc, 'server'))) return false
+    const user = this.engine.state('user')
+    if (!user) return false
+    const mine = new Set(contentOf(user).files)
+    const wanted = files.filter((hash) => mine.has(hash))
+    return !wanted.length || (await server.transport.hasMedia('user', wanted)).every(Boolean)
+  }
+
   private spaceHost(): SpaceSharingHost {
     return {
       mounts: () => this.deps.platform.spaceFolders ?? (this.deps.platform.library ? this.engine.sharedSpaces : null),
@@ -1678,6 +1699,8 @@ export class SyncCore {
       },
       pendingRemovals: (doc) => Object.entries(this.pendingRekeys()).filter(([pending]) => pending === doc).map(([, name]) => name),
       forgetRemoval: (doc) => this.setRekeyPending(doc, null),
+      filesOfWholeSpace: (doc) => this.filesOfWholeSpace(doc),
+      isKept: (server, files) => this.isKept(server, files),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
     }
   }

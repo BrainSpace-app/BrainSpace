@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { MEMBER_PROOF_FEATURE, REQUIRED_FEATURES, SHARED_SPACES_FEATURES } from '../server'
+import { DELETE_SPACE_FEATURE, MEMBER_PROOF_FEATURE, REQUIRED_FEATURES, SHARED_SPACES_FEATURES } from '../server'
 
 type Role = 'owner' | 'write' | 'read'
 
@@ -48,7 +48,7 @@ export class FakeSpaceServer {
   readonly vaults = new Map<string, string>()
   readonly requests: { user: string; line: string }[] = []
   readonly presence: { user: string; doc: string }[] = []
-  features = [...REQUIRED_FEATURES, ...SHARED_SPACES_FEATURES, MEMBER_PROOF_FEATURE]
+  features = [...REQUIRED_FEATURES, ...SHARED_SPACES_FEATURES, MEMBER_PROOF_FEATURE, DELETE_SPACE_FEATURE]
   readonly ownCopies = new Set<string>()
   offline = false
   fail: (line: string) => 'before' | 'after' | null = () => null
@@ -136,6 +136,11 @@ export class FakeSpaceServer {
       return media ? new Response(new Uint8Array(media)) : reply(404, {})
     }
     const owner = doc.owner === user
+    if (!part && method === 'DELETE') {
+      if (!owner) return reply(403, {})
+      this.docs.delete(id)
+      return reply(204)
+    }
     if (part === 'keys') {
       if (method === 'GET') return reply(200, [...doc.keys].reverse().flatMap((key) => (key.wrapped.has(user) ? [{ id: key.id, wrapped: key.wrapped.get(user) }] : [])))
       const key = doc.keys.find((known) => known.id === name) ?? { id: name, wrapped: new Map<string, string>() }

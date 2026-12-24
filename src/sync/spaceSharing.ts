@@ -18,6 +18,8 @@ import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import {
   changeRole,
   createLink,
+  DELETE_SPACE_FEATURE,
+  deleteSpace,
   docLinks,
   endMembership,
   joinedDocs,
@@ -62,6 +64,7 @@ export interface SpacesState {
   sharing: string[]
   joining: Record<string, string>
   fromBefore: string[]
+  ending?: Record<string, string[]>
 }
 
 export interface LinkAddress {
@@ -113,6 +116,8 @@ export interface SpaceSharingHost {
   keepOwners(): Promise<void>
   pendingRemovals(doc: string): string[]
   forgetRemoval(doc: string): void
+  filesOfWholeSpace(doc: string): string[] | null
+  isKept(server: SpaceServer, files: string[]): Promise<boolean>
   emit(spaces: SharedSpaceSummary[]): void
 }
 
@@ -322,9 +327,13 @@ export class SpaceSharing {
     const role = list.find((member) => member.name === server.user)?.role
     if (role === 'owner') await this.endForEveryone(server, mount.doc, list)
     else if (role) await endMembership(server.client, mount.doc, server.user)
+    const isWhole = role === 'owner' && (await this.host.syncServer()) === null
     this.host.forgetRemoval(mount.doc)
     await this.host.betweenSyncs(async () => {
-      if (this.mountOf(mount.doc)) await mounts.unmount(mount.doc)
+      if (!this.mountOf(mount.doc)) return
+      const files = isWhole ? this.host.filesOfWholeSpace(mount.doc) : null
+      const kept = await mounts.unmount(mount.doc)
+      if (files && kept.path !== null && !kept.notDownloaded.length) this.change((state) => ({ ...state, ending: { ...state.ending, [mount.doc]: files } }))
     })
     this.forget(mount.doc)
     await this.host.syncServer()
@@ -384,6 +393,7 @@ export class SpaceSharing {
   async afterSync(): Promise<void> {
     await this.releaseEnded()
     await this.host.keepOwners()
+    await this.deleteEnded()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
@@ -415,6 +425,24 @@ export class SpaceSharing {
     try {
       const { transport } = await this.host.open()
       for (const doc of transport.endedSpaces(this.mounted().map((mount) => mount.doc))) if (!this.joiningNow.has(doc)) await mounts.unmount(doc)
+    } catch {
+      return
+    }
+  }
+
+  private async deleteEnded(): Promise<void> {
+    const ending = Object.entries(this.host.state().ending ?? {})
+    if (!ending.length || !this.host.account() || this.host.locked()) return
+    try {
+      const server = await this.host.open()
+      if (!server.features.includes(DELETE_SPACE_FEATURE)) return
+      for (const [doc, files] of ending) {
+        if (!this.mountOf(doc)) {
+          if (!(await this.host.isKept(server, files))) continue
+          await deleteSpace(server.client, doc)
+        }
+        this.change((state) => ({ ...state, ending: without(state.ending ?? {}, doc) }))
+      }
     } catch {
       return
     }

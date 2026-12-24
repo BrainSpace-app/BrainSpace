@@ -39,6 +39,7 @@ export const REQUIRED_FEATURES = [
 
 export const SHARED_SPACES_FEATURES = ['shared-spaces', 'share-links']
 export const MEMBER_PROOF_FEATURE = 'member-proof'
+export const DELETE_SPACE_FEATURE = 'doc-delete'
 
 /** The required abilities the server does not list. */
 export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
@@ -892,6 +893,10 @@ export async function changeRole(client: ServerClient, doc: string, name: string
 
 export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
   await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+}
+
+export async function deleteSpace(client: ServerClient, doc: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}`, undefined, [403, 404])
 }
 
 export interface LinkRecord {
