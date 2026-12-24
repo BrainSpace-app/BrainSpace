@@ -60,6 +60,7 @@
   --border: var(--border-base);
   --sidebar-bg: var(--surface);
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-on-soft: color-mix(in srgb, var(--accent) 80%, var(--text));
 }
 :root[data-tinted] {
   --bg: color-mix(in srgb, var(--tint) 11%, var(--bg-base));
