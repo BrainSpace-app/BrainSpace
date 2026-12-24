@@ -2,7 +2,7 @@ import { CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, Repeat, Sli
 import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
-import { examCountdown, examsToChoose, foldersAround, limitShortfall, ownExam, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
+import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, ownExamId, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
 import { cappedCounts } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
 import { titleOf } from '../calendarText'
@@ -171,7 +171,7 @@ export function SpaceExam({
   const [deckOptions, setDeckOptions] = useState<DeckInfo | null>(null)
 
   const shown = shownExam(module, space, events, today)
-  const exam = shown?.event ?? null
+  const exam = shown && (shown.inCalendar ? shown.event : examToAdd(module, shown.event.date, space, events))
   const date = exam?.date ?? null
   const newCards = decks.reduce((sum, d) => sum + d.progress.new, 0)
   const cards = decks.reduce((sum, d) => sum + d.total, 0)
@@ -188,6 +188,11 @@ export function SpaceExam({
     return limitShortfall(known, limits.folders, rooms, daysLeft)
   }, [decks, limits, rooms, daysLeft])
 
+  const addToCalendar = (event: ExamEvent): void => {
+    save(event)
+    if (event.id !== ownExamId(module)) onChange({ eventId: event.id })
+  }
+
   const studyText = (): string => {
     if (!decks.length) return 'This space has no decks yet. Add one to see how many cards a day you need.'
     if (!cards) return 'The decks of this space have no cards yet.'
@@ -198,7 +203,7 @@ export function SpaceExam({
     <div className={styles.exam}>
       {!exam && (
         <>
-          <ExamForm module={module} today={today} onTitle={(title) => onChange({ title })} onDate={(picked) => save(ownExam(module, picked, space))} />
+          <ExamForm module={module} today={today} onTitle={(title) => onChange({ title })} onDate={(picked) => addToCalendar(examToAdd(module, picked, space, events))} />
           <p className={styles.muted}>Enter the date of your exam to see the days left and the new cards you need each day. It goes into the calendar too.</p>
         </>
       )}
@@ -253,7 +258,7 @@ export function SpaceExam({
                 </Button>
               )}
               {!shown.inCalendar && (
-                <Button size="sm" variant="outline" onClick={() => save(exam)}>
+                <Button size="sm" variant="outline" onClick={() => addToCalendar(exam)}>
                   <CalendarPlus /> Add to calendar
                 </Button>
               )}
@@ -269,8 +274,9 @@ export function SpaceExam({
           space={space}
           spaces={[]}
           onSave={(event) => {
+            if (dialog === 'new' && exam && !shown?.inCalendar) save(exam)
             save(event)
-            if (dialog === 'new') onChange({ eventId: event.id })
+            if (dialog === 'new' || (!shown?.inCalendar && event.id !== ownExamId(module))) onChange({ eventId: event.id })
           }}
           onRemove={shown?.inCalendar ? remove : undefined}
           onClose={() => setDialog(null)}

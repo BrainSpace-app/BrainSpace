@@ -8,7 +8,7 @@ import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
-import { ownExam, ownExamId, shownExam, type ExamModule } from '../shared/exam'
+import { examToAdd, ownExam, ownExamId, shownExam, type ExamModule } from '../shared/exam'
 import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -139,13 +139,13 @@ export function registerSpaceTools(
   const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
     const { eventId: _eventId, ...unlinked } = m
     if (date === null) {
-      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => e.id !== ownExamId(m)))
+      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => !(e.id === ownExamId(m) && e.space === path)))
       return { ...unlinked, title: title ?? m.title, date: null }
     }
     const shown = examOf(path, m)?.event
-    const event = shown ?? (date === undefined ? null : ownExam(m, date, path))
+    const event = shown ?? (date === undefined ? null : examToAdd(m, date, path, calendar()))
     if (event && (title !== undefined || date !== undefined)) saveExam({ ...event, title: title ?? event.title, date: date ?? event.date })
-    return { ...m, title: title ?? m.title, date: event && date !== undefined ? null : m.date }
+    return { ...m, ...(!shown && event && event.id !== ownExamId(m) && { eventId: event.id }), title: title ?? m.title, date: event && date !== undefined ? null : m.date }
   }
 
   const nameOf = (m: SpaceModule, path: string): string => {

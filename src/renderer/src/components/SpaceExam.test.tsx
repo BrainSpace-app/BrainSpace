@@ -169,6 +169,25 @@ it('takes a date it had on its own into the calendar', async () => {
   expect(host.querySelector('[aria-label="In the calendar"]')).not.toBeNull()
 })
 
+it('does not take over the exam of another space with the same widget id, and links its own', async () => {
+  const other = exam('exam-m', '2027-05-05', { space: 'Uni/Stats' })
+  await withCalendar([other])
+  await render('2027-01-03')
+  expect(host.textContent).toContain('Add to calendar')
+  await click('Add to calendar')
+  expect(calendar).toEqual([other, exam('exam-m@Uni/Math', '2027-01-03', { title: 'Analysis' })])
+  expect(onChange).toHaveBeenCalledWith({ eventId: 'exam-m@Uni/Math' })
+})
+
+it('keeps a date it had on its own in the calendar when a new exam is made', async () => {
+  await render('2026-12-23')
+  await click('New exam…')
+  await click('Add')
+  expect(calendar.map((e) => e.date)).toContain('2026-12-23')
+  expect(calendar).toHaveLength(2)
+  expect(onChange).toHaveBeenLastCalledWith({ eventId: calendar.find((e) => e.date !== '2026-12-23')!.id })
+})
+
 it('shows the next exam of its space by itself, with time and room, and not one of another space', async () => {
   await withCalendar([exam('Other', '2026-12-26', { space: 'Uni/Stats' }), exam('Later', '2027-02-01'), exam('Next', '2027-01-03', { time: '09:00', room: 'Audimax' })])
   await render(null)

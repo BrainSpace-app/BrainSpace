@@ -1,3 +1,5 @@
+import { inSpace, readCalendarEvents, type CalendarEvent, type EventOf } from './calendar'
+import { isExam } from './exam'
 import { isWithin } from './notes'
 import type { PdfAnnotation } from './pdfs'
 import { readSpaces, type Space, type SpaceModule } from './spaces'
@@ -10,7 +12,7 @@ import { readSpaces, type Space, type SpaceModule } from './spaces'
 
 export const SPACE_FORMAT = 'brainspace-space'
 /** The version this BrainSpace writes. Raise it when the format gains something; old files must still import. */
-export const SPACE_FORMAT_VERSION = 1
+export const SPACE_FORMAT_VERSION = 2
 export const SPACE_EXTENSION = 'bsspace'
 /** The kinds of files BrainSpace can import into a folder. */
 export const IMPORT_EXTENSIONS = ['bsdeck', SPACE_EXTENSION, 'apkg', 'colpkg'] as const
@@ -47,6 +49,31 @@ export interface SpaceFileDeck {
 export interface SpaceFileSpace {
   folder: string
   space: FileSpace
+  exams?: SpaceFileExam[]
+}
+
+export type SpaceFileExam = Pick<EventOf<'exam'>, 'id' | 'title' | 'date' | 'time' | 'room'>
+
+const asFileExam = ({ id, title, date, time, room }: EventOf<'exam'>): SpaceFileExam => ({ id, title, date, time, room })
+
+export const toFileExams = (events: CalendarEvent[], space: string): SpaceFileExam[] => inSpace(events, space).filter(isExam).map(asFileExam)
+
+export const readFileExams = (raw: unknown): SpaceFileExam[] =>
+  readCalendarEvents((Array.isArray(raw) ? raw : []).map((e) => ({ ...(e as object), kind: 'exam', space: null }))).filter(isExam).map(asFileExam)
+
+export function withExamIds(space: Space, ids: ReadonlyMap<string, string>): Space {
+  return {
+    ...space,
+    groups: space.groups.map((g) => ({
+      ...g,
+      modules: g.modules.map((m) => {
+        if (m.kind !== 'exam') return m
+        const { eventId, ...rest } = m
+        const linked = eventId === undefined ? undefined : ids.get(eventId)
+        return linked === undefined ? rest : { ...rest, eventId: linked }
+      })
+    }))
+  }
 }
 
 /** What was marked in a PDF of the file, by its path below the exported folder. */
