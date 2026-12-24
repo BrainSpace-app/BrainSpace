@@ -200,6 +200,7 @@ async function showTree(
   opts: {
     activeDeckId?: number | null
     activeNote?: string | null
+    activeFolder?: string | null
     newDeckRequest?: number
     newNoteRequest?: number
     newFolderRequest?: number
@@ -221,6 +222,7 @@ async function showTree(
           decks={decks}
           activeDeckId={opts.activeDeckId ?? null}
           activeNote={opts.activeNote ?? null}
+          activeFolder={opts.activeFolder ?? null}
           onOpenDeck={onOpenDeck}
           onOpenNote={onOpenNote}
           onNoteMoved={onNoteMoved}
@@ -271,6 +273,20 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('unfolds, marks and scrolls to the folder that is open, and lets its parent be folded again', async () => {
+    const scrolled: (string | null)[] = []
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-key'))
+    })
+    await showTree({ activeFolder: 'Neuroscience/Lectures', spaceFolders: new Set(['Neuroscience/Lectures']) })
+    expect(row('Lectures').className).toContain('active')
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures'])
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Collapse Neuroscience"]')!.click())
+    await settle()
+    expect(rows()).not.toContain('Lectures')
+    scroll.mockRestore()
+  })
+
   it('has the card graph of an open space that has decks', async () => {
     decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience' } : d))
     const onGraphFolder = vi.fn()

@@ -244,6 +244,13 @@ export function ContentTree({
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
 
+  useEffect(() => {
+    if (!activeFolder) return
+    const above: string[] = []
+    for (let f = parentPath(activeFolder); f; f = parentPath(f)) above.push(f)
+    if (above.length) toggleFolders(above, true)
+  }, [activeFolder, toggleFolders])
+
   const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
@@ -256,6 +263,13 @@ export function ContentTree({
     }
   }
   flatten(nodes, 0, null, null)
+
+  const activePath = activeNote ?? activePdf ?? activeFolder
+  const activeKey = activePath ? `note:${activePath}` : activeDeckId != null ? `deck:${activeDeckId}` : null
+  const activeShown = activeKey !== null && rows.some((r) => keyOf(r.node) === activeKey)
+  useEffect(() => {
+    if (activeKey && activeShown) tree.current?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeKey, activeShown])
 
   // --- creating, renaming, moving ---
 
