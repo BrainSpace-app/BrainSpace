@@ -339,7 +339,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
             {part}
             {i < gaps.length &&
               (checked ? (
-                <GapAnswer given={given[i]} answer={gaps[i]} />
+                <GapAnswer given={given[i] ?? ''} answer={gaps[i]} />
               ) : (
                 <input
                   ref={i === 0 ? first : undefined}
