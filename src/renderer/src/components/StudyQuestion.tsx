@@ -306,17 +306,36 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
   )
 }
 
+function GapAnswer({ given, answer }: { given: string; answer: string }) {
+  if (compareTyped(given, answer) === 'right') return <span className={styles.gapAnswer}>{answer}</span>
+  return (
+    <span className={`${styles.gapAnswer} ${styles.missed}`}>
+      {given.trim() && (
+        <>
+          <s>{given}</s>{' '}
+        </>
+      )}
+      <u>{answer}</u>
+    </span>
+  )
+}
+
 function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
   const gaps = useMemo(() => clozeGaps(shown.text), [shown])
   const parts = useMemo(() => shown.text.split(/\{\{.+?\}\}/), [shown])
   const [given, setGiven] = useState<string[]>(() => gaps.map(() => ''))
-  const first = useRef<HTMLInputElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  const inputs = useRef<(HTMLInputElement | null)[]>([])
+  useEffect(() => inputs.current[0]?.focus(), [])
   const answered = given.some((g) => g.trim())
-  const check = (): void => {
-    if (answered) onCheck({ type: 'cloze', gaps: given })
+  const check = (): void => onCheck({ type: 'cloze', gaps: given })
+  const nextEmptyOrCheck = (current: number): void => {
+    const isEmpty = (i: number): boolean => !given[i].trim()
+    const later = gaps.findIndex((_, i) => i > current && isEmpty(i))
+    const next = later >= 0 ? later : gaps.findIndex((_, i) => isEmpty(i))
+    if (next >= 0) inputs.current[next]?.focus()
+    else check()
   }
-  useCheck(checkRef, checked, answered, check)
+  useCheck(checkRef, checked, true, () => nextEmptyOrCheck(-1))
   return (
     <>
       <p className={styles.cloze}>
@@ -325,13 +344,12 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
             {part}
             {i < gaps.length &&
               (checked ? (
-                <span className={styles.gapAnswer}>
-                  {/* counted as checkAnswer counts it: "Lo" for "lo" or "l'" for "l’" is right, not struck through */}
-                  {given[i]?.trim() && compareTyped(given[i], gaps[i]) !== 'right' && <s>{given[i]}</s>} {gaps[i]}
-                </span>
+                <GapAnswer given={given[i] ?? ''} answer={gaps[i]} />
               ) : (
                 <input
-                  ref={i === 0 ? first : undefined}
+                  ref={(el) => {
+                    inputs.current[i] = el
+                  }}
                   className={styles.gap}
                   aria-label={`Gap ${i + 1}`}
                   value={given[i]}
@@ -339,7 +357,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return
                     e.preventDefault()
-                    check()
+                    nextEmptyOrCheck(i)
                   }}
                 />
               ))}

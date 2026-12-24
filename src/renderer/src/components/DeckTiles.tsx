@@ -52,13 +52,15 @@ export function DeckTile({
               {plural(deck.total, 'card')} · {wellKnownShare(deck.progress)}% well known
             </span>
           </div>
-          <div className={styles.actions}>
-            {!recent && study}
-            {menu && menu.length > 0 && <RowMenu items={menu} />}
-          </div>
+          {menu && menu.length > 0 && (
+            <div className={styles.actions}>
+              <RowMenu items={menu} />
+            </div>
+          )}
         </div>
         <div className={styles.progress}>
           <ProgressBar progress={deck.progress} />
+          {!recent && study}
         </div>
         {recent && (
           <footer className={styles.footer}>

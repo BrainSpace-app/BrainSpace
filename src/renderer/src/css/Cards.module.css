@@ -24,6 +24,13 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.formActions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5333rem;
+}
 .details {
   display: flex;
   flex-wrap: wrap;
@@ -73,7 +80,7 @@
   .compact .due { display: none; }
 }
 :global(table.cards).compact { min-width: 0; }
-table.compact .details > * > * {
+table.compact .details > * > button {
   flex-shrink: 1;
   min-width: 0;
 }

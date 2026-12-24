@@ -1,4 +1,4 @@
-import { BarChart3, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, Bookmark, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hourglass, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import { plural } from '../util'
@@ -37,6 +37,7 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
     { key: 'forget', icon: RotateCcw, title: 'Forget button', description: 'A button that makes the cards of the decks of its group new again, after asking.', add: { kind: 'forget' } },
     { key: 'bookmarks', icon: Bookmark, title: 'Bookmarked cards', description: 'The cards you bookmarked in the decks here, to go through again.', add: { kind: 'bookmarks' } },
     { key: 'calendar', icon: CalendarClock, title: 'Calendar', description: 'The lectures, exams, deadlines and study blocks of this subject, with a countdown to its next exam.', add: { kind: 'calendar' } },
+    { key: 'exam', icon: Hourglass, title: 'Exam countdown', description: 'The days until an exam, and how many new cards a day it takes to start them all before it.', add: { kind: 'exam', title: '', date: null } },
     { key: 'heatmap', icon: CalendarDays, title: 'Activity', description: 'The days you studied, as a calendar.', add: { kind: 'heatmap' } }
   ]
 }
@@ -51,6 +52,7 @@ function categoryOf(element: SpaceElement): Category {
     case 'study':
     case 'forget':
     case 'bookmarks':
+    case 'exam':
       return 'Study & cards'
     case 'text':
     case 'image':

@@ -254,6 +254,19 @@ it('makes the folder a space with its decks, folders and notes in groups', async
   expect(host.textContent).toContain('Grammar')
 })
 
+it('opens the search of the space from its header', async () => {
+  const onSearch = vi.fn()
+  const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
+  act(() =>
+    root.render(
+      <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSearch={onSearch} />
+    )
+  )
+  await settle()
+  act(() => button('Search').click())
+  expect(onSearch).toHaveBeenCalledOnce()
+})
+
 it('adds a to-do list, ticks it off and folds a group', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   const addButtons = () => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Add widget') || b.getAttribute('aria-label') === 'Add to Week 1')
@@ -1299,6 +1312,20 @@ describe('stat and action modules', () => {
     expect(text).toContain('4Due today')
   })
 
+  it('makes the decks of the space new again from the menu of the statistics, without a button for it', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 's', kind: 'stats', w: 4 }]), started, { onForgetAll })
+    expect(button('Forget & relearn…')).toBeUndefined()
+    act(() => void button('Options for Statistics').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Forget & relearn…')!.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.body.textContent).toContain('Forget & relearn “Spanish”?')
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+
   it('studies the decks of its group from a button in the group', async () => {
     const onStudyAll = vi.fn()
     await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
@@ -1544,6 +1571,74 @@ it('shows a new group in a space that has no study material yet', async () => {
   await spaceAction('New group')
   expect(host.textContent).toContain('New group')
   expect(host.querySelector('[data-group="overview"]')).not.toBeNull()
+})
+
+it('starts an empty space from a template, and takes it back with Undo', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace(
+    { color: 'sky', pattern: 'dots', groups: [{ id: STARTER_GROUP_ID, title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] },
+    []
+  )
+  const headings = (): string[] => [...host.querySelectorAll('[data-group]')].map((g) => g.querySelector('h2')?.textContent ?? '')
+  const card = (name: string): HTMLButtonElement | undefined =>
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Templates"] button')].find((b) => b.textContent?.startsWith(name))
+  expect(card('Empty')).toBeDefined()
+  act(() => card('Lecture')!.click())
+  await settle()
+  expect(headings()).toEqual(['Slides', 'Decks', 'Notes', 'To-dos', 'Exam'])
+  expect(host.textContent).not.toContain('Add your first study material')
+  expect(button('Undo').title).toContain('Applied the template “Lecture”')
+  act(() => button('Undo').click())
+  await settle()
+  expect(headings()).toEqual([])
+  expect(card('Lecture')).toBeDefined()
+})
+
+it('applies a template to a space with content from the menu, once', async () => {
+  const notify = vi.fn()
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [{ id: 't', kind: 'text', html: 'Mine', w: 2, collapsed: false }] }] }, decks, { notify })
+  const apply = async (): Promise<void> => {
+    await spaceAction('Apply a template…')
+    const cards = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] [aria-label="Templates"] button')]
+    expect(cards.map((c) => c.querySelector('strong')?.textContent)).toEqual(['Lecture', 'Language', 'Exam prep'])
+    act(() => cards[0].click())
+    await settle()
+  }
+  await apply()
+  const kinds = (title: string): (string | null)[] => {
+    const group = [...host.querySelectorAll('[data-group]')].find((g) => g.querySelector('h2')?.textContent === title)
+    return [...(group?.querySelectorAll('[data-kind]') ?? [])].map((m) => m.getAttribute('data-kind'))
+  }
+  expect(kinds('Decks')).toEqual(['text', 'deck'])
+  expect(kinds('Slides')).toEqual(['file'])
+  expect(kinds('Notes')).toEqual(['note'])
+  expect(kinds('New in this space')).toEqual(['folder'])
+  expect(notify).not.toHaveBeenCalled()
+  await apply()
+  expect(notify).toHaveBeenCalledWith('This space already has everything from “Lecture”')
+  expect(kinds('Decks')).toEqual(['text', 'deck'])
+  act(() => button('Undo').click())
+  await settle()
+  expect([...host.querySelectorAll('[data-group]')].map((g) => g.querySelector('h2')?.textContent)).toEqual(['Decks', 'New in this space'])
+  expect(kinds('Decks')).toEqual(['text'])
+})
+
+it('shows a note in a list with its title once and the beginning of its text', async () => {
+  Object.assign((window as unknown as { api: object }).api, { readNote: () => Promise.resolve('# Nouns\n\nThe **gender** of [[Words]].') })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const text = host.querySelector('[data-group="n"]')!.textContent
+  expect(text.match(/Nouns/g)).toHaveLength(1)
+  expect(text).toContain('The gender of Words.')
 })
 
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {

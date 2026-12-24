@@ -69,6 +69,7 @@ import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
 import { keys } from '../platform'
+import { Toolbar as ToolbarPrimitive } from 'radix-ui'
 import { PluginEditorTools } from '../plugins/EditorTools'
 
 const IMPORT_TAG = 'field-import'
@@ -433,15 +434,17 @@ function ToolMenu({
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
-      <DropdownMenuTrigger
-        data-slot={undefined}
-        title={title}
-        className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        {label}
-        <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
-      </DropdownMenuTrigger>
+      <ToolbarPrimitive.Button asChild>
+        <DropdownMenuTrigger
+          data-slot={undefined}
+          title={title}
+          className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {label}
+          <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
+        </DropdownMenuTrigger>
+      </ToolbarPrimitive.Button>
       <DropdownMenuContent
         className={styles.panel}
         align="start"
@@ -552,21 +555,20 @@ function Toolbar({
   const table = (change: () => void): void => editor.update(change)
 
   const formatButton = ({ format, label, title }: (typeof FORMATS)[number]): ReactNode => (
-    <button
+    <ToolbarPrimitive.Button
       key={format}
-      type="button"
       title={title}
       className={active.has(format) ? 'active' : ''}
       onMouseDown={keepFocus}
       onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format)}
     >
       {label}
-    </button>
+    </ToolbarPrimitive.Button>
   )
   const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center')) ?? ALIGNMENTS[0]
 
   return (
-    <div className="editor-toolbar">
+    <ToolbarPrimitive.Root className="editor-toolbar" aria-label="Formatting">
       <ToolMenu returnToEditor={returnToEditor} label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
         {BLOCKS.map(([b, label]) => (
           <DropdownMenuItem
@@ -695,10 +697,10 @@ function Toolbar({
       )}
       <PluginEditorTools editor={editor} notify={notify} />
       <span className="spacer" />
-      <button type="button" className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
+      <ToolbarPrimitive.Button className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
         HTML
-      </button>
-    </div>
+      </ToolbarPrimitive.Button>
+    </ToolbarPrimitive.Root>
   )
 }
 

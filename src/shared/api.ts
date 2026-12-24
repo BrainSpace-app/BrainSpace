@@ -472,8 +472,9 @@ export interface BrainSpaceApi {
   undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit?: number): Promise<CardRecord[]>
+  sameFront(front: string, deckId: number, exceptId: number | null): Promise<CardRecord | null>
   /** Every card of the deck and its subdecks, oldest first. */
-  printCards(deckId: number): Promise<CardRecord[]>
+  printCards(deckIds: number | readonly number[]): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
@@ -685,7 +686,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -705,7 +706,7 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */

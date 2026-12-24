@@ -103,6 +103,17 @@ describe.each(modes)('text contrast in the %s theme', (mode, variables) => {
     }
   })
 
+  it('reads for the open sidebar entry and the space in the breadcrumbs, with the accent of every preset', () => {
+    const [, share] = /--accent-soft: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)!
+    const [, ink] = /--accent-on-soft: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--text\)\)/.exec(css)!
+    const backgrounds = ['--surface', '--bg-base', '--space-sky', '--space-mint', '--space-sun', '--space-peach', '--space-lilac']
+    for (const theme of THEMES) {
+      const accent = hex(theme[mode])
+      const text = mix(accent, resolve(variables, '--text'), Number(ink) / 100)
+      for (const under of backgrounds) expect(contrast(text, mix(accent, resolve(variables, under), Number(share) / 100)), `${theme.name} on ${under}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
   it('reads on the accent of every preset', () => {
     for (const theme of THEMES) expect(contrast(resolve(variables, '--accent-text'), hex(theme[mode])), theme.name).toBeGreaterThanOrEqual(4.5)
   })

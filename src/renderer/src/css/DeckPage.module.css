@@ -2,3 +2,5 @@
   width: 2.25rem;
   height: 2.25rem;
 }
+.cardsHead:global(.section-head) { padding-inline: var(--pad); }
+.cardsHead h2 { margin: 0; }

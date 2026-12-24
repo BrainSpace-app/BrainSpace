@@ -26,6 +26,7 @@ import type {
 import { CALENDAR_SETTING } from '../shared/calendar'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
+import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
@@ -264,6 +265,12 @@ export class Service {
     const folders = this.deckFolders()
     delete folders[id]
     this.setSetting('deckFolders', folders)
+  }
+
+  foldersInUse(): string[] {
+    const placed = this.deckFolders()
+    const deckFolders = this.store.listDecks().flatMap((deck) => placed[deck.id] ?? [])
+    return [...deckFolders, ...Object.keys(readSpaces(this.settings().spaces))]
   }
 
   /** Put a deck and its subdecks in a shared notes folder, or back at the top level. */
@@ -723,15 +730,21 @@ export class Service {
     return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
   }
 
-  /** Every card of a deck and its subdecks, in creation order, for printing. */
-  printCards(deckId: number): CardRecord[] {
-    return this.store.cardsForExport(deckId).map(record)
+  /** Every card of the decks and their subdecks, in creation order, for printing. */
+  printCards(deckIds: number | readonly number[]): CardRecord[] {
+    return this.store.cardsForExport(deckIds).map(record)
   }
 
   /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
+  }
+
+  sameFront(front: string, deckId: number, exceptId: number | null): CardRecord | null {
+    const key = frontKey(front)
+    const same = key && this.store.cardsForExport(deckId).find((card) => card.id !== exceptId && frontKey(card.front) === key)
+    return same ? record(same) : null
   }
 
   // --- studying ---

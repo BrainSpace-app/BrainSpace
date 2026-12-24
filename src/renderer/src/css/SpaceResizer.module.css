@@ -1,0 +1,44 @@
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -0.9rem;
+  z-index: 2;
+  display: var(--resizer-display, block);
+  width: 0.8rem;
+  border-radius: 0.4rem;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 0.3rem;
+  border-radius: 0.1rem;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+:hover > .handle::after {
+  opacity: 0.35;
+}
+
+.handle:hover::after,
+.handle:focus-visible::after,
+.handle[data-resizing]::after {
+  opacity: 1;
+}
+
+.handle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+@media (hover: none) {
+  .handle {
+    display: none;
+  }
+}

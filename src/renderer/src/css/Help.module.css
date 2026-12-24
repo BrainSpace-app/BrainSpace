@@ -17,6 +17,7 @@
 }
 
 .headerText { display: grid; gap: 0.3rem; }
+.headerActions { display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
 .title { margin: 0; font-size: 1.15rem; }
 .subtitle { margin: 0; font-size: 0.8rem; color: var(--muted); }
 

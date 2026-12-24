@@ -42,6 +42,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     forgetDeck: call('decks:forget'),
     undoChange: call('undo:change'),
     searchCards: call('cards:search'),
+    sameFront: call('cards:sameFront'),
     printCards: call('cards:print'),
     saveImage: call('media:saveImage'),
     convertHeic: call('media:convertHeic'),

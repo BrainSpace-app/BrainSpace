@@ -110,7 +110,7 @@ export function DeckPage({
       <CountChips counts={deck.counts} />
 
       <section className="dash-section">
-        <div className="section-head">
+        <div className={`section-head ${styles.cardsHead}`}>
           <h2>Cards</h2>
           <div className="section-extra">
             <span className="muted">{query ? `${count.count.toLocaleString()}${count.more ? '+' : ''}` : deck.total.toLocaleString()}</span>
