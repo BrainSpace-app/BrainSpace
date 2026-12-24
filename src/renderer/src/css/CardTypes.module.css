@@ -159,6 +159,8 @@
 .gap { width: 8em; padding: 0.1333rem 0.4rem; text-align: center; font: inherit; }
 .gapAnswer { color: var(--good); font-weight: 600; }
 .gapAnswer s { color: var(--again); font-weight: 400; }
+.gapAnswer.missed { color: var(--text); }
+.gapAnswer.missed u { text-decoration: underline dashed var(--again); text-underline-offset: 0.25em; }
 .steps { display: grid; gap: 0.4rem; width: min(100%, 32rem); margin: 0; padding: 0; list-style: none; text-align: left; }
 .steps li {
   display: flex; align-items: center; gap: 0.4rem;
