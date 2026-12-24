@@ -131,3 +131,13 @@ export const wordCount = (text: string): number => text.match(/[\p{L}\p{N}]+(?:[
 
 /** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
 export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
+
+export function nameProblem(name: string, getsExtension = false): string | null {
+  const trimmed = name.trim()
+  if (!trimmed) return 'Enter a name'
+  if (/[/\\:*?"<>|]/.test(trimmed)) return 'A name cannot contain / \\ : * ? " < > |'
+  if (trimmed.startsWith('.')) return 'A name cannot start with a dot'
+  if (!getsExtension && trimmed.endsWith('.')) return 'A name cannot end with a dot'
+  if (isReservedName(trimmed)) return `“${trimmed}” is a name Windows keeps for itself`
+  return null
+}
