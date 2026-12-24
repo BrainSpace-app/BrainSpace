@@ -7,6 +7,7 @@ import type { CalendarEvent } from '../../../shared/calendar'
 import type { SpaceModule } from '../../../shared/spaces'
 import { loadSettings } from '../settings'
 import { SpaceExam } from './SpaceExam'
+import type { SpaceLook } from './SpaceExamScene'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -32,6 +33,7 @@ let root: Root
 let host: HTMLElement
 let folderNew: number | null
 let calendar: CalendarEvent[]
+let look: SpaceLook
 const onChange = vi.fn()
 const onLimitsChanged = vi.fn()
 const setFolderOptions = vi.fn(() => Promise.resolve())
@@ -41,7 +43,7 @@ async function render(date: string | null, decks: DeckInfo[] = [deck(100)], titl
   const module = { id: 'm', kind: 'exam', title, date, w: 2, collapsed: false, ...more } as Extract<SpaceModule, { kind: 'exam' }>
   act(() =>
     root.render(
-      <SpaceExam module={module} space="Uni/Math" decks={decks} allDecks={decks} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
+      <SpaceExam module={module} space="Uni/Math" look={look} decks={decks} allDecks={decks} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
     )
   )
   await settle()
@@ -58,6 +60,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   folderNew = null
   calendar = []
+  look = { color: 'sky', pattern: 'dots', playful: true }
   window.api = {
     settings: () => Promise.resolve({ calendar: [] }),
     setSetting: vi.fn((_key: string, value: unknown) => {
@@ -104,7 +107,7 @@ it('puts the picked day into the calendar and counts down to it', async () => {
   expect(calendar).toEqual([{ id: 'exam-m', kind: 'exam', title: 'Analysis', date: '2026-12-31', time: null, room: '', space: 'Uni/Math' }])
   expect(onChange).not.toHaveBeenCalled()
   expect(host.textContent).toContain('7 days left')
-  expect(host.textContent).toContain('In the calendar')
+  expect(host.querySelector('[aria-label="In the calendar"]')).not.toBeNull()
 })
 
 it('shows the days left, the new cards a day and what is due today, without a warning when the limits suffice', async () => {
@@ -112,7 +115,7 @@ it('shows the days left, the new cards a day and what is due today, without a wa
   expect(host.textContent).toContain('10 days left')
   expect(host.textContent).toContain('10 new cards a day')
   expect(host.textContent).toContain('all 100 new cards')
-  expect(host.textContent).toContain('Due today: 3 reviews.')
+  expect(host.textContent).toContain('3 to repeat today')
   expect(host.textContent).not.toContain('too low')
 })
 
@@ -163,7 +166,7 @@ it('takes a date it had on its own into the calendar', async () => {
   await render('2027-01-03')
   await click('Add to calendar')
   expect(calendar).toEqual([exam('exam-m', '2027-01-03', { title: 'Analysis' })])
-  expect(host.textContent).toContain('In the calendar')
+  expect(host.querySelector('[aria-label="In the calendar"]')).not.toBeNull()
 })
 
 it('shows the next exam of its space by itself, with time and room, and not one of another space', async () => {
@@ -196,4 +199,26 @@ it('changes the exam in the calendar itself', async () => {
   expect(calendar).toEqual([exam('Next', '2027-01-03', { time: '09:00', room: 'Hall 1' })])
   expect(document.querySelector('[role="dialog"]')).toBeNull()
   expect(onChange).not.toHaveBeenCalled()
+})
+
+it('takes its look from the space, and stays calm when playing is off', async () => {
+  look = { color: 'lilac', pattern: 'grid', playful: true }
+  await render('2027-01-03')
+  expect(host.querySelector('[class*="color-lilac"][class*="pattern-grid"]')).not.toBeNull()
+  expect(host.querySelector('.lucide-rocket')).not.toBeNull()
+  expect(host.textContent).toContain('Keep it rolling!')
+  look = { ...look, color: 'mint', playful: false }
+  await render('2027-01-03')
+  expect(host.querySelector('.lucide-rocket, .lucide-turtle')).toBeNull()
+  expect(host.textContent).not.toContain('Keep it rolling!')
+})
+
+it('moves along the way with the cards that were started, and arrives only with all of them', async () => {
+  const bar = () => host.querySelector('[role="progressbar"]')!
+  await render('2027-01-03')
+  expect(bar().getAttribute('aria-valuetext')).toBe('4 of 104 cards started')
+  expect(host.querySelector('.lucide-plane')).not.toBeNull()
+  await render('2027-01-03', [deck(0)])
+  expect(bar().getAttribute('aria-valuetext')).toBe('4 of 4 cards started')
+  expect(host.querySelector('.lucide-plane')).toBeNull()
 })

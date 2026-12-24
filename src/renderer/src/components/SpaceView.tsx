@@ -1548,7 +1548,7 @@ export function SpaceView({
       case 'calendar':
         return <SpaceCalendar space={folder} notify={notify} />
       case 'exam':
-        return <SpaceExam module={m} space={folder} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
+        return <SpaceExam module={m} space={folder} look={{ color: space.color, pattern: space.pattern, playful: defaults.playful }} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':

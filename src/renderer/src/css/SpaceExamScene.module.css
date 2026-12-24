@@ -1,0 +1,207 @@
+.scene {
+  --tone: var(--accent);
+  --paper: color-mix(in srgb, var(--tone) 11%, var(--surface));
+  --ink: color-mix(in srgb, var(--tone) 22%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.4rem;
+  padding: 1.1rem;
+  border-radius: 1rem;
+  background-color: var(--paper);
+  & p { margin: 0; }
+}
+
+.color-sky { --tone: var(--tag-0); }
+.color-mint { --tone: var(--tag-5); }
+.color-sun { --tone: var(--hard); }
+.color-peach { --tone: var(--tag-3); }
+.color-lilac { --tone: var(--tag-1); }
+
+.pattern-dots {
+  background-image: radial-gradient(var(--ink) 1.5px, transparent 1.6px);
+  background-size: 16px 16px;
+}
+.pattern-grid {
+  background-image: linear-gradient(var(--ink) 1px, transparent 1px), linear-gradient(90deg, var(--ink) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.pattern-lines {
+  background-image: linear-gradient(var(--ink) 1px, transparent 1px);
+  background-size: 100% 18px;
+}
+
+.leaf {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 8rem;
+  border-radius: 0.9rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.leaf::before,
+.leaf::after {
+  content: '';
+  position: absolute;
+  top: -0.4rem;
+  width: 0.35rem;
+  height: 0.95rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--tone) 45%, var(--text));
+}
+.leaf::before { left: 28%; }
+.leaf::after { right: 28%; }
+
+.month {
+  padding: 0.55rem 0.4rem 0.35rem;
+  border-radius: 0.9rem 0.9rem 0 0;
+  background: var(--tone);
+  color: var(--surface);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.days {
+  display: grid;
+  padding: 0.45rem 0.4rem 0.7rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.days strong {
+  color: var(--tone);
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.story {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.about { min-width: 0; }
+
+.mood {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.when {
+  color: var(--muted);
+  font-size: 0.85rem;
+  & svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    margin-right: 0.35rem;
+    color: var(--tone);
+    vertical-align: -0.12rem;
+  }
+}
+
+.way {
+  display: grid;
+  gap: 0.2rem;
+  & small { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+}
+
+.trail {
+  position: relative;
+  height: 4.2rem;
+  margin: 0 1.2rem 0 0.8rem;
+}
+.trail > * {
+  position: absolute;
+  top: calc(50% + var(--y) * 0.8rem);
+  left: calc(var(--x) * 100%);
+  translate: -50% -50%;
+}
+
+.stone {
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid color-mix(in srgb, var(--tone) 45%, var(--paper));
+  border-radius: 50%;
+  background: var(--paper);
+}
+.done {
+  border-color: var(--tone);
+  background: var(--tone);
+}
+.pattern-grid .stone { border-radius: 0.12rem; }
+.pattern-lines .stone {
+  width: 0.95rem;
+  height: 0.35rem;
+  border-radius: 1rem;
+  rotate: calc(var(--slope) * 22deg);
+}
+.pattern-dots .stone {
+  width: 0.45rem;
+  height: 0.45rem;
+}
+
+.goal,
+.traveler {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.goal {
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 2px dashed var(--tone);
+  background: var(--surface);
+  color: var(--tone);
+  & svg { width: 1.2rem; height: 1.2rem; }
+}
+.arrived {
+  border-style: solid;
+  background: var(--tone);
+  color: var(--surface);
+}
+.traveler {
+  z-index: 1;
+  width: 2rem;
+  height: 2rem;
+  background: var(--tone);
+  color: var(--surface);
+  box-shadow: 0 0 0 0.2rem var(--paper);
+  & svg { width: 1.15rem; height: 1.15rem; }
+}
+.color-sky .traveler svg,
+.color-lilac .traveler svg { rotate: 45deg; }
+
+.playful .leaf {
+  rotate: -4deg;
+  transform-origin: 50% 0;
+  transition: rotate 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.playful:hover .leaf { rotate: 2deg; }
+.playful .traveler { animation: hop 1.6s ease-in-out infinite; }
+.playful .arrived { animation: cheer 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes hop {
+  0%, 60%, 100% { transform: none; }
+  30% { transform: translateY(-0.4rem) rotate(-6deg); }
+}
+@keyframes cheer {
+  from { transform: scale(0.4) rotate(-25deg); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .playful .leaf { transition: none; }
+  .playful .traveler,
+  .playful .arrived { animation: none; }
+}

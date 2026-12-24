@@ -1,11 +1,11 @@
-import { CalendarCheck, CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, Repeat, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
 import { examCountdown, examsToChoose, foldersAround, limitShortfall, ownExam, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
 import { cappedCounts } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
-import { timeText, titleOf } from '../calendarText'
+import { titleOf } from '../calendarText'
 import styles from '../css/SpaceExam.module.css'
 import { useFolderRooms } from '../folderRooms'
 import { plural, type Notify } from '../util'
@@ -13,6 +13,7 @@ import { CalendarEventDialog, DatePickerButton } from './CalendarEventDialog'
 import { DeckOptionsModal } from './DeckDialogs'
 import { FolderLimitsDialog } from './FolderLimitsDialog'
 import { MenuButton } from './SharedMenu'
+import { SpaceExamScene, type SpaceLook } from './SpaceExamScene'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
@@ -138,11 +139,11 @@ function LimitWarning({
 
 const folderName = (path: string): string => path.split('/').at(-1) ?? path
 const shortDate = (date: LocalDate): string => fromLocalDate(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const longDate = (date: LocalDate): string => fromLocalDate(date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
 export function SpaceExam({
   module,
   space,
+  look,
   decks,
   allDecks,
   version,
@@ -153,6 +154,7 @@ export function SpaceExam({
 }: {
   module: ExamModule
   space: string
+  look: SpaceLook
   decks: DeckInfo[]
   allDecks: DeckInfo[]
   version: number
@@ -171,9 +173,9 @@ export function SpaceExam({
   const shown = shownExam(module, space, events, today)
   const exam = shown?.event ?? null
   const date = exam?.date ?? null
-  const details = exam ? [longDate(exam.date), timeText(exam), exam.room].filter(Boolean).join(' · ') : ''
   const newCards = decks.reduce((sum, d) => sum + d.progress.new, 0)
   const cards = decks.reduce((sum, d) => sum + d.total, 0)
+  const active = cards - decks.reduce((sum, d) => sum + d.progress.suspended, 0)
   const due = useMemo(() => cappedCounts(decks, rooms), [decks, rooms])
   const countdown = date === null ? null : examCountdown(today, date, newCards)
   const daysLeft = countdown?.state === 'ahead' ? countdown.daysLeft : 0
@@ -202,63 +204,61 @@ export function SpaceExam({
       )}
       {countdown && shown && exam && (
         <>
-          <div className={styles.head}>
-            <div>
-              <p className={styles.days}>
-                {countdown.state === 'ahead' ? (
-                  <>
-                    <strong>{countdown.daysLeft}</strong> {countdown.daysLeft === 1 ? 'day left' : 'days left'}
-                  </>
-                ) : countdown.state === 'today' ? (
-                  <strong>Exam today</strong>
-                ) : (
-                  <>The exam was {countdown.daysAgo === 1 ? 'yesterday' : `${countdown.daysAgo} days ago`}</>
-                )}
-              </p>
-              <p className={styles.muted}>{details}</p>
-            </div>
-            <div className={styles.tools}>
-              <ExamMenu exams={examsToChoose(space, events, today)} current={exam} onChoose={(chosen) => onChange({ eventId: chosen.id })} onNew={() => setDialog('new')} />
-              <Button size="icon-sm" variant="ghost" aria-label="Change the exam" title="Change the name, date, time or room" onClick={() => setDialog('edit')}>
-                <Pencil />
-              </Button>
-            </div>
-          </div>
-          {countdown.state === 'today' && <p>Good luck!</p>}
-          {countdown.state === 'past' && (
-            <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
-              <CalendarPlus /> New exam…
-            </Button>
-          )}
-          {countdown.state === 'ahead' &&
-            (newCards === 0 ? (
-              <p>{studyText()}</p>
-            ) : (
-              <div>
-                <p className={styles.need}>
-                  <strong>{countdown.newPerDay}</strong> new {countdown.newPerDay === 1 ? 'card' : 'cards'} a day
-                </p>
-                <p className={styles.muted}>to have started {newCards === 1 ? 'the last new card' : `all ${newCards} new cards`} before the exam. Today counts, the exam day does not.</p>
+          <SpaceExamScene
+            exam={exam}
+            countdown={countdown}
+            inCalendar={shown.inCalendar}
+            started={active - newCards}
+            total={active}
+            look={look}
+            tools={
+              <div className={styles.tools}>
+                <ExamMenu exams={examsToChoose(space, events, today)} current={exam} onChoose={(chosen) => onChange({ eventId: chosen.id })} onNew={() => setDialog('new')} />
+                <Button size="icon-sm" variant="ghost" aria-label="Change the exam" title="Change the name, date, time or room" onClick={() => setDialog('edit')}>
+                  <Pencil />
+                </Button>
               </div>
-            ))}
+            }
+          />
           {countdown.state !== 'past' && cards > 0 && (
-            <p className={styles.muted}>
-              Due today: {plural(due.review, 'review')}
-              {due.learning > 0 && ` and ${plural(due.learning, 'learning card')}`}.{countdown.state === 'ahead' && ' Later reviews come on top.'}
-            </p>
+            <div className={styles.facts}>
+              {countdown.state === 'ahead' && newCards > 0 && (
+                <p className={styles.fact} title="Today counts as a study day, the exam day does not">
+                  <Sparkles aria-hidden="true" />
+                  <span>
+                    <strong>{countdown.newPerDay}</strong> new {countdown.newPerDay === 1 ? 'card' : 'cards'} a day
+                    <small>{newCards === 1 ? 'starts the last new card in time' : `starts all ${newCards} new cards in time`}</small>
+                  </span>
+                </p>
+              )}
+              <p className={`${styles.fact} ${styles.review}`} title={countdown.state === 'ahead' ? 'Later reviews come on top' : undefined}>
+                <Repeat aria-hidden="true" />
+                <span>
+                  <strong>{due.review + due.learning}</strong> to repeat today
+                  <small>
+                    {plural(due.review, 'review')}
+                    {due.learning > 0 && `, ${plural(due.learning, 'learning card')}`}
+                  </small>
+                </span>
+              </p>
+            </div>
           )}
+          {countdown.state === 'ahead' && newCards === 0 && <p>{studyText()}</p>}
           {shortfall && <LimitWarning shortfall={shortfall} newCards={newCards} decks={decks} onFolder={setFolderLimits} onDeck={setDeckOptions} />}
-          <div>
-            {shown.inCalendar ? (
-              <span className={styles.inCalendar}>
-                <CalendarCheck size={14} /> In the calendar
-              </span>
-            ) : (
-              <Button size="xs" variant="outline" onClick={() => save(exam)}>
-                <CalendarPlus /> Add to calendar
-              </Button>
-            )}
-          </div>
+          {(!shown.inCalendar || countdown.state === 'past') && (
+            <div className={styles.actions}>
+              {countdown.state === 'past' && (
+                <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
+                  <CalendarPlus /> New exam…
+                </Button>
+              )}
+              {!shown.inCalendar && (
+                <Button size="sm" variant="outline" onClick={() => save(exam)}>
+                  <CalendarPlus /> Add to calendar
+                </Button>
+              )}
+            </div>
+          )}
         </>
       )}
       {dialog && (
