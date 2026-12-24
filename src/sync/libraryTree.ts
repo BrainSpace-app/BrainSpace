@@ -138,9 +138,13 @@ export class Tree {
     this.entries.get(uid)!.set(EDIT + key, edit)
   }
 
-  delete(uid: string): void {
-    this.deleted.set(uid, versionOf(this.nodes.get(uid)!))
+  delete(uid: string, seen: Version): void {
+    this.deleted.set(uid, seen)
     this.remove(uid)
+  }
+
+  wasDeleted(uid: string): boolean {
+    return this.deleted.has(uid)
   }
 
   deletedUnseen(uid: string, version: Version): boolean {

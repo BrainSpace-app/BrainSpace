@@ -184,6 +184,7 @@ class Exchange {
   private readonly listed = new Set<string>()
   private readonly spares: FileRow[] = []
   private readonly rewritten = new Set<string>()
+  private readonly seenVersions = new Map<string, Version>()
   private readonly withFiles: boolean
 
   constructor(
@@ -391,7 +392,7 @@ class Exchange {
           tree.set(uid, { parent: holder(parentPath(path)), name })
           tree.noteEdit(uid, 'place', this.deps.device)
         }
-        this.place(tree, uid, disk, uid === row.uid ? row : null, !node || moved || edited ? [] : row.sentTo)
+        this.place(tree, uid, disk, uid === row.uid || (!edited && this.isOutdated(tree, row)) ? row : null, !node || moved || edited ? [] : row.sentTo)
         continue
       }
       const parent = folders.get(parentPath(path))!
@@ -441,6 +442,10 @@ class Exchange {
     tree.add(uid, kind, parent, nameOf(path), disk)
     tree.standFor(row.uid, uid)
     this.place(tree, uid, disk, null, [])
+  }
+
+  private isOutdated(tree: Tree, row: FileRow): boolean {
+    return tree.wasDeleted(row.uid) && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version)
   }
 
   private isUnsent(row: FileRow): boolean {
@@ -499,6 +504,7 @@ class Exchange {
       return false
     }
     const seen = this.takenIn(node, row)
+    this.seenVersions.set(node.uid, seen)
     tree.set(node.uid, { hash: mine })
     this.noteText(tree, node, seen)
     return true
@@ -518,7 +524,7 @@ class Exchange {
       if (!node || this.hasUnlistedItem(row.path)) continue
       const unchanged = node.kind === 'folder' ? !tree.children(node.uid).length : node.kind === 'note' ? node.text!.toJSON() === row.text : node.hash === row.hash
       if (!unchanged || this.movedElsewhere(tree, node, row)) continue
-      tree.delete(node.uid)
+      tree.delete(node.uid, this.takenIn(node, row))
       this.lostHere.add(row.uid)
     }
   }
@@ -702,12 +708,17 @@ class Exchange {
         const { kind, fileId } = disk.item
         const { modified, size } = disk.frozen ? { modified: 0, size: 0 } : disk.item
         const before = index.get(uid) ?? null
-        const version = this.holds(node, disk) ? this.takenIn(node, before) : { ...before?.version, ...this.ownEdits(node) }
+        const version = this.holds(node, disk) ? this.versionHere(node, before) : { ...before?.version, ...this.ownEdits(node) }
         rows.push({ uid, path, kind, fileId, modified, size, text: disk.text, hash: disk.hash, kept: false, sentTo: this.sentTo.get(uid) ?? null, version, base: this.baseOf(uid, before) })
       } else if (!node && index.has(uid)) rows.push({ ...index.get(uid)!, path, kept: this.kept.has(uid) })
     }
     this.rows.setFiles(rows)
     this.rows.setFilesRoot(this.host.rootId())
+  }
+
+  private versionHere(node: Node, before: FileRow | null): Version {
+    const seen = this.seenVersions.get(node.uid)
+    return seen ? { ...seen, ...this.ownEdits(node) } : this.takenIn(node, before)
   }
 
   private ownEdits(node: Node): Version {
