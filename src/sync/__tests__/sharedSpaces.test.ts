@@ -593,6 +593,26 @@ describe('what other members send', () => {
   }
   const note = (name: string, content = 'evil', parent = ''): Y.Map<unknown> => new Y.Map<unknown>(Object.entries({ kind: 'note', name, parent, text: new Y.Text(content) }))
 
+  async function returned(): Promise<void> {
+    const doc = await joined()
+    ada.service.answer(ada.service.searchCards('ring', null, 1)[0].id, 3, 1000)
+    const [deck] = ada.store.connection().prepare(`SELECT d.id, d.uid, c.uid AS card FROM decks d JOIN cards c ON c.deck_id = d.id WHERE d.name = 'Rings'`).all() as { id: number; uid: string; card: string }[]
+    placeDeck(ada, deck.id, 'Uni/Algebra/Private')
+    await people.settle(ada, bob)
+    await forge(doc, (shared) => {
+      shared.getMap('decks').set(deck.uid, new Y.Map<unknown>(Object.entries({ name: 'Rings', parent: null })))
+      shared.getMap('cards').set(deck.card, new Y.Map<unknown>(Object.entries({ deck: deck.uid, front: 'Back again', back: 'x' })))
+    })
+  }
+
+  it('leaves a private deck whose ids come back into the space as it is, also for a new device', async () => {
+    await returned()
+    const other = people.person('ada', 'ada-two')
+    await people.settle(ada, bob, other)
+    for (const d of [ada, other]) expect(decksOf(d)['Uni/Algebra/Private/Rings']).toEqual(['What is a ring?'])
+    expect(decksOf(bob)['Algebra/Rings']).toEqual(['Back again'])
+  })
+
   it('writes nothing outside the space, and nothing over private files', async () => {
     const doc = await joined()
     people.bench.put(bob, 'Algebra/Private/Own.md', 'own')

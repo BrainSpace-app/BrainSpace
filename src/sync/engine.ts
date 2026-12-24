@@ -1724,8 +1724,8 @@ export class SyncEngine {
     const folders = this.deckFolders()
     const isInside = (deck: DeckRow | undefined): boolean => deck !== undefined && this.library?.ownerOf(folders[String(before.root(deck).id)] ?? '') === shared.id
     const isMeant = (uid: string): boolean => only === undefined || only.has(uid)
-    const allDecks = this.heldTwice(shared, 'decks').filter(isMeant)
-    const allCards = this.heldTwice(shared, 'cards').filter((uid) => isMeant(str(this.entries(shared, 'cards').get(uid)?.get('deck'))))
+    const allDecks = this.heldTwice(shared, 'decks').filter((uid) => isMeant(uid) && this.rows.deck(uid))
+    const allCards = this.heldTwice(shared, 'cards').filter((uid) => this.rows.card(uid) && isMeant(str(this.entries(shared, 'cards').get(uid)?.get('deck'))))
     if (!allDecks.length && !allCards.length) return
     const decks = allDecks.filter((uid) => !isInside(before.uid(uid)))
     const cards = allCards.filter((uid) => !isInside(before.id(this.rows.card(uid)?.deck_id ?? null)))
