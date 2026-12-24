@@ -651,3 +651,95 @@ describe('what other members send', () => {
     expect(modulesOf(bob, 'Algebra').every((m) => !String(m.path).includes('..'))).toBe(true)
   })
 })
+
+describe('an id that another member puts into a second shared space', () => {
+  let home = ''
+  let trap = ''
+  let deck = { id: 0, uid: '', card: '' }
+  const pathOf = (d: PersonDevice, doc: string): string => d.engine.sharedSpaces.mounts().find((mount) => mount.doc === doc)!.path
+  const spread = (values: object): Y.Map<unknown> => new Y.Map<unknown>(Object.entries(values))
+  const push = (doc: string, change: (shared: Y.Doc) => void): void => {
+    const shared = new Y.Doc()
+    for (const data of people.server.updates.get(doc)!) Y.applyUpdate(shared, unwrapUpdate(data).update)
+    const before = Y.encodeStateVector(shared)
+    change(shared)
+    people.server.updates.get(doc)!.push(Y.encodeStateAsUpdate(shared, before))
+  }
+  const forge = (doc: string): void => push(doc, (shared) => {
+    shared.getMap('decks').set(deck.uid, spread({ name: 'Rings', parent: null }))
+    shared.getMap('cards').set(deck.card, spread({ deck: deck.uid, front: 'Trap', back: 'x' }))
+    shared.getMap('cards').set('trap-card', spread({ deck: deck.uid, front: 'Another trap', back: 'x' }))
+  })
+  const idsOf = (d: PersonDevice): typeof deck => (d.store.connection().prepare(`SELECT d.id, d.uid, c.uid AS card FROM decks d JOIN cards c ON c.deck_id = d.id WHERE d.name = 'Rings'`).all() as (typeof deck)[])[0]
+
+  beforeEach(async () => {
+    for (const name of ['One', 'Two']) people.bench.put(ada, `${name}/Note.md`, name)
+    await people.sync(ada)
+    const docs = [await people.share(ada, 'One'), await people.share(ada, 'Two')].sort()
+    ;[trap, home] = docs
+    addDeck(ada, 'Rings', pathOf(ada, home), ['What is a ring?'])
+    await people.settle(ada, bob)
+    for (const doc of docs) await people.join(bob, doc, pathOf(ada, doc))
+    await people.settle(bob, ada)
+    deck = idsOf(ada)
+  })
+
+  it('moves no deck there, sends nothing there and deletes nothing', async () => {
+    forge(trap)
+    await people.settle(ada, bob)
+    expect(decksOf(ada)).toEqual({ [`${pathOf(ada, home)}/Rings`]: ['What is a ring?'] })
+    expect(ada.engine.skipped().join()).toContain(pathOf(ada, trap))
+    editCard(ada, 'ring', 'What is a ring here?')
+    ada.service.renameDeck(deck.id, 'Rings at home')
+    await people.settle(ada, bob)
+    expect(everythingIn(trap)).not.toMatch(/ring here|at home/)
+    expect(everythingIn(trap)).toContain('Another trap')
+    const other = people.person('ada', 'ada-two')
+    await people.settle(ada, other, bob)
+    for (const d of [ada, bob, other]) expect(decksOf(d)).toEqual({ [`${pathOf(d, home)}/Rings at home`]: ['What is a ring here?'] })
+  })
+
+  it('follows a deck that another member moved into the other space', async () => {
+    placeDeck(bob, idsOf(bob).id, pathOf(bob, trap))
+    await people.settle(bob, ada)
+    for (const d of [ada, bob]) expect(decksOf(d)).toEqual({ [`${pathOf(d, trap)}/Rings`]: ['What is a ring?'] })
+    placeDeck(ada, deck.id, pathOf(ada, home))
+    await people.settle(ada, bob)
+    for (const d of [ada, bob]) expect(decksOf(d)).toEqual({ [`${pathOf(d, home)}/Rings`]: ['What is a ring?'] })
+    expect(ada.engine.skipped()).toEqual([])
+  })
+
+  it('keeps what is here apart from it after leaving the space it is from', async () => {
+    const path = pathOf(bob, home)
+    forge(trap)
+    await people.settle(bob, ada)
+    await bob.engine.sharedSpaces.unmount(home)
+    people.server.members.get(home)!.delete('bob')
+    await people.settle(bob, ada)
+    editCard(bob, 'ring', 'Only mine')
+    await people.settle(bob, ada)
+    expect(decksOf(bob)).toMatchObject({ [`${path}/Rings`]: ['Only mine'] })
+    expect(everythingIn(trap)).not.toContain('Only mine')
+    expect(decksOf(ada)).toEqual({ [`${pathOf(ada, home)}/Rings`]: ['What is a ring?'] })
+  })
+
+  it('leaves a deck alone that is shared on its own', async () => {
+    const own = addDeck(ada, 'Groups', null, ['What is a group?'])
+    ada.engine = new SyncEngine({ store: ada.store, device: 'ada', clock: () => people.bench.now, library: ada.library, isSharedAlone: (doc) => doc !== undefined })
+    await people.settle(ada)
+    const { uid } = ada.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(own) as { uid: string }
+    const [{ uid: card }] = ada.store.connection().prepare('SELECT uid FROM cards WHERE deck_id = ?').all(own) as { uid: string }[]
+    push(trap, (shared) => {
+      shared.getMap('decks').set(uid, spread({ name: 'Groups', parent: null }))
+      shared.getMap('cards').set(card, spread({ deck: uid, front: 'Trap', back: 'x' }))
+    })
+    await people.settle(ada, bob)
+    editCard(ada, 'group', 'What is a group here?')
+    await people.settle(ada, bob)
+    expect(decksOf(ada)['/Groups']).toEqual(['What is a group here?'])
+    expect(ada.engine.deckDoc(own)).toBe(`d-${uid}`)
+    expect(ada.engine.docOfCard(card)).toBe(`d-${uid}`)
+    expect(everythingIn(trap)).not.toContain('group here')
+    expect(decksOf(bob)[`${pathOf(bob, trap)}/Groups`]).toEqual(['Trap'])
+  })
+})

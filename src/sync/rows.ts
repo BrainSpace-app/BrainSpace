@@ -387,6 +387,16 @@ export class SyncRows {
     this.db.prepare(`DELETE FROM sync_homes WHERE uid = ?`).run(uid)
   }
 
+  owners(): Map<string, string> {
+    const rows = this.db.prepare(`SELECT kind, uid, doc_id FROM sync_owners`).all() as { kind: string; uid: string; doc_id: string }[]
+    return new Map(rows.map((row) => [`${row.kind}/${row.uid}`, row.doc_id]))
+  }
+
+  setOwner(kind: 'decks' | 'cards', uid: string, doc: string | null): void {
+    if (doc === null) this.db.prepare(`DELETE FROM sync_owners WHERE kind = ? AND uid = ?`).run(kind, uid)
+    else this.db.prepare(`INSERT OR REPLACE INTO sync_owners (kind, uid, doc_id) VALUES (?, ?, ?)`).run(kind, uid, doc)
+  }
+
   setDeckUid(id: number, uid: string): void {
     this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`).run(uid, id)
   }
@@ -399,7 +409,7 @@ export class SyncRows {
   }
 
   dropDoc(docId: string): void {
-    for (const table of ['sync_log', 'sync_docs', 'sync_cursors', 'sync_sent', 'sync_unsent', 'sync_images']) this.db.prepare(`DELETE FROM ${table} WHERE doc_id = ?`).run(docId)
+    for (const table of ['sync_log', 'sync_docs', 'sync_cursors', 'sync_sent', 'sync_unsent', 'sync_images', 'sync_owners']) this.db.prepare(`DELETE FROM ${table} WHERE doc_id = ?`).run(docId)
   }
 
   isSent(docId: string, target: string): boolean {
@@ -557,7 +567,7 @@ export class SyncRows {
 
   /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
   forget(): void {
-    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; DELETE FROM sync_roots; DELETE FROM sync_mounts; DELETE FROM sync_names; DELETE FROM sync_homes; UPDATE sync_state SET tracking = 0`)
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; DELETE FROM sync_roots; DELETE FROM sync_mounts; DELETE FROM sync_names; DELETE FROM sync_homes; DELETE FROM sync_images; DELETE FROM sync_owners; UPDATE sync_state SET tracking = 0`)
   }
 }
 

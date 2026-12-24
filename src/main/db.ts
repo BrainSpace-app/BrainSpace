@@ -786,6 +786,12 @@ export class Store {
           uid    TEXT PRIMARY KEY,
           folder TEXT NOT NULL
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_owners (
+          kind   TEXT NOT NULL,
+          uid    TEXT NOT NULL,
+          doc_id TEXT NOT NULL,
+          PRIMARY KEY (kind, uid)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_names (
           uid   TEXT PRIMARY KEY,
           here  TEXT NOT NULL,

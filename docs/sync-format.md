@@ -145,7 +145,12 @@ Yjs updates.
   - A link to a PDF of the space in a card is `@<document id>/<path in the space>`.
   - In the `user` document, the value `shared/<document id>` is the uid of the folder the space is in, and a reference to
     something in a shared space is `<document id>:<reference>`. A deck is in the shared document or in its own, never in
-    both; a device that finds it in both for two syncs in a row gives the own one a new uid (`<uid>-c2`).
+    both; a device that finds it in both for two syncs in a row gives the own one a new uid (`<uid>-c2`). The own one
+    keeps its uid when its document is shared on its own.
+  - A deck or card that a member puts into a second shared document counts there only once the first one no longer has
+    it. Each device remembers which shared document an entry belongs to; while two have it, the map `owners` of the
+    `user` document names it (`decks/<uid>` or `cards/<uid>` → document id), so that all devices of a user agree. The
+    entry in the other document is neither used nor removed.
 
 A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
 folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
