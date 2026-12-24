@@ -29,6 +29,6 @@ describe('the window’s content security policy', () => {
   })
 
   it('frames encrypted pages and the local video player, and nothing else', () => {
-    expect(directive('frame-src')).toEqual(['https:', 'http://127.0.0.1:*'])
+    expect(directive('frame-src')).toEqual(['https:', 'http://127.0.0.1:*', 'http://localhost:*'])
   })
 })

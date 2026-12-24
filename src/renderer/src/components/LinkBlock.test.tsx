@@ -31,7 +31,8 @@ it('plays a YouTube video through the app’s local player page, which gives You
   setMediaBase('http://127.0.0.1:4000/token')
   show({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90', title: 'Lecture 1' })
   const frame = host.querySelector('iframe')!
-  expect(frame.getAttribute('src')).toBe('http://127.0.0.1:4000/token/player/youtube/dQw4w9WgXcQ?start=90')
+  // from `localhost`: YouTube refuses some videos for an embedder whose referrer is an IP address
+  expect(frame.getAttribute('src')).toBe('http://localhost:4000/token/player/youtube/dQw4w9WgXcQ?start=90')
   expect(frame.getAttribute('title')).toBe('Lecture 1')
 })
 
