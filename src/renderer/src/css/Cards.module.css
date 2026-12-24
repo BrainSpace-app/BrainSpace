@@ -72,3 +72,12 @@
   .compact .details,
   .compact .due { display: none; }
 }
+:global(table.cards).compact { min-width: 0; }
+table.compact .details > * > * {
+  flex-shrink: 1;
+  min-width: 0;
+}
+@container (max-width: 24rem) {
+  table.compact :global(.col-status),
+  table.compact td.status { display: none; }
+}
