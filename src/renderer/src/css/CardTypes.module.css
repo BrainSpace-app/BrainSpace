@@ -177,7 +177,8 @@
 .verdictBox .wrong { color: var(--again); }
 .feedback { color: var(--text); font-weight: 400; }
 .nextButton { padding-inline: 1.3333rem; }
-.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.otherRatingRow { flex-basis: 100%; text-align: center; }
+.otherRating { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
 .otherRating:hover { color: var(--text); text-decoration: underline; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
