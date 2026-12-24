@@ -17,6 +17,7 @@ export interface LinkKeys {
 export interface LinkContent {
   name: string
   keys: { id: string; raw: Uint8Array }[]
+  owner?: string
 }
 
 export const LINK_DATA_LIMIT = 64 * 1024
@@ -98,7 +99,7 @@ export async function memberProof(docKey: Uint8Array, doc: string, member: { nam
 const boundTo = (doc: string, id: string): Uint8Array<ArrayBuffer> => text.encode(`brainspace-link\n${doc}\n${id}`)
 
 export async function sealLink(key: CryptoKey, doc: string, id: string, content: LinkContent): Promise<Uint8Array> {
-  const plain = text.encode(JSON.stringify({ name: content.name, keys: content.keys.map((entry) => ({ id: entry.id, key: toBase64(entry.raw) })) }))
+  const plain = text.encode(JSON.stringify({ name: content.name, keys: content.keys.map((entry) => ({ id: entry.id, key: toBase64(entry.raw) })), ...(content.owner ? { owner: content.owner } : {}) }))
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: boundTo(doc, id) }, key, plain))
   const out = new Uint8Array(NONCE_BYTES + sealed.length)
@@ -114,8 +115,11 @@ function readKey(entry: unknown): LinkContent['keys'][number] | null {
   return raw?.length === SECRET_BYTES ? { id, raw } : null
 }
 
+const POINT_BYTES = 65
+const isPublicKey = (value: unknown): value is string => typeof value === 'string' && value.length <= 128 && fromBase64(value)?.length === POINT_BYTES
+
 function readContent(plain: Uint8Array): LinkContent | null {
-  let parsed: { name?: unknown; keys?: unknown } | null
+  let parsed: { name?: unknown; keys?: unknown; owner?: unknown } | null
   try {
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain)) as typeof parsed
   } catch {
@@ -123,7 +127,7 @@ function readContent(plain: Uint8Array): LinkContent | null {
   }
   if (typeof parsed?.name !== 'string' || !Array.isArray(parsed.keys) || !parsed.keys.length || parsed.keys.length > KEYS_LIMIT) return null
   const keys = parsed.keys.map(readKey)
-  return keys.every((key) => key !== null) ? { name: spaceName(parsed.name), keys } : null
+  return keys.every((key) => key !== null) ? { name: spaceName(parsed.name), keys, ...(isPublicKey(parsed.owner) ? { owner: parsed.owner } : {}) } : null
 }
 
 export async function openLink(key: CryptoKey, doc: string, id: string, sealed: Uint8Array): Promise<LinkContent | null> {

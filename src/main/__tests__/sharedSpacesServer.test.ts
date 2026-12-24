@@ -84,7 +84,7 @@ async function sharedAlgebra(d: Device): Promise<string> {
 
 describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'carl', 'dora'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'carl', 'dora', 'finn', 'gina', 'hana', 'ivo'])
     const { features } = await serverInfo(server.url)
     able = SHARED_SPACES_FEATURES.every((feature) => features.includes(feature))
   }, 180_000)
@@ -174,5 +174,29 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     expect(dora.read('Algebra/Later.md')).toBe('after Carl')
     expect(fronts(dora)).toEqual(['What is a ring?'])
     await expect(carl.sync.sharedSpaceOpenLink(url)).rejects.toThrow(/does not work/)
+  }, 60_000)
+
+  it('goes on writing into a deck that was taken over, with keys the new owner keeps', async () => {
+    const finn = await device('finn')
+    const deck = addDeck(finn, 'Handover', '', 'from Finn')
+    const gina = await device('gina')
+    await finn.sync.share(deck, 'gina', 'write', (await finn.sync.sharePerson('gina')).fingerprint)
+    await settle()
+    await finn.sync.offerOwnership(deck, 'gina')
+    const [offer] = await gina.sync.serverInvitations()
+    expect(offer).toMatchObject({ owner: 'finn', role: 'owner' })
+    await gina.sync.acceptServerInvitation('finn', offer.doc)
+    await settle()
+    const theirs = gina.store.listDecks().find((one) => one.name === 'Handover')!
+    gina.service.addCard({ deckId: theirs.id, front: 'from Gina', back: 'x', tags: '' })
+    await settle()
+    expect(fronts(finn)).toEqual(['from Finn', 'from Gina'])
+    finn.service.addCard({ deckId: deck, front: 'again Finn', back: 'x', tags: '' })
+    await settle()
+    const second = await device('gina', 'second')
+    await settle()
+    second.service.addCard({ deckId: second.store.listDecks().find((one) => one.name === 'Handover')!.id, front: 'second Gina', back: 'x', tags: '' })
+    await settle()
+    for (const one of devices) expect(fronts(one)).toEqual(['again Finn', 'from Finn', 'from Gina', 'second Gina'])
   }, 60_000)
 })

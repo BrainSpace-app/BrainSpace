@@ -1,5 +1,5 @@
 import { serverUrl } from './address'
-import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
+import { EncryptedCodec, fingerprint, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
 import { fromBase64 as decodeBase64, isSharedDoc, LINK_DATA_LIMIT, toBase64 } from './spaceLinks'
 import type { Pulled, SyncTransport } from './transport'
@@ -431,6 +431,7 @@ export class ServerTransport implements SyncTransport {
   /** Updates of the last sync that could not be opened; they are tried again the next time. */
   readonly problems: string[] = []
   private readonly roles = new Map<string, string>()
+  private readonly owners = new Map<string, string>()
   /** Per document: how far it was read in this session, and how many updates the server holds. */
   private readonly read = new Map<string, { seq: number; count: number }>()
 
@@ -466,6 +467,7 @@ export class ServerTransport implements SyncTransport {
     const docs = (await this.client.json<{ id: string; role: string; owner?: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
     for (const doc of docs) {
+      if (doc.owner) this.owners.set(doc.id, doc.owner)
       if (this.isImpostor(doc.id, doc.owner)) this.ended.add(doc.id)
       else {
         this.ended.delete(doc.id)
@@ -519,6 +521,10 @@ export class ServerTransport implements SyncTransport {
   /** The documents other users shared with this one, as of the last sync. */
   othersDocs(): string[] {
     return [...this.roles].filter(([, role]) => role !== 'owner').map(([doc]) => doc)
+  }
+
+  ownerOf(doc: string): string | null {
+    return this.owners.get(doc) ?? null
   }
 
   /** The user's role in the document as of the last sync, or null when the server does not have it for them. */
@@ -814,7 +820,7 @@ export interface Rekeying {
 export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<{ name: string; publicKey: string }> {
   const user = await lookUp(client, name)
   await check?.(user.name, user.publicKey)
-  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
+  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await codec.wrapFor(user.publicKey, doc, id, raw)) })))
   const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, {
     body: JSON.stringify({ role, keys, ...(invite && deckName ? { deckName: base64(await wrapNameForUser(user.publicKey, doc, deckName)) } : {}) }),
     headers: { 'Content-Type': 'application/json' }
@@ -853,7 +859,7 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
       if (member.name === name || Object.hasOwn(copies, member.name)) continue
       const { publicKey } = await lookUp(client, member.name)
       if (rekeying && !(await rekeying.mayHave(member, publicKey))) continue
-      copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+      copies[member.name] = base64(await codec.wrapFor(publicKey, doc, key.id, key.raw))
     }
   }
   await wrapForMembers()
@@ -862,6 +868,7 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
   await wrapForMembers()
   rekeying?.storing(key.id)
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
+  codec.startWith(doc, [key.id])
   codec.forget(doc)
 }
 
@@ -871,7 +878,7 @@ export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
 
 export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, member: { name: string; publicKey: string }): Promise<string> {
   const [newest] = await codec.rawKeys(doc)
-  await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, { [member.name]: base64(await wrapForUser(member.publicKey, doc, newest.id, newest.raw)) })
+  await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, { [member.name]: base64(await codec.wrapFor(member.publicKey, doc, newest.id, newest.raw)) })
   return newest.id
 }
 

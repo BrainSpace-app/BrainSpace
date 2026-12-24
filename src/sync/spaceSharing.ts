@@ -108,6 +108,9 @@ export interface SpaceSharingHost {
   removeMember(doc: string, name: string): Promise<void>
   giveNewestKey(server: SpaceServer, doc: string, member: Person): Promise<string>
   pinIfNew(name: string, publicKey: string): void
+  ownerKey(owner: string): Promise<string>
+  rememberOwner(doc: string, publicKey: string | null): void
+  keepOwners(): Promise<void>
   pendingRemovals(doc: string): string[]
   forgetRemoval(doc: string): void
   emit(spaces: SharedSpaceSummary[]): void
@@ -248,7 +251,8 @@ export class SpaceSharing {
     const { mount, server } = await this.owned(path, 'make links')
     if (this.host.pendingRemovals(mount.doc).length) throw new Error('Removing a member is not finished yet. Make the link when it is, so that it has the new key.')
     const keys = (await server.codec.rawKeys(mount.doc)).slice(0, LINK_KEYS)
-    const content: LinkContent = { name: titleOf(mount.path), keys }
+    const { publicKey } = server.codec
+    const content: LinkContent = { name: titleOf(mount.path), keys, ...(publicKey ? { owner: publicKey } : {}) }
     const expiresAt = input.expiresInDays === null ? null : new Date(this.host.clock() + input.expiresInDays * DAY_MS).toISOString()
     const link: ParsedLink = { serverUrl: server.client.url, id: newLinkId(), secret: newLinkSecret() }
     const { key, proofHash } = await linkKeys(link)
@@ -305,7 +309,8 @@ export class SpaceSharing {
   async accepting(doc: string, from: { owner: string; role: SyncRole }, name: string | null, accept: () => Promise<void>): Promise<SharedSpaceMount> {
     this.requireMounts()
     if (!this.host.filesOn()) throw new Error(FILES_OFF)
-    return this.taking(doc, from, spaceName(name), accept)
+    const ownerKey = await this.host.ownerKey(from.owner)
+    return this.taking(doc, { ...from, ownerKey }, spaceName(name), accept)
   }
 
   async leave(path: string): Promise<void> {
@@ -378,6 +383,7 @@ export class SpaceSharing {
 
   async afterSync(): Promise<void> {
     await this.releaseEnded()
+    await this.host.keepOwners()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
@@ -479,21 +485,26 @@ export class SpaceSharing {
   private async joinOnce(link: ParsedLink): Promise<SharedSpaceMount> {
     const { server, keys, opened, content } = await this.look(link)
     const mount = this.mountOf(opened.doc)
-    if (mount) return mount
-    return this.taking(opened.doc, opened, content.name, async () => {
+    if (mount) {
+      if (opened.owner === this.ownerOf(opened.doc) && opened.owner !== this.me && content.owner) this.host.rememberOwner(opened.doc, content.owner)
+      return mount
+    }
+    return this.taking(opened.doc, { ...opened, ownerKey: content.owner ?? null }, content.name, async () => {
       const { publicKey } = server.codec
       const proof = publicKey ? await memberProof(content.keys[0].raw, opened.doc, { name: server.user, publicKey }) : undefined
       if (!opened.member) await joinLink(server.client, link.id, keys.proof, await server.codec.wrapKeys(opened.doc, content.keys), proof)
+      server.codec.startWith(opened.doc, content.keys.map((key) => key.id))
       server.codec.forget(opened.doc)
     })
   }
 
-  private async taking(doc: string, { owner, role }: { owner: string; role: SyncRole }, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
+  private async taking(doc: string, { owner, role, ownerKey }: { owner: string; role: SyncRole; ownerKey: string | null }, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
     const mounts = this.requireMounts()
     this.joiningNow.add(doc)
     try {
       this.host.keepOutOfOpenStorage(doc)
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: { role: owner === this.me ? 'owner' : role, owner, members: [] } }, joining: { ...state.joining, [doc]: name } }))
+      if (ownerKey && owner !== this.me) this.host.rememberOwner(doc, ownerKey)
       await become()
       await this.host.betweenSyncs(async () => {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
@@ -521,6 +532,7 @@ export class SpaceSharing {
 
   private forget(doc: string): void {
     this.change((state) => ({ ...state, known: without(state.known, doc), sharing: state.sharing.filter((other) => other !== doc) }))
+    this.host.rememberOwner(doc, null)
     this.seen.delete(doc)
     this.fresh.delete(doc)
     const addresses = this.host.addresses()
