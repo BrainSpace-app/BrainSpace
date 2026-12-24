@@ -86,7 +86,7 @@ export function plainMatch(markdown: string, query: string): string {
 }
 
 export function withoutTitle(markdown: string, name: string): string {
-  const [heading, title] = /^\s*#[ \t]+(.+)(?:\n|$)/.exec(markdown) ?? []
+  const [heading, title] = /^\s*#[ \t]+(.+)(?:\r?\n|$)/.exec(markdown) ?? []
   return heading !== undefined && plainLine(title).toLowerCase() === name.toLowerCase() ? markdown.slice(heading.length) : markdown
 }
 

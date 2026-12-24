@@ -329,6 +329,7 @@ describe.skipIf(process.platform === 'win32')('links on disk out of the notes fo
 it('leaves out a first heading that only repeats the name of the note', () => {
   expect(withoutTitle('# Dijkstra\n\nShortest paths', 'Dijkstra')).toBe('\nShortest paths')
   expect(withoutTitle('\n#  **dijkstra**', 'Dijkstra')).toBe('')
+  expect(withoutTitle('# Dijkstra\r\nShortest paths\r\n', 'Dijkstra')).toBe('Shortest paths\r\n')
   for (const kept of ['# Paths\ntext', '## Dijkstra\ntext', 'Dijkstra\ntext', 'text\n# Dijkstra']) expect(withoutTitle(kept, 'Dijkstra')).toBe(kept)
 })
 

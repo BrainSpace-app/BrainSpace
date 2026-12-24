@@ -560,9 +560,12 @@
   min-height: 0;
 }
 
+.list .note p {
+  margin: 0;
+}
+
 .excerpt {
   display: -webkit-box;
-  margin: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
