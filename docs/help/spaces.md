@@ -70,8 +70,9 @@ space. Each device remembers its own place.
   You can still drop decks, notes and files onto it.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
-  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %), moves it
-  earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
+  cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %). Below
+  the first group, a group with only decks, or only notes and files, is a list; choosing a width there turns it into
+  tiles. The menu also moves the widget earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
   lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
   arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also

@@ -1075,7 +1075,7 @@ export function SpaceView({
   })
 
   const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo'
-  const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[]) => {
+  const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[], list: boolean) => {
     const index = modules.indexOf(m)
     const previous = modules[index - 1]
     const next = modules[index + 1]
@@ -1097,8 +1097,8 @@ export function SpaceView({
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuLabel>Width</DropdownMenuLabel>
-        {[1, 2, 3, 4].map((w) => (
+        <DropdownMenuLabel>{list ? 'Show as tiles, this one at' : 'Width'}</DropdownMenuLabel>
+        {[1, 2, 3, 4].filter((w) => !list || w !== m.w).map((w) => (
           <DropdownMenuItem key={w} onSelect={() => changeModule(m.id, { w })}>
             {w * 25}% {w === m.w && <Check />}
           </DropdownMenuItem>
@@ -1875,7 +1875,7 @@ export function SpaceView({
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
                         menu={
-                          stored ? widgetMenu(m, group, modules) : (
+                          stored ? widgetMenu(m, group, modules, list) : (
                             <>
                               <DropdownMenuLabel>Sort into</DropdownMenuLabel>
                               {space.groups.map((g) => (
