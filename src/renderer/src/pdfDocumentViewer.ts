@@ -179,6 +179,7 @@ export function usePdfDocumentViewer({
     task.promise.then(
       (doc) => {
         if (!active) return
+        if (!doc.numPages) return setLoad({ kind: 'error', message: 'The file has no pages.' })
         viewer.setDocument(doc)
         linkService.setDocument(doc)
         setLoad({ kind: 'ready', doc })
