@@ -102,7 +102,7 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
                 {hits.map((hit) => (
                   <button key={hit.topic.id + (hit.section?.id ?? '')} className={styles.hit} onClick={() => open(hit.section ? `${hit.topic.id}#${hit.section.id}` : hit.topic.id)}>
                     <b>{hit.title}</b>
-                    {hit.section && <span className="muted small"> · {hit.topic.title}</span>}
+                    {hit.section && <span className="muted small">{hit.topic.title}</span>}
                     <span className={`muted small ${styles.snippet}`}>{hit.snippet}</span>
                   </button>
                 ))}

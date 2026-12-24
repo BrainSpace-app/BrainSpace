@@ -50,3 +50,14 @@ it('opens as a modal dialog, switches topics, and closes on Escape or Close butt
   act(() => closeButton.click())
   expect(onClose).toHaveBeenCalledTimes(2)
 })
+
+it('names only the topic below the title of a search result', async () => {
+  await show()
+  const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'suspend')
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const topics = [...document.querySelectorAll('[aria-live="polite"] button b + span')].map((line) => line.textContent)
+  expect(topics).toContain('How studying works')
+})
