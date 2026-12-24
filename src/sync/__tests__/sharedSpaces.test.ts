@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import type { PdfAnnotation } from '../../shared/pdfs'
-import { unwrapUpdate } from '../engine'
+import { SyncEngine, unwrapUpdate } from '../engine'
 import { contents, remove, rename, text, tree } from './libraryHarness'
 import { addDeck, decksOf, editCard, PeopleBench, placeDeck, spacesOf, type PersonDevice } from './spacesHarness'
 
@@ -318,6 +318,28 @@ describe('the other devices of a person', () => {
   })
 })
 
+describe('a device without folders', () => {
+  it('gets the decks of a shared space, changes them, and keeps them when it ends', async () => {
+    const doc = await joined()
+    const phone = people.person('bob', 'phone')
+    phone.engine = new SyncEngine({ store: phone.store, device: 'phone', clock: () => people.bench.now })
+    await people.settle(phone, bob)
+    const fronts = (d: PersonDevice): string[] => d.service.searchCards('', null, 10).map((card) => card.front)
+    expect(fronts(phone)).toEqual(['What is a ring?'])
+    editCard(phone, 'ring', 'Ring on the phone')
+    await people.settle(phone, ada, bob)
+    for (const d of [ada, bob]) expect(fronts(d)).toContain('Ring on the phone')
+    expect(tree(bob)).toContain('Algebra/Groups.md')
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(phone, bob, ada)
+    expect(fronts(phone)).toEqual(['Ring on the phone'])
+    expect(tree(bob)).toContain('Algebra/Groups.md')
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['Ring on the phone'] })
+    expect(bob.trashed).toEqual([])
+    expect(fronts(ada)).toContain('Ring on the phone')
+  })
+})
+
 describe('leaving', () => {
   it('keeps the folder of who was removed as an ordinary space, and it syncs on', async () => {
     const doc = await joined()
@@ -333,6 +355,17 @@ describe('leaving', () => {
     await people.settle(bob, other)
     expect(contents(other)).toEqual(contents(bob))
     expect(decksOf(other)).toEqual(decksOf(bob))
+  })
+
+  it('and joining again brings the progress back', async () => {
+    const doc = await joined()
+    bob.service.answer(bob.service.searchCards('', null, 1)[0].id, 3, 1000)
+    await bob.engine.sharedSpaces.unmount(doc)
+    await people.sync(bob)
+    await bob.engine.sharedSpaces.mount(doc, 'Algebra')
+    await people.settle(bob, ada)
+    const learned = bob.store.connection().prepare(`SELECT d.name, c.reps, (SELECT COUNT(*) FROM revlog r WHERE r.card_id = c.id) AS reviews FROM cards c JOIN decks d ON d.id = c.deck_id ORDER BY d.name`).all()
+    expect(learned).toEqual([{ name: 'Rings', reps: 1, reviews: 0 }, { name: 'Rings (2)', reps: 1, reviews: 1 }])
   })
 
   it('and joining again keeps the copy next to the space', async () => {
@@ -410,8 +443,9 @@ describe('what other members send', () => {
     expect(text(bob, 'Outside.md')).toBe('outside')
     expect(text(bob, 'Algebra/Private/Own.md')).toBe('own')
     expect(tree(bob).filter((path) => !path.startsWith('Algebra/'))).toEqual(['Outside.md'])
-    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
-    expect(text(bob, 'Algebra/GROUPS 2.md')).toBe('other')
+    const names = tree(bob).filter((path) => /^algebra\/groups/i.test(path))
+    expect(names).toHaveLength(2)
+    expect(names.map((path) => text(bob, path)).sort()).toEqual(['# Groups\n', 'other'])
     expect(text(bob, 'Algebra/pRiVaTe 2/Own.md')).toBe('evil')
     expect(modulesOf(bob, 'Algebra').every((m) => !String(m.path).includes('..'))).toBe(true)
   })

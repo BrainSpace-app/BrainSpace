@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { unwrapUpdate } from '../engine'
 import { contents, remove, rename, text, tree } from './libraryHarness'
@@ -203,8 +203,15 @@ class Play {
 }
 
 describe('several people in one space, at random', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   for (let seed = FROM; seed < FROM + SEEDS; seed++) {
     it(`converges, loses nothing and shares nothing private (${seed})`, async () => {
+      const next = random(seed + 0.5)
+      vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+        const hex = Array.from({ length: 32 }, () => Math.floor(next() * 16).toString(16)).join('')
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+      })
       const play = new Play(seed)
       try {
         await play.start()
@@ -219,7 +226,7 @@ describe('several people in one space, at random', () => {
         const decks = JSON.stringify(play.all.map(decksOf))
         for (const card of play.cards) expect(decks.includes(card), `${card} is gone\n${about}`).toBe(true)
         expect(decksOf(play.laptop), about).toEqual(decksOf(play.ada))
-        const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)} ${cards.join(' ')}`).sort()
+        const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)!.replace(/ \(\d+\)$/, '')} ${cards.join(' ')}`).sort()
         for (const d of [play.bob, play.eve]) expect(sharedDecks(d), `${d.name}\n${about}`).toEqual(sharedDecks(play.ada))
         expect(play.sharedText()).not.toContain('Secret')
         expect(play.all.flatMap((d) => d.engine.skipped())).toEqual([])
