@@ -1612,6 +1612,31 @@ it('applies a template to a space with content from the menu, once', async () =>
   expect(kinds('Decks')).toEqual(['text'])
 })
 
+it('offers only widths that change something in a list, and shows the list as tiles after one is chosen', async () => {
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const widths = async (): Promise<HTMLElement[]> => {
+    act(() => void button('Options for Nouns').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((item) => item.textContent.includes('%'))
+  }
+  const inList = await widths()
+  expect(inList.map((item) => item.textContent.trim())).toEqual(['25%', '75%', '100%'])
+  expect(inList.some((item) => item.querySelector('svg'))).toBe(false)
+  act(() => inList[1].click())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(space.get()!.groups[1].modules[0].w).toBe(3)
+  const inTiles = await widths()
+  expect(inTiles.map((item) => item.textContent.trim())).toEqual(['25%', '50%', '75%', '100%'])
+  expect(inTiles.filter((item) => item.querySelector('svg')).map((item) => item.textContent.trim())).toEqual(['75%'])
+})
+
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   act(() => {
