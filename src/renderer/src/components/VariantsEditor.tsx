@@ -24,6 +24,19 @@ function isBlank(v: Variant): boolean {
   return v.type !== 'reversed' && Object.entries(v).every(([key, value]) => key === 'type' || isEmpty(value))
 }
 
+function withoutEmptyRows(v: Variant): Variant {
+  switch (v.type) {
+    case 'choice':
+      return { ...v, options: v.options.filter((option) => !isEmpty(option)) }
+    case 'matching':
+      return { ...v, pairs: v.pairs.filter((pair) => !isEmpty(pair)) }
+    case 'ordering':
+      return { ...v, steps: v.steps.filter((step) => !isEmpty(step)) }
+    default:
+      return v
+  }
+}
+
 /** A new variant of a type, to fill in. */
 function blank(type: BuiltinType): Variant {
   switch (type) {
@@ -92,7 +105,7 @@ export function VariantsEditor({
   const checked = (): Variant | null => {
     if (!editing) return null
     try {
-      return parseVariant(editing.draft)
+      return parseVariant(withoutEmptyRows(editing.draft))
     } catch (e) {
       setEditing({ ...editing, error: errorMessage(e) })
       return null
