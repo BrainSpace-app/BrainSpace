@@ -32,6 +32,9 @@ class Play {
   readonly kept: { d: PersonDevice; words: string[] }[] = []
   readonly written = new Set<string>()
   readonly cards = new Set<string>()
+  readonly taken = new Set<string>()
+  private readonly behind = new Set<PersonDevice>()
+  private readonly madeBy = new Map<string, string[]>()
   readonly history: string[] = []
   private readonly next: () => number
   private count = 0
@@ -77,7 +80,7 @@ class Play {
     this.people.bench.put(this.ada, 'Algebra/Start.md', `${this.word()}\n`)
     this.people.bench.put(this.ada, 'Algebra/Private/Secret0.md', 'Secret text\n')
     this.ada.service.setSetting('spaces', { Algebra: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'All', collapsed: false, modules: [] }] } })
-    addDeck(this.ada, 'Deck0', 'Algebra', [this.card()])
+    addDeck(this.ada, 'Deck0', 'Algebra', [this.card(this.ada, 'Algebra')])
     await this.people.settle(this.ada)
     this.doc = await this.people.share(this.ada, 'Algebra')
     await this.people.sync(this.bob, this.eve)
@@ -86,9 +89,20 @@ class Play {
     await this.people.settle(this.mate, this.laptop)
   }
 
-  private card(): string {
+  private isShared(d: PersonDevice, folder: string): boolean {
+    const space = this.spaceOf(d)
+    return space !== null && `${folder}/`.startsWith(`${space}/`) && !`${folder}/`.startsWith(`${space}/Private/`)
+  }
+
+  private folderOf(d: PersonDevice, deck: number): string {
+    return ((d.service.settings().deckFolders ?? {}) as Record<string, string>)[String(deck)] ?? ''
+  }
+
+  private card(d: PersonDevice, folder: string): string {
     const card = `C${++this.count};`
     this.cards.add(card)
+    this.madeBy.set(d.user, [...(this.madeBy.get(d.user) ?? []), card])
+    if (!this.isShared(d, folder) || this.behind.has(d) || (this.doc !== '' && !this.people.server.members.get(this.doc)!.has(d.user))) this.taken.add(card)
     return card
   }
 
@@ -98,10 +112,13 @@ class Play {
       note('join again')
       await this.people.join(d, this.doc, 'Algebra', d === this.eve ? 'read' : 'write')
     } else if (this.next() < 0.5) {
+      for (const card of this.madeBy.get(d.user) ?? []) this.taken.add(card)
       note('is removed')
       members.delete(d.user)
     } else if (this.spaceOf(d) !== null) {
+      for (const card of this.madeBy.get(d.user) ?? []) this.taken.add(card)
       note('leave')
+      for (const other of this.all) if (other !== d && other.user === d.user) this.behind.add(other)
       members.delete(d.user)
       const { path } = await d.engine.sharedSpaces.unmount(this.doc)
       const files = Object.entries(contents(d)).filter(([at]) => path !== null && at.startsWith(`${path}/`))
@@ -128,6 +145,7 @@ class Play {
     if (roll === 20) return d.user === 'ada' ? undefined : this.comeAndGo(d, note)
     if (roll < 6 || space === null) {
       note('sync')
+      this.behind.delete(d)
       return this.people.sync(d)
     }
     if (roll === 6) {
@@ -195,13 +213,16 @@ class Play {
     const deck = this.pick(decks)
     if (roll === 17) {
       note('new deck')
-      addDeck(d, `Deck${++this.count}`, this.folderFor(d).slice(0, -1), [this.card()])
+      const name = `Deck${++this.count}`
+      const folder = this.folderFor(d).slice(0, -1)
+      addDeck(d, name, folder, [this.card(d, folder)])
     } else if (roll === 18 && deck) {
       note(`card into ${deck.name}`)
-      d.service.addCard({ deckId: deck.id, front: this.card(), back: 'x', tags: '' })
+      d.service.addCard({ deckId: deck.id, front: this.card(d, this.folderOf(d, deck.id)), back: 'x', tags: '' })
     } else if (deck) {
       const to = this.next() < 0.3 && existsSync(join(d.root, `${space}/Private`)) ? `${space}/Private` : this.folderFor(d).slice(0, -1)
       note(`deck ${deck.name} to ${to}`)
+      if (!this.isShared(d, to)) for (const card of d.service.searchCards('', deck.id, 1000)) this.taken.add(card.front)
       placeDeck(d, deck.id, to)
     }
   }
@@ -268,6 +289,8 @@ describe('several people in one space, at random', () => {
         }
         const sharedDecks = (d: PersonDevice): string[] => Object.entries(decksOf(d)).filter(([path]) => path.startsWith(`${play.spaceOf(d)}/`) && !path.includes('/Private/')).map(([path, cards]) => `${path.split('/').at(-1)!.replace(/ \(\d+\)$/, '')} ${cards.join(' ')}`).sort()
         for (const d of [play.bob, play.eve]) expect(sharedDecks(d), `${d.name}\n${about}`).toEqual(sharedDecks(play.ada))
+        const visible = sharedDecks(play.ada).join()
+        for (const card of play.cards) if (!play.taken.has(card)) expect(visible.includes(card), `${card} is not shared any more\n${about}`).toBe(true)
         expect(play.sharedText()).not.toContain('Secret')
         expect(play.all.flatMap((d) => d.engine.skipped())).toEqual([])
       } finally {

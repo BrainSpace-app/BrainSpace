@@ -149,6 +149,38 @@ describe('what is in the space', () => {
     expect(everythingIn(doc)).not.toContain('Secret')
   })
 
+  it('leaves the cards who takes a deck out did not know in a deck of its name for the others', async () => {
+    const doc = await joined()
+    const laptop = people.person('ada', 'laptop')
+    await people.settle(ada, laptop, bob)
+    const rings = (d: PersonDevice): number => d.store.listDecks().find((deck) => deck.name === 'Rings')!.id
+    bob.service.addCard({ deckId: rings(bob), front: 'From bob', back: 'x', tags: '' })
+    placeDeck(ada, rings(ada), 'Uni/Algebra/Private')
+    ada.service.renameDeck(rings(ada), 'Hidden rings')
+    await people.sync(bob)
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(ada, laptop)
+    people.server.members.get(doc)!.set('bob', 'write')
+    await people.settle(bob, ada, laptop)
+    for (const d of [ada, laptop]) {
+      expect(decksOf(d)['Uni/Algebra/Private/Hidden rings']).toEqual(['What is a ring?'])
+      expect(decksOf(d)['Uni/Algebra/Rings']).toEqual(['From bob'])
+    }
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['From bob'] })
+    expect(everythingIn(doc)).not.toContain('Hidden')
+  })
+
+  it('leaves the cards who deletes a deck did not know in a deck of its name', async () => {
+    await joined()
+    const rings = (d: PersonDevice): number => d.store.listDecks().find((deck) => deck.name === 'Rings')!.id
+    bob.service.addCard({ deckId: rings(bob), front: 'From bob', back: 'x', tags: '' })
+    ada.service.deleteDeck(rings(ada))
+    await people.sync(bob)
+    await people.settle(ada, bob)
+    expect(decksOf(bob)).toEqual({ 'Algebra/Rings': ['From bob'] })
+    expect(decksOf(ada)['Uni/Algebra/Rings']).toEqual(['From bob'])
+  })
+
   it('lets a deck have another name here when the name is taken, without renaming it for the others', async () => {
     addDeck(bob, 'Rings', null, ['Jewelry'])
     await joined()
