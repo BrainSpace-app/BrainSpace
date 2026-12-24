@@ -31,6 +31,7 @@ import { noteName } from '../../../shared/notes'
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
 
 const RATE_AFTER_REVEAL_MS = 400
+const LEAVE_AFTER_SUMMARY_MS = 400
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -93,7 +94,7 @@ export function Study({
   const [emptyAt, setEmptyAt] = useState<number | null>(null)
   const ended = endedAt !== null
   const stoppedAt = endedAt ?? emptyAt
-  const end = (): void => (answered.current > 0 ? setEndedAt(Date.now()) : onDone())
+  const end = (): void => (answered.current > 0 && session?.item ? setEndedAt(Date.now()) : onDone())
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
@@ -336,6 +337,12 @@ export function Study({
       // a key still held from closing a dialog does not end the session too
       if (e.key === 'Escape' && e.repeat) return
       if (e.key === 'Escape') return ended ? onDone() : end()
+      if (e.key === 'Enter' && stoppedAt !== null && !waiting) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat && Date.now() - stoppedAt >= LEAVE_AFTER_SUMMARY_MS) onDone()
+        return
+      }
       if (ended) return
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
