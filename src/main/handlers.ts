@@ -30,6 +30,7 @@ import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
+import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
@@ -235,7 +236,7 @@ export function createHandlers(
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => {
-    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING) throw new Error('This setting cannot be changed from the window')
+    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING || key === SHARED_SPACES_SETTING) throw new Error('This setting cannot be changed from the window')
     service.setSetting(key, value)
   })
 
@@ -287,6 +288,20 @@ export function createHandlers(
   handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
   handle('sync:passwordLink', () => sync.serverPasswordLink())
   handle('sync:storage', () => sync.serverStorage())
+  handle('sharedSpaces:list', () => sync.sharedSpaces())
+  handle('sharedSpaces:info', (path: string) => sync.sharedSpaceInfo(path))
+  handle('sharedSpaces:share', (path: string) => sync.shareSpace(path))
+  handle('sharedSpaces:person', (name: string) => sync.sharePerson(name))
+  handle('sharedSpaces:add', (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed))
+  handle('sharedSpaces:setRole', (path: string, name: string, role: MemberRole) => sync.sharedSpaceSetRole(path, name, role))
+  handle('sharedSpaces:verify', (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown))
+  handle('sharedSpaces:remove', (path: string, name: string) => sync.sharedSpaceRemove(path, name))
+  handle('sharedSpaces:createLink', (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input))
+  handle('sharedSpaces:revokeLink', (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id))
+  handle('sharedSpaces:openLink', (url: string) => sync.sharedSpaceOpenLink(url))
+  handle('sharedSpaces:join', (url: string) => sync.sharedSpaceJoin(url))
+  handle('sharedSpaces:leave', (path: string) => sync.sharedSpaceLeave(path))
+  handle('sharedSpaces:here', (path: string) => sync.sharedSpaceHere(path))
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())

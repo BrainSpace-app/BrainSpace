@@ -1,12 +1,15 @@
-import { refuseCredentials } from './address'
+import { serverUrl } from './address'
 import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
+import { fromBase64 as decodeBase64, isSharedDoc, LINK_DATA_LIMIT, toBase64 } from './spaceLinks'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
 // BrainSpace's own sync server (github.com/BrainSpace-app/BrainSpace-Server) as a sync target, with fetch only. The
 // server stores what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
 // that repository's openapi.yaml.
+
+export { serverUrl }
 
 /** The server API this app speaks; a server with another one cannot be used. Abilities added later are features. */
 export const SERVER_API = 1
@@ -33,6 +36,8 @@ export const REQUIRED_FEATURES = [
   'transfer-ownership',
   'invitation-name'
 ]
+
+export const SHARED_SPACES_FEATURES = ['shared-spaces', 'share-links']
 
 /** The required abilities the server does not list. */
 export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
@@ -75,22 +80,6 @@ export class SignedOutError extends Error {
   constructor() {
     super('This device is signed out of the sync server. Sign in again to keep syncing.')
   }
-}
-
-/** The server's address as it is used, or an error: tokens and data must not travel unencrypted. */
-export function serverUrl(value: string): string {
-  let url: URL
-  try {
-    url = new URL(/^[a-z]+:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`)
-  } catch {
-    throw new Error('Enter the address of the sync server, e.g. https://sync.example.org')
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The address of the sync server must start with https://')
-  refuseCredentials(url)
-  url.hash = ''
-  url.search = ''
-  return url.href.replace(/\/+$/, '')
 }
 
 /** How long to wait after a 429: `Retry-After` in seconds or as an HTTP date, else 60 seconds. */
@@ -397,7 +386,7 @@ export function serverVault(client: ServerClient): VaultStore {
 }
 
 /** The documents' keys on the server: each member has their own wrapped copies, the newest first. */
-export function serverKeys(client: ServerClient, user: string): KeyStore {
+export function serverKeys(client: ServerClient, user: string, mayMakeKey: (doc: string) => boolean = () => true): KeyStore {
   const known = new Map<string, Map<string, Uint8Array>>()
   const fetchKeys = async (doc: string): Promise<Map<string, Uint8Array>> => {
     const list = (await client.json<{ id: string; wrapped: string }[]>('GET', `/docs/${doc}/keys`, undefined, [404])) ?? []
@@ -409,12 +398,28 @@ export function serverKeys(client: ServerClient, user: string): KeyStore {
     list: async (doc) => [...(await fetchKeys(doc)).keys()],
     read: async (doc, id) => known.get(doc)?.get(id) ?? (await fetchKeys(doc)).get(id) ?? null,
     write: async (doc, id, wrapped) => {
+      if (!mayMakeKey(doc)) throw new NoLongerMember()
       await client.json('PUT', `/docs/${doc}/keys/${id}`, { [user]: base64(wrapped) })
     }
   }
 }
 
 // --- the transport ---
+
+export interface SpaceGuard {
+  user: string
+  ownerOf(doc: string): string | null
+  mayCreate(doc: string): boolean
+}
+
+export class NoLongerMember extends Error {
+  constructor() {
+    super('You are no longer a member of this shared space. What you have of it stays on this device.')
+    this.name = 'NoLongerMember'
+  }
+}
+
+const OWNER_KNOWN_MS = 5_000
 
 /** A document holds this many updates on the server before a device replaces them by a snapshot. */
 const SNAPSHOT_AFTER = 100
@@ -429,8 +434,12 @@ export class ServerTransport implements SyncTransport {
 
   constructor(
     private readonly client: ServerClient,
-    private readonly codec: EncryptedCodec
+    private readonly codec: EncryptedCodec,
+    private readonly guard: SpaceGuard | null = null
   ) {}
+
+  private readonly ended = new Set<string>()
+  private listedAt = 0
 
   /** The documents whose keys were read again in this sync, before the first write. */
   private readonly keysRead = new Set<string>()
@@ -447,16 +456,50 @@ export class ServerTransport implements SyncTransport {
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
     this.keysRead.clear()
-    const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
+    await this.readRoles()
+    return [...this.roles.keys()]
+  }
+
+  private async readRoles(): Promise<void> {
+    const docs = (await this.client.json<{ id: string; role: string; owner?: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
-    for (const doc of docs) this.roles.set(doc.id, doc.role)
+    for (const doc of docs) {
+      if (this.isImpostor(doc.id, doc.owner)) this.ended.add(doc.id)
+      else {
+        this.ended.delete(doc.id)
+        this.roles.set(doc.id, doc.role)
+      }
+    }
+    this.listedAt = performance.now()
     this.wasListed = true
-    return docs.map((d) => d.id)
+  }
+
+  private isImpostor(doc: string, owner: string | undefined): boolean {
+    const expected = this.othersSpace(doc)
+    return expected !== null && owner !== expected
+  }
+
+  private othersSpace(doc: string): string | null {
+    if (!this.guard || !isSharedDoc(doc)) return null
+    const owner = this.guard.ownerOf(doc)
+    return owner === this.guard.user ? null : owner
+  }
+
+  endedSpaces(docs: readonly string[]): string[] {
+    return this.wasListed ? docs.filter((doc) => this.othersSpace(doc) !== null && !this.roles.has(doc)) : []
+  }
+
+  private async stillMember(doc: string): Promise<void> {
+    if (this.othersSpace(doc) === null) return
+    if (performance.now() - this.listedAt > OWNER_KNOWN_MS) await this.readRoles()
+    if (!this.canWrite(doc)) throw new NoLongerMember()
   }
 
   /** Whether the user may change the document: not one that is shared with them for reading. */
   canWrite(doc: string): boolean {
-    return this.roles.get(doc) !== 'read'
+    const role = this.roles.get(doc)
+    if (role === undefined && this.guard && isSharedDoc(doc)) return this.othersSpace(doc) === null && this.guard.mayCreate(doc)
+    return role !== 'read'
   }
 
   /** Whether the documents were listed in this session, so that their roles are known. */
@@ -482,6 +525,10 @@ export class ServerTransport implements SyncTransport {
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
+    if (this.ended.has(doc)) {
+      this.codec.forget(doc)
+      return { updates: [], cursor, gone: cursor !== null, sources: [] }
+    }
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
     const sources: string[] = []
@@ -517,10 +564,22 @@ export class ServerTransport implements SyncTransport {
   }
 
   async push(doc: string, update: Uint8Array): Promise<void> {
-    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.sealFresh(doc, 'update', update) })
+    const body = await this.sealFresh(doc, 'update', update)
+    await this.stillMember(doc)
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
+    if (this.othersSpace(doc) !== null && (await this.startedAnew(doc, response))) {
+      this.ended.add(doc)
+      this.roles.delete(doc)
+      throw new NoLongerMember()
+    }
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
+  }
+
+  private async startedAnew(doc: string, response: Response): Promise<boolean> {
+    const answer = (await response.json().catch(() => null)) as { seq?: unknown } | null
+    return typeof answer?.seq === 'number' && answer.seq <= (this.read.get(doc)?.seq ?? 0)
   }
 
   /** Deletes one update of the document (the owner only): the server no longer hands it out. */
@@ -596,7 +655,9 @@ export class ServerTransport implements SyncTransport {
     // changes nothing, so with no free id the image stays marked until a new document key gives one
     const id = (await this.codec.mediaIds(doc, hash)).find((candidate) => !bad?.has(candidate))
     if (!id) return
-    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.sealFresh(doc, 'media', data) })
+    const body = await this.sealFresh(doc, 'media', data)
+    await this.stillMember(doc)
+    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
@@ -651,7 +712,7 @@ export class ServerTransport implements SyncTransport {
               // the watcher may have been stopped while the presence was opened
               if (stop.signal.aborted) break
               if (presence) onEvent('presence', presence)
-              else if (kind && kind !== 'presence') onEvent(kind)
+              else if (kind && kind !== 'presence') onEvent(kind, data)
             }
           }
         } catch {
@@ -676,8 +737,8 @@ export class ServerTransport implements SyncTransport {
       const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
       const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
       if (!opened) return null
-      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown }
-      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null })
+      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown; here?: unknown }
+      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null, ...(sent.here === true ? { here: true } : {}) })
     } catch {
       // not for a document this device has, or not readable: not ours
       return null
@@ -752,7 +813,7 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
   })
   // 202: invited, they answer first; 204: member at once
   if (response.status === 404) throw noSyncUser(user.name)
-  if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
+  if (response.status === 409) throw new Error(isSharedDoc(doc) ? `${user.name} already has this space as their own, so it cannot be shared with them.` : `${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
 }
 
@@ -778,16 +839,141 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
 export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
   const key = await codec.newKey(doc)
   const copies: Record<string, string> = { [me]: base64(key.wrapped) }
-  for (const member of await members(client, doc)) {
-    if (member.name === me || member.name === name) continue
-    const { publicKey } = await lookUp(client, member.name)
-    await check?.(member.name, publicKey)
-    copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+  const wrapForMembers = async (): Promise<void> => {
+    for (const member of await members(client, doc)) {
+      if (member.name === name || Object.hasOwn(copies, member.name)) continue
+      const { publicKey } = await lookUp(client, member.name)
+      await check?.(member.name, publicKey)
+      copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+    }
   }
+  await wrapForMembers()
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)
+  await wrapForMembers()
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
   codec.forget(doc)
+}
+
+export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
+  return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
+}
+
+export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, names: readonly string[], check: KeyCheck): Promise<void> {
+  const [newest] = await codec.rawKeys(doc)
+  const copies: Record<string, string> = {}
+  for (const name of names) {
+    const { publicKey } = await lookUp(client, name)
+    await check(name, publicKey)
+    copies[name] = base64(await wrapForUser(publicKey, doc, newest.id, newest.raw))
+  }
+  if (names.length) await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, copies)
+}
+
+export async function changeRole(client: ServerClient, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
+  await client.json('PUT', `/docs/${doc}/members/${encodeURIComponent(name)}?invite=1`, { role, keys: [] })
+}
+
+export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+}
+
+export interface LinkRecord {
+  id: string
+  role: 'read' | 'write'
+  createdAt: number
+  expiresAt: number | null
+  usesLeft: number | null
+}
+
+export interface OpenedLink {
+  doc: string
+  owner: string
+  role: 'read' | 'write'
+  data: Uint8Array
+  member: boolean
+}
+
+export interface NewLink {
+  id: string
+  role: 'read' | 'write'
+  proofHash: string
+  data: Uint8Array
+  expiresAt: string | null
+  uses: number | null
+}
+
+export class LinkGone extends Error {
+  constructor() {
+    super('This link does not work. It may have expired, been used up or been revoked. Ask whoever sent it for a new one.')
+    this.name = 'LinkGone'
+  }
+}
+
+export class LinkOutdated extends Error {
+  constructor() {
+    super('The shared space got a new key while you joined. Try again.')
+    this.name = 'LinkOutdated'
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isLinkRole = (value: unknown): value is 'read' | 'write' => value === 'read' || value === 'write'
+const timeOf = (value: unknown): number | null => {
+  const at = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(at) ? at : null
+}
+
+function readLinkRecord(value: unknown): LinkRecord | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !/^[0-9a-f]{32}$/.test(value.id) || !isLinkRole(value.role)) return null
+  return { id: value.id, role: value.role, createdAt: timeOf(value.createdAt) ?? 0, expiresAt: timeOf(value.expiresAt), usesLeft: typeof value.usesLeft === 'number' ? value.usesLeft : null }
+}
+
+export async function docLinks(client: ServerClient, doc: string): Promise<LinkRecord[]> {
+  const list = await client.json<unknown>('GET', `/docs/${doc}/links`, undefined, [404])
+  return Array.isArray(list) ? list.map(readLinkRecord).filter((link) => link !== null) : []
+}
+
+export async function createLink(client: ServerClient, doc: string, { id, data, ...link }: NewLink): Promise<boolean> {
+  const response = await client.call('PUT', `/docs/${doc}/links/${id}`, {
+    body: JSON.stringify({ ...link, data: toBase64(data) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) return false
+  if (!response.ok) throw await problem(response)
+  return true
+}
+
+export async function revokeLink(client: ServerClient, doc: string, id: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/links/${encodeURIComponent(id)}`, undefined, [404])
+}
+
+async function refusedLink(response: Response): Promise<Error> {
+  if (response.status === 404) return new LinkGone()
+  if (response.status === 429) return new Error(`Too many tries with links. Try again in ${retryAfter(response)} seconds.`)
+  return problem(response)
+}
+
+const OWNER_LIMIT = 200
+
+export async function readLink(client: ServerClient, id: string, proof: string): Promise<OpenedLink> {
+  const response = await client.call('GET', `/links/${id}`, { headers: { 'X-Link-Proof': proof } })
+  if (!response.ok) throw await refusedLink(response)
+  const answer: unknown = await response.json().catch(() => null)
+  const data = isRecord(answer) && typeof answer.data === 'string' && answer.data.length <= LINK_DATA_LIMIT * 2 ? decodeBase64(answer.data) : null
+  if (!isRecord(answer) || !data || !isSharedDoc(answer.doc) || !isLinkRole(answer.role) || typeof answer.owner !== 'string' || !answer.owner || answer.owner.length > OWNER_LIMIT) {
+    throw new Error('The sync server answered with something that is not a shared space.')
+  }
+  return { doc: answer.doc, owner: answer.owner, role: answer.role, data, member: answer.member === true }
+}
+
+export async function joinLink(client: ServerClient, id: string, proof: string, keys: { id: string; wrapped: Uint8Array }[]): Promise<void> {
+  const response = await client.call('POST', `/links/${id}/join`, {
+    body: JSON.stringify({ proof, keys: keys.map((key) => ({ id: key.id, wrapped: base64(key.wrapped) })) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) throw new LinkOutdated()
+  if (!response.ok) throw await refusedLink(response)
 }
 
 // --- invitations and blocking (feature `collab`) ---
@@ -809,7 +995,7 @@ export const invitations = async (client: ServerClient): Promise<Invitation[]> =
 /** Accepts an invitation: the caller becomes a member and may read the deck's updates and keys now. */
 export const acceptInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
   const response = await client.call('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/accept`)
-  if (response.status === 409) throw new Error('You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
+  if (response.status === 409) throw new Error(isSharedDoc(doc) ? 'You already have this space as your own, so you cannot take this one. The invitation stays.' : 'You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
   if (!response.ok && response.status !== 404) throw await problem(response)
 }
 

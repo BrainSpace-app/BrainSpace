@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
+import type { SharedSpaceSummary } from '../shared/sharedSpaces'
 import type { SyncPresence, SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SignInListener, type SyncLibrary, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
@@ -88,6 +89,7 @@ export interface SyncDeps {
   changed: () => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
+  onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -101,6 +103,7 @@ export interface SyncDeps {
   secrets?: SecretStore | null
   clock?: () => number
   library?: SyncLibrary
+  spaceFolders?: SyncPlatform['spaceFolders']
   /** The sync targets of plug-ins. */
   pluginTargets?: PluginSyncHost
   /** For tests. */
@@ -124,6 +127,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
     secrets: deps.secrets,
     pluginTargets: deps.pluginTargets,
     library: deps.library,
+    spaceFolders: deps.spaceFolders,
     backUp: async () => {
       mkdirSync(deps.backupDir, { recursive: true })
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)
@@ -136,7 +140,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
 
 export class SyncController extends SyncCore {
   constructor(deps: SyncDeps) {
-    const { store, service, emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch } = deps
-    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch })
+    const { store, service, emit, changed, onPresence, onSharedSpaces, openLogin, openExternal, deviceName, clock, fetch } = deps
+    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, openLogin, openExternal, deviceName, clock, fetch })
   }
 }

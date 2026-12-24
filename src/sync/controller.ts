@@ -1,5 +1,7 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import { readSharedSpaces, SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
+import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
 import { pluginFiles, type PluginSyncHost } from '../main/pluginSync'
@@ -8,8 +10,12 @@ import type { Service } from '../main/service'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from './crypto'
 import { SyncEngine, type SyncResult } from './engine'
 import type { LibraryHost } from './library'
+import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from './server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
+import type { SharedSpaceEngine } from './sharedSpaceEngine'
+import { isSharedDoc } from './spaceLinks'
+import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
 
@@ -56,6 +62,8 @@ interface StoredPlace {
    * written to, and the rekey is retried on every start and sync.
    */
   rekeyPending?: Record<string, string>
+  spaces?: SpacesState
+  links?: Record<string, LinkAddress>
   /** From before `Stored.othersDocs`: taken over from there. */
   othersDocs?: string[]
   /**
@@ -88,12 +96,14 @@ interface PlaceSecrets {
   tokens: Tokens | null
   /** The WebDAV password. */
   password: string | null
+  links?: Record<string, LinkAddress>
 }
 
 const secretsOf = (place: StoredPlace): PlaceSecrets => ({
   vault: place.vault,
   tokens: place.tokens,
-  password: place.target.kind === 'webdav' ? place.target.password : null
+  password: place.target.kind === 'webdav' ? place.target.password : null,
+  ...(place.links ? { links: place.links } : {})
 })
 
 const hasSecrets = (place: StoredPlace): boolean => {
@@ -105,6 +115,7 @@ const withoutSecrets = (place: StoredPlace): StoredPlace => ({
   ...place,
   vault: null,
   tokens: null,
+  links: undefined,
   encrypted: !!place.vault || !!place.encrypted,
   target: place.target.kind === 'webdav' ? { ...place.target, password: '' } : place.target
 })
@@ -113,6 +124,7 @@ const withSecrets = (place: StoredPlace, secrets: PlaceSecrets): StoredPlace => 
   ...place,
   vault: secrets.vault,
   tokens: secrets.tokens,
+  ...(secrets.links ? { links: secrets.links } : {}),
   target: place.target.kind === 'webdav' ? { ...place.target, password: secrets.password ?? '' } : place.target
 })
 
@@ -163,6 +175,7 @@ export interface SyncLibrary extends LibraryHost {
 /** What the sync needs from the system it runs on. */
 export interface SyncPlatform {
   library?: SyncLibrary
+  spaceFolders?: SharedSpaceEngine
   /** The files of a folder or WebDAV target. */
   files(target: OwnTarget): Files
   /** Folder targets: `child` is the path of a folder inside one. */
@@ -194,6 +207,7 @@ export interface SyncCoreDeps {
   changed: () => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
+  onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -267,8 +281,11 @@ export class SyncCore {
   /** Writes to the keychain, one after the other. */
   private keychainWrites: Promise<void> = Promise.resolve()
 
+  private readonly spaces: SpaceSharing
+
   constructor(private readonly deps: SyncCoreDeps) {
     this.clock = deps.clock ?? Date.now
+    this.spaces = new SpaceSharing(this.spaceHost())
     const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
     this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {}, othersDocs: stored?.othersDocs ?? stored?.server?.othersDocs ?? [] }
     // settings from when there was one target only
@@ -386,7 +403,7 @@ export class SyncCore {
       const { target, tokens } = stored
       const keys = !fresh && stored.local ? stored.local.keys : await this.readKeysFile(target, tokens)
       if (!keys) continue
-      const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ tokens: this.config[place]?.tokens ?? tokens }))
+      const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ tokens: this.config[place]?.tokens ?? tokens, links: this.config[place]?.links }))
       const now = this.config[place]
       // the place may have been disconnected, or set up with another target, meanwhile: what was read is not its
       if (now && sameTarget(now.target, target) && now.vault === stored.vault) this.config = { ...this.config, [place]: { ...now, local: { keys, secrets } } }
@@ -417,7 +434,7 @@ export class SyncCore {
     await this.secretsLoaded
     const stored = this.config[place]
     if (!stored) throw new Error('This place is not set up.')
-    let { target, vault, tokens } = stored
+    let { target, vault, tokens, links } = stored
     let renewKept = false
     if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
     if (stored.encrypted && !vault) {
@@ -426,12 +443,13 @@ export class SyncCore {
       vault = base64(key)
       // sealed with the vault key, which a new sync password keeps
       const opened = stored.local?.secrets ? await openWithVault(key, stored.local.secrets) : null
-      const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null }) : null
+      const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null; links?: Record<string, LinkAddress> }) : null
       tokens ??= kept?.tokens ?? null
+      links ??= kept?.links
       renewKept = fromTarget
     }
     if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
-    this.config = { ...this.config, [place]: { ...stored, target, vault, tokens } }
+    this.config = { ...this.config, [place]: { ...stored, target, vault, tokens, ...(links ? { links } : {}) } }
     this.live[place].error = null
     this.persist()
     if (renewKept && !this.keychain) await this.sealLocallyQueued(true)
@@ -758,7 +776,7 @@ export class SyncCore {
     this.engine.drop(place)
     this.close(place)
     this.live[place] = idle()
-    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault })
+    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
     if (place === 'server') this.signedIn = null
     await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
@@ -797,12 +815,12 @@ export class SyncCore {
       const client = this.client(target.url, tokens)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
-      const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
+      const codec = new EncryptedCodec(serverKeys(client, target.user, (doc) => !isSharedDoc(doc) || this.spaces.mayCreate(doc)), key, pair)
       const { features } = await serverInfo(target.url, this.deps.fetch)
       const old = tooOld(features)
       if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
-      const transport = new ServerTransport(client, codec)
+      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) })
       // a document whose rekey after a removal is not finished is not written to until the rekey is done
       const roles = transport.canWrite.bind(transport)
       transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc]
@@ -821,6 +839,7 @@ export class SyncCore {
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
       if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'doc' && data) this.spaces.documentChanged(data)
       if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport
@@ -855,12 +874,16 @@ export class SyncCore {
   private async run(places: readonly SyncPlace[]): Promise<void> {
     let changed = false
     // a rekey that did not finish is retried before anything is written to the document
-    if (places.includes('server')) await this.retryPendingRekeys()
+    if (places.includes('server')) {
+      await this.retryPendingRekeys()
+      await this.spaces.beforeSync()
+    }
     for (const place of places) changed = (await this.syncWith(place)) || changed
     // what a later place brought goes to the earlier ones at once
     for (const place of places) {
       if (this.config[place] && !this.live[place].error && this.engine.hasWork([this.target(place)])) changed = (await this.syncWith(place)) || changed
     }
+    if (places.includes('server') && this.config.server) await this.spaces.afterSync()
     if (changed) this.deps.changed()
   }
 
@@ -944,6 +967,7 @@ export class SyncCore {
     this.save(place, null)
     if (this.connected().length) this.engine.drop(place)
     else this.engine.forget()
+    this.spaces.tell()
     return this.tell()
   }
 
@@ -973,22 +997,26 @@ export class SyncCore {
     }
     const role = list.find((m) => m.name === me)?.role ?? null
     if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: [], meFingerprintWords: null, pendingRemovals }
-    const verified = await this.verifiedUsers(found.side)
+    const keys = await this.describeKeys(found.side, list)
+    const enriched = list.map((member) => ({ ...member, ...keys[member.name] }))
+    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null, pendingRemovals }
+  }
+
+  private async describeKeys(side: ServerSide, list: Member[]): Promise<Record<string, MemberKeys>> {
+    const verified = await this.verifiedUsers(side)
     const pins = this.config.server?.pins ?? {}
-    const enriched = await Promise.all(list.map(async (member) => {
-      const pin = pins[member.name]
-      const record = await this.validVerified(found.side, member.name, verified[member.name])
-      const shown = pin ?? (member.name === me ? null : await this.serverKey(found.side, member.name))
-      return {
-        ...member,
+    const described = await Promise.all(list.map(async (member): Promise<[string, MemberKeys]> => {
+      const record = await this.validVerified(side, member.name, verified[member.name])
+      const shown = pins[member.name] ?? (member.name === side.user ? null : await this.serverKey(side, member.name))
+      return [member.name, {
         fingerprintWords: shown ? await fingerprintWords(shown) : null,
         fingerprint: shown ? await fingerprint(shown) : null,
         verified: !!record,
         // the key shown is the pinned one, or the one the server gives now when there is no pin: either way it must match the verified record
         keyChanged: !!record && !!shown && shown !== record.publicKey
-      }
+      }]
     }))
-    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null, pendingRemovals }
+    return Object.fromEntries(described)
   }
 
   /** Looks another user up before sharing with them. */
@@ -1043,6 +1071,11 @@ export class SyncCore {
     const { side } = found
     const list = await members(side.client, found.doc)
     if (list.find((m) => m.name === side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can mark a member as verified.')
+    await this.markVerified(side, name, verified, shown)
+    return this.shareInfo(deckId)
+  }
+
+  private async markVerified(side: ServerSide, name: string, verified: boolean, shown: string | null): Promise<void> {
     const vault = this.config.server?.vault
     if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
     const where = serverVault(side.client)
@@ -1061,7 +1094,6 @@ export class SyncCore {
         return next
       })
     }
-    return this.shareInfo(deckId)
   }
 
   /** The open connection to the sync server. */
@@ -1177,6 +1209,11 @@ export class SyncCore {
   /** Accepts an invitation; the deck comes with the next sync. */
   async acceptServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
     const side = await this.serverSide()
+    if (isSharedDoc(doc) && !this.sharedMounts().some((mount) => mount.doc === doc)) {
+      const invitation = (await this.openInvitations(side)).find((one) => one.doc === doc && one.owner === owner)
+      if (invitation) await this.spaces.accepting(doc, invitation, invitation.deckName, () => acceptInvitation(side.client, owner, doc))
+      return this.openInvitations(side)
+    }
     await acceptInvitation(side.client, owner, doc)
     await this.now(['server'])
     return this.openInvitations(side)
@@ -1231,11 +1268,15 @@ export class SyncCore {
     await this.now(['server'])
     // the deck's name goes with the invitation, wrapped for the one invited
     const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
-    await share(found.side.client, found.side.codec, found.doc, name, role, async (user, publicKey) => {
+    await share(found.side.client, found.side.codec, found.doc, name, role, this.confirmedKey(confirmed), invite, deckName)
+    return this.shareInfo(deckId)
+  }
+
+  private confirmedKey(confirmed: string) {
+    return async (user: string, publicKey: string): Promise<void> => {
       if ((await fingerprint(publicKey)) !== confirmed) throw new Error(`The sync server gave another key for ${user} than the one shown. Look them up again.`)
       this.pin(user, publicKey)
-    }, invite, deckName)
-    return this.shareInfo(deckId)
+    }
   }
 
   /** Removals whose rekey is not finished, by document id, naming the removed member. */
@@ -1334,12 +1375,16 @@ export class SyncCore {
       await this.now(['server'])
       return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [], meFingerprintWords: null, pendingRemovals: [] }
     }
+    await this.removeMember(doc, name)
+    return this.shareInfo(deckId)
+  }
+
+  private async removeMember(doc: string, name: string): Promise<void> {
     // remembered until the new key, its copies and the snapshot under it are all uploaded: a crash after the member
     // is removed leaves the rekey to be retried on the next start and sync, before the document is written to
     this.setRekeyPending(doc, name)
     await this.rekeyDoc(doc, name, true)
     this.setRekeyPending(doc, null)
-    return this.shareInfo(deckId)
   }
 
   /** Offers the deck to a member with write; they become its owner when they accept, under Settings › Sync server › Invitations. */
@@ -1394,16 +1439,161 @@ export class SyncCore {
   /** A presence event from the server, opened by the transport: told to the window as card and deck ids. */
   private receivedPresence(data: string): void {
     try {
-      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null }
+      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null; here?: boolean }
+      if (parsed.here && isSharedDoc(parsed.doc)) return this.spaces.sawMember(parsed.doc, parsed.from)
       const deckUid = parsed.doc.startsWith('d-') ? parsed.doc.slice(2) : null
+      const cardId = parsed.card ? this.deps.store.cardIdByUid(parsed.card) : null
       this.deps.onPresence?.({
-        cardId: parsed.card ? this.deps.store.cardIdByUid(parsed.card) : null,
-        deckId: deckUid ? this.deps.store.deckIdByUid(deckUid) : null,
+        cardId,
+        deckId: deckUid ? this.deps.store.deckIdByUid(deckUid) : cardId === null ? null : (this.deps.store.getCard(cardId)?.deckId ?? null),
         from: parsed.from
       })
     } catch {
       // not a presence event this device can use
     }
+  }
+
+  private sharedMounts(): SharedSpaceMount[] {
+    return readSharedSpaces(this.deps.service.settings()[SHARED_SPACES_SETTING])
+  }
+
+  private readonly sharedAlone = new Set<string>()
+
+  private decksIn(folder: string): DeckInSpace[] {
+    const places = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
+    return this.deps.store.listDecks().flatMap((deck) => {
+      const path = places[String(deck.id)] ?? ''
+      const doc = isWithin(path, folder) ? this.engine.deckDoc(deck.id) : null
+      return doc ? [{ doc, name: deck.name, path }] : []
+    })
+  }
+
+  private async spaceServer(): Promise<SpaceServer> {
+    const side = await this.serverSide()
+    const { transport } = this.live.server
+    if (!(transport instanceof ServerTransport)) throw new Error(NO_SERVER)
+    return { client: side.client, codec: side.codec, user: side.user, features: side.features, transport }
+  }
+
+  private async betweenSyncs<T>(work: () => T | Promise<T>): Promise<T> {
+    while (this.running) await this.running
+    const result = Promise.resolve().then(work)
+    this.runningPlaces = []
+    this.running = result.then(() => {}, () => {}).finally(() => {
+      this.running = null
+    })
+    return result
+  }
+
+  private keepOutOfOpenStorage(doc: string): void {
+    const docs = this.config.othersDocs ?? []
+    if (docs.includes(doc)) return
+    this.config = { ...this.config, othersDocs: [...docs, doc].sort() }
+    this.writeSettings()
+  }
+
+  private spaceHost(): SpaceSharingHost {
+    return {
+      mounts: () => this.deps.platform.spaceFolders ?? null,
+      isSpace: (path) => Object.hasOwn(readSpaces(this.deps.service.settings().spaces), path),
+      decksIn: (path) => this.decksIn(path),
+      noteSharedAlone: (doc, shared) => void (shared ? this.sharedAlone.add(doc) : this.sharedAlone.delete(doc)),
+      clock: () => this.clock(),
+      account: () => (this.config.server?.target.kind === 'server' ? { url: this.config.server.target.url, user: this.config.server.target.user } : null),
+      signedOut: () => this.live.server.signedOut,
+      locked: () => this.locked('server') !== null,
+      filesOn: () => this.deps.platform.library?.withFiles() ?? false,
+      open: () => this.spaceServer(),
+      syncServer: async () => {
+        await this.now(['server'])
+        return this.live.server.error
+      },
+      betweenSyncs: (work) => this.betweenSyncs(work),
+      state: () => this.config.server?.spaces ?? emptySpacesState(),
+      saveState: (spaces) => {
+        const server = this.config.server
+        if (!server) return
+        this.config = { ...this.config, server: { ...server, spaces } }
+        this.writeSettings()
+      },
+      addresses: () => this.config.server?.links ?? {},
+      saveAddresses: (links) => {
+        if (this.config.server) this.save('server', { links })
+      },
+      keepOutOfOpenStorage: (doc) => this.keepOutOfOpenStorage(doc),
+      describeKeys: async (_server, list) => this.describeKeys(await this.serverSide(), list),
+      invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
+      verify: async (_server, name, verified, shown) => this.markVerified(await this.serverSide(), name, verified, shown),
+      removeMember: (doc, name) => this.removeMember(doc, name),
+      giveNewestKey: (server, doc, names) => giveNewestKey(server.client, server.codec, doc, names, this.samePin),
+      pendingRemovals: (doc) => Object.entries(this.pendingRekeys()).filter(([pending]) => pending === doc).map(([, name]) => name),
+      forgetRemoval: (doc) => this.setRekeyPending(doc, null),
+      emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
+    }
+  }
+
+  sharedSpaces(): SharedSpaceSummary[] {
+    return this.spaces.summaries()
+  }
+
+  async sharedSpaceInfo(path: string): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.info(path)
+  }
+
+  async shareSpace(path: string): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.share(path)
+  }
+
+  async sharedSpaceAdd(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.add(path, name, role, confirmed)
+  }
+
+  async sharedSpaceSetRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.setRole(path, name, role)
+  }
+
+  async sharedSpaceVerify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.verify(path, name, verified, shown)
+  }
+
+  async sharedSpaceRemove(path: string, name: string): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.remove(path, name)
+  }
+
+  async sharedSpaceCreateLink(path: string, input: SharedSpaceLinkInput): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.createLink(path, input)
+  }
+
+  async sharedSpaceRevokeLink(path: string, id: string): Promise<SharedSpaceInfo> {
+    await this.secretsLoaded
+    return this.spaces.revokeLink(path, id)
+  }
+
+  async sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite> {
+    await this.secretsLoaded
+    return this.spaces.openLink(url)
+  }
+
+  async sharedSpaceJoin(url: string): Promise<SharedSpaceMount> {
+    await this.secretsLoaded
+    return this.spaces.join(url)
+  }
+
+  async sharedSpaceLeave(path: string): Promise<void> {
+    await this.secretsLoaded
+    return this.spaces.leave(path)
+  }
+
+  async sharedSpaceHere(path: string): Promise<void> {
+    await this.secretsLoaded
+    return this.spaces.here(path)
   }
 
   // --- the versions of a card in a shared deck ---
@@ -1458,6 +1648,7 @@ export class SyncCore {
 
   private tick(): void {
     this.note()
+    this.spaces.tell()
     const connected = this.connected()
     if (!connected.length || this.running) return
     const now = this.clock()

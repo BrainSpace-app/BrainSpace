@@ -460,6 +460,10 @@ export class EncryptedCodec implements Codec {
     return { id, raw, wrapped: await this.wrapForVault(doc, id, raw) }
   }
 
+  async wrapKeys(doc: string, keys: readonly { id: string; raw: Uint8Array }[]): Promise<{ id: string; wrapped: Uint8Array }[]> {
+    return Promise.all(keys.map(async ({ id, raw }) => ({ id, wrapped: await this.wrapForVault(doc, id, raw) })))
+  }
+
   /** Reads the document's key list again, so that a key another device added since (e.g. after removing a member) is written with. */
   async reload(doc: string): Promise<void> {
     await this.docKeys(doc, { refresh: true })

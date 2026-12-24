@@ -83,6 +83,7 @@ export interface SharedSpacesApi {
   shareSpace(path: string): Promise<SharedSpaceInfo>
   sharedSpacePerson(name: string): Promise<SyncPerson>
   sharedSpaceAdd(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo>
+  sharedSpaceSetRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo>
   sharedSpaceVerify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo>
   sharedSpaceRemove(path: string, name: string): Promise<SharedSpaceInfo>
   sharedSpaceCreateLink(path: string, input: SharedSpaceLinkInput): Promise<SharedSpaceInfo>
@@ -109,6 +110,14 @@ export const privateFolderOf = (space: string): string => `${space}/${PRIVATE_FO
 
 export function sharedSpaceOf(mounts: readonly SharedSpaceMount[], path: string): SharedSpaceMount | null {
   return mounts.find((mount) => within(path, mount.path)) ?? null
+}
+
+export function relocateSharedSpaces(mounts: readonly SharedSpaceMount[], from: string, to: string): SharedSpaceMount[] {
+  return mounts.map((mount) => (within(mount.path, from) ? { ...mount, path: `${to}${mount.path.slice(from.length)}` } : mount))
+}
+
+export function movesIntoShared(mounts: readonly SharedSpaceMount[], from: string, folder: string): boolean {
+  return sharedSpaceOf(mounts, folder) !== null && mounts.some((mount) => within(mount.path, from))
 }
 
 export function isPrivatePath(mounts: readonly SharedSpaceMount[], path: string): boolean {
