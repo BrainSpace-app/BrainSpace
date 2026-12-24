@@ -923,6 +923,21 @@ it('changes the look of a space in its settings overlay', async () => {
   expect(space.get()?.color).toBe('mint')
 })
 
+it('opens the look of the space from the icon in its header, whatever section was open before', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
+  const icon = (): HTMLButtonElement => document.querySelector('[aria-label="Change the icon and look"]')!
+  const tab = (name: string): HTMLElement => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!
+  act(() => icon().click())
+  await settle()
+  expect(tab('Look').getAttribute('aria-selected')).toBe('true')
+  act(() => tab('Studying').click())
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close space settings"]')!.click())
+  await settle()
+  act(() => icon().click())
+  await settle()
+  expect(tab('Look').getAttribute('aria-selected')).toBe('true')
+})
+
 it('gives a space an icon from Lucide in its settings, found by a word, and takes it back to the default', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
   await spaceAction('Space settings')

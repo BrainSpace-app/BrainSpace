@@ -119,6 +119,6 @@ or something of that name is there again; on Windows, put it back from the Recyc
 
 ## The look of a space
 
-**Space settings › Look** gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
+**Space settings › Look** (or a click on the icon beside the space's name) gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
 such as *flask* or *globe*), and its background color and pattern. New spaces start with the background set in
 **Settings › Spaces**.

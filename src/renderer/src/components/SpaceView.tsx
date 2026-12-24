@@ -1676,7 +1676,9 @@ export function SpaceView({
       {context.menu}
       <header className={styles.hero}>
         <div className={styles.identity}>
-          <span className={styles.badge}><NamedIcon name={space.icon} size={28} /></span>
+          <Button variant="ghost" className={styles.badge} aria-label="Change the icon and look" title="Change the icon and look" onClick={() => setSettings(true)}>
+            <NamedIcon name={space.icon} />
+          </Button>
           <div className="dash-title">
             <div className={styles.heading}>
               <h1>{name}</h1>

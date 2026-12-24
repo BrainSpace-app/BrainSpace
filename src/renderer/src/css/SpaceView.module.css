@@ -491,6 +491,13 @@
   border-radius: 1rem;
 }
 .hero button, .toolbar button, .count { border-radius: 2rem; }
+.hero .badge { padding: 0; border-radius: 1rem; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.hero .badge:hover { color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); transform: scale(1.05); }
+.hero .badge svg { width: 1.75rem; height: 1.75rem; }
+@media (prefers-reduced-motion: reduce) {
+  .hero .badge { transition: none; }
+  .hero .badge:hover { transform: none; }
+}
 .actions > button { height: 2.67rem; padding-inline: 1.2rem; }
 .actions > button:first-child svg { fill: currentColor; }
 .count {
