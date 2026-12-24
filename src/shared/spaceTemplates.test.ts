@@ -24,7 +24,7 @@ describe('space templates', () => {
       ['Decks', []],
       ['Notes', []],
       ['To-dos', ['todo']],
-      ['Exam', ['calendar', 'todo']]
+      ['Exam', ['exam', 'calendar']]
     ])
     expect(layout(applyTemplate(fresh(), template('empty'), []))).toEqual([['Things', []]])
   })

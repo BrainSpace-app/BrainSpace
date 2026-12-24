@@ -35,7 +35,7 @@ export const SPACE_TEMPLATES: readonly SpaceTemplate[] = [
       },
       {
         title: 'Exam',
-        widgets: [{ kind: 'calendar' }, { kind: 'todo', title: 'Exam', items: ['Add the exam date to the calendar'] }]
+        widgets: [{ kind: 'exam', title: '', date: null }, { kind: 'calendar' }]
       }
     ]
   },
@@ -52,8 +52,9 @@ export const SPACE_TEMPLATES: readonly SpaceTemplate[] = [
   {
     id: 'exam',
     name: 'Exam prep',
-    description: 'Progress, to-dos, decks and bookmarked cards.',
+    description: 'Countdown, progress, to-dos, decks and bookmarked cards.',
     groups: [
+      { title: 'Exam', widgets: [{ kind: 'exam', title: '', date: null }] },
       { title: 'Progress', widgets: [{ kind: 'progress' }, { kind: 'counts' }] },
       {
         title: 'To-dos',

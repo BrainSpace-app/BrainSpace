@@ -20,9 +20,9 @@ To rename a space, right-click it in the sidebar and choose **Rename…**. The f
 
 A template gives a space its groups and widgets at once:
 
-- **Lecture:** slides, decks, notes, to-dos and a calendar for the exam date.
+- **Lecture:** slides, decks, notes, to-dos and an exam countdown with a calendar.
 - **Language:** vocabulary, grammar and statistics.
-- **Exam prep:** progress, to-dos, decks and bookmarked cards.
+- **Exam prep:** an exam countdown, progress, to-dos, decks and bookmarked cards.
 - **Empty:** one blank group to fill yourself.
 
 Pick one on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
