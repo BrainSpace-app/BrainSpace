@@ -346,7 +346,7 @@ export function ForgetDeckDialog({
       }
     >
       <p className="dialog-text">
-        All <b>{plural(deck.total, 'card')}</b> of this deck and its subdecks start again as new cards
+        All <b>{plural(deck.total, 'card')}</b> of this deck start again as new cards
         {studied > 0 && <> ({studied} of them have been studied)</>}. Their review history stays for the statistics.
         You can undo this right afterwards.
       </p>

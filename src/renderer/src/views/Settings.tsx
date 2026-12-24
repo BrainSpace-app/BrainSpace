@@ -232,7 +232,7 @@ export function Settings({
                       onChange={(width) => onChange({ width })}
                     />
                   </Row>
-                  <Row label="Subdecks" description="Display nested decks as tiles or a list.">
+                  <Row label="Decks on Home" description="Show the decks on Home as tiles or a list.">
                     <SettingsSelect
                       value={appearance.subdecks}
                       options={[
@@ -324,7 +324,7 @@ export function Settings({
                 <UpdateSettings />
                 <SettingsSection title="Your data">
                   <p className={fieldStyles.description}>
-                    Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards,
+                    Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its cards,
                     images and options: to save one, use Export deck in the deck's ⋯ menu.
                   </p>
                   <Row label="Deck file" description="Import a shared .bsdeck file with its cards, images, and options.">

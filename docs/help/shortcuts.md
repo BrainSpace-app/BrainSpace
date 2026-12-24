@@ -70,8 +70,8 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | Shortcut | What it does |
 | -------- | ------------ |
 | [[Enter]] | On a deck: open it |
-| [[→]] | On a deck with subdecks: fold it open |
-| [[←]] | On a deck with subdecks: fold it closed |
+| [[→]] | On a folder: fold it open |
+| [[←]] | On a folder: fold it closed |
 | [[Delete]] or [[Backspace]] | On a deck: delete it (BrainSpace asks first) |
 
 ### In a deck's card list

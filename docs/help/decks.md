@@ -1,30 +1,20 @@
 # Decks and dashboards
 
-Every deck has its own page, the dashboard. It shows what is due today, your progress, the deck's subdecks and its cards. **Home** at the top of the sidebar is the dashboard for everything together.
+Every deck has its own page, the dashboard. It shows what is due today, your progress and the deck's cards. **Home** at the top of the sidebar is the dashboard for everything together.
 
-## Nesting and moving decks
+## Sorting decks into folders
 
-Decks can sit inside other decks, as deep as you like. For example: degree, then semester, then subject. When you study, count or export a deck, its subdecks are always included.
+Decks do not sit inside other decks. You sort them into folders, as deep as you like, together with your notes and PDFs. For example: a folder for the degree, in it one for the semester, and in that one a deck for each subject. **Study** on a folder's page studies all decks in it and in its subfolders.
 
-There are several ways to make a deck inside another one:
+To make a deck in a folder, click the **+** on the folder in the sidebar and choose **New deck**, or right-click the folder. Type the name and press Enter, or press Escape to cancel. **New folder** is in the same menus. A name with two colons makes the folder as well: `Semester 1::Math` creates the folder "Semester 1" with the deck "Math" in it.
 
-- In the sidebar, hover over a deck and click its small **+**.
-- Right-click a deck in the sidebar and choose **New subdeck**.
-- On a deck's dashboard, click **New subdeck** in the **Subdecks** section, or choose **New subdeck** in the **⋯** menu.
+To move a deck, drag it onto a folder in the sidebar, or right-click it and choose **Move to…**.
 
-Type the name and press Enter, or press Escape to cancel. A name with two colons makes several levels at once: `Semester 1::Math` creates the deck "Semester 1" with "Math" inside it.
+Decks that were inside other decks, from an older version or from Anki, are turned into folders by themselves. Cards that were in the outer deck itself go into a deck named "Default (…)" in that folder. The learning progress stays.
 
-To move a deck, drag it in the sidebar:
+To rename a deck, choose **⋯** › **Options…** on its dashboard.
 
-- Drop it onto another deck to put it inside that deck.
-- Drop it onto **Home** to move it back to the top level.
-- Hold it over a closed deck for a moment, and that deck opens, so you can drop it deeper inside.
-
-A deck cannot be dropped into one of its own subdecks. After a move, a short message says where the deck went.
-
-You can also move a deck in **⋯** › **Options…**: choose its new place under **Inside**. The same dialog renames the deck.
-
-In the sidebar, the arrow next to a deck opens and closes it. The app remembers which decks are open. With a deck selected, the right and left arrow keys open and close it, Enter opens its dashboard, and Delete asks whether to delete it.
+In the sidebar, the arrow next to a folder opens and closes it. The right and left arrow keys do the same for the selected folder. With a deck selected, Enter opens its dashboard, and Delete asks whether to delete it.
 
 ## Icons and covers
 
@@ -35,7 +25,7 @@ A deck can have an emoji as its icon and a picture as its background. To change 
 
 Click **Save** to keep your changes.
 
-The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile in its parent deck. Large photos are scaled down when you choose them, so they do not take up much space.
+The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile. Large photos are scaled down when you choose them, so they do not take up much space.
 
 ![The Italiano A2 dashboard with its Italian flag, study counts and card list.](screenshots/deck.webp)
 
