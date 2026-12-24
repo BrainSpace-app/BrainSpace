@@ -82,10 +82,14 @@
 
 .color-plain { background: var(--surface-2); }
 .color-sky { background: var(--space-sky); }
+.color-aqua { background: var(--space-aqua); }
 .color-mint { background: var(--space-mint); }
 .color-sun { background: var(--space-sun); }
+.color-sand { background: var(--space-sand); }
 .color-peach { background: var(--space-peach); }
+.color-rose { background: var(--space-rose); }
 .color-lilac { background: var(--space-lilac); }
+.color-slate { background: var(--space-slate); }
 
 .checkRow {
   display: flex;
