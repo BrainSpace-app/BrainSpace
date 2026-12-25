@@ -2,7 +2,7 @@ import { CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, Repeat, Sli
 import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
-import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, ownExamId, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
+import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
 import { cappedCounts } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
 import { titleOf } from '../calendarText'
@@ -19,7 +19,7 @@ import { Button } from './shadcn/button'
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
 
-type ExamPatch = Partial<Pick<ExamModule, 'title' | 'eventId'>>
+type ExamPatch = Partial<Pick<ExamModule, 'title'>>
 type DeckLimits = Record<number, { newPerDay: number; reviewsPerDay: number }>
 type Limits = { decks: DeckLimits; folders: Record<string, FolderOptions> }
 
@@ -165,7 +165,7 @@ export function SpaceExam({
 }) {
   const today = toLocalDate(useCalendarNow())
   const rooms = useFolderRooms()
-  const { events, save, remove } = useCalendar(notify)
+  const { events, save, choose, remove } = useCalendar(notify)
   const [dialog, setDialog] = useState<'edit' | 'new' | null>(null)
   const [folderLimits, setFolderLimits] = useState<string | null>(null)
   const [deckOptions, setDeckOptions] = useState<DeckInfo | null>(null)
@@ -188,10 +188,8 @@ export function SpaceExam({
     return limitShortfall(known, limits.folders, rooms, daysLeft)
   }, [decks, limits, rooms, daysLeft])
 
-  const addToCalendar = (event: ExamEvent): void => {
-    save(event)
-    if (event.id !== ownExamId(module)) onChange({ eventId: event.id })
-  }
+  const here = { module: module.id, space }
+  const notYetInCalendar = exam && !shown.inCalendar ? [exam] : []
 
   const studyText = (): string => {
     if (!decks.length) return 'This space has no decks yet. Add one to see how many cards a day you need.'
@@ -203,7 +201,7 @@ export function SpaceExam({
     <div className={styles.exam}>
       {!exam && (
         <>
-          <ExamForm module={module} today={today} onTitle={(title) => onChange({ title })} onDate={(picked) => addToCalendar(examToAdd(module, picked, space, events))} />
+          <ExamForm module={module} today={today} onTitle={(title) => onChange({ title })} onDate={(picked) => save(examToAdd(module, picked, space, events), here)} />
           <p className={styles.muted}>Enter the date of your exam to see the days left and the new cards you need each day. It goes into the calendar too.</p>
         </>
       )}
@@ -218,7 +216,7 @@ export function SpaceExam({
             look={look}
             tools={
               <div className={styles.tools}>
-                <ExamMenu exams={examsToChoose(space, events, today)} current={exam} onChoose={(chosen) => onChange({ eventId: chosen.id })} onNew={() => setDialog('new')} />
+                <ExamMenu exams={examsToChoose(space, events, today)} current={exam} onChoose={(chosen) => choose(chosen, here, notYetInCalendar)} onNew={() => setDialog('new')} />
                 <Button size="icon-sm" variant="ghost" aria-label="Change the exam" title="Change the name, date, time or room" onClick={() => setDialog('edit')}>
                   <Pencil />
                 </Button>
@@ -258,7 +256,7 @@ export function SpaceExam({
                 </Button>
               )}
               {!shown.inCalendar && (
-                <Button size="sm" variant="outline" onClick={() => addToCalendar(exam)}>
+                <Button size="sm" variant="outline" onClick={() => save(exam, here)}>
                   <CalendarPlus /> Add to calendar
                 </Button>
               )}
@@ -273,11 +271,7 @@ export function SpaceExam({
           initialKind="exam"
           space={space}
           spaces={[]}
-          onSave={(event) => {
-            if (dialog === 'new' && exam && !shown?.inCalendar) save(exam)
-            save(event)
-            if (dialog === 'new' || (!shown?.inCalendar && event.id !== ownExamId(module))) onChange({ eventId: event.id })
-          }}
+          onSave={(event) => save(event, dialog === 'new' || !shown?.inCalendar ? here : undefined, dialog === 'new' ? notYetInCalendar : [])}
           onRemove={shown?.inCalendar ? remove : undefined}
           onClose={() => setDialog(null)}
         />
