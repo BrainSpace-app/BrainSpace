@@ -679,6 +679,15 @@ export class Service {
     return this.remember({ settings: Object.fromEntries(keys.map((key) => [key, now[key] ?? null])) })
   }
 
+  canUndo(token: number): boolean {
+    return this.undoStack.has(token)
+  }
+
+  rememberedSettings(token: number): string[] | null {
+    const snapshot = this.undoStack.get(token)
+    return snapshot && 'settings' in snapshot ? Object.keys(snapshot.settings) : null
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)

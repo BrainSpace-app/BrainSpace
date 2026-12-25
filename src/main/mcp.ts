@@ -19,6 +19,7 @@ import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './plugin
 import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
+import { undoOnly } from './mcpUndo'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -738,7 +739,7 @@ export function registerTools(
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
       const { relocated } = changing(
-        () => service.undoChange(token),
+        () => undoOnly(service, 'cards', token),
         () => ({ summary: 'Undid an earlier change' })
       )
       return text(

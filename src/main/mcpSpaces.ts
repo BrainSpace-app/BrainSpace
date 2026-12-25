@@ -37,6 +37,7 @@ import {
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
+import { undoOnly } from './mcpUndo'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -129,12 +130,12 @@ export function registerSpaceTools(
   }
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
   const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
-  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
+  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> & { undo_token: number } => {
     const before = spaceAt(path)
     const next = rememberShown(change(before), before)
     saveSpaces({ ...spaces(), [path]: next })
     changed({ summary, undoToken })
-    return describeSpace(path, next)
+    return { ...describeSpace(path, next), undo_token: undoToken }
   }
   const tree = () => contentTree(service.decks(), access.notes().treeWithoutImageFolders(service.foldersInUse()))
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
@@ -308,7 +309,7 @@ export function registerSpaceTools(
       saveSpaces({ ...spaces(), [p]: space })
       if (favorite) service.setSetting(FAVORITES, [...favorites().filter((f) => f !== p), p])
       changed({ summary: `Made "${p}" a space`, undoToken })
-      return text(describeSpace(p, space))
+      return text({ ...describeSpace(p, space), undo_token: undoToken })
     }
   )
 
@@ -351,7 +352,7 @@ export function registerSpaceTools(
       service.setSetting(FAVORITES, favorites().filter((f) => f !== p))
       service.setSetting(CALENDAR_SETTING, leaveSpace(readCalendarEvents(service.settings()[CALENDAR_SETTING]), p))
       changed({ summary: `"${p}" is a folder again`, undoToken })
-      return text({ path: p, deleted: true })
+      return text({ path: p, deleted: true, undo_token: undoToken })
     }
   )
 
@@ -666,8 +667,9 @@ export function registerSpaceTools(
         topLevel.add(parts.length === 1 ? wanted : `${[base, parts[0]].filter(Boolean).join('/')}`)
       }
       let shown = 0
+      let undoToken: number | null = null
       if (space) {
-        edit(space, `Added ${made.length} items to "${space}"`, (s) => {
+        undoToken = edit(space, `Added ${made.length} items to "${space}"`, (s) => {
           const kinds = [...topLevel].flatMap((path): SpaceModuleKind[] => {
             if (s.groups.some((g) => g.modules.some((m) => 'path' in m && m.path === path))) return []
             const full = notes.absolute(path)
@@ -680,9 +682,9 @@ export function registerSpaceTools(
           if (group_id && !into) throw new Error(`There is no group ${group_id}`)
           if (into) return { ...s, groups: s.groups.map((g) => (g.id === into.id ? { ...g, modules: [...g.modules, ...modules] } : g)) }
           return { ...s, groups: [...s.groups, newGroup(group_title ?? 'New', modules)] }
-        })
+        }).undo_token
       } else changed({ summary: `Created ${made.length} items in "${base || 'the notes folder'}"` })
-      return text({ created: made, skipped, shown_in_space: shown })
+      return text({ created: made, skipped, shown_in_space: shown, ...(undoToken !== null && { undo_token: undoToken }) })
     }
   )
 
@@ -773,13 +775,14 @@ export function registerSpaceTools(
           if (!isAbsolute(source) || !existsSync(source) || !statSync(source).isFile()) throw new Error(`Not a file on this computer: ${source}`)
         }
         const paths = access.notes().addFiles(folder, sources)
+        let undoToken: number | null = null
         if (space && spaces()[folder])
-          edit(folder, `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"`, (s) => ({
+          undoToken = edit(folder, `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"`, (s) => ({
             ...s,
             groups: [...s.groups, newGroup('Files', paths.map((path) => newModule({ kind: 'file', path })))]
-          }))
+          })).undo_token
         else changed({ summary: `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"` })
-        return text({ paths })
+        return text({ paths, ...(undoToken !== null && { undo_token: undoToken }) })
       }
     )
 
@@ -888,11 +891,11 @@ export function registerSpaceTools(
   server.registerTool(
     'undo_space_change',
     {
-      description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay.',
+      description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay. To take back several changes, start with the last one: a token puts back all spaces and the calendar as they were before its change.',
       inputSchema: { undo_token: z.number().int() }
     },
     ({ undo_token }) => {
-      service.undoChange(undo_token)
+      undoOnly(service, 'spaces', undo_token)
       changed({ summary: 'Took back a change of spaces' })
       return text({ undone: true })
     }
@@ -931,7 +934,7 @@ export function registerSpaceTools(
         : { ...target, groups: [...target.groups, newGroup(group_title ?? 'Moved', [copied])] }
       saveSpaces({ ...spaces(), [from]: after, [to]: placed })
       changed({ summary: `${copy ? 'Copied' : 'Moved'} a module to "${to}"`, undoToken })
-      return text({ from: describeSpace(from, after), to: describeSpace(to, placed) })
+      return text({ from: describeSpace(from, after), to: describeSpace(to, placed), undo_token: undoToken })
     }
   )
 

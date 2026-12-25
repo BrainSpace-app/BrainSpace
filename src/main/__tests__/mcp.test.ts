@@ -516,3 +516,14 @@ it('refuses cards, decks and images that do not exist instead of reporting succe
   expect(service.getCard(card.id)).toMatchObject({ suspended: false, bookmarked: false, deckName: 'D' })
   expect(await call(client, 'delete_cards', { ids: [card.id, card.id] })).toMatchObject({ deleted: 1 })
 })
+
+it('undoes a change only with the tool for its kind', async () => {
+  const client = await connect((await mcp.configure({ enabled: true, port })).token)
+  await call(client, 'create_folder', { parent: '', name: 'Uni' })
+  const { undo_token } = (await call(client, 'create_space', { path: 'Uni' })) as { undo_token: number }
+  await expect(call(client, 'undo_calendar_change', { undo_token })).rejects.toThrow('undo_space_change')
+  await expect(call(client, 'undo_change', { token: undo_token })).rejects.toThrow('undo_space_change')
+  expect(await call(client, 'list_spaces')).toHaveLength(1)
+  await call(client, 'undo_space_change', { undo_token })
+  expect(await call(client, 'list_spaces')).toEqual([])
+})

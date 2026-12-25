@@ -196,7 +196,7 @@ it('copies files from this computer into a folder and shows them in its space', 
   call('create_space', { path: 'Math', empty: true })
   const source = join(dir, 'slides.pdf')
   writeFileSync(source, 'pdf')
-  expect(call('add_files_to_folder', { folder: 'Math', sources: [source], space: true })).toEqual({ paths: ['Math/slides.pdf'] })
+  expect(call('add_files_to_folder', { folder: 'Math', sources: [source], space: true })).toEqual({ paths: ['Math/slides.pdf'], undo_token: reported.at(-1)!.undoToken })
   expect(groupsOf('Math')[0]).toMatchObject({ title: 'Files', modules: [{ kind: 'file' }] })
   expect(() => call('add_files_to_folder', { folder: 'Math', sources: ['relative.pdf'] })).toThrow('Not a file')
   expect(() => call('add_files_to_folder', { folder: 'Nope', sources: [source] })).toThrow('no folder')
@@ -502,6 +502,50 @@ describe('a background of a plug-in', () => {
     call('update_space_defaults', { color: 'sun' })
     expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
   })
+})
+
+it('returns with every change of a space the token that takes it back', () => {
+  notes.createFolder('', 'Math')
+  notes.createFolder('', 'Art')
+  const source = join(dir, 'slides.pdf')
+  writeFileSync(source, 'x')
+  call('create_space', { path: 'Art', empty: true })
+  const undoable = (name: string, args: Record<string, unknown>): Record<string, unknown> => {
+    const before = service.settings().spaces
+    const result = call(name, args)
+    const after = service.settings().spaces
+    expect(after, name).not.toEqual(before)
+    expect(result.undo_token, name).toBe(reported.at(-1)!.undoToken)
+    call('undo_space_change', { undo_token: result.undo_token })
+    expect(service.settings().spaces, name).toEqual(before)
+    service.setSetting('spaces', after)
+    return result
+  }
+  undoable('create_space', { path: 'Math', empty: true })
+  const group_id = undoable('add_space_group', { path: 'Math', title: 'A' }).group_id
+  const module_id = undoable('add_space_module', { path: 'Math', module: { kind: 'text', html: 'x' }, group_id }).module_id
+  undoable('update_space', { path: 'Math', color: 'rose' })
+  undoable('update_space_group', { path: 'Math', group_id, title: 'B' })
+  undoable('update_space_module', { path: 'Math', module_id, html: 'y' })
+  undoable('move_space_module', { path: 'Math', module_id, to: 'Art' })
+  undoable('create_items', { base: 'Math', items: [{ path: 'One' }], space: 'Math' })
+  undoable('add_files_to_folder', { folder: 'Math', sources: [source], space: true })
+  notes.createNote('Math', 'Two')
+  undoable('show_unsorted_in_space', { path: 'Math' })
+  undoable('remove_space_module', { path: 'Art', module_id: groupsOf('Art')[0].modules[0].id })
+  undoable('delete_space_group', { path: 'Math', group_id })
+  undoable('delete_space', { path: 'Math' })
+})
+
+it('does not take back a change of cards or of the calendar as a change of spaces', () => {
+  const calendar = service.rememberSettings(['calendar'])
+  expect(() => call('undo_space_change', { undo_token: calendar })).toThrow('undo_calendar_change')
+  const card = service.addCard({ deckId: service.createDeck('D').id, front: 'a', back: 'b', tags: '' })
+  const deleted = service.deleteCards([card.id])
+  expect(() => call('undo_space_change', { undo_token: deleted })).toThrow('undo_change')
+  expect(() => call('undo_space_change', { undo_token: 999 })).toThrow('no longer')
+  service.undoChange(deleted)
+  expect(service.getCard(card.id).front).toBe('a')
 })
 
 it('puts only plug-in widgets on offer and stored images in a space', () => {
