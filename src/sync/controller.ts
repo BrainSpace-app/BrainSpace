@@ -1,6 +1,6 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
-import { readSharedSpaces, SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
+import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
@@ -20,6 +20,8 @@ import { contentOf } from './spaceContent'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { ActivityPage, ActivityQuery, ActivityUnseen, WorkingOn } from '../shared/spaceActivity'
 import type { ActivitySpace, SpaceActivity } from './spaceActivity'
+import type { LiveAnswer, LiveStep } from '../shared/liveNotes'
+import type { LiveFile, LiveNotes } from './liveNotes'
 import type { OpenItem, SpaceWorkers } from './spaceWorkers'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
@@ -223,6 +225,7 @@ export interface SyncCoreDeps {
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
   onSpaceActivity?: (space: string) => void
+  onLiveNote?: (session: string) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -331,7 +334,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck, live: () => this.liveNotes })
   }
 
   /**
@@ -1613,10 +1616,11 @@ export class SyncCore {
   /** A presence event from the server, opened by the transport: told to the window as card and deck ids. */
   private receivedPresence(data: string): void {
     try {
-      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null; here?: boolean; on?: unknown }
+      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null; here?: boolean; on?: unknown; live?: unknown }
       if (parsed.here && isSharedDoc(parsed.doc)) {
         this.spaces.sawMember(parsed.doc, parsed.from)
         if (parsed.on !== undefined || this.workers) void this.sawWorker(parsed.doc, parsed.from, parsed.on)
+        if (parsed.live && typeof parsed.on === 'string') this.liveNotes?.receive(parsed.doc, parsed.from, parsed.on, parsed.live)
         return
       }
       const deckUid = parsed.doc.startsWith('d-') ? parsed.doc.slice(2) : null
@@ -1878,6 +1882,67 @@ export class SyncCore {
     return { item: uid, tried: () => this.workers?.tell(doc, open) }
   }
 
+  private liveNotes: LiveNotes | null = null
+
+  private async loadLiveNotes(): Promise<LiveNotes> {
+    const { LiveNotes: Live } = await import('./liveNotes')
+    return (this.liveNotes ??= new Live({
+      clock: this.clock,
+      find: (path) => this.sharedNoteAt(path),
+      source: (doc, uid) => {
+        const state = this.engine.state(doc)
+        return state && { state, synced: this.engine.syncedNote(doc, uid) }
+      },
+      file: (path) => this.noteFile(path),
+      isOpen: (doc) => this.presenceOf(doc) !== null,
+      canWrite: (doc) => this.presenceOf(doc)?.canWrite(doc) ?? false,
+      mayWrite: (doc, name) => this.spaces.mayWrite(doc, name),
+      send: async (doc, uid, live) => {
+        await this.presenceOf(doc)?.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ here: true, on: uid, live })))
+      },
+      changed: (session) => this.deps.onLiveNote?.(session)
+    }))
+  }
+
+  private presenceOf(doc: string): ServerTransport | null {
+    const { server, transport } = this.live.server
+    const isMounted = this.sharedMounts().some((mount) => mount.doc === doc)
+    return isMounted && server?.features.includes('presence') && transport instanceof ServerTransport ? transport : null
+  }
+
+  private sharedNoteAt(path: string): { doc: string; uid: string } | null {
+    const mount = sharedSpaceOf(this.sharedMounts(), path)
+    const uid = mount && this.presenceOf(mount.doc) && this.activity?.uidAt(mount, { path }, () => null)
+    return mount && uid ? { doc: mount.doc, uid } : null
+  }
+
+  private noteFile(path: string): LiveFile | null {
+    const { library } = this.deps.platform
+    const item = library?.item(path)
+    if (!library || item?.kind !== 'note') return null
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(library.read(path))
+      return { text, write: (next) => library.write(path, new TextEncoder().encode(next), item) !== null }
+    } catch {
+      return null
+    }
+  }
+
+  async liveNoteJoin(path: string, text: string): Promise<string | null> {
+    if (!this.sharedMounts().length || !this.engine.sharedSpaces.mounts().length) return null
+    await this.loadActivity()
+    return this.sharedNoteAt(path) ? (await this.loadLiveNotes()).join(path, text) : null
+  }
+
+  liveNoteSync(session: string, step: LiveStep): LiveAnswer | null {
+    this.lastActive = this.clock()
+    return this.liveNotes?.sync(session, step) ?? null
+  }
+
+  liveNoteLeave(session: string): void {
+    this.liveNotes?.leave(session)
+  }
+
   private folderOfDeck(id: number): string | null {
     if (!this.deps.platform.library) return null
     const folders = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
@@ -1983,6 +2048,7 @@ export class SyncCore {
     this.timer = null
     this.signInAttempt?.cancel()
     await this.running
+    this.liveNotes?.stop()
     this.note()
     for (const place of SYNC_PLACES) this.close(place)
     await this.keychainWrites

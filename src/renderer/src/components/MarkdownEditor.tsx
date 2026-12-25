@@ -174,7 +174,7 @@ const anyNote = (): boolean => true
 
 export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, noteExists = anyNote, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
-  onChange: (text: string) => void
+  onChange: (text: string, isRemote: boolean) => void
   onBlur: () => void
   /** ⌘S */
   onSave?: () => void
@@ -311,7 +311,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
               const value = update.state.doc.toString()
               pending.current.push(value)
               if (pending.current.length > MAX_PENDING) pending.current.shift()
-              latest.current.onChange(value)
+              latest.current.onChange(value, update.transactions.every((tr) => !tr.docChanged || tr.annotation(Transaction.remote) === true))
             }
             if (update.focusChanged && !update.view.hasFocus) latest.current.onBlur()
           })

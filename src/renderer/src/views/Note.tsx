@@ -9,11 +9,15 @@ import { safeHref } from '../markdown'
 import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, onNotesChanged, savedNote, saveOpenNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { placePath, useSharedSpaces } from '../sharedSpaces'
+import type { LiveConnection } from '../liveNote'
+import { useActivity } from '../spaceActivityStore'
 import { removeMadeNote } from '../undoFiles'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
 const SAVE_DELAY = 600
+const RETRY_SAVE_MS = 2_000
+const JOIN_AGAIN_MS = 15_000
 
 type Saving = 'saved' | 'unsaved' | 'failed'
 const SAVING: Record<Saving, string> = { saved: 'Saved', unsaved: 'Saving…', failed: 'Not saved' }
@@ -65,6 +69,10 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
+  const live = useRef<LiveConnection | null>(null)
+  const hasOwnTyping = useRef(false)
+  const others = useActivity((state) => state.workers.filter((one) => one.path === path).map((one) => one.name).sort().join('\n'))
+
   const writing = useRef<Promise<void>>(Promise.resolve())
   const failed = useRef(false)
 
@@ -76,7 +84,22 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
   const fileMayDiffer = async (value: string): Promise<boolean> =>
     failed.current && (await window.api.readNote(path).catch(() => null)) !== value
 
+  const writeLive = async (connection: LiveConnection): Promise<void> => {
+    if (!hasOwnTyping.current) return
+    const value = latest.current
+    hasOwnTyping.current = false
+    if (!(await connection.save())) {
+      hasOwnTyping.current = true
+      if (live.current === connection) timer.current = setTimeout(() => void save(), RETRY_SAVE_MS)
+      return
+    }
+    failed.current = false
+    if (!hasOwnTyping.current) setSaving('saved')
+    if (latest.current === value) lookAtDates()
+  }
+
   const write = async (leaving: boolean): Promise<void> => {
+    if (live.current) return writeLive(live.current)
     const value = latest.current
     if (value === null) return
     if (value === saved.current && !(await fileMayDiffer(value))) {
@@ -90,6 +113,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       savedNote(key(), save)
       failed.current = false
       saved.current = value
+      if (latest.current === value) hasOwnTyping.current = false
       if (written !== value && latest.current === value) {
         saved.current = written
         setText(written)
@@ -166,9 +190,9 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     look()
     // the file may have been edited elsewhere: read it again when the window comes back, unless typing is unsaved
     const reread = async (): Promise<void> => {
-      if (latest.current !== saved.current) return
+      if (live.current || latest.current !== saved.current) return
       const value = await window.api.readNote(path).catch(() => null)
-      if (value === null || latest.current !== saved.current) return
+      if (value === null || live.current || latest.current !== saved.current) return
       saved.current = value
       setText(value)
       lookAtDates()
@@ -194,8 +218,53 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     }
   }, [path])
 
-  const change = (value: string): void => {
+  const liveEnded = async (): Promise<void> => {
+    live.current = null
+    const value = await window.api.readNote(path).catch(() => null)
+    if (value === null || live.current) return
+    saved.current = value
+    if (hasOwnTyping.current) return save()
     setText(value)
+    setSaving('saved')
+  }
+
+  useEffect(() => {
+    if (!editor || !others) return
+    let isHere = true
+    const join = async (): Promise<void> => {
+      if (live.current) return
+      const { joinLive } = await import('../liveNote')
+      await save()
+      writing.current = writing.current.then(async () => {
+        if (!isHere || live.current) return
+        const connection = await joinLive(path, editor, () => void liveEnded())
+        if (!connection) return
+        if (isHere) live.current = connection
+        else await connection.leave()
+      })
+    }
+    void join()
+    const again = setInterval(() => {
+      if (!live.current) void join()
+    }, JOIN_AGAIN_MS)
+    return () => {
+      isHere = false
+      clearInterval(again)
+    }
+  }, [editor, others, path])
+
+  useEffect(() => () => {
+    writing.current = writing.current.then(async () => {
+      const connection = live.current
+      live.current = null
+      await connection?.leave()
+    })
+  }, [path])
+
+  const change = (value: string, isRemote: boolean): void => {
+    setText(value)
+    if (isRemote) return
+    hasOwnTyping.current = true
     setSaving('unsaved')
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void save(), SAVE_DELAY)

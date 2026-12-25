@@ -6,7 +6,7 @@ import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceMount } from '../shared/sharedSpaces'
-import { announcedIn, Library, MANY, SHARED, type LibraryHost } from './library'
+import { announcedIn, Library, MANY, SHARED, type LibraryHost, type LiveTexts } from './library'
 import { SyncRows, USER_SCOPE, type CardRow, type DeckRow, type DirtyKind, type MountRow, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import type { FolderObstacle, IsSharedAlone, KeptSpace, SharedSpaceEngine } from './sharedSpaceEngine'
@@ -276,6 +276,7 @@ export interface EngineOptions {
   library?: LibraryHost
   isSharedAlone?: IsSharedAlone
   keepDeck?: KeepDeck
+  live?: () => LiveTexts | null
 }
 
 const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
@@ -558,7 +559,8 @@ export class SyncEngine {
             here: (scope, names) => this.hiddenImages(this.docs.get(scope), names),
             there: (scope) => this.namesThere(scope)
           },
-          log: (doc) => (this.isQuiet ? null : (this.activity?.items(doc) ?? null))
+          log: (doc) => (this.isQuiet ? null : (this.activity?.items(doc) ?? null)),
+          live: options.live
         })
       : null
     this.isSharedAlone = options.isSharedAlone ?? (() => false)
@@ -2546,6 +2548,10 @@ export class SyncEngine {
     this.open()
     const loaded = this.docs.get(docId)
     return loaded ? Y.encodeStateAsUpdate(loaded.doc) : null
+  }
+
+  syncedNote(doc: string, uid: string): string | null {
+    return this.rows.scoped(doc).files().find((row) => row.uid === uid)?.text ?? null
   }
 
   /** Whether this device has synced before. */

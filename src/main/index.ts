@@ -180,6 +180,7 @@ const sync = new SyncController({
   onPresence: (presence) => emit('sync:presence', presence),
   onSharedSpaces: (spaces) => emit('sharedSpaces:changed', spaces),
   onSpaceActivity: (space) => emit('spaceActivity:changed', space),
+  onLiveNote: (session) => emit('sharedSpaces:liveChanged', session),
   changed: () => {
     emit('data:changed')
     void settleSubdecks()

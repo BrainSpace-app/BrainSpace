@@ -102,6 +102,12 @@ export interface SharedImages {
   there(scope: string): Map<string, string>
 }
 
+export interface LiveTexts {
+  exchange(scope: string, doc: Y.Doc): string[]
+  holds(scope: string, uid: string, text: string): boolean
+  takeBase(scope: string, uid: string, synced: string | null): string | null
+}
+
 export interface LibraryDeps {
   rows: SyncRows
   host: LibraryHost
@@ -114,6 +120,7 @@ export interface LibraryDeps {
   device: string
   images: SharedImages
   log: (doc: string) => ItemLog | null
+  live?: () => LiveTexts | null
 }
 
 interface Area {
@@ -128,6 +135,7 @@ interface Area {
   clock: () => number
   device: string
   log: () => ItemLog | null
+  live: () => LiveTexts | null
 }
 
 export const SHARED = 'shared/'
@@ -277,7 +285,7 @@ export class Library {
 
   area(scope: string): Area {
     const { rows, host, doc, transact, clock, device } = this.deps
-    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device, log: () => this.logOf(scope) }
+    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device, log: () => this.logOf(scope), live: () => this.deps.live?.() ?? null }
     if (scope !== USER_SCOPE) {
       const fileId = rows.mounts().find((mount) => mount.doc === scope)?.fileId ?? ''
       return { ...common, host: new SpaceFolder(host, scope, fileId, () => this.pathOf(scope)), rules: { pinned: new Set(), reserved: PRIVATE_FOLDER }, pins: new Map(), absent: new Set() }
@@ -842,7 +850,8 @@ class Exchange {
     const items = (listed ?? []).filter((item) => (this.withFiles || item.kind === 'folder') && this.nameFits(item))
     const matches = await this.match(items, index)
     this.rows.transaction(() => {
-      this.deps.transact(() => this.takeIn(matches, index))
+      const typed = this.deps.live()?.exchange(this.deps.scope, this.deps.doc()) ?? []
+      this.deps.transact(() => this.takeIn(matches, index, typed))
       this.remember(this.tree(), index)
       this.rows.addFiles(this.spares)
     })
@@ -1009,9 +1018,14 @@ class Exchange {
     return out.sort((a, b) => depthOf(a.disk.item.path) - depthOf(b.disk.item.path) || (a.disk.item.path < b.disk.item.path ? -1 : 1))
   }
 
-  private takeIn(matches: { row: FileRow | null; disk: OnDisk }[], index: Map<string, FileRow>): void {
+  private takeIn(matches: { row: FileRow | null; disk: OnDisk }[], index: Map<string, FileRow>, typed: readonly string[]): void {
     const tree = this.tree()
     const log = this.deps.log()
+    for (const uid of typed) {
+      if (!tree.nodes.has(uid)) continue
+      tree.noteEdit(uid, 'text', this.deps.device)
+      log?.edit(uid)
+    }
     for (const [path, uid] of this.deps.pins) if (!tree.nodes.has(uid)) tree.add(uid, 'folder', '', nameOf(path))
     tree.repair()
     const claimed = new Set(matches.flatMap(({ row }) => row?.uid ?? []))
@@ -1155,8 +1169,11 @@ class Exchange {
   private mergeNote(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
     const theirs = node.text!.toJSON()
     if (mine === theirs) return true
+    const live = this.deps.live()
+    if (live?.holds(this.deps.scope, node.uid, mine)) return true
     if (mine === row?.text) return row.base === null || !unseenTexts(node, row.version, this.deps.device).length || this.separateNote(tree, node, row.base, mine)
-    const base = row?.text ?? null
+    const synced = row?.text ?? null
+    const base = live ? live.takeBase(this.deps.scope, node.uid, synced) : synced
     const merged = base !== null ? mergeText(base, mine, theirs) : theirs === '' ? mine : mine === '' ? theirs : null
     if (merged === null) return false
     this.writeNote(tree, node, merged)

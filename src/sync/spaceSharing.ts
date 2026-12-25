@@ -384,6 +384,10 @@ export class SpaceSharing {
     return name !== this.me && (this.host.state().known[doc]?.members.some((member) => member.name === name) ?? false)
   }
 
+  mayWrite(doc: string, name: string): boolean {
+    return this.isMember(doc, name) && this.host.state().known[doc].members.some((member) => member.name === name && member.role !== 'read' && member.state === 'member')
+  }
+
   memberNames(doc: string): string[] {
     return peopleIn(this.host.state().known[doc])
   }
