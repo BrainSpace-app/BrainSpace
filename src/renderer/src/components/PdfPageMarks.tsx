@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MessageSquareIcon, StickyNoteIcon } from 'lucide-react'
 import type { PdfAnnotation, PdfRect } from '../../../shared/pdfs'
 import { clamp01, type PdfAnchor } from '../pdfSelection'
@@ -52,6 +52,13 @@ export function PdfPageMarks({
   const [draft, setDraft] = useState<PdfRect | null>(null)
   const dragStart = useRef<Point | null>(null)
 
+  const cancelDrag = (): void => {
+    dragStart.current = null
+    setDraft(null)
+  }
+
+  useEffect(cancelDrag, [tool])
+
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!tool || e.button !== 0) return
     const point = pointIn(e.currentTarget, e)
@@ -81,11 +88,6 @@ export function PdfPageMarks({
       const upward = end.y < start.y
       onCreate('region', draft, { page, rect: { ...draft, y: upward ? draft.y : draft.y + draft.h, h: 0 }, side: upward ? 'top' : 'bottom' })
     }
-  }
-
-  const cancelDrag = (): void => {
-    dragStart.current = null
-    setDraft(null)
   }
 
   const markClass = (ann: PdfAnnotation, kindClass: string): string =>
