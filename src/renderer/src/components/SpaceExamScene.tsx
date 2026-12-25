@@ -18,8 +18,7 @@ const STONES = 13
 const LAST = STONES - 1
 
 const wave = (stone: number): number => Math.sin((stone / LAST) * Math.PI * 3)
-const slope = (stone: number): number => Math.cos((stone / LAST) * Math.PI * 3)
-const at = (stone: number): CSSProperties => ({ '--x': stone / LAST, '--y': wave(stone), '--slope': slope(stone) }) as CSSProperties
+const at = (stone: number): CSSProperties => ({ '--x': stone / LAST, '--y': wave(stone) }) as CSSProperties
 
 function mood(countdown: ExamCountdown): string {
   if (countdown.state === 'today') return 'Good luck!'

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { readCalendarEvents } from '../../shared/calendar'
+import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerCalendarTools } from '../mcpCalendar'
 import { Service } from '../service'
@@ -77,4 +78,12 @@ it('takes a change back by its undo token', () => {
   const { undo_token } = call('add_calendar_event', { kind: 'exam', title: 'Oral', date: '2027-02-10' }) as { undo_token: number }
   call('undo_calendar_change', { undo_token })
   expect(stored().map((e) => e.title)).toEqual(['Final'])
+})
+
+it('keeps a countdown on the exam it had the day of when that exam moves', () => {
+  const countdown = { id: 'm', kind: 'exam', title: '', date: '2027-01-05', w: 2, collapsed: false }
+  service.setSetting('spaces', { 'Uni/Math': { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [countdown] }] } })
+  const { id } = call('add_calendar_event', { kind: 'exam', title: 'Analysis', date: '2027-01-05', space: 'Uni/Math' }) as { id: string }
+  call('update_calendar_event', { id, date: '2027-01-08' })
+  expect(readSpaces(service.settings().spaces)['Uni/Math'].groups[0].modules).toEqual([{ ...countdown, date: null, eventId: id }])
 })

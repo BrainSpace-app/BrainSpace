@@ -8,6 +8,7 @@ import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../med
 import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
 import { copyFixture } from './pluginFixtures'
+import { setMediaBase, youTubePlayerUrl } from '../../shared/api'
 
 const opened = vi.hoisted(() => [] as ReadStream[])
 
@@ -241,6 +242,35 @@ it('hands a file the window sends to the importer, and answers with what it made
     expect((await fetch(`${server.base}/import-upload`, { method: 'GET' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/import-upload?${query}`, { method: 'POST', body: 'x' })).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+/** The URL the window gives the player iframe, when the media server's base is `base`. */
+const playerUrl = (base: string): string => {
+  setMediaBase(base)
+  return youTubePlayerUrl({ id: 'dQw4w9WgXcQ', start: 90 })
+}
+
+it('serves a page that plays a YouTube video, and nothing for anything else', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    const player = await fetch(`${server.base}/player/youtube/dQw4w9WgXcQ?start=90`)
+    expect(player.status).toBe(200)
+    expect(player.headers.get('content-type')).toContain('text/html')
+    expect(player.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    const policy = player.headers.get('content-security-policy')
+    expect(policy).toContain("default-src 'none'")
+    expect(policy).toContain('frame-src https://www.youtube-nocookie.com;')
+    expect(await player.text()).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90"')
+    for (const wrong of ['player/youtube/%22%3E%3Cscript%3E', 'player/youtube/dQw4w9WgXcQ?start=%22%3E', 'player/youtube/short', 'player/other/dQw4w9WgXcQ', 'player/youtube'])
+      expect((await fetch(`${server.base}/${wrong}`)).status).toBe(404)
+    // the window loads the player from the host name `localhost` (YouTube refuses an IP address as embedder for some videos)
+    const viaLocalhost = await fetch(playerUrl(server.base))
+    expect(new URL(viaLocalhost.url).hostname).toBe('localhost')
+    expect(viaLocalhost.status).toBe(200)
+    expect((await fetch(`${server.base}/player/youtube/dQw4w9WgXcQ`, { method: 'POST' })).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/player/youtube/dQw4w9WgXcQ`)).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('answers 404 for a folder and for a file that is not there, and keeps serving', async () => {

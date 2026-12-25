@@ -117,6 +117,24 @@ it('refuses modules for things that are not there, and unknown spaces', () => {
   expect(() => call('create_space', { path: 'Ghost' })).toThrow('no folder')
 })
 
+it('adds a link and changes its address, title and embedding, and takes only web addresses', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const link = () => groupsOf('Math')[0].modules[0]
+  const { module_id } = call('add_space_module', { path: 'Math', group_title: 'Videos', module: { kind: 'link', url: 'youtu.be/dQw4w9WgXcQ', title: 'Lecture' } })
+  expect(link()).toMatchObject({ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Lecture', embed: true })
+  call('update_space_module', { path: 'Math', module_id, url: 'https://example.org/notes', embed: false })
+  expect(link()).toMatchObject({ url: 'https://example.org/notes', title: 'Lecture', embed: false })
+  call('update_space_module', { path: 'Math', module_id, title: 'Notes' })
+  expect(link()).toMatchObject({ url: 'https://example.org/notes', title: 'Notes', embed: false })
+  for (const url of ['javascript:alert(1)', 'file:///etc/passwd', '']) {
+    expect(() => call('add_space_module', { path: 'Math', module: { kind: 'link', url } })).toThrow('not a web address')
+    expect(() => call('update_space_module', { path: 'Math', module_id, url })).toThrow('not a web address')
+  }
+  expect(groupsOf('Math')[0].modules).toHaveLength(1)
+  expect(link()).toMatchObject({ url: 'https://example.org/notes' })
+})
+
 it('lists what the space does not show yet, and adds it', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
@@ -356,6 +374,12 @@ it('tells an assistant where the user is, so that what it makes goes into that s
   expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'deck', deck: 'Verbs 2', folder: 'Italian', space: 'Italian' })
 })
 
+const spaceWithExam = (path: string, exam: { id: string; date: string | null; eventId?: string }): void => {
+  notes.createFolder('', path)
+  service.setSetting('spaces', { [path]: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [{ kind: 'exam', title: '', w: 2, collapsed: false, ...exam }] }] } })
+}
+const examIn = (path: string) => readSpaces(service.settings().spaces)[path].groups[0].modules[0]
+
 it('adds an exam countdown and changes its name and date, but takes no day that does not exist', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
@@ -384,6 +408,37 @@ it('keeps the exam countdown and the calendar one exam, also in a copy and when 
   expect(groupsOf('Stats').at(-1)!.modules[0]).toMatchObject({ title: 'Analysis', date: '2027-02-12' })
   call('update_space_module', { path: 'Math', module_id, date: null })
   expect(exams()).toEqual([])
+})
+
+it('does not touch the exam of another space when it names a countdown with the same id', () => {
+  const calendar = () => readCalendarEvents(service.settings().calendar)
+  const theirs = { id: 'exam-m', kind: 'exam', title: 'Algebra', date: '2027-02-10', time: null, room: '', space: 'Math' }
+  spaceWithExam('Copy', { id: 'm', date: '2027-03-01' })
+  service.setSetting('calendar', [theirs])
+  call('update_space_module', { path: 'Copy', module_id: 'm', title: 'Oral' })
+  expect(calendar()).toEqual([theirs, { ...theirs, id: 'exam-m@Copy', title: 'Oral', date: '2027-03-01', space: 'Copy' }])
+  expect(examIn('Copy')).toMatchObject({ date: null, eventId: 'exam-m@Copy' })
+  call('update_space_module', { path: 'Copy', module_id: 'm', date: null })
+  expect(calendar()).toEqual([theirs])
+  expect(examIn('Copy')).not.toHaveProperty('eventId')
+})
+
+it('keeps a countdown on the exam it had the day of when it moves that exam', () => {
+  const exam = (id: string, date: string) => ({ id, kind: 'exam', title: id, date, time: null, room: '', space: 'Math' })
+  spaceWithExam('Math', { id: 'm', date: '2099-03-01' })
+  service.setSetting('calendar', [exam('early', '2099-02-01'), exam('late', '2099-03-01')])
+  call('update_space_module', { path: 'Math', module_id: 'm', date: '2099-03-05' })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'late', date: '2099-03-05' })
+  call('update_space_module', { path: 'Math', module_id: 'm', date: null })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'early', date: '2099-02-01' })
+  expect(readCalendarEvents(service.settings().calendar)).toHaveLength(2)
+})
+
+it('says so when a countdown without its exam would show the same one again', () => {
+  spaceWithExam('Math', { id: 'm', date: null, eventId: 'only' })
+  service.setSetting('calendar', [{ id: 'only', kind: 'exam', title: 'Oral', date: '2099-03-01', time: null, room: '', space: 'Math' }])
+  expect(() => call('update_space_module', { path: 'Math', module_id: 'm', date: null })).toThrow('delete_calendar_event with the id only')
+  expect(examIn('Math')).toMatchObject({ eventId: 'only' })
 })
 
 it('remembers what an assistant removed, and takes over what the app sorted in by itself', () => {

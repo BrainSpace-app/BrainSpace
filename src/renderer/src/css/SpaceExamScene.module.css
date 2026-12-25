@@ -78,12 +78,13 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
 }
 
-.about { min-width: 0; }
+.about { flex: 1 1 9rem; min-width: 0; }
 
 .mood {
   font-size: 1.05rem;
@@ -130,30 +131,6 @@
 .done {
   border-color: var(--tone);
   background: var(--tone);
-}
-.pattern-grid .stone,
-.pattern-checks .stone { border-radius: 0.12rem; }
-.pattern-diamonds .stone {
-  border-radius: 0.12rem;
-  rotate: 45deg;
-}
-.pattern-rings .stone { border-width: 3px; }
-.pattern-lines .stone,
-.pattern-waves .stone {
-  width: 0.95rem;
-  height: 0.35rem;
-  border-radius: 1rem;
-  rotate: calc(var(--slope) * 22deg);
-}
-.pattern-stripes .stone {
-  width: 0.35rem;
-  height: 0.9rem;
-  border-radius: 1rem;
-  rotate: 45deg;
-}
-.pattern-dots .stone {
-  width: 0.45rem;
-  height: 0.45rem;
 }
 
 .goal,

@@ -620,3 +620,9 @@
   margin-top: .75rem;
 }
 .starter button { border-radius: 2rem; }
+
+.pasteForm {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1.2rem 1.6rem;
+}
