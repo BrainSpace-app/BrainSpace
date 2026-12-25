@@ -6,6 +6,7 @@ import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, Pd
 import type { SharedSpacesApi } from './sharedSpaces'
 import type { SpaceActivityApi } from './spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
+import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
@@ -757,6 +758,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi {
   /** What the window loads for each enabled plug-in that passed the script checks. */
   /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
   pluginThemes(): Promise<PluginThemeGroup[]>
+  pluginBackgrounds(): Promise<PluginBackgroundGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
   /** The text of a file of a plug-in's window module (`PluginUiSource.module` or `styles`). */
   pluginUiFile(id: string, file: string): Promise<string>

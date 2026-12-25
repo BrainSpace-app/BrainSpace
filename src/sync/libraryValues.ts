@@ -1,4 +1,5 @@
 import { CALENDAR_SETTING, readCalendarEvents, type CalendarEvent } from '../shared/calendar'
+import type { ExamEvent, ExamModule } from '../shared/exam'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { readPdfAnnotations, type PdfAnnotation } from '../shared/pdfs'
 import { readSpaces, type Space, type SpaceGroup, type SpaceModule } from '../shared/spaces'
@@ -12,18 +13,22 @@ export interface Places {
   ref(path: string): string | null
   path(ref: string): string | null
   shared: boolean
+  exams?(): ExamEvent[]
+  known?(key: string): string | undefined
 }
 
 export interface LocalValues {
   settings: Record<string, unknown>
   annotations: Map<string, PdfAnnotation[]>
+  movedExams?: ExamEvent[]
 }
 
 export const MARK = 'mark/'
 export const PLACE = 'place/'
 export const SPACE = 'space/'
 export const BLOCK = 'block/'
-const [LIMIT, FAVORITE, EVENT, DEFAULTS] = ['limit/', 'favorite/', 'event/', 'defaults']
+export const EVENT = 'event/'
+const [LIMIT, FAVORITE, DEFAULTS] = ['limit/', 'favorite/', 'defaults']
 const AUTOMATIC = automaticId('')
 const REPEAT = /#\d+$/
 
@@ -50,8 +55,21 @@ export function parse(json: string | undefined): unknown {
   }
 }
 
-function encodeModule(module: SpaceModule, places: Places): string | null {
-  const { id: _, ...all } = module
+const linkedExam = (module: ExamModule, places: Places): ExamEvent | undefined =>
+  module.eventId === undefined ? undefined : places.exams?.().find((event) => event.id === module.eventId)
+
+function withSharedDate(module: ExamModule, places: Places): ExamModule {
+  const { eventId: _, ...own } = module
+  const event = linkedExam(module, places)
+  return event ? { ...own, title: event.title || module.title, date: event.date } : own
+}
+
+function encodeModule(module: SpaceModule, places: Places, folder = ''): string | null {
+  if (places.shared && module.kind === 'exam' && module.eventId !== undefined && !linkedExam(module, places)) {
+    const known = places.known?.(`${BLOCK}${folder}/${module.id}`)
+    if (known !== undefined) return known
+  }
+  const { id: _, ...all } = places.shared && module.kind === 'exam' ? withSharedDate(module, places) : module
   const { collapsed: __, ...unfolded } = all
   const shown = places.shared ? (unfolded as typeof all) : all
   if (shown.kind === 'deck') {
@@ -86,6 +104,7 @@ function decodeModule(id: string, json: string | undefined, places: Places): Jso
   const raw = parse(json)
   if (!isObject(raw)) return null
   const { deck, ref, ...rest } = raw
+  if (places.shared) delete rest.eventId
   if (rest.kind === 'deck') {
     const deckId = typeof deck === 'string' ? places.deckId(deck) : null
     return deckId === null ? null : { ...rest, id, deckId }
@@ -119,7 +138,7 @@ export function encodeValues({ settings, annotations }: LocalValues, places: Pla
     if (!isPage(ref, places)) continue
     const groups = space.groups.map(({ id, title, collapsed, modules }) => {
       const shown = modules.flatMap((module) => {
-        const json = encodeModule(module, places)
+        const json = encodeModule(module, places, ref)
         if (json === null) return []
         const shownId = sharedId(module, json, places)
         out.set(`${BLOCK}${ref}/${shownId}`, json)
@@ -143,7 +162,7 @@ function inOrder<T>(items: T[], known: readonly string[], key: (item: T) => stri
   return items.sort((a, b) => at(a) - at(b) || (key(a) < key(b) ? -1 : 1))
 }
 
-function decodeSpaces(values: Values, places: Places, before: unknown): Record<string, Space> {
+function decodeSpaces(values: Values, places: Places, before: unknown, movedExams: ExamEvent[]): Record<string, Space> {
   const blocks = new Map<string, Map<string, Json>>()
   const shownIds = new Map<Json, Json>()
   for (const [key, json] of values) {
@@ -180,14 +199,29 @@ function decodeSpaces(values: Values, places: Places, before: unknown): Record<s
     pages.push([path, { ...page, groups }])
   }
   const read = readSpaces(Object.fromEntries(inOrder(pages, order, ([path]) => path)))
-  return Object.fromEntries(Object.entries(read).map(([path, page]) => [path, Object.hasOwn(local, path) ? withLocalParts(page, local[path], places) : page]))
+  return Object.fromEntries(Object.entries(read).map(([path, page]) => [path, Object.hasOwn(local, path) ? withLocalParts(page, local[path], places, (module, own) => withLocalExam(module, own, path, places, movedExams)) : page]))
 }
 
-function withLocalParts(page: Space, before: Space, places: Places): Space {
+function withLocalExam(module: ExamModule, own: ExamModule, path: string, places: Places, movedExams: ExamEvent[]): ExamModule {
+  const event = linkedExam(own, places)
+  if (!event) return module
+  const { title, date } = withSharedDate(own, places)
+  const same = title === module.title && date === module.date
+  if (!same && (event.space !== path || module.date === null)) return module
+  if (!same && module.date !== null) movedExams.push({ ...event, title: module.title, date: module.date })
+  return { ...module, title: own.title, date: own.date, eventId: event.id }
+}
+
+function withLocalParts(page: Space, before: Space, places: Places, examOf: (module: ExamModule, own: ExamModule) => ExamModule): Space {
   const seen = before.seen ? { seen: before.seen } : {}
   if (!places.shared) return { ...page, ...seen }
   const folded = new Set([...before.groups, ...before.groups.flatMap((group) => group.modules)].filter((part) => part.collapsed).map((part) => part.id))
-  const groups = page.groups.map((group) => ({ ...group, collapsed: folded.has(group.id), modules: group.modules.map((module) => ({ ...module, collapsed: folded.has(module.id) })) }))
+  const linked = new Map(before.groups.flatMap((group) => group.modules).flatMap((module) => (module.kind === 'exam' && module.eventId !== undefined ? [[module.id, module] as const] : [])))
+  const localModule = (module: SpaceModule): SpaceModule => {
+    const own = linked.get(module.id)
+    return { ...(own && module.kind === 'exam' ? examOf(module, own) : module), collapsed: folded.has(module.id) }
+  }
+  const groups = page.groups.map((group) => ({ ...group, collapsed: folded.has(group.id), modules: group.modules.map(localModule) }))
   for (const group of before.groups) {
     group.modules.forEach((module, i) => {
       if (!isWithheld(module, places)) return
@@ -230,6 +264,7 @@ export function decodeValues(values: Values, places: Places, local: LocalValues)
   }
   for (const list of annotations.values()) list.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
 
+  const movedExams: ExamEvent[] = []
   return {
     settings: {
       deckFolders: Object.fromEntries(deckFolders),
@@ -237,9 +272,10 @@ export function decodeValues(values: Values, places: Places, local: LocalValues)
       favoriteSpaces: inOrder(favorites, known, (path) => path),
       ...(isObject(defaults) && { spaceDefaults: defaults }),
       [CALENDAR_SETTING]: inOrder<CalendarEvent>(events, order, (event) => event.id),
-      spaces: decodeSpaces(values, places, settings.spaces)
+      spaces: decodeSpaces(values, places, settings.spaces, movedExams)
     },
-    annotations
+    annotations,
+    movedExams
   }
 }
 

@@ -11,8 +11,8 @@ import { ReminderSettings } from '../components/ReminderSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
-import { SpaceLookFields } from '../components/SpaceView'
-import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
+import { SpaceLookFields } from '../components/SpaceLookFields'
+import { DEFAULT_SPACE_DEFAULTS, withLook, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { ShortcutInput } from '../components/ShortcutInput'
 import { ThemeGallery } from '../components/ThemeGallery'
@@ -268,15 +268,8 @@ export function Settings({
 
             {section === 'spaces' && (
               <SettingsSection title="Every space">
-                <Row label="Background" description="A new space starts with this color and pattern; each space can change its own.">
-                  <div className={styles.spaceLook}>
-                    <SpaceLookFields
-                      color={spaceDefaults.color}
-                      pattern={spaceDefaults.pattern}
-                      onColor={(color) => onSpaceDefaults({ ...spaceDefaults, color })}
-                      onPattern={(pattern) => onSpaceDefaults({ ...spaceDefaults, pattern })}
-                    />
-                  </div>
+                <Row wide label="Background" description="A new space starts with this background; each space can change its own.">
+                  <SpaceLookFields look={spaceDefaults} onChange={(look) => onSpaceDefaults(withLook(spaceDefaults, look))} />
                 </Row>
                 <Row label="Playful" description="New widgets pop in, and a space cheers when nothing is due or a to-do list is done.">
                   <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />

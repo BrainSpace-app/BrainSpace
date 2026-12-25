@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { sortNewIn } from '../../shared/spaceAutoSort'
+import { readCalendarEvents } from '../../shared/calendar'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -373,6 +374,12 @@ it('tells an assistant where the user is, so that what it makes goes into that s
   expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'deck', deck: 'Verbs 2', folder: 'Italian', space: 'Italian' })
 })
 
+const spaceWithExam = (path: string, exam: { id: string; date: string | null; eventId?: string }): void => {
+  notes.createFolder('', path)
+  service.setSetting('spaces', { [path]: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [{ kind: 'exam', title: '', w: 2, collapsed: false, ...exam }] }] } })
+}
+const examIn = (path: string) => readSpaces(service.settings().spaces)[path].groups[0].modules[0]
+
 it('adds an exam countdown and changes its name and date, but takes no day that does not exist', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
@@ -383,6 +390,55 @@ it('adds an exam countdown and changes its name and date, but takes no day that 
   call('update_space_module', { path: 'Math', module_id, title: 'Oral', date: null })
   expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'Oral', date: null })
   expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-30' })).toThrow('real day')
+})
+
+it('keeps the exam countdown and the calendar one exam, also in a copy and when it is taken back', () => {
+  const exams = () => readCalendarEvents(service.settings().calendar).map((e) => [e.title, e.date, e.space])
+  for (const name of ['Math', 'Stats']) {
+    notes.createFolder('', name)
+    call('create_space', { path: name, empty: true })
+  }
+  const { module_id } = call('add_space_module', { path: 'Math', module: { kind: 'exam', title: 'Analysis', date: '2027-02-10' } })
+  expect(exams()).toEqual([['Analysis', '2027-02-10', 'Math']])
+  expect(() => call('update_space_module', { path: 'Math', module_id, date: '2027-02-11', group_id: 'gone' })).toThrow('no group')
+  expect(exams()).toEqual([['Analysis', '2027-02-10', 'Math']])
+  call('update_space_module', { path: 'Math', module_id, date: '2027-02-12' })
+  expect(exams()).toEqual([['Analysis', '2027-02-12', 'Math']])
+  call('move_space_module', { path: 'Math', module_id, to: 'Stats', copy: true })
+  expect(groupsOf('Stats').at(-1)!.modules[0]).toMatchObject({ title: 'Analysis', date: '2027-02-12' })
+  call('update_space_module', { path: 'Math', module_id, date: null })
+  expect(exams()).toEqual([])
+})
+
+it('does not touch the exam of another space when it names a countdown with the same id', () => {
+  const calendar = () => readCalendarEvents(service.settings().calendar)
+  const theirs = { id: 'exam-m', kind: 'exam', title: 'Algebra', date: '2027-02-10', time: null, room: '', space: 'Math' }
+  spaceWithExam('Copy', { id: 'm', date: '2027-03-01' })
+  service.setSetting('calendar', [theirs])
+  call('update_space_module', { path: 'Copy', module_id: 'm', title: 'Oral' })
+  expect(calendar()).toEqual([theirs, { ...theirs, id: 'exam-m@Copy', title: 'Oral', date: '2027-03-01', space: 'Copy' }])
+  expect(examIn('Copy')).toMatchObject({ date: null, eventId: 'exam-m@Copy' })
+  call('update_space_module', { path: 'Copy', module_id: 'm', date: null })
+  expect(calendar()).toEqual([theirs])
+  expect(examIn('Copy')).not.toHaveProperty('eventId')
+})
+
+it('keeps a countdown on the exam it had the day of when it moves that exam', () => {
+  const exam = (id: string, date: string) => ({ id, kind: 'exam', title: id, date, time: null, room: '', space: 'Math' })
+  spaceWithExam('Math', { id: 'm', date: '2099-03-01' })
+  service.setSetting('calendar', [exam('early', '2099-02-01'), exam('late', '2099-03-01')])
+  call('update_space_module', { path: 'Math', module_id: 'm', date: '2099-03-05' })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'late', date: '2099-03-05' })
+  call('update_space_module', { path: 'Math', module_id: 'm', date: null })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ title: 'early', date: '2099-02-01' })
+  expect(readCalendarEvents(service.settings().calendar)).toHaveLength(2)
+})
+
+it('says so when a countdown without its exam would show the same one again', () => {
+  spaceWithExam('Math', { id: 'm', date: null, eventId: 'only' })
+  service.setSetting('calendar', [{ id: 'only', kind: 'exam', title: 'Oral', date: '2099-03-01', time: null, room: '', space: 'Math' }])
+  expect(() => call('update_space_module', { path: 'Math', module_id: 'm', date: null })).toThrow('delete_calendar_event with the id only')
+  expect(examIn('Math')).toMatchObject({ eventId: 'only' })
 })
 
 it('remembers what an assistant removed, and takes over what the app sorted in by itself', () => {
@@ -399,4 +455,51 @@ it('remembers what an assistant removed, and takes over what the app sorted in b
   service.setSetting('spaces', { Math: { ...readSpaces(service.settings().spaces).Math, seen: [] } })
   call('remove_space_module', { path: 'Math', module_id })
   expect(readSpaces(service.settings().spaces).Math.seen).toEqual([`note:${path}`])
+})
+
+describe('a background of a plug-in', () => {
+  const background = 'plugin:nature/hills'
+  const listed = (): unknown => (call('list_spaces').items as unknown[])[0]
+  const setDefaults = (): void => service.setSetting('spaceDefaults', { color: 'mint', pattern: 'grid', background, playful: true, autoSort: true })
+  const setSpace = (): void => service.setSetting('spaces', { Math: { color: 'mint', pattern: 'grid', background, groups: [] } })
+
+  beforeEach(() => notes.createFolder('', 'Math'))
+
+  it('is reported, and null without one', () => {
+    setSpace()
+    expect(listed()).toMatchObject({ color: 'mint', background })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'mint', background })
+    call('update_space', { path: 'Math', color: 'sun' })
+    expect(listed()).toMatchObject({ background: null })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ background: null })
+  })
+
+  it.each([{ color: 'sun' }, { pattern: 'dots' }, { color: 'mint' }])('is removed by update_space with %o, which undo takes back', (change) => {
+    setSpace()
+    expect(call('update_space', { path: 'Math', ...change })).toMatchObject({ color: 'mint', pattern: 'grid', ...change, background: null })
+    expect(readSpaces(service.settings().spaces).Math).not.toHaveProperty('background')
+    call('undo_space_change', { undo_token: reported.at(-1)!.undoToken! })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'mint', pattern: 'grid', background })
+  })
+
+  it('stays when update_space changes something else', () => {
+    setSpace()
+    call('update_space', { path: 'Math', icon: 'Atom', favorite: true })
+    expect(call('get_space', { path: 'Math' })).toMatchObject({ icon: 'Atom', background })
+  })
+
+  it.each([true, false])('comes from the defaults into a new space (empty: %s) unless a color or pattern is given', (empty) => {
+    setDefaults()
+    expect(call('create_space', { path: 'Math', empty })).toMatchObject({ color: 'mint', pattern: 'grid', background })
+    call('delete_space', { path: 'Math' })
+    expect(call('create_space', { path: 'Math', empty, pattern: 'dots' })).toMatchObject({ color: 'mint', pattern: 'dots', background: null })
+  })
+
+  it('stays in the defaults until a color or pattern is given', () => {
+    setDefaults()
+    expect(call('update_space_defaults', { playful: false })).toMatchObject({ playful: false, background })
+    expect(call('get_space_defaults')).toMatchObject({ background })
+    call('update_space_defaults', { color: 'sun' })
+    expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
+  })
 })

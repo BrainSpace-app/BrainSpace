@@ -1,24 +1,26 @@
-import { CalendarCheck, CalendarPlus, Check, Pencil, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, Repeat, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
-import { fromLocalDate, inSpace, toLocalDate, type LocalDate } from '../../../shared/calendar'
-import { examCountdown, foldersAround, limitShortfall, type ExamDeck, type LimitShortfall } from '../../../shared/exam'
-import { cappedCounts } from '../../../shared/folderLimits'
-import type { SpaceModule } from '../../../shared/spaces'
+import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
+import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
+import { cappedCounts, newCardsWithin } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
+import { titleOf } from '../calendarText'
 import styles from '../css/SpaceExam.module.css'
 import { useFolderRooms } from '../folderRooms'
 import { placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import { plural, type Notify } from '../util'
-import { DatePickerButton } from './CalendarEventDialog'
+import { CalendarEventDialog, DatePickerButton } from './CalendarEventDialog'
 import { DeckOptionsModal } from './DeckDialogs'
 import { FolderLimitsDialog } from './FolderLimitsDialog'
+import { MenuButton } from './SharedMenu'
+import { SpaceExamScene, type ExamLook } from './SpaceExamScene'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
 
-type ExamModule = Extract<SpaceModule, { kind: 'exam' }>
-type ExamPatch = Partial<Pick<ExamModule, 'title' | 'date'>>
+type ExamPatch = Partial<Pick<ExamModule, 'title'>>
 type DeckLimits = Record<number, { newPerDay: number; reviewsPerDay: number }>
 type Limits = { decks: DeckLimits; folders: Record<string, FolderOptions> }
 
@@ -45,7 +47,7 @@ function useDailyLimits(decks: readonly DeckInfo[], version: number): Limits | n
   return limits
 }
 
-function ExamForm({ module, today, onChange, onDone }: { module: ExamModule; today: LocalDate; onChange: (patch: ExamPatch) => void; onDone: () => void }) {
+function ExamForm({ module, today, onTitle, onDate }: { module: ExamModule; today: LocalDate; onTitle: (title: string) => void; onDate: (date: LocalDate) => void }) {
   return (
     <div className={styles.form}>
       <label className={styles.field}>
@@ -56,7 +58,7 @@ function ExamForm({ module, today, onChange, onDone }: { module: ExamModule; tod
           placeholder="Name of the exam"
           onBlur={(e) => {
             const title = e.currentTarget.value.trim()
-            if (title !== module.title) onChange({ title })
+            if (title !== module.title) onTitle(title)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
@@ -65,32 +67,33 @@ function ExamForm({ module, today, onChange, onDone }: { module: ExamModule; tod
       </label>
       <div className={styles.field}>
         <span>Date</span>
-        <DatePickerButton value={module.date ?? ''} label="Date of the exam" earliest={today} onChange={(date) => onChange({ date })} />
+        <DatePickerButton value="" label="Date of the exam" earliest={today} onChange={onDate} />
       </div>
-      {module.date && (
-        <Button size="sm" onClick={onDone}>
-          <Check /> Done
-        </Button>
-      )}
     </div>
   )
 }
 
-function CalendarLink({ module, date, space, notify }: { module: ExamModule; date: LocalDate; space: string; notify: Notify }) {
-  const { events, save } = useCalendar(notify)
-  const id = `exam-${module.id}`
-  const linked = events.find((e) => e.id === id)
-  if (inSpace(events, space).some((e) => e.kind === 'exam' && e.date === date))
-    return (
-      <span className={styles.inCalendar}>
-        <CalendarCheck size={14} /> In the calendar
-      </span>
-    )
-  const base = linked?.kind === 'exam' ? linked : { id, kind: 'exam' as const, time: null, room: '' }
+function ExamMenu({ exams, current, onChoose, onNew }: { exams: readonly ExamEvent[]; current: ExamEvent; onChoose: (exam: ExamEvent) => void; onNew: () => void }) {
   return (
-    <Button size="xs" variant="outline" onClick={() => save({ ...base, title: module.title || 'Exam', date, space })}>
-      <CalendarPlus /> {linked ? 'Update calendar' : 'Add to calendar'}
-    </Button>
+    <MenuButton
+      align="end"
+      trigger={
+        <Button size="icon-sm" variant="ghost" aria-label="Choose another exam" title="Choose another exam">
+          <CalendarSearch />
+        </Button>
+      }
+    >
+      {exams.length > 0 && <DropdownMenuLabel>Exams in the calendar</DropdownMenuLabel>}
+      {exams.map((exam) => (
+        <DropdownMenuItem key={exam.id} onSelect={() => onChoose(exam)}>
+          {exam.id === current.id ? <Check /> : <GraduationCap />} {titleOf(exam)}, {shortDate(exam.date)}
+        </DropdownMenuItem>
+      ))}
+      {exams.length > 0 && <DropdownMenuSeparator />}
+      <DropdownMenuItem onSelect={onNew}>
+        <CalendarPlus /> New exam…
+      </DropdownMenuItem>
+    </MenuButton>
   )
 }
 
@@ -136,11 +139,12 @@ function LimitWarning({
   )
 }
 
-const longDate = (date: LocalDate): string => fromLocalDate(date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const shortDate = (date: LocalDate): string => fromLocalDate(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function SpaceExam({
   module,
   space,
+  look,
   decks,
   allDecks,
   version,
@@ -151,6 +155,7 @@ export function SpaceExam({
 }: {
   module: ExamModule
   space: string
+  look: ExamLook
   decks: DeckInfo[]
   allDecks: DeckInfo[]
   version: number
@@ -162,13 +167,17 @@ export function SpaceExam({
   const { spaces: sharedSpaces } = useSharedSpaces()
   const today = toLocalDate(useCalendarNow())
   const rooms = useFolderRooms()
-  const [editing, setEditing] = useState(module.date === null)
+  const { events, save, choose, remove } = useCalendar(notify)
+  const [dialog, setDialog] = useState<'edit' | 'new' | null>(null)
   const [folderLimits, setFolderLimits] = useState<string | null>(null)
   const [deckOptions, setDeckOptions] = useState<DeckInfo | null>(null)
 
-  const { date } = module
+  const shown = shownExam(module, space, events, today)
+  const exam = shown && (shown.inCalendar ? shown.event : examToAdd(module, shown.event.date, space, events))
+  const date = exam?.date ?? null
   const newCards = decks.reduce((sum, d) => sum + d.progress.new, 0)
   const cards = decks.reduce((sum, d) => sum + d.total, 0)
+  const active = cards - decks.reduce((sum, d) => sum + d.progress.suspended, 0)
   const due = useMemo(() => cappedCounts(decks, rooms), [decks, rooms])
   const countdown = date === null ? null : examCountdown(today, date, newCards)
   const daysLeft = countdown?.state === 'ahead' ? countdown.daysLeft : 0
@@ -181,6 +190,9 @@ export function SpaceExam({
     return limitShortfall(known, limits.folders, rooms, daysLeft)
   }, [decks, limits, rooms, daysLeft])
 
+  const here = { module: module.id, space }
+  const notYetInCalendar = exam && !shown.inCalendar ? [exam] : []
+
   const studyText = (): string => {
     if (!decks.length) return 'This space has no decks yet. Add one to see how many cards a day you need.'
     if (!cards) return 'The decks of this space have no cards yet.'
@@ -189,64 +201,85 @@ export function SpaceExam({
 
   return (
     <div className={styles.exam}>
-      {(date === null || editing) && <ExamForm module={module} today={today} onChange={onChange} onDone={() => setEditing(false)} />}
-      {date === null && <p className={styles.muted}>Enter the date of your exam to see the days left and the new cards you need each day.</p>}
-      {countdown && date !== null && (
+      {!exam && (
         <>
-          <div className={styles.head}>
-            <div>
-              <p className={styles.days}>
-                {countdown.state === 'ahead' ? (
-                  <>
-                    <strong>{countdown.daysLeft}</strong> {countdown.daysLeft === 1 ? 'day left' : 'days left'}
-                  </>
-                ) : countdown.state === 'today' ? (
-                  <strong>Exam today</strong>
-                ) : (
-                  <>The exam was {countdown.daysAgo === 1 ? 'yesterday' : `${countdown.daysAgo} days ago`}</>
-                )}
-              </p>
-              <p className={styles.muted}>{longDate(date)}</p>
-            </div>
-            {!editing && (
-              <Button size="icon-sm" variant="ghost" aria-label="Change the exam" title="Change the name or date" onClick={() => setEditing(true)}>
-                <Pencil />
-              </Button>
-            )}
-          </div>
-          {countdown.state === 'today' && <p>Good luck!</p>}
-          {countdown.state === 'past' && !editing && (
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-              Set a new date
-            </Button>
-          )}
-          {countdown.state === 'ahead' &&
-            (newCards === 0 ? (
-              <p>{studyText()}</p>
-            ) : (
-              <div>
-                <p className={styles.need}>
-                  <strong>{countdown.newPerDay}</strong> new {countdown.newPerDay === 1 ? 'card' : 'cards'} a day
-                </p>
-                <p className={styles.muted}>to have started {newCards === 1 ? 'the last new card' : `all ${newCards} new cards`} before the exam. Today counts, the exam day does not.</p>
+          <ExamForm module={module} today={today} onTitle={(title) => onChange({ title })} onDate={(picked) => save(examToAdd(module, picked, space, events), here)} />
+          <p className={styles.muted}>Enter the date of your exam to see the days left and the new cards you need each day. It goes into the calendar too.</p>
+        </>
+      )}
+      {countdown && shown && exam && (
+        <>
+          <SpaceExamScene
+            exam={exam}
+            countdown={countdown}
+            inCalendar={shown.inCalendar}
+            started={active - newCards}
+            total={active}
+            look={look}
+            tools={
+              <div className={styles.tools}>
+                <ExamMenu exams={examsToChoose(space, events, today)} current={exam} onChoose={(chosen) => choose(chosen, here, notYetInCalendar)} onNew={() => setDialog('new')} />
+                <Button size="icon-sm" variant="ghost" aria-label="Change the exam" title="Change the name, date, time or room" onClick={() => setDialog('edit')}>
+                  <Pencil />
+                </Button>
               </div>
-            ))}
+            }
+          />
           {countdown.state !== 'past' && cards > 0 && (
-            <p className={styles.muted}>
-              Due today: {plural(due.review, 'review')}
-              {due.learning > 0 && ` and ${plural(due.learning, 'learning card')}`}.{countdown.state === 'ahead' && ' Later reviews come on top.'}
-            </p>
+            <div className={styles.facts}>
+              {countdown.state === 'ahead' && newCards > 0 && (
+                <p className={styles.fact}>
+                  <Sparkles aria-hidden="true" />
+                  <span>
+                    <strong>{countdown.newPerDay}</strong> new {countdown.newPerDay === 1 ? 'card' : 'cards'} a day
+                    <small>{newCards === 1 ? 'starts the last new card in time' : `starts all ${newCards} new cards in time`}</small>
+                  </span>
+                </p>
+              )}
+              <p className={`${styles.fact} ${styles.review}`} title={countdown.state === 'ahead' ? 'Later reviews come on top' : undefined}>
+                <Repeat aria-hidden="true" />
+                <span>
+                  <strong>{due.review + due.learning}</strong> to repeat today
+                  <small>
+                    {plural(due.review, 'review')}
+                    {due.learning > 0 && `, ${plural(due.learning, 'learning card')}`}
+                  </small>
+                </span>
+              </p>
+            </div>
           )}
+          {countdown.state === 'ahead' && newCards === 0 && <p>{studyText()}</p>}
           {shortfall && <LimitWarning shortfall={shortfall} newCards={newCards} decks={decks} onFolder={setFolderLimits} onDeck={setDeckOptions} />}
-          {countdown.state !== 'past' && (
-            <div>
-              <CalendarLink module={module} date={date} space={space} notify={notify} />
+          {(!shown.inCalendar || countdown.state === 'past') && (
+            <div className={styles.actions}>
+              {countdown.state === 'past' && (
+                <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
+                  <CalendarPlus /> New exam…
+                </Button>
+              )}
+              {!shown.inCalendar && (
+                <Button size="sm" variant="outline" onClick={() => save(exam, here)}>
+                  <CalendarPlus /> Add to calendar
+                </Button>
+              )}
             </div>
           )}
         </>
       )}
+      {dialog && (
+        <CalendarEventDialog
+          event={dialog === 'edit' ? exam : null}
+          date={today}
+          initialKind="exam"
+          space={space}
+          spaces={[]}
+          onSave={(event) => save(event, dialog === 'new' || !shown?.inCalendar ? here : undefined, dialog === 'new' ? notYetInCalendar : [])}
+          onRemove={shown?.inCalendar ? remove : undefined}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {folderLimits !== null && (
-        <FolderLimitsDialog path={folderLimits} name={placeTitle(sharedSpaces, folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
+        <FolderLimitsDialog path={folderLimits} name={placeTitle(sharedSpaces, folderLimits)} newCards={newCardsWithin(allDecks, folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
       )}
       {deckOptions && (
         <DeckOptionsModal

@@ -10,7 +10,7 @@ Use it to share a whole course, or to move it to another device. The code is in:
 - `src/main/spaceFile.ts`: packing and unpacking;
 - `src/shared/spaceFile.ts`: the manifest, and converting a space's page.
 
-This document describes **format version 1**.
+This document describes **format version 2**.
 
 ## The file
 
@@ -37,7 +37,7 @@ A file holds at most 65,535 entries. The export refuses a folder that would need
 ```json
 {
   "format": "brainspace-space",
-  "version": 1,
+  "version": 2,
   "compatible": 1,
   "app": "0.1.0",
   "exportedAt": 1795000000000,
@@ -80,7 +80,7 @@ Each deck file holds the cards' learning progress, because a space file is meant
 
 ```json
 [
-  { "folder": "", "space": { "color": "sky", "pattern": "dots", "groups": [] } },
+  { "folder": "", "space": { "color": "sky", "pattern": "dots", "groups": [] }, "exams": [{ "id": "k3x9", "title": "Final", "date": "2027-02-01", "time": "09:00", "room": "A1" }] },
   { "folder": "Week 1", "space": { "color": "mint", "pattern": "grid", "groups": [] } }
 ]
 ```
@@ -92,8 +92,14 @@ independent of the computer it came from:
 - **A deck module** names its deck by its index in `decks.json` (`"deck": 0`), not by a database id.
 - **A folder, note or file module** names its target by its path below the exported folder.
 - **An image module** names its picture by its file name in `media/`.
+- **An exam module** names its exam in `exams` by `eventId`. A module whose exam is not among them keeps only its `date`.
 
 Modules that point at something that is not in the file are left out when it is written.
+
+`exams` (optional, from version 2) lists the exams of the space's calendar: `id`, `title`, `date`, `time` (`null` or
+`"HH:MM"`) and `room`. Only exams are written, not lectures, deadlines or study blocks. The import adds each exam to the
+calendar of the imported space with a new id and points the exam modules at it; an exam of that space with the same
+title, date and time is not added twice. Taking back the import takes back the exams it added.
 
 ## `annotations.json`
 

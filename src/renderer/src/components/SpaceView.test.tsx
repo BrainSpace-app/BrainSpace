@@ -122,7 +122,7 @@ beforeEach(async () => {
           mayRemove: () => true
         }}
       >
-        <FolderPage decks={decks} path="Algebra" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSpace={vi.fn()} onReviseSpace={vi.fn()} />
+        <FolderPage decks={decks} path="Algebra" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onReviseSpace={vi.fn()} />
       </SharedSpacesContext.Provider>
     )
   )

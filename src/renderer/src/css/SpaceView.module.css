@@ -5,45 +5,6 @@
   min-width: 0;
 }
 
-/* the whole view of a space (the bar on top too), filled with its color and pattern; its color is the
-   background the bar and the pages inside mix with */
-.backdrop {
-  min-height: 100%;
-  background-color: var(--space-plain);
-  background-attachment: local;
-  --grid: 24px;
-}
-
-.color-plain { background-color: var(--space-plain); }
-.color-sky { background-color: var(--space-sky); --bg: var(--space-sky); }
-.color-mint { background-color: var(--space-mint); --bg: var(--space-mint); }
-.color-sun { background-color: var(--space-sun); --bg: var(--space-sun); }
-.color-peach { background-color: var(--space-peach); --bg: var(--space-peach); }
-.color-lilac { background-color: var(--space-lilac); --bg: var(--space-lilac); }
-
-.pattern-dots {
-  background-image: radial-gradient(var(--space-ink) 1.5px, transparent 1.6px);
-  background-size: var(--grid) var(--grid);
-}
-.pattern-grid {
-  background-image:
-    linear-gradient(var(--space-ink) 1px, transparent 1px),
-    linear-gradient(90deg, var(--space-ink) 1px, transparent 1px);
-  background-size: var(--grid) var(--grid);
-}
-.pattern-lines {
-  background-image: linear-gradient(var(--space-ink) 1px, transparent 1px);
-  background-size: 100% var(--grid);
-}
-
-.swatch {
-  display: inline-block;
-  width: 1.1rem;
-  height: 1.1rem;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-}
-
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -379,11 +340,6 @@
   font-weight: 600;
 }
 
-/* in a space the bar on top lets its color and pattern through */
-.backdrop :global(.topbar) {
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-}
-
 .folderDecks li {
   display: block;
 }
@@ -492,6 +448,13 @@
   border-radius: 1rem;
 }
 .hero button, .toolbar button, .count { border-radius: 2rem; }
+.hero .badge { padding: 0; border-radius: 1rem; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.hero .badge:hover { color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); transform: scale(1.05); }
+.hero .badge svg { width: 1.75rem; height: 1.75rem; }
+@media (prefers-reduced-motion: reduce) {
+  .hero .badge { transition: none; }
+  .hero .badge:hover { transform: none; }
+}
 .actions > button { height: 2.67rem; padding-inline: 1.2rem; }
 .actions > button:first-child svg { fill: currentColor; }
 .count {

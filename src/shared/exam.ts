@@ -1,6 +1,106 @@
 import type { Counts, FolderOptions } from './api'
-import { daysBetween, type LocalDate } from './calendar'
+import { daysBetween, inSpace, nextExam, type CalendarEvent, type EventOf, type LocalDate } from './calendar'
 import { allocateFolderLimits, folderRooms, type DeckDemand, type FolderRoom } from './folderLimits'
+import type { Space, SpaceModule } from './spaces'
+
+export type ExamModule = Extract<SpaceModule, { kind: 'exam' }>
+export type ExamEvent = EventOf<'exam'>
+
+export const isExam = (event: CalendarEvent): event is ExamEvent => event.kind === 'exam'
+
+export const ownExamId = (module: Pick<ExamModule, 'id'>): string => `exam-${module.id}`
+
+export const isOwnExam = (event: ExamEvent, module: Pick<ExamModule, 'id'>, space: string): boolean =>
+  event.space === space && (event.id === ownExamId(module) || event.id.startsWith(`${ownExamId(module)}@`))
+
+export const ownExam = (module: Pick<ExamModule, 'id' | 'title'>, date: LocalDate, space: string): ExamEvent => ({
+  id: ownExamId(module),
+  kind: 'exam',
+  title: module.title,
+  date,
+  time: null,
+  room: '',
+  space
+})
+
+export const examToAdd = (module: Pick<ExamModule, 'id' | 'title'>, date: LocalDate, space: string, events: CalendarEvent[]): ExamEvent => {
+  const own = ownExam(module, date, space)
+  if (!events.some((e) => e.id === own.id && !(isExam(e) && e.space === space))) return own
+  const inThisSpace = `${own.id}@${space}`
+  let id = inThisSpace
+  for (let n = 2; events.some((e) => e.id === id); n++) id = `${inThisSpace}~${n}`
+  return { ...own, id }
+}
+
+export interface ShownExam {
+  event: ExamEvent
+  inCalendar: boolean
+}
+
+const joinedExam = (module: ExamModule, space: string, exams: ExamEvent[]): ExamEvent | undefined =>
+  exams.find((e) => e.id === module.eventId) ??
+  exams.find((e) => e.id === ownExamId(module) && e.space === space) ??
+  exams.find((e) => e.date === module.date && e.space === space)
+
+export function shownExam(module: ExamModule, space: string, events: CalendarEvent[], today: LocalDate): ShownExam | null {
+  const linked = joinedExam(module, space, events.filter(isExam)) ?? (module.date === null ? nextExam(inSpace(events, space), today)?.event : undefined)
+  if (linked) return { event: linked, inCalendar: true }
+  return module.date === null ? null : { event: ownExam(module, module.date, space), inCalendar: false }
+}
+
+export function withOwnExamDate(module: ExamModule, space: string, events: CalendarEvent[], today: LocalDate): ExamModule {
+  const { eventId: _eventId, ...rest } = module
+  const event = shownExam(module, space, events, today)?.event
+  return event ? { ...rest, title: event.title || module.title, date: event.date } : { ...rest, date: null }
+}
+
+export interface ExamLink {
+  module: string
+  eventId: string
+  before: Pick<ExamModule, 'date' | 'eventId'>
+}
+
+type Spaces = Record<string, Space>
+
+const mapExams = (spaces: Spaces, change: (module: ExamModule, space: string) => ExamModule): Spaces =>
+  Object.fromEntries(
+    Object.entries(spaces).map(([path, space]) => [
+      path,
+      { ...space, groups: space.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.kind === 'exam' ? change(m, path) : m)) })) }
+    ])
+  )
+
+export function linkExams(spaces: Spaces, linkOf: (module: ExamModule, space: string) => string | undefined): { spaces: Spaces; links: ExamLink[] } {
+  const links: ExamLink[] = []
+  const linked = mapExams(spaces, (m, space) => {
+    const eventId = linkOf(m, space)
+    if (eventId === undefined || (m.eventId === eventId && m.date === null)) return m
+    links.push({ module: m.id, eventId, before: { date: m.date, eventId: m.eventId } })
+    return { ...m, eventId, date: null }
+  })
+  return { spaces: links.length ? linked : spaces, links }
+}
+
+export function linkJoinedExams(spaces: Spaces, events: CalendarEvent[]): { spaces: Spaces; links: ExamLink[] } {
+  const exams = events.filter(isExam)
+  return linkExams(spaces, (m, space) => (m.date === null ? undefined : joinedExam(m, space, exams)?.id))
+}
+
+export function unlinkExams(spaces: Spaces, links: readonly ExamLink[]): Spaces {
+  if (!links.length) return spaces
+  return mapExams(spaces, (m) => {
+    const link = links.find((l) => l.module === m.id && l.eventId === m.eventId)
+    if (!link || m.date !== null) return m
+    const { eventId: _eventId, ...rest } = m
+    return { ...rest, date: link.before.date, ...(link.before.eventId && { eventId: link.before.eventId }) }
+  })
+}
+
+export const examsToChoose = (space: string, events: CalendarEvent[], today: LocalDate): ExamEvent[] =>
+  inSpace(events, space)
+    .filter(isExam)
+    .filter((e) => e.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''))
 
 export type ExamCountdown =
   | { state: 'ahead'; daysLeft: number; newPerDay: number }

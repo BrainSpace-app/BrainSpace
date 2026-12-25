@@ -9,10 +9,28 @@ import { readSeen, relocateSeen, withoutRepeats } from './spaceSeen'
 // heading, each group folds, and the modules are ordered and sized on a grid of four columns, as on a dashboard.
 // Spaces are kept in the setting `spaces`, by folder path; `spaceDefaults` holds what every space starts with.
 
-export const SPACE_COLORS = ['plain', 'sky', 'mint', 'sun', 'peach', 'lilac'] as const
+export const SPACE_COLORS = ['plain', 'sky', 'aqua', 'mint', 'sun', 'sand', 'peach', 'rose', 'lilac', 'slate'] as const
 export type SpaceColor = (typeof SPACE_COLORS)[number]
-export const SPACE_PATTERNS = ['none', 'dots', 'grid', 'lines'] as const
+export const SPACE_PATTERNS = ['none', 'dots', 'grid', 'lines', 'stripes', 'diamonds', 'checks', 'rings', 'waves'] as const
 export type SpacePattern = (typeof SPACE_PATTERNS)[number]
+
+export interface SpaceLook {
+  color: SpaceColor
+  pattern: SpacePattern
+  background?: string
+}
+
+const BACKGROUND_KEY = /^plugin:[a-z0-9][a-z0-9._-]*\/[a-z][a-z0-9-]*$/
+
+export const lookOf = ({ color, pattern, background }: SpaceLook): SpaceLook => ({ color, pattern, ...(background && { background }) })
+
+export function withLook<T extends SpaceLook>(target: T, look: SpaceLook): T {
+  const { background: _background, ...rest } = target
+  return { ...rest, ...lookOf(look) } as T
+}
+
+const readBackground = (value: unknown): { background?: string } =>
+  typeof value === 'string' && value.length <= 200 && BACKGROUND_KEY.test(value) ? { background: value } : {}
 
 export interface TodoItem {
   id: string
@@ -43,7 +61,7 @@ export type SpaceModuleKind =
   | { kind: 'bookmarks' }
   /** The part of the app's calendar that belongs to the space. */
   | { kind: 'calendar' }
-  | { kind: 'exam'; title: string; date: string | null }
+  | { kind: 'exam'; title: string; date: string | null; eventId?: string }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -57,6 +75,7 @@ export interface SpaceGroup {
 }
 
 export interface Space {
+  background?: string
   color: SpaceColor
   pattern: SpacePattern
   /** The name of the space's icon in Lucide ("FlaskConical"); without one it shows the icon of every space. */
@@ -67,6 +86,7 @@ export interface Space {
 
 /** What every space starts with. */
 export interface SpaceDefaults {
+  background?: string
   color: SpaceColor
   pattern: SpacePattern
   /** New modules pop in, the statistics cheer when nothing is due, a ticked-off list celebrates. */
@@ -123,6 +143,7 @@ export function readSpaceDefaults(stored: unknown): SpaceDefaults {
   return {
     color: oneOf(SPACE_COLORS, s.color, DEFAULT_SPACE_DEFAULTS.color),
     pattern: oneOf(SPACE_PATTERNS, s.pattern, DEFAULT_SPACE_DEFAULTS.pattern),
+    ...readBackground(s.background),
     playful: typeof s.playful === 'boolean' ? s.playful : DEFAULT_SPACE_DEFAULTS.playful,
     autoSort: typeof s.autoSort === 'boolean' ? s.autoSort : DEFAULT_SPACE_DEFAULTS.autoSort
   }
@@ -165,7 +186,7 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'calendar':
       return { kind: r.kind }
     case 'exam':
-      return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null }
+      return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null, ...(typeof r.eventId === 'string' && r.eventId && { eventId: r.eventId }) }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
       return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null
@@ -191,7 +212,7 @@ function readSpace(raw: unknown): Space | null {
     return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, modules }]
   })
   const icon = typeof r.icon === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(r.icon) ? { icon: r.icon } : {}
-  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...icon, ...readSeen(r.seen), groups: withoutRepeats(groups) }
+  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...readBackground(r.background), ...icon, ...readSeen(r.seen), groups: withoutRepeats(groups) }
 }
 
 /** The stored spaces by folder path; what cannot be read is left out. */
@@ -259,7 +280,7 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
     newGroup('Notes', of('note')),
     newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
-  return { color: defaults.color, pattern: defaults.pattern, seen: [], groups }
+  return { ...lookOf(defaults), seen: [], groups }
 }
 
 /** Moves a module before or after another one, or to the end of a group, also into another group. */

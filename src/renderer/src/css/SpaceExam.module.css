@@ -22,38 +22,34 @@
   & > button { height: 2.6667rem; }
 }
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
+.tools { display: flex; }
 
-.days, .need {
-  font-variant-numeric: tabular-nums;
-}
-
-.days strong {
-  color: var(--accent);
-  font-size: 1.8rem;
-  line-height: 1.1;
-}
-
-.need strong {
-  color: var(--new);
-  font-size: 1.3rem;
-}
-
-.muted, .inCalendar {
+.muted {
   color: var(--muted);
   font-size: 0.85rem;
 }
 
-.inCalendar {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
+
+.fact {
+  --fact: var(--new);
+  display: flex;
+  flex: 1 1 11rem;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--fact) 9%, var(--surface));
+  & > svg { flex: none; width: 1.3rem; height: 1.3rem; color: var(--fact); }
+  & strong { color: var(--fact); font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+  & small { display: block; color: var(--muted); font-size: 0.8rem; }
+}
+.review { --fact: var(--review); }
 
 .actions {
   display: flex;
