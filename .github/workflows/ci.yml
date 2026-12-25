@@ -12,6 +12,9 @@ on:
       tag:
         type: string
         required: true
+    secrets:
+      SERVER_REPO_TOKEN:
+        required: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

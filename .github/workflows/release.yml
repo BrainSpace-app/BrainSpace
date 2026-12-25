@@ -66,7 +66,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       tag: ${{ needs.draft.outputs.tag }}
-    secrets: inherit
+    secrets:
+      SERVER_REPO_TOKEN: ${{ secrets.SERVER_REPO_TOKEN }}
 
   publish:
     name: Publish
