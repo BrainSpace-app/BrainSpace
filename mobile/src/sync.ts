@@ -2,6 +2,7 @@ import type { Store } from '../../src/main/db'
 import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
 import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../../src/shared/sharedSpaces'
+import type { LiveStep } from '../../src/shared/liveNotes'
 import type { ActivityQuery } from '../../src/shared/spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
@@ -75,7 +76,8 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     changed: () => host.emit('data:changed', undefined),
     onPresence: (presence) => host.emit('sync:presence', presence),
     onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces),
-    onSpaceActivity: (space) => host.emit('spaceActivity:changed', space)
+    onSpaceActivity: (space) => host.emit('spaceActivity:changed', space),
+    onLiveNote: (session) => host.emit('sharedSpaces:liveChanged', session)
   })
 }
 
@@ -144,6 +146,9 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'spaceActivity:unseen': () => sync.spaceActivityUnseen(),
     'spaceActivity:workingOn': (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item),
     'spaceActivity:workers': (space: string) => sync.spaceWorkers(space),
+    'sharedSpaces:liveJoin': (path: string, text: string) => sync.liveNoteJoin(path, text),
+    'sharedSpaces:liveSync': (session: string, step: LiveStep) => sync.liveNoteSync(session, step),
+    'sharedSpaces:liveLeave': (session: string) => sync.liveNoteLeave(session),
     'sharedSpaces:clipboardLink': () => null,
     'settings:get': () => {
       const settings = service.settings()

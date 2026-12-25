@@ -4,6 +4,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SharedSpacesApi } from './sharedSpaces'
+import type { LiveNotesApi } from './liveNotes'
 import type { SpaceActivityApi } from './spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
@@ -435,7 +436,7 @@ export interface AppInfo {
   icon?: string
 }
 
-export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi {
+export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNotesApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
   /** Puts text on the clipboard (the window's own clipboard API is not available to it). */
