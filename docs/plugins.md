@@ -585,7 +585,7 @@ when the app changes; keep such use small and in one place.
 | `editor.toolbar` | `register.editorTool` | `{ id, label, icon, run(editor, host) }` with `editor.selectedText()`, `replaceSelection(text)`, `insertHtml(html)` |
 | `note.toolbar` | `register.noteTool` | `{ id, label, icon, run(editor, host) }` with `editor.path`, `text()`, `selectedText()`, `replaceSelection(text)`, `insertText(text)` (Markdown source of the open note) |
 | `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html \| Promise<html>`; the result is sanitized afterwards |
-| `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
+| `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content. All sections of a plug-in share one page, named after the plug-in, below **Plug-ins** in the settings sidebar |
 | `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |

@@ -3,8 +3,10 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, VersionInfo } from '../../../shared/api'
+import type { PluginInfo } from '../../../shared/plugins'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
+import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { Settings, type SettingsSectionId } from './Settings'
 
@@ -22,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   appInfo = { version: '1.2.3', commit: null }
   registry.clear()
+  setPluginInfos([])
   window.api = {
     notesFolder: () => Promise.resolve('/Notes'),
     exportCsv: exportAll,
@@ -71,6 +74,12 @@ const button = (label: string): HTMLButtonElement => {
   const found = [...document.querySelectorAll('button')].find((element) =>
     element.textContent === label || element.getAttribute('aria-label') === label)
   if (!found) throw new Error(`Missing button: ${label}`)
+  return found
+}
+
+const tab = (label: string): HTMLButtonElement => {
+  const found = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((element) => element.textContent === label)
+  if (!found) throw new Error(`Missing tab: ${label}`)
   return found
 }
 
@@ -185,21 +194,78 @@ it('keeps existing custom colors and can return to the default palette', async (
   expect(onChange).toHaveBeenLastCalledWith({ background: null, accent: null })
 })
 
-it('includes the Plug-ins manager and plug-in settings inside the Plug-ins section', async () => {
-  await show()
-  const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
-  expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Spaces', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
-  ])
+const samplePlugin: PluginInfo = {
+  id: 'sample',
+  name: 'Sample',
+  version: '1.0.0',
+  author: '',
+  description: 'Adds samples.',
+  icon: null,
+  extends: ['settings'],
+  permissions: [],
+  enabled: true,
+  status: 'ok',
+  check: null,
+  runtimeErrors: [],
+  mcpTools: [],
+  importFormats: [],
+  exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
+  hasUi: true,
+  hasBackend: false,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
+  themes: []
+}
 
-  const register = registrationsFor('sample', ['settings'], registry)
-  act(() => {
-    register.settings({ id: 'main', title: 'Sample settings', render: () => 'Plugin body' })
-  })
-  await act(() => { button('Plug-ins').click(); return Promise.resolve() })
-  const dialog = document.querySelector('[role="dialog"]')!
-  expect(dialog.textContent).toContain('No plug-ins installed')
-  expect(dialog.textContent).toContain('Sample settings')
+const tabLabels = (): (string | null)[] =>
+  [...document.querySelectorAll('[role="tablist"][aria-label="Settings sections"] [role="tab"]')].map((element) => element.textContent)
+
+const registerSettings = (pluginId: string, id: string, title: string, body: string): void =>
+  registrationsFor(pluginId, ['settings'], registry).settings({ id, title, render: () => body })
+
+it('gives each plug-in with settings its own page below the Plug-ins manager', async () => {
+  window.api.plugins = () => Promise.resolve([samplePlugin])
+  registerSettings('sample', 'main', 'Sample settings', 'Sample body')
+  registerSettings('sample', 'more', 'More settings', 'More body')
+  registerSettings('other', 'main', 'Other settings', 'Other body')
+  await show(false, DEFAULT_APPEARANCE, 'plugins')
+  expect(tabLabels()).toEqual([
+    'Appearance', 'Study defaults', 'Spaces', 'Sync', 'Integrations', 'Plug-ins', 'Sample', 'other', 'Data & storage'
+  ])
+  const panel = (): string => document.querySelector('[role="tabpanel"]')!.textContent
+  expect(panel()).toContain('Install from file…')
+  expect(panel()).not.toContain('Sample body')
+
+  act(() => tab('Sample').click())
+  expect(tab('Sample').getAttribute('aria-selected')).toBe('true')
+  expect(panel()).toContain('Adds samples.')
+  expect(panel()).toContain('Sample body')
+  expect(panel()).toContain('More body')
+  expect(panel()).not.toContain('Other body')
+  expect(panel()).not.toContain('Install from file…')
+
+  act(() => { tab('Sample').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(tab('other'))
+  expect(panel()).toContain('Other body')
+})
+
+it('shows the Plug-ins manager when the plug-in of the open page goes away', async () => {
+  registerSettings('sample', 'main', 'Sample settings', 'Sample body')
+  await show()
+  expect(tabLabels()).toContain('sample')
+  act(() => tab('sample').click())
+  await act(() => { registry.removePlugin('sample'); return Promise.resolve() })
+  expect(tabLabels()).not.toContain('sample')
+  expect(tab('Plug-ins').getAttribute('aria-selected')).toBe('true')
+  expect(document.querySelector('[role="tabpanel"]')!.textContent).toContain('No plug-ins installed')
 })
 
 it('opens directly in the requested settings section', async () => {
