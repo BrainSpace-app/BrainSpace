@@ -95,6 +95,7 @@ export interface SyncDeps {
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
+  onSpaceActivity?: (space: string) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -166,7 +167,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
 
 export class SyncController extends SyncCore {
   constructor(deps: SyncDeps) {
-    const { store, service, emit, changed, onPresence, onSharedSpaces, openLogin, openExternal, deviceName, clock, fetch } = deps
-    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, openLogin, openExternal, deviceName, clock, fetch })
+    const { store, service, emit, changed, onPresence, onSharedSpaces, onSpaceActivity, openLogin, openExternal, deviceName, clock, fetch } = deps
+    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, onSpaceActivity, openLogin, openExternal, deviceName, clock, fetch })
   }
 }

@@ -179,6 +179,7 @@ const sync = new SyncController({
   emit: (status) => emit('sync:status', status),
   onPresence: (presence) => emit('sync:presence', presence),
   onSharedSpaces: (spaces) => emit('sharedSpaces:changed', spaces),
+  onSpaceActivity: (space) => emit('spaceActivity:changed', space),
   changed: () => {
     emit('data:changed')
     void settleSubdecks()

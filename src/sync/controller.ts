@@ -17,6 +17,9 @@ import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
 import { contentOf } from './spaceContent'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
+import type { ActivityPage, ActivityQuery, ActivityUnseen, WorkingOn } from '../shared/spaceActivity'
+import type { ActivitySpace, SpaceActivity } from './spaceActivity'
+import type { OpenItem, SpaceWorkers } from './spaceWorkers'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
 
@@ -218,6 +221,7 @@ export interface SyncCoreDeps {
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
+  onSpaceActivity?: (space: string) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -1003,6 +1007,7 @@ export class SyncCore {
       if (!this.live.server.error && this.live.server.server?.codec.withoutTrustedKey().length) this.live.server.error = new KeysNotTrusted().message
     }
     if (changed) this.deps.changed()
+    this.tellActivity()
   }
 
   private async decideDecks(): Promise<void> {
@@ -1582,8 +1587,12 @@ export class SyncCore {
   /** A presence event from the server, opened by the transport: told to the window as card and deck ids. */
   private receivedPresence(data: string): void {
     try {
-      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null; here?: boolean }
-      if (parsed.here && isSharedDoc(parsed.doc)) return this.spaces.sawMember(parsed.doc, parsed.from)
+      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null; here?: boolean; on?: unknown }
+      if (parsed.here && isSharedDoc(parsed.doc)) {
+        this.spaces.sawMember(parsed.doc, parsed.from)
+        if (parsed.on !== undefined || this.workers) void this.sawWorker(parsed.doc, parsed.from, parsed.on)
+        return
+      }
       const deckUid = parsed.doc.startsWith('d-') ? parsed.doc.slice(2) : null
       const cardId = parsed.card ? this.deps.store.cardIdByUid(parsed.card) : null
       this.deps.onPresence?.({
@@ -1710,6 +1719,8 @@ export class SyncCore {
       forgetRemoval: (doc) => this.setRekeyPending(doc, null),
       filesOfWholeSpace: (doc) => this.filesOfWholeSpace(doc),
       isKept: (server, files) => this.isKept(server, files),
+      workingOn: (doc) => this.workingOn(doc),
+      membersChanged: (doc) => void this.membersChanged.add(doc),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
     }
   }
@@ -1778,6 +1789,93 @@ export class SyncCore {
     return this.spaces.here(path)
   }
 
+  private workers: SpaceWorkers | null = null
+  private readonly membersChanged = new Set<string>()
+  private activity: SpaceActivity | null = null
+
+  private async loadWorkers(): Promise<SpaceWorkers> {
+    const { SpaceWorkers: Workers } = await import('./spaceWorkers')
+    return (this.workers ??= new Workers(this.clock))
+  }
+
+  private async activityIn(space: string): Promise<{ activity: SpaceActivity; at: ActivitySpace } | null> {
+    const mount = this.engine.sharedSpaces.mounts().find((one) => one.path === space)
+    const activity = mount ? await this.loadActivity() : null
+    if (!mount || !activity) return null
+    this.lastActive = this.clock()
+    return { activity, at: this.activitySpace(mount) }
+  }
+
+  private async loadActivity(): Promise<SpaceActivity | null> {
+    this.activity = await this.engine.spaceActivity()
+    return this.activity
+  }
+
+  private activitySpace(mount: SharedSpaceMount): ActivitySpace {
+    return { ...mount, events: this.spaces.memberEvents(mount.doc), members: this.spaces.memberNames(mount.doc) }
+  }
+
+  async spaceActivity(space: string, query: ActivityQuery): Promise<ActivityPage> {
+    const found = await this.activityIn(space)
+    return found ? found.activity.list(found.at, query ?? {}) : { entries: [], hasMore: false }
+  }
+
+  async spaceActivitySeen(space: string): Promise<void> {
+    const found = await this.activityIn(space)
+    if (found?.activity.markSeen(found.at)) this.tellActivity()
+  }
+
+  async spaceActivityUnseen(): Promise<ActivityUnseen[]> {
+    const mounts = this.sharedMounts().length ? this.engine.sharedSpaces.mounts() : []
+    const activity = mounts.length ? await this.loadActivity() : null
+    return activity ? mounts.map((mount) => ({ path: mount.path, count: activity.unseen(this.activitySpace(mount)) })) : []
+  }
+
+  async spaceWorkingOn(space: string, item: OpenItem | null): Promise<void> {
+    const found = await this.activityIn(space)
+    if (!found) return
+    const workers = await this.loadWorkers()
+    workers.open(found.at.doc, item)
+    if (item) await this.spaces.here(space)
+  }
+
+  async spaceWorkers(space: string): Promise<WorkingOn[]> {
+    const found = this.workers ? await this.activityIn(space) : null
+    if (!found) return []
+    return this.workers!.in(found.at.doc, (name) => this.spaces.isMember(found.at.doc, name), (uid) => found.activity.itemAt(found.at, uid))
+  }
+
+  private workingOn(doc: string): { item: string | null; tried(): void } {
+    const mount = this.sharedMounts().find((one) => one.doc === doc)
+    const open = this.workers?.openIn(doc) ?? null
+    const uid = open && mount ? (this.activity?.uidAt(mount, open, (deck) => this.folderOfDeck(deck)) ?? null) : null
+    return { item: uid, tried: () => this.workers?.tell(doc, open) }
+  }
+
+  private folderOfDeck(id: number): string | null {
+    if (!this.deps.platform.library) return null
+    const folders = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
+    return folders[String(id)] ?? ''
+  }
+
+  private async sawWorker(doc: string, name: string, on: unknown): Promise<void> {
+    const workers = await this.loadWorkers()
+    workers.saw(doc, name, on)
+    this.tellActivity()
+  }
+
+  private tellActivity(): void {
+    const docs = new Set([...this.membersChanged, ...this.engine.takeActivityChanges(), ...(this.workers?.takeChanged() ?? [])])
+    if (!docs.size) return
+    this.membersChanged.clear()
+    for (const { doc, path } of this.sharedMounts()) if (docs.has(doc)) this.deps.onSpaceActivity?.(path)
+  }
+
+  private tellOpened(): void {
+    const untold = this.workers?.untold() ?? []
+    for (const { doc, path } of untold.length ? this.sharedMounts() : []) if (untold.includes(doc)) void this.spaces.here(path)
+  }
+
   // --- the versions of a card in a shared deck ---
 
   /** The versions of a card that the sync recorded, oldest first; empty when it is in no synced deck. */
@@ -1831,6 +1929,8 @@ export class SyncCore {
   private tick(): void {
     this.note()
     this.spaces.tell()
+    this.tellOpened()
+    this.tellActivity()
     const connected = this.connected()
     if (!connected.length || this.running) return
     const now = this.clock()

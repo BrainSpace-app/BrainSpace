@@ -63,6 +63,6 @@ async function answer(request: WorkerRequest): Promise<void> {
 let queue: Promise<unknown> = Promise.resolve()
 scope.onmessage = ({ data: request }) => {
   if (host.receive(request)) return
-  if (/^(sync|sharedSpaces):/.test(request.channel)) void answer(request)
+  if (/^(sync|sharedSpaces|spaceActivity):/.test(request.channel)) void answer(request)
   else queue = queue.then(() => answer(request))
 }

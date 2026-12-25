@@ -100,6 +100,7 @@ export class PeopleBench {
     const d = this.bench.device(name) as PersonDevice
     d.service.setSetting('syncFiles', true)
     d.user = user
+    d.engine.setUser(user)
     d.transport = new PersonTransport(this.server, user, () => d.engine.sharedSpaces.mounts().map((mount) => mount.doc))
     return d
   }
