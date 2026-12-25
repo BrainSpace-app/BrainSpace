@@ -18,6 +18,8 @@
   line-height: 1;
 }
 
+.small { width: 1.3333rem; height: 1.3333rem; font-size: 0.5333rem; box-shadow: 0 0 0 1px var(--surface); }
+
 .tone-0 { --tone: var(--tag-0); }
 .tone-1 { --tone: var(--tag-1); }
 .tone-2 { --tone: var(--tag-2); }
