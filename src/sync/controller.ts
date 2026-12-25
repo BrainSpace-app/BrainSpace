@@ -17,7 +17,7 @@ import type { SyncTracker } from './progress'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
 import { contentOf } from './spaceContent'
-import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
+import { emptySpacesState, isSharedList, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { ActivityPage, ActivityQuery, ActivityUnseen, WorkingOn } from '../shared/spaceActivity'
 import type { ActivitySpace, SpaceActivity } from './spaceActivity'
 import type { LiveAnswer, LiveStep } from '../shared/liveNotes'
@@ -1128,8 +1128,10 @@ export class SyncCore {
     this.close(place)
     this.live[place] = idle()
     this.save(place, null)
-    if (this.connected().length) this.engine.drop(place)
-    else this.engine.forget()
+    if (this.connected().length) {
+      this.engine.drop(place)
+      if (place === 'server') await this.spaces.endHere()
+    } else this.engine.forget()
     this.spaces.tell()
     return this.tell()
   }
@@ -1646,6 +1648,21 @@ export class SyncCore {
     return this.config.othersDocs?.includes(doc) || (this.sharedAlone.get(doc) ?? null)
   }
 
+  async deckSharedAlone(deckId: number): Promise<boolean> {
+    const doc = this.engine.deckDoc(deckId)
+    if (!doc || !this.config.server) return false
+    const known = this.isSharedAlone(doc)
+    if (known) return true
+    try {
+      const list = await members((await this.serverSide()).client, doc)
+      const isShared = isSharedList(list)
+      this.sharedAlone.set(doc, isShared)
+      return isShared
+    } catch {
+      return false
+    }
+  }
+
   private decksIn(folder: string): DeckInSpace[] {
     const places = (this.deps.service.settings().deckFolders ?? {}) as Record<string, string>
     return this.deps.store.listDecks().flatMap((deck) => {
@@ -1715,6 +1732,7 @@ export class SyncCore {
         await this.now(['server'])
         return this.live.server.error
       },
+      serverProblem: () => this.live.server.error,
       betweenSyncs: (work) => this.betweenSyncs(work),
       state: () => this.config.server?.spaces ?? emptySpacesState(),
       saveState: (spaces) => {
@@ -1759,9 +1777,9 @@ export class SyncCore {
     return this.spaces.summaries()
   }
 
-  async sharedSpaceInfo(path: string): Promise<SharedSpaceInfo> {
+  async sharedSpaceInfo(path: string, maySync = false): Promise<SharedSpaceInfo> {
     await this.secretsLoaded
-    return this.spaces.info(path)
+    return this.spaces.info(path, maySync)
   }
 
   async shareSpace(path: string): Promise<SharedSpaceInfo> {

@@ -31,6 +31,7 @@ import {
   readLink,
   revokeLink,
   SHARED_SPACES_FEATURES,
+  ServerRefused,
   SignedOutError,
   lookUp,
   MEMBER_PROOF_FEATURE,
@@ -101,6 +102,7 @@ export interface SpaceSharingHost {
   filesOn(): boolean
   open(): Promise<SpaceServer>
   syncServer(): Promise<string | null>
+  serverProblem(): string | null
   betweenSyncs<T>(work: () => T | Promise<T>): Promise<T>
   state(): SpacesState
   saveState(state: SpacesState): void
@@ -138,7 +140,7 @@ const MEMBERS_FOR_MS = 5 * 60_000
 
 const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
-const isSharedList = (list: readonly { role: SyncRole }[]): boolean => list.length > 1 || list.some((member) => member.role !== 'owner')
+export const isSharedList = (list: readonly { role: SyncRole }[]): boolean => list.length > 1 || list.some((member) => member.role !== 'owner')
 const SERVER_TOO_OLD = 'This sync server cannot share spaces yet. Ask whoever runs it to update it.'
 const FILES_OFF = 'Turn on the sync of notes and files in Settings › Sync first: a shared space consists of them.'
 const OWN_COPY = 'Your account on the sync server already has a document of its own for this space, so it cannot join. Ask whoever sent the link to share the space anew, or whoever runs the server for help.'
@@ -186,10 +188,10 @@ export class SpaceSharing {
     })
   }
 
-  async info(path: string): Promise<SharedSpaceInfo> {
+  async info(path: string, maySync = false): Promise<SharedSpaceInfo> {
     const mount = this.mounted().find((candidate) => candidate.path === path)
     if (!mount) return this.unshared(path, await this.obstacle(path))
-    return this.mountInfo(mount)
+    return this.mountInfo(mount, maySync)
   }
 
   async share(path: string): Promise<SharedSpaceInfo> {
@@ -409,7 +411,7 @@ export class SpaceSharing {
       this.change((state) => ({ ...state, fromBefore: [] }))
       for (const doc of waiting) {
         if (this.joiningNow.has(doc)) continue
-        if (mine.has(doc) && !this.mountOf(doc)) await mounts.mount(doc, joining[doc])
+        if (mine.has(doc) && mine.get(doc) === this.ownerOf(doc) && !this.mountOf(doc)) await mounts.mount(doc, joining[doc])
         this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
       }
     } catch {
@@ -560,7 +562,12 @@ export class SpaceSharing {
       this.host.keepOutOfOpenStorage(doc)
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: { role: owner === this.me ? 'owner' : role, owner, members: [] } }, joining: { ...state.joining, [doc]: name } }))
       if (ownerKey && owner !== this.me) this.host.rememberOwner(doc, ownerKey)
-      await become()
+      try {
+        await become()
+      } catch (e) {
+        if (e instanceof ServerRefused) this.giveUpJoining(doc)
+        throw e
+      }
       await this.host.betweenSyncs(async () => {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
       })
@@ -575,6 +582,19 @@ export class SpaceSharing {
     const mount = this.mountOf(doc)
     if (!mount) throw new Error('The shared space was taken away while you joined it.')
     return mount
+  }
+
+  private giveUpJoining(doc: string): void {
+    this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
+    this.forget(doc)
+  }
+
+  async endHere(): Promise<void> {
+    const mounts = this.host.mounts()
+    if (!mounts || !this.mounted().length) return
+    await this.host.betweenSyncs(async () => {
+      for (const { doc } of this.mounted()) await mounts.unmount(doc)
+    })
   }
 
   private async endForEveryone(server: SpaceServer, doc: string, list: Member[]): Promise<void> {
@@ -715,7 +735,7 @@ export class SpaceSharing {
     return info
   }
 
-  private async mountInfo(mount: SharedSpaceMount): Promise<SharedSpaceInfo> {
+  private async mountInfo(mount: SharedSpaceMount, maySync = false): Promise<SharedSpaceInfo> {
     const { doc, path } = mount
     const base = (): SharedSpaceInfo => ({ path, shared: true, reason: null, me: this.me, ...this.knownSpace(doc), members: this.describe(doc, {}), links: [], canLink: false, pendingRemovals: this.host.pendingRemovals(doc) })
     if (!this.host.account()) return { ...base(), reason: { kind: 'no-server' } }
@@ -725,9 +745,9 @@ export class SpaceSharing {
       if (!server.features.includes('shared-spaces')) return { ...base(), reason: { kind: 'server-too-old' } }
       let list = await this.readMembers(server, doc)
       if (!list.length) {
-        const problem = await this.host.syncServer()
+        const problem = maySync ? await this.host.syncServer() : this.host.serverProblem()
         if (!this.mountOf(doc)) return this.unshared(path, null)
-        list = await this.readMembers(server, doc)
+        if (maySync) list = await this.readMembers(server, doc)
         if (!list.length) return { ...base(), reason: { kind: 'error', message: problem ?? NOT_ARRIVED } }
       }
       const members = this.describe(doc, await this.host.describeKeys(server, list))

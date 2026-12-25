@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -41,7 +41,7 @@ const keychain = (kept: Map<string, string>): SecretStore => ({
   delete: (name) => Promise.resolve(void kept.delete(name))
 })
 
-async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string; vault?: string } = {}): Promise<Device> {
+async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string; vault?: string; ownFolders?: boolean } = {}): Promise<Device> {
   const name = options.name ?? user
   const store = new Store(join(dir, `${name}.db`))
   const service = new Service(store)
@@ -72,7 +72,7 @@ async function device(user: string, options: { connected?: boolean; url?: string
     fetch: server.fetch,
     secrets: keychain(secrets),
     library: new DiskLibrary({ service, notes: () => notes, trash: () => Promise.resolve() }),
-    spaceFolders: {
+    spaceFolders: options.ownFolders ? undefined : {
       mounts: () => readSharedSpaces(mounts()),
       obstacle: (path) => {
         const around = readSharedSpaces(mounts()).find((mount) => isWithin(path, mount.path))
@@ -444,6 +444,70 @@ describe('sharing a space', () => {
     await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/document of its own/)
     expect(joins).toBe(1)
     expect(bob.mounts()).toEqual({})
+    for (let i = 0; i < 2; i++) await bob.sync.now()
+    expect(bob.mounts()).toEqual({})
+    expect(bob.sync.sharedSpaces()).toEqual([])
+    expect(existsSync(join(bob.notes, 'Algebra'))).toBe(false)
+  })
+
+  it('takes a document of its own for no joined space after the connection was lost while joining', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    const bob = await device('bob')
+    server.ownCopies.add(`bob ${doc}`)
+    server.fail = (line) => (line.endsWith('/join') ? 'before' : null)
+    await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/reached/)
+    server.fail = () => null
+    await bob.sync.now()
+    expect(bob.mounts()).toEqual({})
+    expect(existsSync(join(bob.notes, 'Algebra'))).toBe(false)
+  })
+
+  it('starts no sync when the state of a space is only read', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    server.docs.get(doc)!.members.clear()
+    server.requests.length = 0
+    expect(await ada.sync.sharedSpaceInfo('Algebra')).toMatchObject({ shared: true, reason: { kind: 'error' } })
+    expect(server.requests.filter(({ line }) => line === 'GET /docs')).toEqual([])
+    await ada.sync.sharedSpaceInfo('Algebra', true)
+    expect(server.requests.filter(({ line }) => line === 'GET /docs')).not.toEqual([])
+  })
+
+  it('makes shared spaces ordinary ones when the server is disconnected and a cloud folder stays', async () => {
+    const ada = await device('ada', { ownFolders: true })
+    writeFileSync(join(ada.notes, 'Diary.md'), 'mine')
+    space(ada, 'Algebra')
+    writeFileSync(join(ada.notes, 'Algebra', 'Groups.md'), '# Groups')
+    await ada.sync.now()
+    const doc = await shared(ada)
+    await ada.sync.connect({ target: { kind: 'folder', path: join(dir, 'cloud') }, password: 'a cloud password' })
+    expect(ada.mounts()).toEqual({ [doc]: 'Algebra' })
+    const status = await ada.sync.disconnect('server')
+    expect(status.cloud.target).not.toBeNull()
+    expect(ada.mounts()).toEqual({})
+    expect(ada.sync.sharedSpaces()).toEqual([])
+    expect(readFileSync(join(ada.notes, 'Algebra', 'Groups.md'), 'utf8')).toBe('# Groups')
+    expect((await ada.sync.now()).cloud.error).toBeNull()
+    expect(ada.mounts()).toEqual({})
+
+    const other = await device('ada', { connected: false, name: 'other', ownFolders: true })
+    await other.sync.connect({ target: { kind: 'folder', path: join(dir, 'cloud') }, password: 'a cloud password' })
+    expect(readFileSync(join(other.notes, 'Algebra', 'Groups.md'), 'utf8')).toBe('# Groups')
+    expect(other.mounts()).toEqual({})
+  })
+
+  it('knows a deck that is shared on its own', async () => {
+    const ada = await device('ada')
+    const deck = ada.service.createDeck('Rings', null)
+    const alone = ada.service.createDeck('Fields', null)
+    await ada.sync.now()
+    server.docs.get(docOf(ada, deck.id))!.members.set('bob', { role: 'read', state: 'member', deckName: '' })
+    expect(await ada.sync.deckSharedAlone(deck.id)).toBe(true)
+    expect(await ada.sync.deckSharedAlone(alone.id)).toBe(false)
+    server.docs.get(docOf(ada, alone.id))!.members.set('bob', { role: 'read', state: 'member', deckName: '' })
+    expect(await ada.sync.deckSharedAlone(alone.id)).toBe(true)
   })
 
   it('gives no key to a member the server made up, and shows them as unconfirmed until the words were compared', async () => {

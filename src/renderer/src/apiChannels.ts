@@ -99,6 +99,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     syncSignInAgain: call('sync:signInAgain'),
     syncStopSignIn: call('sync:stopSignIn'),
     syncShareInfo: call('sync:shareInfo'),
+    syncDeckSharedAlone: call('sync:deckSharedAlone'),
     syncSharePerson: call('sync:sharePerson'),
     syncShare: call('sync:share'),
     syncVerifyMember: call('sync:verifyMember'),

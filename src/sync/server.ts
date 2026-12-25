@@ -78,7 +78,9 @@ export interface Provider {
 }
 
 /** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
-export class SignedOutError extends Error {
+export class ServerRefused extends Error {}
+
+export class SignedOutError extends ServerRefused {
   constructor() {
     super('This device is signed out of the sync server. Sign in again to keep syncing.')
   }
@@ -275,7 +277,8 @@ async function problem(response: Response): Promise<Error> {
   const said = body?.error ? `: ${body.error}` : ''
   if (response.status === 507) return new Error(`The storage on the sync server is full${said}.`)
   if (response.status === 413) return new Error('This is too large for the sync server (a single image or a very large change).')
-  return new Error(`The sync server answered ${response.status}${said}.`)
+  const text = `The sync server answered ${response.status}${said}.`
+  return response.status < 500 ? new ServerRefused(text) : new Error(text)
 }
 
 export interface Account {
@@ -577,8 +580,10 @@ export class ServerTransport implements SyncTransport {
     await this.stillMember(doc)
     const response = await this.client.call('POST', `/docs/${doc}/updates`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
-    if (!response.ok) throw await problem(response)
-    if (this.othersSpace(doc) !== null && (await this.startedAnew(doc, response))) {
+    const isOthers = this.othersSpace(doc) !== null
+    const hasEnded = isOthers && (response.status === 404 || (response.ok && (await this.startedAnew(doc, response))))
+    if (!response.ok && !hasEnded) throw await problem(response)
+    if (hasEnded) {
       this.ended.add(doc)
       this.roles.delete(doc)
       throw new NoLongerMember()
@@ -873,8 +878,8 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
   codec.forget(doc)
 }
 
-export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
-  return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
+export async function joinedDocs(client: ServerClient): Promise<Map<string, string>> {
+  return new Map(((await client.json<{ id: string; owner?: string }[]>('GET', '/docs')) ?? []).map((doc) => [doc.id, doc.owner ?? '']))
 }
 
 export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, member: { name: string; publicKey: string }): Promise<string> {
@@ -924,14 +929,14 @@ export interface NewLink {
   uses: number | null
 }
 
-export class LinkGone extends Error {
+export class LinkGone extends ServerRefused {
   constructor() {
     super('This link does not work. It may have expired, been used up or been revoked. Ask whoever sent it for a new one.')
     this.name = 'LinkGone'
   }
 }
 
-export class LinkOutdated extends Error {
+export class LinkOutdated extends ServerRefused {
   constructor() {
     super('The shared space got a new key while you joined. Try again.')
     this.name = 'LinkOutdated'
@@ -971,7 +976,7 @@ export async function revokeLink(client: ServerClient, doc: string, id: string):
 
 async function refusedLink(response: Response): Promise<Error> {
   if (response.status === 404) return new LinkGone()
-  if (response.status === 429) return new Error(`Too many tries with links. Try again in ${retryAfter(response)} seconds.`)
+  if (response.status === 429) return new ServerRefused(`Too many tries with links. Try again in ${retryAfter(response)} seconds.`)
   return problem(response)
 }
 
@@ -1016,7 +1021,7 @@ export const invitations = async (client: ServerClient): Promise<Invitation[]> =
 /** Accepts an invitation: the caller becomes a member and may read the deck's updates and keys now. */
 export const acceptInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
   const response = await client.call('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/accept`)
-  if (response.status === 409) throw new Error(isSharedDoc(doc) ? 'You already have this space as your own, so you cannot take this one. The invitation stays.' : 'You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
+  if (response.status === 409) throw new ServerRefused(isSharedDoc(doc) ? 'You already have this space as your own, so you cannot take this one. The invitation stays.' : 'You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
   if (!response.ok && response.status !== 404) throw await problem(response)
 }
 

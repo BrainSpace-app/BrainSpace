@@ -436,16 +436,29 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
   const run = useRun(notify)
   const name = spaceName(path)
 
+  const isAsking = useRef(false)
+  const read = useCallback(
+    (maySync: boolean) =>
+      window.api.sharedSpaceInfo(path, maySync).then(
+        (next) => {
+          setInfo(next)
+          setFailure(null)
+        },
+        (e: unknown) => setFailure(errorMessage(e))
+      ),
+    [path]
+  )
+  const ask = useCallback(() => {
+    isAsking.current = true
+    void read(true).finally(() => {
+      isAsking.current = false
+    })
+  }, [read])
   const load = useCallback(() => {
-    window.api.sharedSpaceInfo(path).then(
-      (next) => {
-        setInfo(next)
-        setFailure(null)
-      },
-      (e: unknown) => setFailure(errorMessage(e))
-    )
-  }, [path])
+    if (!isAsking.current) void read(false)
+  }, [read])
   const signature = JSON.stringify(spaces.find((space) => space.path === path)?.members ?? null)
+  useEffect(ask, [ask])
   useEffect(load, [load, signature])
   useEffect(() => window.api.onSyncStatus((status) => {
     if (!progressOf(status)) load()
@@ -471,14 +484,14 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
     })
   const obstacle = info?.reason ?? null
   const body = (): ReactNode => {
-    if (!info && failure !== null) return <Obstacle obstacle={{ kind: 'error', message: failure }} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={load} />
+    if (!info && failure !== null) return <Obstacle obstacle={{ kind: 'error', message: failure }} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={ask} />
     if (!info)
       return (
         <p role="status" className={styles.loading}>
           <Spinner /> Loading…
         </p>
       )
-    const obstacleView = obstacle && <Obstacle obstacle={obstacle} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={load} />
+    const obstacleView = obstacle && <Obstacle obstacle={obstacle} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={ask} />
     if (!info.shared)
       return (
         obstacleView ?? (

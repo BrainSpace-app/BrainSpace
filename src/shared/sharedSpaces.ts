@@ -80,7 +80,7 @@ export interface SharedSpaceInvite {
 
 export interface SharedSpacesApi {
   sharedSpaces(): Promise<SharedSpaceSummary[]>
-  sharedSpaceInfo(path: string): Promise<SharedSpaceInfo>
+  sharedSpaceInfo(path: string, maySync?: boolean): Promise<SharedSpaceInfo>
   shareSpace(path: string): Promise<SharedSpaceInfo>
   sharedSpacePerson(name: string): Promise<SyncPerson>
   sharedSpaceAdd(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo>
@@ -132,6 +132,9 @@ export function isPrivatePath(mounts: readonly SharedSpaceMount[], path: string)
   const mount = sharedSpaceOf(mounts, path)
   return mount !== null && path !== mount.path && sameName(path.slice(mount.path.length + 1).split('/')[0], PRIVATE_FOLDER)
 }
+
+export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: string): boolean =>
+  isPrivatePath(mounts, path) && !path.slice(sharedSpaceOf(mounts, path)!.path.length + 1).includes('/')
 
 export function leftOutOf(mounts: readonly SharedSpaceMount[], root: string): (path: string) => boolean {
   const rootIsPrivate = isPrivatePath(mounts, root)

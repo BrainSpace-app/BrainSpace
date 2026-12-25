@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeckInfo } from '../../shared/api'
 import type { NoteEntry } from '../../shared/notes'
 import type { SharedSpaceSummary } from '../../shared/sharedSpaces'
-import { placeItems, placeOf, placePath, sharedLabel, withoutPrivate, withPlaceNames, type PlacedItem } from './sharedSpaces'
+import { isPrivateFolder, placeItems, placeOf, placePath, sharedLabel, spaceToShare, withoutPrivate, withPlaceNames, type PlacedItem } from './sharedSpaces'
 
 const space = (role: SharedSpaceSummary['role'] = 'write'): SharedSpaceSummary => ({
   doc: 's-00000000',
@@ -63,6 +63,33 @@ it('uses the private folder that is there', async () => {
   await choose(note('Uni/Algebra/Week 1.md'), moveTo)
   expect(createNoteFolder).not.toHaveBeenCalled()
   expect(moveTo).toHaveBeenCalledWith('Uni/Algebra/Private')
+})
+
+it('treats a private folder the same however it is written', async () => {
+  const path = 'Uni/Algebra/private'
+  noteTree.mockResolvedValue([folder('Uni', [folder('Uni/Algebra', [folder('Uni/Algebra/Week 1'), folder(path)])])])
+  const moveTo = vi.fn()
+  await choose(note('Uni/Algebra/Week 1.md'), moveTo)
+  expect(createNoteFolder).not.toHaveBeenCalled()
+  expect(moveTo).toHaveBeenCalledWith(path)
+  expect(isPrivateFolder([space()], path)).toBe(true)
+  expect(isPrivateFolder([space()], `${path}/Week 1`)).toBe(false)
+  expect(isPrivateFolder([space()], 'Uni/Algebra/Week 1/private')).toBe(false)
+  expect(labels({ kind: 'folder', path })).toEqual([])
+  expect(placePath([space()], `${path}/Week 1/Plan.md`)).toBe('Uni/Algebra/Only for me/Week 1/Plan.md')
+})
+
+it('shares a deck that has people of its own on its own, also inside a shared space', async () => {
+  const syncDeckSharedAlone = vi.fn(() => Promise.resolve(true))
+  vi.stubGlobal('window', { api: { syncDeckSharedAlone } })
+  const deck = { id: 7, folderPath: 'Uni/Algebra/Week 1' }
+  expect(await spaceToShare([space()], deck)).toBeNull()
+  expect(syncDeckSharedAlone).toHaveBeenCalledWith(7)
+  syncDeckSharedAlone.mockResolvedValue(false)
+  expect(await spaceToShare([space()], deck)).toBe('Uni/Algebra')
+  syncDeckSharedAlone.mockClear()
+  expect(await spaceToShare([space()], { id: 7, folderPath: 'Uni/Algebra/Private' })).toBeNull()
+  expect(syncDeckSharedAlone).not.toHaveBeenCalled()
 })
 
 it('moves nothing when the private folder cannot be made', async () => {

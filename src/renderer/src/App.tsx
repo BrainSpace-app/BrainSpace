@@ -33,8 +33,7 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ShareDialog } from './components/ShareDialog'
 import { SharedPlace } from './components/SharedSpaceEntry'
 import { SpaceActivity } from './components/SpaceActivityEntry'
-import { placeName, placeTitle, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
-import { sharedWith } from '../../shared/sharedSpaces'
+import { placeName, placeTitle, SharedSpacesContext, spaceToShare, useSharedSpacesState } from './sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpaceOnboarding } from './components/SpaceOnboarding'
@@ -281,15 +280,16 @@ export function App() {
   }, [])
 
   const shared = useSharedSpacesState(notify)
-  const folderOf = (deck: DeckInfo | undefined): string | null => {
+  const rootOf = (deck: DeckInfo | undefined): DeckInfo | undefined => {
     let root = deck
     while (root && root.parentId !== null) root = deckOf(root.parentId)
-    return root?.folderPath ?? null
+    return root
   }
-  const shareDeck = (deck: DeckInfo): void => {
-    const mount = sharedWith(shared.spaces, folderOf(deck) ?? '')
-    if (mount) shared.share(mount.path)
-    else setSharing(deck)
+  const folderOf = (deck: DeckInfo | undefined): string | null => rootOf(deck)?.folderPath ?? null
+  const shareDeck = async (deck: DeckInfo): Promise<void> => {
+    const space = await spaceToShare(shared.spaces, rootOf(deck) ?? deck)
+    if (space === null) setSharing(deck)
+    else shared.share(space)
   }
   const showSharedDeck = (space: string, name: string): void => {
     const deck = decks.find((one) => one.name === name && isWithin(folderOf(one) ?? '', space))
@@ -464,7 +464,7 @@ export function App() {
       },
       shareDeck: () => {
         const deck = current === null ? undefined : deckOf(current)
-        if (deck) shareDeck(deck)
+        if (deck) void shareDeck(deck)
         else notify('Open the deck to share first')
       },
       print: () => {
@@ -794,7 +794,7 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={printDeck}
-        onShareDeck={shareDeck}
+        onShareDeck={(deck) => void shareDeck(deck)}
         onExportDeck={setExporting}
         reload={reload}
         notify={notify}
@@ -949,7 +949,7 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={printDeck}
           onPrintFolder={(folder) => setPrinting({ folder })}
-          onShareDeck={shareDeck}
+          onShareDeck={(deck) => void shareDeck(deck)}
           onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}

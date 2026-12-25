@@ -208,8 +208,12 @@ describe('sharing', () => {
     await share({ canLink: false, reason: { kind: 'error', message: 'The sync server cannot be reached' } })
     expect(text()).toContain('The sync server cannot be reached')
     expect(text()).not.toContain('cannot make links yet')
+    act(() => onStatus.forEach((tell) => tell({ ...status('https://sync.example.org'), cloud: {} } as SyncStatus)))
+    await flush()
+    expect(api.sharedSpaceInfo.mock.calls.map(([, maySync]) => maySync as boolean)).toEqual([true, false])
     api.sharedSpaceInfo.mockResolvedValue(INFO)
     await press('Try again')
+    expect(api.sharedSpaceInfo).toHaveBeenLastCalledWith('Uni/Algebra', true)
     expect(find('Create link')).toBeDefined()
   })
 

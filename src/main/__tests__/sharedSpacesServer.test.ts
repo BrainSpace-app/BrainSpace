@@ -224,10 +224,10 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     refused = (line) => line === 'POST /api/v1/docs/user/updates'
     await hana.sync.sharedSpaceLeave('Algebra')
     await hana.sync.now()
-    expect(await joinedDocs(clientOf(hana))).toContain(doc)
+    expect([...(await joinedDocs(clientOf(hana))).keys()]).toContain(doc)
     refused = () => false
     await settle()
-    expect(await joinedDocs(clientOf(hana))).not.toContain(doc)
+    expect([...(await joinedDocs(clientOf(hana))).keys()]).not.toContain(doc)
     expect((await storage(clientOf(hana))).decks.map(({ id }) => id).filter((id) => id.startsWith('s-'))).toEqual([])
 
     const later = await device('hana', 'later')
@@ -241,7 +241,7 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     expect(ivo.sync.sharedSpaces()).toEqual([])
     expect(ivo.read('Algebra/Groups.md')).toBe('# Groups\n')
     expect(fronts(ivo)).toEqual(['What is a ring?'])
-    expect(await joinedDocs(clientOf(hana))).not.toContain(doc)
+    expect([...(await joinedDocs(clientOf(hana))).keys()]).not.toContain(doc)
   }, 60_000)
 
   it('tells who did what, what is new, who works on what and who left, and names nothing private', async () => {

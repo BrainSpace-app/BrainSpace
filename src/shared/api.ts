@@ -603,6 +603,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   syncStopSignIn(): Promise<void>
   /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */
   syncShareInfo(deckId: number): Promise<SyncShare>
+  syncDeckSharedAlone(deckId: number): Promise<boolean>
   /** Finds another user of the server and the short code of their key. */
   syncSharePerson(name: string): Promise<SyncPerson>
   /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */

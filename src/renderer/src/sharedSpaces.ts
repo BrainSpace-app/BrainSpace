@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DeckInfo } from '../../shared/api'
 import { isWithin, noteName, type NoteEntry } from '../../shared/notes'
 import {
+  isPrivateFolder,
   isPrivatePath,
   PRIVATE_FOLDER,
   privateFolderOf,
@@ -124,8 +125,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
 
 export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0
 
-export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: string): boolean =>
-  mounts.some((mount) => privateFolderOf(mount.path) === path)
+export { isPrivateFolder }
 
 export const placeName = (mounts: readonly SharedSpaceMount[], path: string): string | null =>
   isPrivateFolder(mounts, path) ? ONLY_FOR_ME : null
@@ -135,7 +135,14 @@ export const placeTitle = (mounts: readonly SharedSpaceMount[], path: string): s
 export function placePath(mounts: readonly SharedSpaceMount[], path: string): string {
   const mount = sharedSpaceOf(mounts, path)
   if (!mount || !isPrivatePath(mounts, path)) return path
-  return `${mount.path}/${ONLY_FOR_ME}${path.slice(privateFolderOf(mount.path).length)}`
+  return [mount.path, ONLY_FOR_ME, ...path.slice(mount.path.length + 1).split('/').slice(1)].join('/')
+}
+
+export async function spaceToShare(mounts: readonly SharedSpaceMount[], root: Pick<DeckInfo, 'id' | 'folderPath'>): Promise<string | null> {
+  const mount = sharedWith(mounts, root.folderPath ?? '')
+  if (!mount) return null
+  const isSharedAlone = await window.api.syncDeckSharedAlone(root.id).catch(() => false)
+  return isSharedAlone ? null : mount.path
 }
 
 export const withoutPrivate = (mounts: readonly SharedSpaceMount[], folder: string): string =>
@@ -192,18 +199,25 @@ export function placeMove(spaces: readonly SharedSpaceSummary[], path: string, k
     if (kind === 'folder' && path === mount.path) return null
     return { label: `Move to “${ONLY_FOR_ME}”`, folder: privateFolderOf(mount.path), space: mount.path }
   }
-  if ((kind === 'folder' && path === privateFolderOf(mount.path)) || space.role === 'read') return null
+  if ((kind === 'folder' && isPrivateFolder(spaces, path)) || space.role === 'read') return null
   return { label: 'Share with this space', folder: mount.path, space: mount.path }
 }
 
-const hasFolder = (entries: readonly NoteEntry[], path: string): boolean =>
-  entries.some((entry) => entry.kind === 'folder' && (entry.path === path || (isWithin(path, entry.path) && hasFolder(entry.children, path))))
+function foldersIn(entries: readonly NoteEntry[], path: string): string[] {
+  for (const entry of entries) {
+    if (entry.kind !== 'folder' || !isWithin(path, entry.path)) continue
+    return entry.path === path ? entry.children.flatMap((child) => (child.kind === 'folder' ? [child.path] : [])) : foldersIn(entry.children, path)
+  }
+  return []
+}
 
-export async function preparePlace(move: PlaceMove): Promise<void> {
-  if (move.folder !== privateFolderOf(move.space)) return
-  if (hasFolder(await window.api.noteTree(), move.folder)) return
+export async function preparePlace(move: PlaceMove): Promise<string> {
+  if (move.folder === move.space) return move.folder
+  const there = foldersIn(await window.api.noteTree(), move.space).filter((path) => isPrivateFolder([{ doc: '', path: move.space }], path))
+  if (there.length) return there.includes(move.folder) ? move.folder : there[0]
   const made = await window.api.createNoteFolder(move.space, PRIVATE_FOLDER)
   if (made !== move.folder) throw new Error(`The folder “${PRIVATE_FOLDER}” could not be made, so nothing was moved`)
+  return made
 }
 
 export type PlacedItem = { kind: 'deck'; folder: string | null } | { kind: 'folder' | 'note' | 'pdf' | 'file'; path: string }
@@ -215,10 +229,9 @@ const moveOf = (spaces: readonly SharedSpaceSummary[], item: PlacedItem): PlaceM
   return path ? placeMove(spaces, path, item.kind === 'folder' ? 'folder' : 'item') : null
 }
 
-async function startPlacing(move: PlaceMove, notify: Notify, moveTo: () => unknown): Promise<void> {
+async function startPlacing(move: PlaceMove, notify: Notify, moveTo: (folder: string) => unknown): Promise<void> {
   try {
-    await preparePlace(move)
-    await moveTo()
+    await moveTo(await preparePlace(move))
   } catch (e) {
     notify(errorMessage(e), 'error')
   }
@@ -226,7 +239,7 @@ async function startPlacing(move: PlaceMove, notify: Notify, moveTo: () => unkno
 
 export function placeItems(spaces: readonly SharedSpaceSummary[], item: PlacedItem, notify: Notify, moveTo: (folder: string) => unknown): MenuItem[] {
   const move = moveOf(spaces, item)
-  return move ? [[move.label, () => void startPlacing(move, notify, () => moveTo(move.folder))]] : []
+  return move ? [[move.label, () => void startPlacing(move, notify, moveTo)]] : []
 }
 
 export function placeSeveral<T>(
@@ -245,6 +258,6 @@ export function placeSeveral<T>(
   }
   return [...groups.values()].map(({ move, items: some }) => [
     move.folder === move.space ? `Share ${plural(some.length, 'item')} with “${spaceName(move.space)}”` : `Move ${plural(some.length, 'item')} to “${ONLY_FOR_ME}”`,
-    () => void startPlacing(move, notify, () => moveTo(some, move.folder))
+    () => void startPlacing(move, notify, (folder) => moveTo(some, folder))
   ])
 }
