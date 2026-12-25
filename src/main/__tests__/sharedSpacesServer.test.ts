@@ -88,7 +88,7 @@ async function sharedAlgebra(d: Device): Promise<string> {
 
 describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'carl', 'dora', 'finn', 'gina', 'hana', 'ivo'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'carl', 'dora', 'finn', 'gina', 'hana', 'ivo', 'jack', 'kira'])
     const { features } = await serverInfo(server.url)
     able = SHARED_SPACES_FEATURES.every((feature) => features.includes(feature))
   }, 180_000)
@@ -243,4 +243,41 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     expect(fronts(ivo)).toEqual(['What is a ring?'])
     expect(await joinedDocs(clientOf(hana))).not.toContain(doc)
   }, 60_000)
+
+  it('tells who did what, what is new, who works on what and who left, and names nothing private', async () => {
+    const jack = await device('jack')
+    jack.write('Algebra/Private/Hidden.md', 'mine')
+    const url = await sharedAlgebra(jack)
+    const kira = await device('kira')
+    await kira.sync.now()
+    await kira.sync.sharedSpaceJoin(url)
+    await settle()
+    const told = async (d: Device): Promise<string[]> => (await d.sync.spaceActivity('Algebra', {})).entries.map(({ by, action, kind, name }) => `${by} ${action} ${kind} ${name}`)
+    await expect.poll(() => told(jack), { timeout: 30_000, interval: 500 }).toEqual(['kira joined member kira'])
+    expect(await told(kira)).toEqual([])
+
+    kira.write('Algebra/Rings.md', '# Rings')
+    kira.write('Algebra/Private/Own.md', 'only Kira')
+    jack.write('Algebra/Private/More.md', 'only Jack')
+    kira.service.addCard({ deckId: kira.store.listDecks().find(({ name }) => name === 'Rings')!.id, front: 'What is an ideal?', back: 'x', tags: '' })
+    await settle()
+    const both = ['kira added card Rings', 'kira added note Rings.md']
+    expect((await told(kira)).sort()).toEqual(both)
+    expect((await told(jack)).sort()).toEqual([...both, 'kira joined member kira'])
+    expect(await kira.sync.spaceActivityUnseen()).toEqual([{ path: 'Algebra', count: 0 }])
+    expect((await jack.sync.spaceActivityUnseen())[0].count).toBeGreaterThanOrEqual(2)
+    await jack.sync.spaceActivitySeen('Algebra')
+    expect(await jack.sync.spaceActivityUnseen()).toEqual([{ path: 'Algebra', count: 0 }])
+
+    await expect.poll(async () => {
+      await kira.sync.spaceWorkingOn('Algebra', { path: 'Algebra/Rings.md' })
+      await kira.sync.sharedSpaceHere('Algebra')
+      return jack.sync.spaceWorkers('Algebra')
+    }, { timeout: 30_000, interval: 1000 }).toEqual([{ name: 'kira', path: 'Algebra/Rings.md', deckId: null }])
+
+    await kira.sync.sharedSpaceLeave('Algebra')
+    await jack.sync.sharedSpaceInfo('Algebra')
+    expect((await told(jack))[0]).toBe('kira left member kira')
+    expect(await kira.sync.spaceActivity('Algebra', {})).toEqual({ entries: [], hasMore: false })
+  }, 90_000)
 })
