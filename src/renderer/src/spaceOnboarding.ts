@@ -13,7 +13,7 @@ export interface SpaceDesign extends SpaceLook {
   template: SpaceTemplate | null
 }
 
-export type SpaceStepId = 'name' | 'icon' | 'look' | 'start' | 'pace'
+export type SpaceStepId = 'name' | 'icon' | 'look' | 'start' | 'pace' | 'plugins'
 
 export interface SpaceStep {
   id: SpaceStepId
@@ -30,7 +30,17 @@ const STEPS: readonly SpaceStep[] = [
   { id: 'pace', label: 'Daily goal', title: 'How much a day?', text: 'You can change it any time.' }
 ]
 
-export const stepsFor = (target: SpaceTarget): readonly SpaceStep[] => (target.kind === 'new' ? STEPS : STEPS.filter((step) => step.id !== 'name'))
+const PLUGIN_STEP: SpaceStep = {
+  id: 'plugins',
+  label: 'Plug-ins',
+  title: 'Connect your plug-ins',
+  text: 'This is optional. It takes effect once the space is made.'
+}
+
+export function stepsFor(target: SpaceTarget, withPlugins: boolean): readonly SpaceStep[] {
+  const steps = target.kind === 'new' ? STEPS : STEPS.filter((step) => step.id !== 'name')
+  return withPlugins ? [...steps, PLUGIN_STEP] : steps
+}
 
 export const startingDesign = (defaults: SpaceDefaults): SpaceDesign => ({
   icon: undefined,

@@ -8,6 +8,8 @@ import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces
 import { NO_LIMITS } from '../../../shared/studyPace'
 import styles from '../css/SpaceOnboarding.module.css'
 import { useNoteContents } from '../noteContents'
+import { useContributions } from '../plugins/registry'
+import { PluginSpaceSetups, type SpaceSetupValues } from '../plugins/spaceSetup'
 import { loadSpaceIcons } from '../spaceIcons'
 import { designedSpace, namesIn, plannedSpace, spaceNameProblem, startingDesign, stepsFor, type SpacePlace, type SpaceTarget } from '../spaceOnboarding'
 import { errorMessage } from '../util'
@@ -58,19 +60,21 @@ export function SpaceOnboarding({
   target: SpaceTarget
   decks: readonly DeckInfo[]
   defaults: SpaceDefaults
-  onCreate: (place: SpacePlace, space: Space, limits: FolderOptions | null) => Promise<void>
+  onCreate: (place: SpacePlace, space: Space, limits: FolderOptions | null, setups: SpaceSetupValues) => Promise<void>
   onClose: () => void
 }) {
   const contents = useNoteContents()
   const ids = useId()
-  const steps = stepsFor(target)
-  const [at, setAt] = useState(0)
+  const steps = stepsFor(target, useContributions('spaceSetup').length > 0)
+  const [reached, setReached] = useState(0)
+  const at = Math.min(reached, steps.length - 1)
   const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const [name, setName] = useState('')
   const [parent, setParent] = useState(target.kind === 'new' ? target.parent : '')
   const [design, setDesign] = useState(() => startingDesign(defaults))
   const [chosenLimits, setChosenLimits] = useState<FolderOptions | null>(null)
   const [storedLimits, setStoredLimits] = useState<FolderOptions>(NO_LIMITS)
+  const [setups, setSetups] = useState<SpaceSetupValues>({})
   const [problem, setProblem] = useState<{ text: string } | null>(null)
   const [creating, setCreating] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -130,7 +134,7 @@ export function SpaceOnboarding({
 
   const show = (index: number): void => {
     setDirection(index < at ? 'back' : 'forward')
-    setAt(index)
+    setReached(index)
   }
 
   const refuse = (reason: string): void => {
@@ -158,7 +162,7 @@ export function SpaceOnboarding({
     setCreating(true)
     setProblem(null)
     try {
-      await onCreate(target.kind === 'folder' ? target : { ...target, parent, name: name.trim() }, space, chosenLimits)
+      await onCreate(target.kind === 'folder' ? target : { ...target, parent, name: name.trim() }, space, chosenLimits, setups)
     } catch (reason) {
       refuse(errorMessage(reason))
     } finally {
@@ -174,6 +178,7 @@ export function SpaceOnboarding({
   const onPanelKey = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' || step.id === 'name' || isComposing(event)) return
     const from = event.target as HTMLElement
+    if (step.id === 'plugins' && from !== heading.current) return
     if (event.repeat) return event.preventDefault()
     const choice = from.closest('button')
     if (choice && !isChosen(choice)) return
@@ -306,6 +311,8 @@ export function SpaceOnboarding({
               {step.id === 'pace' && (
                 <StudyPacePicker value={chosenLimits ?? storedLimits} onChange={setChosenLimits} newCards={newCards} playful={defaults.playful} disabled={creating} />
               )}
+
+              {step.id === 'plugins' && <PluginSpaceSetups name={shownName} values={setups} disabled={creating} onChange={setSetups} onEscape={cancel} />}
             </div>
           </div>
           <SpacePreview name={shownName} space={space} start={design.template?.id ?? 'overview'} playful={defaults.playful} />

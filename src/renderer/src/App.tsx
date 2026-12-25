@@ -64,6 +64,7 @@ import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
 import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
+import { finishSpaceSetups, type SpaceSetupValues } from './plugins/spaceSetup'
 import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
@@ -562,19 +563,21 @@ export function App() {
   const openFolder = (path: string): void => go({ page: 'folder', path })
   const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
   const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
-  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null): Promise<void> => {
+  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null, setups: SpaceSetupValues): Promise<void> => {
     const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
     if (place.kind === 'new') notesChanged()
     setSpaces((now) => ({ ...now, [path]: space }))
     setSpaceTarget(null)
     if (place.kind === 'new') openFolder(path)
-    if (!limits) return
-    try {
-      await window.api.setFolderOptions(path, limits)
-      await reload()
-    } catch (e) {
-      notify(errorMessage(e), 'error')
+    if (limits) {
+      try {
+        await window.api.setFolderOptions(path, limits)
+        await reload()
+      } catch (e) {
+        notify(errorMessage(e), 'error')
+      }
     }
+    finishSpaceSetups(path, setups, (pluginId) => toPluginHost(pluginHost, pluginId), notify)
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
