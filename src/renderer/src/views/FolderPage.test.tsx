@@ -1764,6 +1764,98 @@ it('shows a statistics group named Overview that the learner made, also after th
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })
 
+function pasteText(text: string, target: EventTarget = document): void {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  act(() => void target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })))
+}
+
+it('asks before a pasted link goes into the space where the pointer is, and adds it only then', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  act(() => button('Cancel').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toEqual([])
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'youtube.com – Video', embed: true }])
+})
+
+it('offers a "Show it in the space" switch for a pasted link, on by default, and adds the link with what it says', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText(url)
+  await settle()
+  const toggle = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Show it in the space')
+  expect(toggle().getAttribute('aria-checked')).toBe('true')
+  act(() => toggle().click())
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url, embed: false }])
+})
+
+it('shows no "Show it in the space" switch when a pasted link goes into a folder as a link file', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(week)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  expect(document.querySelector('[role="dialog"] [role="switch"]')).toBeNull()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('puts a pasted link into the folder when the pointer is on an icon of the folder', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  week.appendChild(icon)
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(icon)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('leaves pasting alone outside the space and for text that is not a link', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  pasteText('https://example.org')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  pasteText('just some words')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
 describe('a space without cards', () => {
   const deckSpace = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false }] }] } as Space
 
