@@ -1845,7 +1845,7 @@ export class SyncCore {
     return this.workers!.in(found.at.doc, (name) => this.spaces.isMember(found.at.doc, name), (uid) => found.activity.itemAt(found.at, uid))
   }
 
-  private workingOn(doc: string): { item: string | null; tried(): void } {
+  private workingOn(doc: string): { item: string | null; tried: () => void } {
     const mount = this.sharedMounts().find((one) => one.doc === doc)
     const open = this.workers?.openIn(doc) ?? null
     const uid = open && mount ? (this.activity?.uidAt(mount, open, (deck) => this.folderOfDeck(deck)) ?? null) : null

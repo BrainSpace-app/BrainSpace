@@ -120,7 +120,7 @@ export interface SpaceSharingHost {
   forgetRemoval(doc: string): void
   filesOfWholeSpace(doc: string): string[] | null
   isKept(server: SpaceServer, files: string[]): Promise<boolean>
-  workingOn(doc: string): { item: string | null; tried(): void }
+  workingOn(doc: string): { item: string | null; tried: () => void }
   membersChanged(doc: string): void
   emit(spaces: SharedSpaceSummary[]): void
 }

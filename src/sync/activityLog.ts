@@ -85,7 +85,7 @@ export class DeckLog {
 
   private entry(doc: string, kind: 'decks' | 'cards', uid: string): Fields | null {
     const entry = this.deps.doc(doc)?.getMap(kind).get(uid)
-    return entry instanceof Y.Map ? (entry.toJSON() as Fields) : null
+    return entry instanceof Y.Map ? (entry.toJSON()) : null
   }
 
   private deckName(doc: string, uid: string): string {
