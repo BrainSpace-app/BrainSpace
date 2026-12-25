@@ -1895,6 +1895,9 @@ it('shows a space in a space as one button that opens it', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups }, decks, { onOpenFolder, spaceFolders: new Set(['Spanish', 'Spanish/Week 1']) })
   const widget = host.querySelector<HTMLElement>('[data-module="f"]')!
   expect(widget.textContent).not.toContain('Verbs')
-  act(() => widget.querySelector<HTMLButtonElement>('[aria-label="Open the space Week 1"]')!.click())
+  const link = widget.querySelector<HTMLButtonElement>('[title="Open the space Week 1"]')!
+  expect(link.getAttribute('aria-label')).toBeNull()
+  expect(link.textContent).toMatch(/Week 1.*deck.* · nothing due/)
+  act(() => link.click())
   expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Week 1')
 })
