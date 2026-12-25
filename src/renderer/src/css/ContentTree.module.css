@@ -103,6 +103,12 @@
   background: var(--accent-soft);
 }
 
+.chosen,
+.chosen:hover {
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+}
+
 .dragging {
   opacity: 0.4;
 }

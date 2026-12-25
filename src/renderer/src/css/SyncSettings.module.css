@@ -9,6 +9,7 @@
 .ok::before { background: var(--good); box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--good) 25%, transparent); }
 .busy { color: var(--accent); }
 .busy::before { background: var(--accent); }
+.measured::before { display: none; }
 .failed { color: var(--again); }
 .failed::before { background: var(--again); }
 .error { overflow-wrap: anywhere; }

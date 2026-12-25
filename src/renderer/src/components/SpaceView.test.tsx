@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
+import { setCarriedTogether, type CarriedItem } from '../dragItem'
 import { SharedSpacesContext, type Leaving } from '../sharedSpaces'
 import { FolderPage } from '../views/FolderPage'
 
@@ -28,6 +29,7 @@ const folder = (path: string, children: NoteEntry[] = []): NoteEntry => ({ kind:
 const note = (path: string): NoteEntry => ({ kind: 'note', path, name: path.split('/').at(-1)!.replace('.md', '') })
 
 const PRIVATE = 'Algebra/Private'
+const join = vi.fn()
 const tree = [
   folder('Algebra', [
     folder(PRIVATE, [folder(`${PRIVATE}/Exam`), note(`${PRIVATE}/Diary.md`)]),
@@ -88,6 +90,7 @@ const drop = async (onto: Element, item: object): Promise<void> => {
 }
 
 beforeEach(async () => {
+  join.mockClear()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   mayLeave.mockResolvedValue(true)
@@ -114,7 +117,7 @@ beforeEach(async () => {
           leaving: null,
           mayLeave,
           share: () => {},
-          join: () => {},
+          join,
           close: () => {},
           mayRemove: () => true
         }}
@@ -186,6 +189,27 @@ it.each([
   expect(mayLeave).toHaveBeenCalledWith({ name: 'Diary', from: `${PRIVATE}/Diary.md`, to })
   expect(moveNote).not.toHaveBeenCalled()
   expect(createNoteFolder).not.toHaveBeenCalled()
+})
+
+it('moves everything that was selected in the sidebar onto a folder', async () => {
+  const note: CarriedItem = { kind: 'note', path: `${PRIVATE}/Diary.md` }
+  setCarriedTogether([note, { kind: 'deck', id: 3 }])
+  mayLeave.mockResolvedValue(true)
+  await drop(heading('week'), note)
+  setCarriedTogether([])
+  expect(mayLeave).toHaveBeenCalledExactlyOnceWith({ name: 'Diary', count: 2, from: `${PRIVATE}/Diary.md`, to: 'Algebra/Week 1' })
+  expect(moveNote).toHaveBeenCalledWith(`${PRIVATE}/Diary.md`, 'Algebra/Week 1')
+  expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Algebra/Week 1')
+})
+
+it('opens the join window for a pasted join link instead of adding it to the page', async () => {
+  const link = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3Y'.repeat(14)}A`
+  const data = new DataTransfer()
+  data.setData('text/plain', `Join my space.\n${link}\n1. Install`)
+  act(() => void document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })))
+  await settle()
+  expect(join).toHaveBeenCalledExactlyOnceWith(link)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
 it('moves what was dragged out once that is confirmed', async () => {

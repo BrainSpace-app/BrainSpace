@@ -6,7 +6,7 @@ import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceMount } from '../shared/sharedSpaces'
-import { announcedIn, Library, MANY, SHARED, type LibraryHost } from './library'
+import { announcedIn, Library, MANY, SHARED, type LibraryHost, type LiveTexts } from './library'
 import { SyncRows, USER_SCOPE, type CardRow, type DeckRow, type DirtyKind, type MountRow, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import type { FolderObstacle, IsSharedAlone, KeptSpace, SharedSpaceEngine } from './sharedSpaceEngine'
@@ -14,6 +14,8 @@ import { isSharedDoc } from './spaceLinks'
 import { insideOf, isPrivateIn } from './libraryHosts'
 import { isName, VALUES } from './libraryTree'
 import { PLACE } from './libraryValues'
+import type { DeckLog } from './activityLog'
+import type { SpaceActivity } from './spaceActivity'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
@@ -274,6 +276,7 @@ export interface EngineOptions {
   library?: LibraryHost
   isSharedAlone?: IsSharedAlone
   keepDeck?: KeepDeck
+  live?: () => LiveTexts | null
 }
 
 const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
@@ -486,6 +489,10 @@ export class SyncEngine {
   private keptDecks: { name: string; trash: () => Promise<void> }[] = []
   private readonly unclear = new Set<string>()
   private readonly leftOut = new Map<string, number>()
+  private activity: SpaceActivity | null = null
+  private hasShared = false
+  private isQuiet = false
+  private readonly repaired = new Set<string>()
   private readonly rows: SyncRows
   private readonly docs = new Map<string, Loaded>()
   private readonly device: string
@@ -551,7 +558,9 @@ export class SyncEngine {
             noteOwn: (scope, names) => names.forEach((name) => this.rows.noteImage(scope, name, true)),
             here: (scope, names) => this.hiddenImages(this.docs.get(scope), names),
             there: (scope) => this.namesThere(scope)
-          }
+          },
+          log: (doc) => (this.isQuiet ? null : (this.activity?.items(doc) ?? null)),
+          live: options.live
         })
       : null
     this.isSharedAlone = options.isSharedAlone ?? (() => false)
@@ -563,6 +572,7 @@ export class SyncEngine {
 
   /** Reads the documents from the database; also after an error, when the ones in memory may be ahead of it. */
   private load(): void {
+    this.activity?.reset()
     for (const loaded of this.docs.values()) loaded.doc.destroy()
     this.docs.clear()
     for (const stored of this.rows.docs()) {
@@ -612,6 +622,8 @@ export class SyncEngine {
   private attach(loaded: Loaded): void {
     const { doc, id } = loaded
     this.docs.set(id, loaded)
+    this.hasShared ||= isSharedDoc(id)
+    this.activity?.watch(id, doc)
     doc.on('update', (update: Uint8Array, origin: unknown) => {
       // a change made here is logged with its author; one from a target is logged as the envelope it came in
       const logged = origin === REMOTE ? this.incoming ?? update : wrapUpdate(this.author, update)
@@ -895,7 +907,11 @@ export class SyncEngine {
   flush(): boolean {
     if (!this.rows.tracking() || !this.rows.hasDirty()) return false
     this.open()
-    this.guarded(() => this.rows.transaction(() => this.write(this.rows.takeDirty())))
+    if (this.hasShared && !this.activity) {
+      void this.loadActivity()
+      return false
+    }
+    this.guarded(() => this.rows.transaction(() => this.writeOwn()))
     return true
   }
 
@@ -942,8 +958,44 @@ export class SyncEngine {
     return fields
   }
 
-  private write(dirty: { kind: DirtyKind; uid: string }[]): void {
-    const sharing = this.rows.mounts().length > 0
+  private async loadActivity(): Promise<SpaceActivity> {
+    const { SpaceActivity: Activity } = await import('./spaceActivity')
+    if (this.activity) return this.activity
+    this.activity = new Activity({
+      rows: this.rows,
+      doc: (id) => this.docs.get(id)?.doc,
+      open: () => this.open(),
+      user: () => this.userName,
+      device: this.device,
+      clock: this.clock,
+      transact: (fn) => this.guarded(() => this.rows.transaction(() => this.transact(LOCAL, fn)))
+    })
+    for (const { id, doc } of this.docs.values()) this.activity.watch(id, doc)
+    return this.activity
+  }
+
+  async spaceActivity(): Promise<SpaceActivity | null> {
+    return this.activity ?? (this.rows.tracking() && this.rows.mounts().length ? this.loadActivity() : null)
+  }
+
+  takeActivityChanges(): string[] {
+    return this.activity?.takeChanged() ?? []
+  }
+
+  private writeOwn(): void {
+    this.write(this.rows.takeDirty(), true)
+    this.repaired.clear()
+  }
+
+  private deckLog(mounts: readonly MountRow[]): DeckLog | null {
+    if (!this.activity || this.isQuiet || !mounts.length) return null
+    const open = new Set(mounts.filter((mount) => mount.readOnly === false && !(this.library && mount.fresh)).map((mount) => mount.doc))
+    return this.activity.decks((doc) => open.has(doc))
+  }
+
+  private write(dirty: { kind: DirtyKind; uid: string }[], isOwn = false): void {
+    const mounts = this.rows.mounts()
+    const sharing = mounts.length > 0
     if (!dirty.length && !sharing) return
     const tree = new Tree(this.rows.decks())
     this.ensure(USER_DOC)
@@ -958,6 +1010,7 @@ export class SyncEngine {
     // the cards changed here, to mark as unsent once their document's update is logged
     const unsent: [string, string][] = []
     this.transact(LOCAL, () => {
+      const log = isOwn ? this.deckLog(mounts) : null
       const listed = this.user.getMap('docs')
       for (const id of homes.values()) if (!isSharedDoc(id) && !listed.has(id)) listed.set(id, 1)
       const deckDocs = this.deckDocs()
@@ -969,8 +1022,10 @@ export class SyncEngine {
         for (const loaded of deckDocs) {
           const map = this.entries(loaded, kind)
           if (loaded.id === keep || !map.has(uid) || (isSharedDoc(loaded.id) && loaded.id !== owner)) continue
-          if (isSharedDoc(loaded.id)) this.noteGone(loaded, kind, uid)
-          else if (keep && !isSharedDoc(keep)) loaded.doc.getMap(RELEASED).forEach((_, space) => this.docs.get(keep)!.doc.getMap(RELEASED).set(space, 1))
+          if (isSharedDoc(loaded.id)) {
+            log?.removed(loaded.id, kind, uid)
+            this.noteGone(loaded, kind, uid)
+          } else if (keep && !isSharedDoc(keep)) loaded.doc.getMap(RELEASED).forEach((_, space) => this.docs.get(keep)!.doc.getMap(RELEASED).set(space, 1))
           map.delete(uid)
           moved = true
         }
@@ -995,6 +1050,7 @@ export class SyncEngine {
         const fields = this.withNamesThere(target, typed)
         this.noteOwnImages(target, 'decks', uid, typed)
         const moved = only('decks', uid, target)
+        if (log && !this.repaired.has(uid)) log.deck(target, uid, fields)
         this.setFields(this.entries(this.docs.get(target)!, 'decks'), uid, fields)
         if (!moved) continue
         // it came from another top-level deck: its subdecks and cards come with it
@@ -1026,6 +1082,7 @@ export class SyncEngine {
         const fields = this.withNamesThere(target, typed)
         this.noteOwnImages(target, 'cards', uid, typed)
         only('cards', uid, target)
+        if (log && !this.repaired.has(uid)) log.cardSet(target, uid, fields)
         const isChanged = this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, fields)
         if (isChanged) this.noteCardEdit(target, uid)
         // the version goes into the same transaction, so one change is one update that carries it
@@ -1034,6 +1091,7 @@ export class SyncEngine {
         this.docs.get(target)?.doc.getMap('conflicts').delete(uid)
         if (isChanged) unsent.push([target, uid])
       }
+      log?.finish()
 
       const reviews = this.user.getMap('reviews')
       for (const uid of of('review')) {
@@ -1423,8 +1481,10 @@ export class SyncEngine {
     const cursors = this.rows.cursors(target)
     const listed = await transport.listDocs()
     const mounted = new Set(this.rows.sharedDocs())
+    if (mounted.size && !this.activity) await this.loadActivity()
     const order = (id: string): number => (id === USER_DOC ? 2 : isSharedDoc(id) ? 1 : 0)
     const ids = [...new Set([USER_DOC, ...listed, ...cursors.keys(), ...mounted])].filter((id) => !isSharedDoc(id) || mounted.has(id)).sort((a, b) => order(a) - order(b))
+    transport.expect?.('documents-in', '', ids.filter((id) => !cursors.get(id) && listed.includes(id)).map((id) => ({ id, size: null })))
     const pulled: ({ id: string } & Pulled)[] = []
     for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
     for (const id of this.newlyAnnounced(pulled.find((p) => p.id === USER_DOC)?.updates ?? [])) if (listed.includes(id)) pulled.push({ id, ...(await transport.pull(id, null)) })
@@ -1443,7 +1503,7 @@ export class SyncEngine {
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
         // what changed here goes in before what others changed, so the documents merge the two
-        if (!first) this.write(this.rows.takeDirty())
+        if (!first) this.writeOwn()
         this.changed = this.retry
         this.retry = noChanges()
         this.takenByOthers.clear()
@@ -1504,18 +1564,22 @@ export class SyncEngine {
           this.releaseAgain()
         } else this.write(this.rows.takeDirty())
         this.settleReleased()
+        if (this.activity) this.activity.settle(this.rows.mounts().filter(({ doc }) => this.hasContent(doc)).map(({ doc }) => doc))
         return any
       })
     )
+    if (this.hasShared && !this.activity) await this.loadActivity()
 
     await this.trashCopies()
-    const arranged = await this.exchangeLibrary(transport, target)
+    if (transport.expect) this.expectTransfers(transport, target, pulled.filter(({ id }) => !cursors.get(id)).map(({ id }) => id))
+    const arranged = await this.exchangeLibrary(transport, target, !cursors.size)
     await this.registerMedia()
     let pushed = 0
     const waiting = [...this.rows.pending(target)]
     const joined = new Set(this.rows.mounts().filter((mount) => mount.joined).map((mount) => mount.doc))
     const announcing = waiting.some(([id, { whole }]) => whole && isSharedDoc(id) && !joined.has(id))
     const rank = (id: string): number => (isSharedDoc(id) ? 0 : id === USER_DOC ? (announcing ? 1 : 3) : 2)
+    transport.expect?.('documents-out', '', waiting.filter(([id]) => transport.canWrite?.(id) ?? true).map(([id, { whole, updates }]) => ({ id, size: whole ? null : updates.reduce((sum, { data }) => sum + data.length, 0) })))
     for (const [docId, pending] of waiting.sort(([a], [b]) => rank(a) - rank(b))) {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
@@ -1559,6 +1623,7 @@ export class SyncEngine {
       const files = this.rows.scoped(scope)
       if (files.hasUnsentFiles(target) && !this.rows.pendingDocs(target).includes(scope)) files.markFilesSent(target, this.targets())
     }
+    transport.expect?.('documents-out', '', [])
     const fetched = await this.transferMedia(transport, target)
     let recovered = false
     for (const loaded of [...this.docs.values()]) {
@@ -1612,7 +1677,24 @@ export class SyncEngine {
     return space ? `The shared space ${space}` : `The document ${doc}`
   }
 
-  private async exchangeLibrary(transport: SyncTransport, target: string): Promise<boolean> {
+  private expectTransfers(transport: SyncTransport, target: string, newHere: readonly string[]): void {
+    transport.expect?.('documents-in', '', [])
+    const fresh = new Set(newHere)
+    for (const doc of [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]) if (fresh.has(doc)) transport.expect?.('files-in', doc, this.library?.absentFiles(doc) ?? [])
+    const newThere = this.rows.newDocs(target).filter((doc) => transport.canWrite?.(doc) ?? true)
+    transport.expect?.('documents-out', '', newThere.map((id) => ({ id, size: null })))
+    const { media } = this
+    if (!media) return
+    for (const doc of new Set([...fresh, ...newThere])) {
+      const loaded = this.docs.get(doc)
+      if (!loaded) continue
+      const hashes = new Map(imagesOf(loaded.doc))
+      if (fresh.has(doc)) transport.expect?.('images-in', doc, [...hashes].flatMap(([name, hash]) => (media.has(name) ? [] : [{ id: hash, size: null }])))
+      if (newThere.includes(doc)) transport.expect?.('images-out', doc, [...this.referenced(loaded)].flatMap((name) => (media.has(name) ? [{ id: hashes.get(name) ?? name, size: media.size?.(name) ?? null }] : [])))
+    }
+  }
+
+  private async exchangeLibrary(transport: SyncTransport, target: string, isFirst: boolean): Promise<boolean> {
     if (!this.library) return false
     const key = (doc: string, hash: string): string => `${target}/${doc}/${hash}`
     const fetch = (doc: string) => async (hash: string): Promise<Uint8Array | null> => {
@@ -1621,17 +1703,26 @@ export class SyncEngine {
       this.uploaded.add(key(doc, hash))
       return data
     }
+    const { expect } = transport
+    const plan = expect && { isFirst, expect }
     try {
-      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target))
+      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target, plan))
       this.settleHomes()
-      for (const doc of [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]) {
+      const scopes = [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]
+      for (const doc of scopes) {
+        expect?.('files-in', doc, [])
+        if (transport.canWrite && !transport.canWrite(doc)) expect?.('files-out', doc, [])
+      }
+      for (const doc of scopes) {
         if (transport.canWrite && !transport.canWrite(doc)) continue
         await this.library.send(
           doc,
           { has: (hashes) => transport.hasMedia(doc, hashes), put: (hash, data) => transport.putMedia(doc, hash, data) },
           (hash) => this.uploaded.has(key(doc, hash)),
-          (hash) => this.uploaded.add(key(doc, hash))
+          (hash) => this.uploaded.add(key(doc, hash)),
+          plan
         )
+        expect?.('files-out', doc, [])
       }
       return changed
     } catch (e) {
@@ -1705,7 +1796,7 @@ export class SyncEngine {
 
   private settleHomes(): void {
     this.rows.transaction(() => {
-      this.write(this.rows.takeDirty())
+      this.writeOwn()
       this.noteHomes()
     })
   }
@@ -2067,6 +2158,7 @@ export class SyncEngine {
     if (loaded) this.keepDecksOfLeftCards(loaded)
     const leftOut = loaded ? this.leftOutOf(loaded) : null
     this.transact(LOCAL, () => {
+      this.activity?.forget(mount.doc)
       if (loaded && this.library) kept = this.library.release(mount)
       else this.user.getMap(VALUES).delete(SHARED + mount.doc)
     })
@@ -2254,6 +2346,7 @@ export class SyncEngine {
     this.requireShareable(path)
     if (!this.rows.tracking()) throw new Error(NOT_STARTED)
     this.open()
+    await this.loadActivity()
     await this.exchangeHere()
     this.requireShareable(path)
     const folder = this.library!.folderAt(path)
@@ -2261,7 +2354,7 @@ export class SyncEngine {
     const doc = `s-${crypto.randomUUID()}`
     this.guarded(() =>
       this.rows.transaction(() => {
-        this.write(this.rows.takeDirty())
+        this.writeOwn()
         const { doc: shared } = this.ensure(doc)
         this.transact(LOCAL, () => {
           shared.getMap('space').set('format', DOC_FORMAT)
@@ -2272,7 +2365,12 @@ export class SyncEngine {
         this.write([])
       })
     )
-    await this.exchangeHere()
+    this.isQuiet = true
+    try {
+      await this.exchangeHere()
+    } finally {
+      this.isQuiet = false
+    }
     return { doc, path: this.library!.pathOf(doc) ?? path }
   }
 
@@ -2286,7 +2384,7 @@ export class SyncEngine {
       if (known && !library.isLost(doc)) return known
       const path = this.guarded(() =>
         this.rows.transaction(() => {
-          this.write(this.rows.takeDirty())
+          this.writeOwn()
           if (known) return library.remakeFolder(doc, folderName(name))
           this.ensure(doc)
           let made = ''
@@ -2308,7 +2406,7 @@ export class SyncEngine {
       if (!mount) return { path: null, notDownloaded: [] }
       return this.guarded(() =>
         this.rows.transaction(() => {
-          this.write(this.rows.takeDirty())
+          this.writeOwn()
           this.changed = noChanges()
           const kept = this.dissolve(mount)
           this.rows.applying(() => this.apply(this.changed))
@@ -2452,6 +2550,10 @@ export class SyncEngine {
     return loaded ? Y.encodeStateAsUpdate(loaded.doc) : null
   }
 
+  syncedNote(doc: string, uid: string): string | null {
+    return this.rows.scoped(doc).files().find((row) => row.uid === uid)?.text ?? null
+  }
+
   /** Whether this device has synced before. */
   started(): boolean {
     return this.rows.tracking()
@@ -2527,6 +2629,10 @@ export class SyncEngine {
     }
   }
 
+  private noteRepaired(loaded: Loaded, uid: string): void {
+    if (isSharedDoc(loaded.id)) this.repaired.add(uid)
+  }
+
   /** Points the document's cards, deck covers and dashboards here at the images' new names; the triggers note it as an edit. */
   private pointAt(loaded: Loaded, renamed: ReadonlyMap<string, string>): void {
     if (loaded.id === USER_DOC || isSharedDoc(loaded.id)) this.library?.renameImages(loaded.id, renamed)
@@ -2537,14 +2643,18 @@ export class SyncEngine {
         if (!card) continue
         const front = renameMediaRefs(card.front, renamed)
         const back = renameMediaRefs(card.back, renamed)
-        if (front !== card.front || back !== card.back) this.rows.updateCard(card.id, { ...card, front, back })
+        if (front === card.front && back === card.back) continue
+        this.noteRepaired(loaded, uid)
+        this.rows.updateCard(card.id, { ...card, front, back })
       }
       for (const uid of this.entries(loaded, 'decks').keys()) {
         const deck = this.find('decks', uid)?.loaded === loaded ? this.rows.deck(uid) : undefined
         if (!deck) continue
         const cover = (deck.cover && renamed.get(deck.cover)) || deck.cover
         const dashboard = this.renamedLayout(deck.dashboard, renamed)
-        if (cover !== deck.cover || dashboard !== deck.dashboard) this.rows.updateDeck({ ...deck, cover, dashboard })
+        if (cover === deck.cover && dashboard === deck.dashboard) continue
+        this.noteRepaired(loaded, uid)
+        this.rows.updateDeck({ ...deck, cover, dashboard })
       }
     })
   }
@@ -2621,6 +2731,11 @@ export class SyncEngine {
         const there = await transport.hasMedia(loaded.id, wanted)
         const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
         const writable = transport.canWrite?.(loaded.id) ?? true
+        if (transport.expect) {
+          const sizeOf = this.media.size?.bind(this.media)
+          transport.expect('images-out', loaded.id, writable ? send.filter(([, hash]) => !has.get(hash) || corrupt(hash)).map(([name, hash]) => ({ id: hash, size: sizeOf?.(name) ?? null })) : [])
+          transport.expect('images-in', loaded.id, fetch.filter(({ hash }) => has.get(hash)).map(({ hash }) => ({ id: hash, size: null })))
+        }
         for (const [name, hash] of send) {
           if (!has.get(hash) || corrupt(hash)) {
             if (!writable) continue
@@ -2642,6 +2757,8 @@ export class SyncEngine {
           fetched = true
         }
       }
+      transport.expect?.('images-out', loaded.id, [])
+      transport.expect?.('images-in', loaded.id, [])
       for (const [name] of known) {
         const as = renamed.get(name) ?? name
         if (!missing.has(name) || !this.media.has(as)) continue

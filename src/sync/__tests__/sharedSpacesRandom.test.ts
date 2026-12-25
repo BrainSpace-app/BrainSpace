@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
-import { unwrapUpdate } from '../engine'
+import type { ActivityEntry } from '../../shared/spaceActivity'
+import { SyncEngine, unwrapUpdate } from '../engine'
 import { contents, remove, rename, text, tree } from './libraryHarness'
 import { addDeck, decksOf, PeopleBench, placeDeck, type PersonDevice } from './spacesHarness'
 
@@ -38,12 +40,13 @@ class Play {
   private count = 0
   doc = ''
 
-  constructor(seed: number) {
+  constructor(seed: number, withActivity = true) {
     this.next = random(seed)
     this.mate = seed % 2 ? this.ada : this.bob
     this.laptop = this.people.person(this.mate.user, 'laptop')
     this.all = [this.ada, this.laptop, this.bob, this.eve]
     this.writers = [this.ada, this.laptop, this.bob]
+    if (!withActivity) for (const { engine } of this.all) Object.defineProperty(engine, 'isQuiet', { get: () => true, set: () => {} })
   }
 
   private pick<T>(from: readonly T[]): T | undefined {
@@ -131,6 +134,7 @@ class Play {
   }
 
   async step(): Promise<void> {
+    this.people.bench.now += 7 * 60_000
     const d = this.pick(this.all)!
     const roll = Math.floor(this.next() * 21)
     const note = (what: string): void => void this.history.push(`${d.name}: ${what}`)
@@ -220,6 +224,18 @@ class Play {
     }
   }
 
+  activity(): Record<string, unknown> {
+    const read = new Y.Doc()
+    for (const data of this.people.server.updates.get(this.doc) ?? []) Y.applyUpdate(read, unwrapUpdate(data).update)
+    return read.getMap('activity').toJSON()
+  }
+
+  async entries(d: PersonDevice): Promise<Omit<ActivityEntry, 'me' | 'isNew' | 'path' | 'deckId' | 'name' | 'from'>[]> {
+    const mount = d.engine.sharedSpaces.mounts().find((one) => one.doc === this.doc)!
+    const { entries } = (await d.engine.spaceActivity())!.list({ ...mount, events: [], members: [] }, { limit: 500 })
+    return entries.map(({ id, at, by, action, kind, count }) => ({ id, at, by, action, kind, count }))
+  }
+
   sharedText(): string {
     const read = new Y.Doc()
     let raw = ''
@@ -251,16 +267,45 @@ class Play {
   }
 }
 
+function repeatable(seed: number): void {
+  const next = random(seed + 0.5)
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+    const hex = Array.from({ length: 32 }, () => Math.floor(next() * 16).toString(16)).join('')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  })
+}
+
+function repeatableWinners(seed: number): void {
+  const next = random(seed + 0.25)
+  const engine = SyncEngine.prototype as unknown as { attach: (this: SyncEngine, loaded: { doc: Y.Doc }) => void }
+  const attach = engine.attach
+  vi.spyOn(engine, 'attach').mockImplementation(function (this: SyncEngine, loaded) {
+    loaded.doc.clientID = Math.floor(next() * 2 ** 32)
+    attach.call(this, loaded)
+  })
+}
+
+function repeatableUids(seed: number): void {
+  const next = random(seed + 0.75)
+  const connection = Database.prototype as { pragma: (this: Database.Database, source: string, options?: Database.PragmaOptions) => unknown }
+  const { pragma } = connection
+  vi.spyOn(connection, 'pragma').mockImplementation(function (this: Database.Database, source, options) {
+    if (source.startsWith('journal_mode')) {
+      this.function('randomblob', (size) => Buffer.from(Array.from({ length: Number(size) }, () => Math.floor(next() * 256))))
+      this.function('random', () => Math.floor(next() * 2 ** 32))
+    }
+    return pragma.call(this, source, options)
+  })
+}
+
+const outcome = (play: Play): object => play.all.map((d) => [contents(d), decksOf(d), d.service.settings().spaces])
+
 describe('several people in one space, at random', () => {
   afterEach(() => vi.restoreAllMocks())
 
   for (let seed = FROM; seed < FROM + SEEDS; seed++) {
     it(`converges, loses nothing and shares nothing private (${seed})`, async () => {
-      const next = random(seed + 0.5)
-      vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
-        const hex = Array.from({ length: 32 }, () => Math.floor(next() * 16).toString(16)).join('')
-        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-      })
+      repeatable(seed)
       const play = new Play(seed)
       try {
         await play.start()
@@ -285,10 +330,42 @@ describe('several people in one space, at random', () => {
         const [visible, sent] = [sharedDecks(play.ada).join(), play.sharedText()]
         for (const card of play.cards) if (sent.includes(card) && !play.taken.has(card)) expect(visible.includes(card), `${card} is not shared any more\n${about}`).toBe(true)
         expect(play.sharedText()).not.toContain('Secret')
+        const activity = Object.values(play.activity()) as { n: string; f?: string; b: string }[]
+        expect(activity.length, about).toBeLessThanOrEqual(500)
+        for (const { n, f = '', b } of activity) {
+          expect(`${n}\n${f}`, about).not.toMatch(/Secret|Private|^In\d/m)
+          expect(['ada', 'bob'], about).toContain(b)
+        }
+        const seen = await play.entries(play.ada)
+        expect(seen, about).toHaveLength(activity.length)
+        for (const d of [play.laptop, play.bob, play.eve]) expect(await play.entries(d), about).toEqual(seen)
         expect(play.all.flatMap((d) => d.engine.skipped())).toEqual([])
       } finally {
         play.people.close()
       }
     }, 60_000)
+  }
+
+  for (let seed = FROM; seed < FROM + SEEDS; seed += 3) {
+    it(`changes nothing but the activity itself (${seed})`, async () => {
+      const outcomes: object[] = []
+      for (const withActivity of [true, false]) {
+        vi.restoreAllMocks()
+        repeatable(seed)
+        repeatableWinners(seed)
+        repeatableUids(seed)
+        const play = new Play(seed, withActivity)
+        try {
+          await play.start()
+          for (let i = 0; i < STEPS; i++) await play.step()
+          await play.joinAll()
+          expect(Object.keys(play.activity()).length > 0).toBe(withActivity)
+          outcomes.push(outcome(play))
+        } finally {
+          play.people.close()
+        }
+      }
+      expect(outcomes[0]).toEqual(outcomes[1])
+    }, 120_000)
   }
 })

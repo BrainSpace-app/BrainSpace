@@ -739,15 +739,15 @@ export class ServerTransport implements SyncTransport {
 
   /**
    * Opens a presence event's data (`{"doc","from","data" base64}`) with the document's key. The document and the
-   * sender are the server's; of what the member sent, only the card is taken.
+   * sender are the server's; of what the member sent, only `card`, `here`, `on` and `live` are taken.
    */
   private async presenceEvent(data: string): Promise<string | null> {
     try {
       const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
       const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
       if (!opened) return null
-      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown; here?: unknown }
-      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null, ...(sent.here === true ? { here: true } : {}) })
+      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown; here?: unknown; on?: unknown; live?: unknown }
+      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null, ...(sent.here === true ? { here: true, ...(typeof sent.on === 'string' ? { on: sent.on } : {}), ...(typeof sent.live === 'object' && sent.live !== null ? { live: sent.live } : {}) } : {}) })
     } catch {
       // not for a document this device has, or not readable: not ours
       return null

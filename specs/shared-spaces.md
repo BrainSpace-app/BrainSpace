@@ -105,6 +105,48 @@ link without it.
 `GET /docs/{doc}/members` lists the members. While a shared space is open and the window is visible, the app sends
 presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a member seen in the last 60 seconds counts as here.
 
+## Activity
+
+Members see who worked on what and when. The types and the calls are in `src/shared/spaceActivity.ts`.
+
+- The app of whoever changes something writes the entry into the map `activity` of the shared document, in the same
+  transaction as the change. So it is encrypted like the rest, reaches everyone, and new members see what was before.
+- An entry has the time, the user name, the action, the kind and the uid of the item, its name at that time, and a count.
+  Entries of one person on one item within 30 minutes become one. Many cards added to a deck are one entry with a count.
+- At most 500 entries per space stay; the oldest go first. Entries another member broke are skipped, not shown.
+- **Never in it:** anything in **Only for me**, learning progress, reviews, bookmarks, limits, or what a card or note says.
+- `by` is what the writing member's app claims, as with "Edited by" today. The help says so.
+- A reader writes nothing, so has no entries. Joining and leaving comes from the member list as each device sees it.
+- What is new since the last visit is kept per person, in the `user` document, so all devices of a person agree.
+- **Working on:** presence says which item of the space someone has open, as its uid. It is forgotten after 60 seconds.
+  An item in **Only for me** or outside the space is never named. An older app ignores it.
+
+## Writing a note together
+
+While two or more members have the same note open, their apps send each other the typing at once. The code is in
+`src/sync/liveNote.ts` (one note), `src/sync/liveNotes.ts` (sessions, sending, files) and `src/renderer/src/liveNote.ts`
+(the editor). It is loaded only when someone else has the note open.
+
+- It starts when presence says that another member has the note open, and ends when the note is closed, deleted or no
+  longer shared. The server needs only `presence`.
+- Each app has a copy of the shared document. Typing changes the note's `Y.Text` in the copy. The updates go to the others
+  in the field `live` of the encrypted presence message, at most one every 0.6 seconds per space (the server allows 120
+  a minute) and 4 KB each. Longer ones go in up to 16 parts; what is longer still waits for the sync.
+- Messages can get lost. Every 10 seconds each app says what it has, and the others send what is missing.
+- Before a sync reads the files, the copy goes into the shared document. These are the same changes the others already
+  have, so nothing is in the text twice. The sync stays what counts: without live messages everything still arrives.
+- A file that holds a text the copy once had is not an edit. Any other text is merged as an edit from another program.
+- Updates from someone who may only read are dropped. An update that changes anything but the note's text ends the live
+  session and does not reach the shared document.
+- Only the app of whoever types saves the file and writes the activity.
+- A note with Windows line ends is not live.
+
+## Progress of a sync
+
+`SyncStatus.server.progress` and `SyncStatus.cloud.progress` (`SyncProgress`, or null) tell how far a running sync is, in
+bytes. It is set only once a sync has run for more than 2 seconds. `remainingMs` is null until there is enough to tell.
+The sidebar shows it next to the state of the sync.
+
 ## Acceptance criteria
 
 - [ ] **Share space…** in a space's menu shares it. The dialog shows the link, the members and their roles.
@@ -119,11 +161,14 @@ presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a m
       whoever joins. The server's `docs/self-hosting.md` says what to set.
 - [ ] A member or a key that the server made up gets nothing: no key goes to that member, nothing is written with that key.
 - [ ] Ending a space frees the owner's storage on the server.
+- [ ] A space shows who changed what and when, what is new since the last visit, and who is working on what now.
+- [ ] Two members who have the same note open see each other's typing and cursors, and the sync adds nothing twice.
+- [ ] A sync that takes longer shows how far it is and about how long it still takes.
 - [ ] Tests with two and three devices, with random changes, and against the real server.
 - [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Out of scope
 
 - Folders, notes and files of shared spaces in the mobile app.
-- Several people typing in one note at the same time with cursors. Changes to a note are merged at each sync.
+- Live cursors between two devices of one person: the server passes presence on to other members only.
 - Members on different servers, and joining without an account.

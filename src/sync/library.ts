@@ -12,8 +12,9 @@ import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shar
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
 import { USER_SCOPE, type FileRow, type MountRow, type ScopedRows, type SyncRows } from './rows'
 import type { KeptSpace } from './sharedSpaceEngine'
+import type { ItemLog, SentValue } from './activityLog'
 import { isSharedDoc } from './spaceLinks'
-import { sha256 } from './transport'
+import { ELSEWHERE, sha256, type ExpectedTransfer, type TransferStage } from './transport'
 
 export type { ItemKind }
 
@@ -73,6 +74,10 @@ interface OnDisk {
 
 type Transact = (fn: () => void) => void
 type Fetch = (hash: string) => Promise<Uint8Array | null>
+export interface TransferPlan {
+  isFirst: boolean
+  expect: (stage: TransferStage, scope: string, transfers: readonly ExpectedTransfer[], target?: string) => void
+}
 
 const MOVING = 'moving-'
 const movingUid = (path: string): string | null => /^moving-([0-9a-z-]{36})-[^/]*$/i.exec(path)?.[1] ?? null
@@ -97,6 +102,12 @@ export interface SharedImages {
   there(scope: string): Map<string, string>
 }
 
+export interface LiveTexts {
+  exchange(scope: string, doc: Y.Doc): string[]
+  holds(scope: string, uid: string, text: string): boolean
+  takeBase(scope: string, uid: string, synced: string | null): string | null
+}
+
 export interface LibraryDeps {
   rows: SyncRows
   host: LibraryHost
@@ -108,6 +119,8 @@ export interface LibraryDeps {
   clock: () => number
   device: string
   images: SharedImages
+  log: (doc: string) => ItemLog | null
+  live?: () => LiveTexts | null
 }
 
 interface Area {
@@ -121,6 +134,8 @@ interface Area {
   transact: Transact
   clock: () => number
   device: string
+  log: () => ItemLog | null
+  live: () => LiveTexts | null
 }
 
 export const SHARED = 'shared/'
@@ -184,13 +199,20 @@ export class Library {
     host.setSetting('spaces', { ...pages, ...renameSpaceImages(own, renamed) })
   }
 
-  async send(scope: string, target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void): Promise<void> {
+  absentFiles(scope: string): ExpectedTransfer[] {
+    if (!this.deps.host.withFiles()) return []
+    const here = new Set(this.deps.rows.scoped(scope).files().map((row) => row.hash))
+    return [...new Tree(this.deps.doc(scope)).nodes.values()].flatMap((node) => (node.kind === 'file' && !here.has(node.hash) ? [{ id: node.hash, size: node.size }] : []))
+  }
+
+  async send(scope: string, target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void, plan?: TransferPlan): Promise<void> {
     const unsent: LibraryProblem[] = []
     this.unsent.set(scope, unsent)
     const { rows, host } = this.area(scope)
     const waiting = rows.files().filter((row) => row.kind === 'file' && row.hash && !known(row.hash))
     if (!waiting.length) return
     const there = await target.has(waiting.map((row) => row.hash!))
+    plan?.expect('files-out', scope, waiting.flatMap(({ hash, size }, i) => (there[i] ? [] : [{ id: hash!, size }])))
     for (const [i, row] of waiting.entries()) {
       if (!there[i]) {
         try {
@@ -256,9 +278,14 @@ export class Library {
     return { pinned: new Set(this.deps.rows.mounts().map((mount) => mount.uid)), reserved: null }
   }
 
+  private logOf(scope: string): ItemLog | null {
+    const mount = scope === USER_SCOPE ? undefined : this.deps.rows.mounts().find((row) => row.doc === scope)
+    return mount && !mount.fresh && mount.readOnly === false ? this.deps.log(scope) : null
+  }
+
   area(scope: string): Area {
     const { rows, host, doc, transact, clock, device } = this.deps
-    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device }
+    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device, log: () => this.logOf(scope), live: () => this.deps.live?.() ?? null }
     if (scope !== USER_SCOPE) {
       const fileId = rows.mounts().find((mount) => mount.doc === scope)?.fileId ?? ''
       return { ...common, host: new SpaceFolder(host, scope, fileId, () => this.pathOf(scope)), rules: { pinned: new Set(), reserved: PRIVATE_FOLDER }, pins: new Map(), absent: new Set() }
@@ -471,7 +498,7 @@ export class Library {
     this.edited.set(mount.doc, edited)
   }
 
-  async exchange(fetch: (scope: string) => Fetch, target: string): Promise<boolean> {
+  async exchange(fetch: (scope: string) => Fetch, target: string, plan?: TransferPlan): Promise<boolean> {
     const signature = this.deps.host.signature()
     this.stale = false
     this.unfinished = false
@@ -479,7 +506,7 @@ export class Library {
     this.left = []
     this.failed = []
     try {
-      const changed = await this.run(fetch, target)
+      const changed = await this.run(fetch, target, plan)
       this.seen = changed ? '' : signature
       return changed
     } catch (e) {
@@ -488,11 +515,11 @@ export class Library {
     }
   }
 
-  private async run(fetch: (scope: string) => Fetch, target: string): Promise<boolean> {
+  private async run(fetch: (scope: string) => Fetch, target: string, plan?: TransferPlan): Promise<boolean> {
     const { rows } = this.deps
     this.locate()
     rows.transaction(() => this.deps.transact(() => this.absorb()))
-    const own = new Exchange(this.area(USER_SCOPE), fetch(USER_SCOPE), target)
+    const own = new Exchange(this.area(USER_SCOPE), fetch(USER_SCOPE), target, plan)
     let changed = await own.run()
     this.collect(own, '')
     if (own.missing || !own.arranged) return changed
@@ -505,7 +532,7 @@ export class Library {
         this.left.push({ path, reason: 'the folder of this shared space is missing. Nothing is deleted for the others. Put the folder back, or join again' })
         continue
       }
-      const exchange = new Exchange(this.area(mount.doc), fetch(mount.doc), target)
+      const exchange = new Exchange(this.area(mount.doc), fetch(mount.doc), target, plan)
       try {
         changed = (await exchange.run()) || changed
         if (exchange.arranged && !exchange.changedLately && !this.isLost(mount.doc)) running.set(mount.doc, exchange)
@@ -608,7 +635,13 @@ export class Library {
         const places = part.places(false)
         const typed = encodeValues(mine, places)
         const here = renameValueImages(typed, this.deps.images.there(part.scope))
-        this.deps.transact(() => this.sendValues(part.scope, here, imagesIn(typed), part.fresh))
+        this.deps.transact(() => {
+          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh)
+          const log = sent.length ? this.logOf(part.scope) : null
+          if (!log) return
+          const known: Values = new Map([...rows.scoped(part.scope).values()].flatMap(([key, { local }]) => (local === null ? [] : [[key, local]])))
+          log.values(this.deps.doc(part.scope), new Tree(this.deps.doc(part.scope)), sent, known, here)
+        })
         const shared = this.deps.doc(part.scope).getMap<string>(VALUES)
         const usable: Values = new Map([...shared.entries()].filter(([key, json]) => typeof json === 'string' && (own.withFiles || !key.startsWith(MARK))))
         values.set(part.scope, usable)
@@ -674,12 +707,14 @@ export class Library {
     }
   }
 
-  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): void {
+  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): SentValue[] {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
     const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
     const imagesThere = imagesIn(there)
+    const sent: SentValue[] = []
     const send = (key: string, mine: string): void => {
+      sent.push({ key, before: there.get(key), after: mine })
       shared.set(key, mine)
       this.deps.images.noteOwn(scope, new Set([...imagesIn(new Map([[key, mine]]))].filter((name) => typed.has(name) && !imagesThere.has(name))))
     }
@@ -687,7 +722,7 @@ export class Library {
       const edited = this.edited.get(scope) ?? new Set<string>()
       const isEdited = (key: string): boolean => edited.has(key.startsWith(BLOCK) ? SPACE + key.slice(BLOCK.length, key.indexOf('/', BLOCK.length)) : key)
       for (const [key, mine] of here) if (isEdited(key) && there.get(key) !== mine) send(key, mine)
-      return
+      return sent
     }
     const base = this.deps.rows.scoped(scope).values()
     for (const key of [...new Set([...base.keys(), ...here.keys()])].sort((a, b) => Number(here.has(a)) - Number(here.has(b)))) {
@@ -698,11 +733,13 @@ export class Library {
       if (mine === (known?.local ?? undefined)) continue
       if (mine === undefined) {
         if (theirs === known?.remote && (scope === USER_SCOPE || key !== SPACE)) {
+          sent.push({ key, before: theirs, after: undefined })
           shared.delete(key)
           there.delete(key)
         }
       } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) send(key, mine)
     }
+    return sent
   }
 
   private applySettings(before: LocalValues, after: LocalValues): boolean {
@@ -796,7 +833,8 @@ class Exchange {
   constructor(
     private readonly deps: Area,
     private readonly fetch: Fetch,
-    private readonly target: string
+    private readonly target: string,
+    private readonly plan?: TransferPlan
   ) {
     this.rows = deps.rows
     this.host = deps.host
@@ -812,7 +850,8 @@ class Exchange {
     const items = (listed ?? []).filter((item) => (this.withFiles || item.kind === 'folder') && this.nameFits(item))
     const matches = await this.match(items, index)
     this.rows.transaction(() => {
-      this.deps.transact(() => this.takeIn(matches, index))
+      const typed = this.deps.live()?.exchange(this.deps.scope, this.deps.doc()) ?? []
+      this.deps.transact(() => this.takeIn(matches, index, typed))
       this.remember(this.tree(), index)
       this.rows.addFiles(this.spares)
     })
@@ -979,8 +1018,14 @@ class Exchange {
     return out.sort((a, b) => depthOf(a.disk.item.path) - depthOf(b.disk.item.path) || (a.disk.item.path < b.disk.item.path ? -1 : 1))
   }
 
-  private takeIn(matches: { row: FileRow | null; disk: OnDisk }[], index: Map<string, FileRow>): void {
+  private takeIn(matches: { row: FileRow | null; disk: OnDisk }[], index: Map<string, FileRow>, typed: readonly string[]): void {
     const tree = this.tree()
+    const log = this.deps.log()
+    for (const uid of typed) {
+      if (!tree.nodes.has(uid)) continue
+      tree.noteEdit(uid, 'text', this.deps.device)
+      log?.edit(uid)
+    }
     for (const [path, uid] of this.deps.pins) if (!tree.nodes.has(uid)) tree.add(uid, 'folder', '', nameOf(path))
     tree.repair()
     const claimed = new Set(matches.flatMap(({ row }) => row?.uid ?? []))
@@ -1018,12 +1063,14 @@ class Exchange {
         const wasIn = tree.alias(this.oldPaths.get(parentPath(row.path)) ?? '')
         const moved = movingUid(path) !== row.uid && (nameOf(row.path) !== name || (parentPath(path) !== parentPath(row.path) && folders.get(parentPath(path)) !== wasIn))
         const edited = kind === 'note' ? disk.text !== row.text : disk.hash !== row.hash
+        const before = log && node && (moved || edited) ? log.before(tree, node, edited) : null
         if (!node) {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
           if (row.kept || (!moved && !edited && tree.unfit.has(row.uid)) || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
           if (kind !== 'folder') {
-            this.bringBack(tree, row, disk, holder(parentPath(path)))
+            const back = this.bringBack(tree, row, disk, holder(parentPath(path)))
+            if (edited) log?.edit(back)
             continue
           }
           tree.add(uid, kind, holder(parentPath(path)), name, disk)
@@ -1032,6 +1079,7 @@ class Exchange {
           tree.noteEdit(uid, 'place', this.deps.device)
         }
         this.place(tree, uid, disk, uid === row.uid || (!edited && this.isOutdated(tree, row)) ? row : null, !node || moved || edited ? [] : row.sentTo)
+        if (before && this.onDisk.has(uid)) log!.changedFrom(uid, before)
         continue
       }
       const parent = folders.get(parentPath(path))!
@@ -1043,11 +1091,15 @@ class Exchange {
       if (adopted) claimed.add(adopted)
       this.scanned.set(path, uid)
       if (kind === 'folder') folders.set(path, uid)
-      if (!adopted) tree.add(uid, kind, holder(parentPath(path)), name, disk)
+      if (!adopted) {
+        tree.add(uid, kind, holder(parentPath(path)), name, disk)
+        log?.add(uid)
+      }
       this.place(tree, uid, disk, known, adopted && this.holds(tree.nodes.get(uid)!, disk) ? null : [])
     }
-    this.takeOut(tree, claimed, index)
+    this.takeOut(tree, claimed, index, log)
     tree.repair()
+    log?.finish(tree)
   }
 
   private folderHolders(tree: Tree, matches: { row: FileRow | null; disk: OnDisk }[]): Map<string, LibraryItem> {
@@ -1076,7 +1128,7 @@ class Exchange {
     this.current.set(uid, disk.item.path)
   }
 
-  private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): void {
+  private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): string {
     const uid = crypto.randomUUID()
     const { path, kind } = disk.item
     this.current.delete(row.uid)
@@ -1086,6 +1138,7 @@ class Exchange {
     tree.add(uid, kind, parent, nameOf(path), disk)
     tree.standFor(row.uid, uid)
     this.place(tree, uid, disk, null, [])
+    return uid
   }
 
   private isOutdated(tree: Tree, row: FileRow): boolean {
@@ -1102,7 +1155,7 @@ class Exchange {
 
   private place(tree: Tree, uid: string, disk: OnDisk, row: FileRow | null, sentTo: string[] | null): void {
     const node = tree.nodes.get(uid)!
-    const conflict = node.kind === 'note' ? !this.mergeNote(tree, node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk.hash!, row)
+    const conflict = node.kind === 'note' ? !this.mergeNote(tree, node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk, row)
     let at = uid
     if (conflict) {
       at = crypto.randomUUID()
@@ -1116,8 +1169,11 @@ class Exchange {
   private mergeNote(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
     const theirs = node.text!.toJSON()
     if (mine === theirs) return true
+    const live = this.deps.live()
+    if (live?.holds(this.deps.scope, node.uid, mine)) return true
     if (mine === row?.text) return row.base === null || !unseenTexts(node, row.version, this.deps.device).length || this.separateNote(tree, node, row.base, mine)
-    const base = row?.text ?? null
+    const synced = row?.text ?? null
+    const base = live ? live.takeBase(this.deps.scope, node.uid, synced) : synced
     const merged = base !== null ? mergeText(base, mine, theirs) : theirs === '' ? mine : mine === '' ? theirs : null
     if (merged === null) return false
     this.writeNote(tree, node, merged)
@@ -1140,7 +1196,8 @@ class Exchange {
     this.rewritten.add(node.uid)
   }
 
-  private mergeFile(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
+  private mergeFile(tree: Tree, node: Node, disk: OnDisk, row: FileRow | null): boolean {
+    const mine = disk.hash!
     if (mine === node.hash) return true
     if (mine === row?.hash && !unseenTexts(node, row.version, this.deps.device).length) return true
     if (node.hash !== row?.hash) {
@@ -1149,7 +1206,7 @@ class Exchange {
     }
     const seen = this.takenIn(node, row)
     this.seenVersions.set(node.uid, seen)
-    tree.set(node.uid, { hash: mine })
+    tree.set(node.uid, { hash: mine, size: disk.item.size })
     this.noteText(tree, node, seen)
     return true
   }
@@ -1161,13 +1218,14 @@ class Exchange {
     return version
   }
 
-  private takeOut(tree: Tree, claimed: Set<string>, index: Map<string, FileRow>): void {
+  private takeOut(tree: Tree, claimed: Set<string>, index: Map<string, FileRow>, log: ItemLog | null): void {
     const lost = [...index.values()].filter((row) => !claimed.has(row.uid) && !row.kept && !this.deps.rules.pinned.has(row.uid) && !this.isHeld(row, index)).sort((a, b) => depthOf(b.path) - depthOf(a.path))
     for (const row of lost) {
       const node = tree.nodes.get(row.uid)
       if (!node || this.hasUnlistedItem(row.path)) continue
       const unchanged = node.kind === 'folder' ? !tree.children(node.uid).length : node.kind === 'note' ? node.text!.toJSON() === row.text : node.hash === row.hash
       if (!unchanged || this.movedElsewhere(tree, node, row)) continue
+      log?.remove(node)
       tree.delete(node.uid, this.takenIn(node, row))
       this.lostHere.add(row.uid)
     }
@@ -1304,8 +1362,30 @@ class Exchange {
     return joined(parentPath(path), numbered(nameOf(path), taken))
   }
 
+  private expectFiles(tree: Tree, blocked: Set<string>, { isFirst, expect }: TransferPlan): void {
+    const incoming: ExpectedTransfer[] = []
+    const outgoing: ExpectedTransfer[] = []
+    const elsewhere: ExpectedTransfer[] = []
+    for (const { uid, kind, parent, hash, size } of tree.nodes.values()) {
+      if (kind !== 'file' || blocked.has(uid) || blocked.has(parent)) continue
+      const disk = this.onDisk.get(uid)
+      if (disk?.frozen) continue
+      if (disk?.hash !== hash) {
+        incoming.push({ id: hash, size })
+        continue
+      }
+      const sentTo = this.sentTo.get(uid)
+      if (isFirst || (sentTo && !sentTo.includes(this.target))) outgoing.push({ id: hash, size: disk.item.size })
+      if (sentTo && !sentTo.some((target) => target !== this.target)) elsewhere.push({ id: hash, size: disk.item.size })
+    }
+    expect('files-in', this.deps.scope, incoming)
+    expect('files-out', this.deps.scope, outgoing)
+    expect('files-out', this.deps.scope, elsewhere, ELSEWHERE)
+  }
+
   private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>, index: Map<string, FileRow>): Promise<void> {
     if (!this.withFiles) return
+    if (this.plan) this.expectFiles(tree, blocked, this.plan)
     for (const node of tree.nodes.values()) {
       if (node.kind === 'folder' || blocked.has(node.uid) || blocked.has(node.parent)) continue
       const disk = this.onDisk.get(node.uid)

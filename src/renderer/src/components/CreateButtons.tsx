@@ -25,7 +25,7 @@ export function CreateButtons({
     { Icon: Layers, onClick: onDeck, title: 'New deck' },
     { Icon: FileText, onClick: onNote, title: 'New note' },
     { Icon: Folder, onClick: onFolder, title: 'New folder' },
-    ...(onSpace && !isMobile ? [{ Icon: Users, onClick: join, title: 'Join a shared space…' }] : [])
+    ...(onSpace && !isMobile ? [{ Icon: Users, onClick: () => join(), title: 'Join a shared space…' }] : [])
   ]
   return (
     <DropdownMenu>

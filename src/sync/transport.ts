@@ -15,7 +15,17 @@ export interface Pulled {
   sources?: string[]
 }
 
+export type TransferStage = `${'documents' | 'files' | 'images'}-${'in' | 'out'}`
+
+export const ELSEWHERE = 'elsewhere'
+
+export interface ExpectedTransfer {
+  id: string
+  size: number | null
+}
+
 export interface SyncTransport {
+  expect?: (stage: TransferStage, doc: string, transfers: readonly ExpectedTransfer[], target?: string) => void
   /** The ids of the documents the target holds. */
   listDocs(): Promise<string[]>
   /** What the target got for the document since `cursor` (null: everything). */
@@ -48,6 +58,7 @@ export interface SyncTransport {
  */
 export interface SyncMedia {
   has(name: string): boolean
+  size?(name: string): number | null
   read(name: string): Uint8Array | null | Promise<Uint8Array | null>
   write(name: string, data: Uint8Array): void | Promise<void>
   /** Reads again which files there are; called before the images are looked at. */

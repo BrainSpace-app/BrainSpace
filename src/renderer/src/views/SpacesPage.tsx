@@ -55,7 +55,7 @@ export function SpacesPage({
         </div>
         <div className={styles.headerActions}>
           {!isMobile && (
-            <Button variant="outline" className={styles.create} onClick={join}>
+            <Button variant="outline" className={styles.create} onClick={() => join()}>
               <Users /> Join a shared space…
             </Button>
           )}

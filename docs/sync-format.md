@@ -115,7 +115,8 @@ Yjs updates.
 
   - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
     (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
-    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document, and may have
+    `size`, their number, which is only used to tell how long a sync takes.
     `v/text/<device>` and `v/place/<device>` are `{ n, seen }`: how often that device changed the content, or the name
     or folder, of the entry, and the counts of all devices (`text/<device>` or `place/<device>` → `n`) it knew then.
     A device writes only its own. Entries without these fields were not changed since they were made.
@@ -147,6 +148,25 @@ Yjs updates.
     document (`true` once the user agreed to send it), → 1 in a deck's document. A document that lists a space the user
     has not agreed to is not written to a target without encryption. A deck that takes decks or cards of such a
     document takes over its list.
+  - `activity`: map of `<first 8 characters of the writing device's id>/<number from 0 to 499>` → `{ t, s, b, d, a, k, u, n,
+    f, c }`, what members did in the space. `t` is when it was last done, `s` when it began (missing: `t`), `b` the user
+    name, `d` the first 8 characters of the device that wrote it last (missing: the one in the key), `a` the action
+    (`added`, `edited`, `renamed`, `moved` or `deleted`), `k` the kind (`note`, `pdf`, `file`, `folder`, `deck`, `card` or
+    `page`), `u` the uid of the entry or deck (`''` for the page of the space itself), `n` its name then, `f` its name
+    before a rename, `c` how many (missing: 1). For cards `u` and `n` are the deck's, never what the card says.
+    - A writer adds only what its own user changed on that device, in the transaction of the change. It adds nothing for
+      received changes, repairs, conflict copies and the first upload, and nothing about `Private` or about places outside
+      the space: an item that is moved there is `deleted`, one that comes from there is `added`.
+    - What one user does to one item within 30 minutes of `s` is one entry; cards have one for each deck and action. Above
+      500 entries the oldest are removed. A device uses its numbers again, so the number of keys stays small.
+    - Readers leave out an entry with a wrong type, and one whose `t` is more than five minutes ahead of their clock. They
+      take an item's name and place now from its uid. `b` is what the writer says; it is not signed.
+    - The map does not raise `compatible`: an older app leaves it alone, and its changes have no entry.
+    - Who joined or left is not in the document. Each device compares the server's member list with the one it knew.
+  - In the `user` document, the map `activitySeen` says what the user has looked at: `<space document id>/<first 8 characters
+    of the device's id>` → `{ t, d, m }`, the time of the visit, the newest `t` of each writing device in `activity` then, and
+    the members then. A device writes only its own key; the newest of each counts. An entry that is newer than its writer's
+    `d`, and is not the user's own, is new. The keys of a space are removed when it ends here.
   - A link to a PDF of the space in a card is `@<document id>/<path in the space>`.
   - In the `user` document, the value `shared/<document id>` is the uid of the folder the space is in, and a reference to
     something in a shared space is `<document id>:<reference>`. A deck is in the shared document or in its own, never in
@@ -375,7 +395,9 @@ same encrypted blobs, always encrypted. What differs from a folder:
   proof is right under the newest key, or whom this device confirmed under it. A pinned or verified key alone is not
   enough: it says who someone is, not that they still belong to the space.
 - **Presence**, as the app reads it: the document and the sender (`from`) are the server's; of the opened content only
-  `card` is used.
+  `card`, `here` and `on` are used. In a shared space the content is `{ "here": true, "on": <uid> }`: the member has the space
+  open, and works on the note, file or deck with that uid. `on` is missing when nothing is open, or when it is in `Private`
+  or outside the space. Both count for 60 seconds. An uid that is not in the space here is not shown.
 - Decks other users shared with this user are kept out of an unencrypted cloud target. The app keeps their ids in its
   settings, also after the server is disconnected; a deck leaves that list only when the server lists this user as
   its owner (e.g. after leaving the deck, which makes the copy the user's own).

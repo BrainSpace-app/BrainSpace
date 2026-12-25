@@ -1,21 +1,25 @@
-import { Check, Copy, Ellipsis, Link2, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, Ellipsis, Link2, MessageSquareText, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MemberRole, SharedSpaceInfo, SharedSpaceLink, SharedSpaceMember, SharedSpaceObstacle } from '../../../shared/sharedSpaces'
-import type { SyncPerson } from '../../../shared/sync'
+import { progressOf, type SyncPerson } from '../../../shared/sync'
 import styles from '../css/ShareSpaceDialog.module.css'
 import { useRun } from '../hooks'
+import { invitationText, isUsable } from '../invitation'
 import { ONLY_FOR_ME, ROLE_LABELS, spaceName, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, plural, type Notify } from '../util'
 import { HelpLink } from './HelpLink'
 import { HintButton } from './HintButton'
 import { MemberAvatar } from './MemberAvatars'
 import { Modal } from './Modal'
+import { Step, TurnFilesOn, UnlockServer } from './ServerAccess'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 import { Spinner } from './shadcn/spinner'
+import { useSyncStatus } from './SyncProgressText'
 
 type Work = (action: () => Promise<unknown>) => void
 
@@ -35,13 +39,13 @@ const linkText = (link: SharedSpaceLink): string =>
 function obstacleText(obstacle: SharedSpaceObstacle): string {
   switch (obstacle.kind) {
     case 'no-server':
-      return 'Connect to a sync server first.'
+      return 'Sharing needs a sync server that all of you can reach. Connect to it first.'
     case 'signed-out':
-      return 'Sign in to your sync server again first.'
+      return 'You are signed out of the sync server.'
     case 'server-too-old':
-      return 'Your sync server needs an update to share spaces.'
+      return 'Your sync server is too old to share spaces. Ask whoever runs it to update it.'
     case 'files-off':
-      return 'Turn on “Sync notes and files” first.'
+      return 'Shared spaces need “Sync notes and files”. It is off.'
     case 'inside-shared':
       return `This is already shared, as part of “${spaceName(obstacle.path)}”.`
     case 'contains-shared':
@@ -53,7 +57,44 @@ function obstacleText(obstacle: SharedSpaceObstacle): string {
   }
 }
 
-const FIXED_IN_SETTINGS = new Set<SharedSpaceObstacle['kind']>(['no-server', 'signed-out', 'files-off'])
+function Obstacle({ obstacle, onSettings, onShowDeck, onAgain }: { obstacle: SharedSpaceObstacle; onSettings: () => void; onShowDeck: (deck: string) => void; onAgain: () => void }) {
+  const { share } = useSharedSpaces()
+  const status = useSyncStatus()
+  if (status?.server.target && (status.server.locked || status.server.signedOut)) return <UnlockServer status={status} onUnlocked={onAgain} />
+  if (obstacle.kind === 'files-off') return <TurnFilesOn onDone={onAgain} />
+  const action = (): ReactNode => {
+    switch (obstacle.kind) {
+      case 'no-server':
+      case 'signed-out':
+        return <Button onClick={onSettings}>Open sync settings</Button>
+      case 'inside-shared':
+      case 'contains-shared':
+        return (
+          <Button variant="outline" onClick={() => share(obstacle.path)}>
+            Show “{spaceName(obstacle.path)}”
+          </Button>
+        )
+      case 'deck-shared':
+        return (
+          <Button variant="outline" onClick={() => onShowDeck(obstacle.deck)}>
+            Show “{obstacle.deck}”
+          </Button>
+        )
+      default:
+        return (
+          <Button variant="outline" onClick={onAgain}>
+            Try again
+          </Button>
+        )
+    }
+  }
+  return (
+    <Step text={obstacleText(obstacle)}>
+      {action()}
+      {obstacle.kind === 'no-server' && <HelpLink to="shared-spaces#running-the-server" label="How to get a sync server" />}
+    </Step>
+  )
+}
 
 function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
   return (
@@ -86,79 +127,133 @@ function Question({ text, action, busy, onConfirm, onCancel }: { text: string; a
   )
 }
 
-function Links({ info, busy, work, onInfo, notify }: { info: SharedSpaceInfo; busy: boolean; work: Work; onInfo: (info: SharedSpaceInfo) => void; notify: Notify }) {
-  const [role, setRole] = useState<MemberRole>('write')
-  const [expires, setExpires] = useState('7')
-  const [uses, setUses] = useState(NEVER)
-  const copy = async (url: string): Promise<void> => {
-    await window.api.copyText(url)
-    notify('Link copied')
-  }
-  const create = (): void =>
-    work(async () => {
-      const known = new Set(info.links.map((link) => link.id))
-      const next = await window.api.sharedSpaceCreateLink(info.path, { role, expiresInDays: amount(expires), uses: amount(uses) })
-      onInfo(next)
-      const made = next.links.find((link) => !known.has(link.id))
-      if (made?.url) await copy(made.url)
-    })
+interface LinkChoice {
+  role: MemberRole
+  expires: string
+  uses: string
+}
+
+const DEFAULT_LINK: LinkChoice = { role: 'write', expires: '7', uses: NEVER }
+
+function choiceText({ role, expires, uses }: LinkChoice): string {
+  const who = uses === NEVER ? 'Whoever has the link' : uses === '1' ? 'The first person with the link' : `The first ${uses} people with the link`
+  const end = expires === NEVER ? '' : `, for ${expires === '1' ? '1 day' : `${expires} days`}`
+  return `${who} can ${role === 'write' ? 'edit' : 'read'}${end}.`
+}
+
+function LinkOptions({ choice, onChange }: { choice: LinkChoice; onChange: (choice: LinkChoice) => void }) {
+  return (
+    <Collapsible className={styles.options}>
+      <p className={styles.hint}>
+        {choiceText(choice)}
+        <CollapsibleTrigger asChild>
+          <Button variant="link" size="xs">
+            Options
+          </Button>
+        </CollapsibleTrigger>
+      </p>
+      <CollapsibleContent className={styles.linkForm}>
+        <label>
+          Role
+          <Choice label="Role" value={choice.role} options={ROLES} onChange={(role) => onChange({ ...choice, role })} />
+        </label>
+        <label>
+          Expires
+          <Choice label="Expires" value={choice.expires} options={EXPIRY} onChange={(expires) => onChange({ ...choice, expires })} />
+        </label>
+        <label>
+          Works for
+          <Choice label="Works for" value={choice.uses} options={USES} onChange={(uses) => onChange({ ...choice, uses })} />
+        </label>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+async function copyLink(url: string, notify: Notify): Promise<void> {
+  await window.api.copyText(url)
+  notify('Link copied')
+}
+
+async function makeLink(info: SharedSpaceInfo, choice: LinkChoice, notify: Notify, onInfo: (info: SharedSpaceInfo) => void): Promise<void> {
+  const known = new Set(info.links.map((link) => link.id))
+  const next = await window.api.sharedSpaceCreateLink(info.path, { role: choice.role, expiresInDays: amount(choice.expires), uses: amount(choice.uses) })
+  onInfo(next)
+  const made = next.links.find((link) => !known.has(link.id))
+  if (made?.url) await copyLink(made.url, notify)
+}
+
+function LinkRow({ link, path, busy, work, onInfo, notify }: { link: SharedSpaceLink; path: string; busy: boolean; work: Work; onInfo: (info: SharedSpaceInfo) => void; notify: Notify }) {
+  const text = linkText(link)
+  return (
+    <li className={styles.row}>
+      <span className={styles.main}>
+        {text}
+        {!isUsable(link) && <span className={styles.detail}>Copy it on the device that made it</span>}
+      </span>
+      {isUsable(link) && (
+        <>
+          <Button size="sm" variant="outline" disabled={busy} aria-label={`Copy link: ${text}`} onClick={() => work(() => copyLink(link.url, notify))}>
+            <Copy /> Copy link
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            aria-label={`Copy invitation: ${text}`}
+            title="The link with the steps to join"
+            onClick={() =>
+              work(async () => {
+                await window.api.copyText(invitationText(spaceName(path), link.url))
+                notify('Invitation copied')
+              })
+            }
+          >
+            <MessageSquareText /> Copy invitation
+          </Button>
+        </>
+      )}
+      <HintButton
+        size="icon-sm"
+        variant="ghost"
+        label={`Revoke link: ${text}`}
+        hint="Revoke link"
+        disabled={busy}
+        onClick={() =>
+          work(async () => {
+            onInfo(await window.api.sharedSpaceRevokeLink(path, link.id))
+            notify('Link revoked')
+          })
+        }
+      >
+        <Trash2 />
+      </HintButton>
+    </li>
+  )
+}
+
+function Links({ info, choice, onChoice, busy, work, onInfo, notify }: { info: SharedSpaceInfo; choice: LinkChoice; onChoice: (choice: LinkChoice) => void; busy: boolean; work: Work; onInfo: (info: SharedSpaceInfo) => void; notify: Notify }) {
+  const cannotLink = info.reason === null && info.pendingRemovals.length === 0
+  if (!info.canLink && !info.links.length && !cannotLink) return null
   return (
     <section className={styles.section} aria-labelledby="share-space-link">
       <h3 id="share-space-link">Invite with a link</h3>
       {info.links.length > 0 && (
         <ul className={styles.list}>
           {info.links.map((link) => (
-            <li key={link.id} className={styles.row}>
-              <Link2 aria-hidden className={styles.linkIcon} />
-              <span className={styles.main}>
-                {linkText(link)}
-                {link.url === null && <span className={styles.detail}>Copy it on the device that made it</span>}
-              </span>
-              {link.url !== null && (
-                <Button size="sm" variant="outline" disabled={busy} aria-label={`Copy link: ${linkText(link)}`} onClick={() => work(() => copy(link.url!))}>
-                  <Copy /> Copy
-                </Button>
-              )}
-              <HintButton
-                size="icon-sm"
-                variant="ghost"
-                label={`Revoke link: ${linkText(link)}`}
-                hint="Revoke link"
-                disabled={busy}
-                onClick={() =>
-                  work(async () => {
-                    onInfo(await window.api.sharedSpaceRevokeLink(info.path, link.id))
-                    notify('Link revoked')
-                  })
-                }
-              >
-                <Trash2 />
-              </HintButton>
-            </li>
+            <LinkRow key={link.id} link={link} path={info.path} busy={busy} work={work} onInfo={onInfo} notify={notify} />
           ))}
         </ul>
       )}
-      {info.canLink ? (
-        <div className={styles.linkForm}>
-          <label>
-            Role
-            <Choice label="Role" value={role} options={ROLES} onChange={setRole} />
-          </label>
-          <label>
-            Expires
-            <Choice label="Expires" value={expires} options={EXPIRY} onChange={setExpires} />
-          </label>
-          <label>
-            Works for
-            <Choice label="Works for" value={uses} options={USES} onChange={setUses} />
-          </label>
-          <Button size="sm" disabled={busy} onClick={create}>
-            <Link2 /> Create link
+      {info.canLink && (
+        <div className={styles.newLink}>
+          <Button size="sm" variant={info.links.some(isUsable) ? 'outline' : 'default'} disabled={busy} onClick={() => work(() => makeLink(info, choice, notify, onInfo))}>
+            <Link2 /> {info.links.length ? 'New link' : 'Create link'}
           </Button>
+          <LinkOptions choice={choice} onChange={onChoice} />
         </div>
-      ) : (
-        <p className={styles.hint}>Your sync server cannot make links yet. Add people by name.</p>
       )}
+      {!info.canLink && cannotLink && <p className={styles.hint}>Your sync server cannot make links yet. Add people by name.</p>}
     </section>
   )
 }
@@ -318,7 +413,7 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
             work(async () => {
               try {
                 onInfo(await window.api.sharedSpaceRemove(info.path, member.name))
-                notify(`Removed ${member.name}`)
+                notify(`Removed ${member.name}.${info.links.length ? ' Make a new link for the others.' : ''}`)
               } catch (e) {
                 onInfo(await window.api.sharedSpaceInfo(info.path))
                 throw e
@@ -331,12 +426,13 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
   )
 }
 
-export function ShareSpaceDialog({ path, notify, onSettings, onClose }: { path: string; notify: Notify; onSettings: () => void; onClose: () => void }) {
-  const { spaces, share } = useSharedSpaces()
+export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose }: { path: string; notify: Notify; onSettings: () => void; onShowDeck: (deck: string) => void; onClose: () => void }) {
+  const { spaces } = useSharedSpaces()
   const [info, setInfo] = useState<SharedSpaceInfo | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [choice, setChoice] = useState(DEFAULT_LINK)
   const run = useRun(notify)
   const name = spaceName(path)
 
@@ -351,7 +447,9 @@ export function ShareSpaceDialog({ path, notify, onSettings, onClose }: { path: 
   }, [path])
   const signature = JSON.stringify(spaces.find((space) => space.path === path)?.members ?? null)
   useEffect(load, [load, signature])
-  useEffect(() => window.api.onSyncStatus(load), [load])
+  useEffect(() => window.api.onSyncStatus((status) => {
+    if (!progressOf(status)) load()
+  }), [load])
 
   const work: Work = (action) => {
     setBusy(true)
@@ -365,57 +463,40 @@ export function ShareSpaceDialog({ path, notify, onSettings, onClose }: { path: 
       onClose()
     })
 
-  const blocked = (text: string, action: ReactNode): ReactNode => (
-    <div className={styles.blocked}>
-      <p>{text}</p>
-      {action}
-    </div>
-  )
+  const shareAndCopy = (): void =>
+    work(async () => {
+      const next = await window.api.shareSpace(path)
+      setInfo(next)
+      if (next.canLink && !next.links.length) await makeLink(next, choice, notify, setInfo)
+    })
   const obstacle = info?.reason ?? null
   const body = (): ReactNode => {
-    if (failure !== null && !info)
-      return blocked(
-        failure,
-        <Button variant="outline" size="sm" onClick={load}>
-          Try again
-        </Button>
-      )
+    if (!info && failure !== null) return <Obstacle obstacle={{ kind: 'error', message: failure }} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={load} />
     if (!info)
       return (
         <p role="status" className={styles.loading}>
           <Spinner /> Loading…
         </p>
       )
-    if (!info.shared && obstacle)
-      return blocked(
-        obstacleText(obstacle),
-        FIXED_IN_SETTINGS.has(obstacle.kind) ? (
-          <Button size="sm" onClick={onSettings}>
-            Open sync settings
-          </Button>
-        ) : obstacle.kind === 'inside-shared' || obstacle.kind === 'contains-shared' ? (
-          <Button size="sm" variant="outline" onClick={() => share(obstacle.path)}>
-            Show “{spaceName(obstacle.path)}”
-          </Button>
-        ) : obstacle.kind === 'error' ? (
-          <Button size="sm" variant="outline" onClick={load}>
-            Try again
-          </Button>
-        ) : null
-      )
+    const obstacleView = obstacle && <Obstacle obstacle={obstacle} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={load} />
     if (!info.shared)
-      return blocked(
-        `Work in this space together. Your learning progress and “${ONLY_FOR_ME}” stay yours.`,
-        <Button disabled={busy} onClick={() => work(async () => setInfo(await window.api.shareSpace(path)))}>
-          {busy && <Spinner />} Share space
-        </Button>
+      return (
+        obstacleView ?? (
+          <div className={styles.blocked}>
+            <p>Work in this space together. Your learning progress and “{ONLY_FOR_ME}” stay yours.</p>
+            <Button disabled={busy} onClick={shareAndCopy}>
+              {busy ? <Spinner /> : <Link2 />} Share and copy link
+            </Button>
+            <LinkOptions choice={choice} onChange={setChoice} />
+          </div>
+        )
       )
     const shared = { info, busy, work, onInfo: setInfo, notify }
     return (
       <div className={styles.body}>
-        {obstacle && (
+        {obstacleView && (
           <Alert>
-            <AlertDescription>{obstacleText(obstacle)}</AlertDescription>
+            <AlertDescription>{obstacleView}</AlertDescription>
           </Alert>
         )}
         {info.pendingRemovals.map((person) => (
@@ -428,7 +509,7 @@ export function ShareSpaceDialog({ path, notify, onSettings, onClose }: { path: 
             </AlertDescription>
           </Alert>
         ))}
-        {owner && <Links {...shared} />}
+        {owner && <Links {...shared} choice={choice} onChoice={setChoice} />}
         <section className={styles.section} aria-labelledby="share-space-members">
           <h3 id="share-space-members">Members</h3>
           <ul className={styles.list}>

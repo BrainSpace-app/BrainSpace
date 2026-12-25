@@ -15,6 +15,7 @@ import {
 import type { SyncRole } from '../shared/sync'
 import type { EncryptedCodec } from './crypto'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
+import type { MemberEvent } from './spaceActivity'
 import {
   changeRole,
   createLink,
@@ -52,6 +53,7 @@ export interface KnownSpace {
   owner: string
   members: { name: string; role: SyncRole; state: 'member' | 'invited' }[]
   confirmed?: ConfirmedMembers
+  events?: MemberEvent[]
 }
 
 export interface ConfirmedMembers {
@@ -118,6 +120,8 @@ export interface SpaceSharingHost {
   forgetRemoval(doc: string): void
   filesOfWholeSpace(doc: string): string[] | null
   isKept(server: SpaceServer, files: string[]): Promise<boolean>
+  workingOn(doc: string): { item: string | null; tried: () => void }
+  membersChanged(doc: string): void
   emit(spaces: SharedSpaceSummary[]): void
 }
 
@@ -129,6 +133,8 @@ const MAX_DAYS = 3650
 const MAX_USES = 1_000_000
 const DAY_MS = 24 * 60 * 60_000
 const CHECKS_AT_ONCE = 8
+const MOST_EVENTS = 50
+const MEMBERS_FOR_MS = 5 * 60_000
 
 const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
@@ -145,6 +151,8 @@ const titleOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 const isWholeWithin = (value: unknown, most: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= most
 
+const peopleIn = (space: KnownSpace | undefined): string[] => (space?.members ?? []).filter(({ state }) => state === 'member').map(({ name }) => name)
+
 function obstacleOf(e: unknown): SharedSpaceObstacle {
   return e instanceof SignedOutError ? { kind: 'signed-out' } : { kind: 'error', message: messageOf(e) }
 }
@@ -157,7 +165,7 @@ function checkLinkInput({ role, expiresInDays, uses }: SharedSpaceLinkInput): vo
 
 export class SpaceSharing {
   private readonly seen = new Map<string, Map<string, number>>()
-  private readonly fresh = new Set<string>()
+  private readonly fresh = new Map<string, number>()
   private readonly joiningNow = new Set<string>()
   private readonly presenceSent = new Map<string, number>()
   private readonly presenceRefused = new Map<string, number>()
@@ -346,14 +354,17 @@ export class SpaceSharing {
     const now = this.host.clock()
     if (now < (this.presenceRefused.get(mount.doc) ?? 0) || now - (this.presenceSent.get(mount.doc) ?? -Infinity) < PRESENCE_GAP_MS) return
     this.presenceSent.set(mount.doc, now)
+    const { item, tried } = this.host.workingOn(mount.doc)
     try {
       const server = await this.host.open()
       if (!server.features.includes('presence')) return
-      await server.transport.sendPresence(mount.doc, new TextEncoder().encode(JSON.stringify({ here: true })))
+      await server.transport.sendPresence(mount.doc, new TextEncoder().encode(JSON.stringify({ here: true, ...(item === null ? {} : { on: item }) })))
       this.sawMember(mount.doc, server.user)
     } catch (e) {
       if (e instanceof PresenceLimited) this.presenceRefused.set(mount.doc, now + e.retryAfter * 1000)
       else this.presenceSent.delete(mount.doc)
+    } finally {
+      tried()
     }
   }
 
@@ -363,6 +374,22 @@ export class SpaceSharing {
     this.seen.set(doc, seen.set(name, this.host.clock()))
     if (!this.host.state().known[doc]?.members.some((member) => member.name === name)) this.fresh.delete(doc)
     this.tell()
+  }
+
+  memberEvents(doc: string): MemberEvent[] {
+    return this.host.state().known[doc]?.events ?? []
+  }
+
+  isMember(doc: string, name: string): boolean {
+    return name !== this.me && (this.host.state().known[doc]?.members.some((member) => member.name === name) ?? false)
+  }
+
+  mayWrite(doc: string, name: string): boolean {
+    return this.isMember(doc, name) && this.host.state().known[doc].members.some((member) => member.name === name && member.role !== 'read' && member.state === 'member')
+  }
+
+  memberNames(doc: string): string[] {
+    return peopleIn(this.host.state().known[doc])
   }
 
   documentChanged(doc: string): void {
@@ -397,7 +424,7 @@ export class SpaceSharing {
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
-    const stale = [...mounted].filter((doc) => !this.fresh.has(doc))
+    const stale = [...mounted].filter((doc) => this.host.clock() - (this.fresh.get(doc) ?? -Infinity) >= MEMBERS_FOR_MS)
     if (stale.length) {
       try {
         const server = await this.host.open()
@@ -538,6 +565,7 @@ export class SpaceSharing {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
       })
       this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
+      this.tell()
     } finally {
       this.joiningNow.delete(doc)
     }
@@ -588,15 +616,25 @@ export class SpaceSharing {
       owner: list.find((member) => member.role === 'owner')?.name ?? '',
       members: list.map(({ name, role, state }) => ({ name, role, state: state ?? 'member' }))
     }
-    this.fresh.add(doc)
+    this.fresh.set(doc, this.host.clock())
     const { known, sharing } = this.host.state()
     const confirmed = mine.role === 'owner' ? known[doc]?.confirmed : undefined
+    const events = this.eventsWith(known[doc], space, server.user)
+    if (events.length) space.events = events
+    if (events.at(-1) !== known[doc]?.events?.at(-1)) this.host.membersChanged(doc)
     if (confirmed) space.confirmed = { ...confirmed, people: Object.fromEntries(Object.entries(confirmed.people).filter(([name]) => list.some((member) => member.name === name))) }
     if (sharing.includes(doc) || JSON.stringify(known[doc]) !== JSON.stringify(space)) {
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: space }, sharing: state.sharing.filter((other) => other !== doc) }))
     }
     if (mine.role === 'owner') await this.confirmMembers(server, doc, list)
     return list
+  }
+
+  private eventsWith(before: KnownSpace | undefined, now: KnownSpace, me: string): MemberEvent[] {
+    const [there, here] = [peopleIn(before), peopleIn(now)]
+    const at = this.host.clock()
+    const news = there.length ? [...here.filter((name) => !there.includes(name)).map((name) => ({ name, at, joined: true })), ...there.filter((name) => !here.includes(name)).map((name) => ({ name, at, joined: false }))] : []
+    return [...(before?.events ?? []), ...news.filter(({ name }) => name !== me)].slice(-MOST_EVENTS)
   }
 
   private confirmedPerson(doc: string, keyId: string, name: string): string | null {

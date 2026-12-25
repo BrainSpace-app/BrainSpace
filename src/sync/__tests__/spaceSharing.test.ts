@@ -167,6 +167,7 @@ describe('sharing a space', () => {
     expect(await bob.sync.sharedSpaceJoin(url)).toEqual({ doc, path: 'Algebra' })
     expect(bob.sync.sharedSpaces()).toMatchObject([{ doc, role: 'write', owner: 'ada', members: [{ name: 'ada' }, { name: 'bob', me: true }] }])
     expect(bob.told.at(-1)).toEqual(bob.sync.sharedSpaces())
+    expect(bob.told[0]).toMatchObject([{ role: 'write', owner: 'ada', members: [] }])
     expect(await bob.sync.sharedSpaceOpenLink(url)).toMatchObject({ next: 'open', path: 'Algebra' })
     expect(await bob.sync.sharedSpaceJoin(url)).toEqual({ doc, path: 'Algebra' })
     expect(await bob.sync.sharedSpaceInfo('Algebra')).toMatchObject({ role: 'write', links: [], canLink: false })

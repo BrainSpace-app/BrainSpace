@@ -44,7 +44,7 @@ import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
-import { CARRY_TYPE, setActiveCarried } from '../dragItem'
+import { CARRY_TYPE, carriedTogether, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
@@ -99,13 +99,15 @@ import { isLinkFile, LINK_EXTENSION, linkFileText, suggestedLinkName, webAddress
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
+import { findJoinLink } from '../../../shared/sharedSpaces'
 import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
 import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
-import { ShareSpaceItem, SpaceMembers } from './SharedSpaceMarks'
-import { isPrivateFolder, placeItems, placeName, placeOf, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { ShareSpaceItem, SpaceMembers } from './SharedSpaceEntry'
+import { WorkerMark } from './SpaceActivityEntry'
+import { isPrivateFolder, leavingTogether, placeItems, placeName, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -610,12 +612,21 @@ export function SpaceView({
   }
   const carriedName = (item: Carried): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
-  const mayDrop = async (items: Carried[], into: string): Promise<boolean> => {
-    for (const item of items) if (!(await mayLeave({ name: carriedName(item), from: placeOf(decks, item), to: into }))) return false
-    return true
+  const mayDrop = (items: readonly Carried[], into: string): Promise<boolean> => {
+    return mayLeave(leavingTogether(sharedSpaces, decks, items, into, carriedName))
   }
   const dropInto = async (item: Carried, into: string): Promise<void> => {
-    if (await mayDrop([item], into)) await moveInto(item, into)
+    const items = carriedTogether(item)
+    if (!(await mayDrop(items, into))) return
+    if (items.length === 1) return void (await moveInto(item, into))
+    await asOneStep(
+      (moved) => (moved ? `Moved ${plural(moved, 'item')} into “${nameOf(into)}”` : null),
+      async () => {
+        let moved = 0
+        for (const one of items) if (await moveInto(one, into)) moved++
+        return moved
+      }
+    )
   }
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
@@ -748,7 +759,7 @@ export function SpaceView({
     if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
     await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
-  const { spaces: sharedSpaces, mayLeave, mayRemove } = useSharedSpaces()
+  const { spaces: sharedSpaces, join, mayLeave, mayRemove } = useSharedSpaces()
   const placeItem = (item: Carried): MenuItem[] =>
     item.kind === 'image'
       ? []
@@ -1028,9 +1039,15 @@ export function SpaceView({
   const pasteAt = useRef<(e: ClipboardEvent) => void>(() => {})
   pasteAt.current = (e) => {
     const at = pointer.current
-    if (!at || (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
     const files = [...(e.clipboardData?.files ?? [])]
     const text = e.clipboardData?.getData('text/plain').trim() ?? ''
+    const joinLink = files.length ? null : findJoinLink(text)
+    if (joinLink) {
+      e.preventDefault()
+      return join(joinLink)
+    }
+    if (!at) return
     const url = !files.length && /^(https?:\/\/|www\.)\S+$/i.test(text) ? (webAddress(text)?.href ?? null) : null
     if (!files.length && !url) return
     e.preventDefault()
@@ -1225,6 +1242,7 @@ export function SpaceView({
                       <Button variant="ghost" size="sm" className={styles.folderDeck} title={placePath(sharedSpaces, n.entry.path)} onClick={() => onOpenNote(n.entry.path)}>
                         <FileText /> <span>{n.entry.name}</span>
                       </Button>
+                      {sharedSpaces.length > 0 && <WorkerMark path={n.entry.path} />}
                     </div>
                   </li>
                 ) : (
@@ -1277,6 +1295,7 @@ export function SpaceView({
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
+                    {sharedSpaces.length > 0 && n.kind === 'deck' && <WorkerMark deckId={n.deck.id} />}
                     {studyButton(n)}
                     </div>
                     {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
@@ -1311,6 +1330,7 @@ export function SpaceView({
                         {isLinkFile(path) ? <Link2 className={styles.rowFileIcon} /> : <FileIcon path={path} className={styles.rowFileIcon} />}{' '}
                         <span>{isLinkFile(path) ? nameOf(path).replace(/\.url$/i, '') : path.split('/').at(-1)}</span>
                       </Button>
+                      {sharedSpaces.length > 0 && <WorkerMark path={path} />}
                     </div>
                   </li>
                 ))}
@@ -1942,6 +1962,8 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
+                      {sharedSpaces.length > 0 && m.kind === 'deck' && <WorkerMark corner deckId={m.deckId} />}
+                      {sharedSpaces.length > 0 && (m.kind === 'note' || m.kind === 'file') && <WorkerMark corner path={m.path} />}
                       {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )

@@ -18,6 +18,7 @@ import {
   isDragOutside,
   readCarried,
   setActiveCarried,
+  setCarriedTogether,
   writeCarried,
   type CarriedItem
 } from '../dragItem'
@@ -36,9 +37,12 @@ import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
-import { SharedMark } from './SharedSpaceMarks'
-import { isMobile } from '../platform'
-import { isPrivateFolder, placeItems, placeOf, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { SharedMark } from './SharedSpaceEntry'
+import { WorkerMark } from './SpaceActivityEntry'
+import { moveTogether } from '../moveTogether'
+import { isMac, isMobile } from '../platform'
+import { between, outermost, toggled, type Chosen } from '../treeSelection'
+import { isPrivateFolder, leavingTogether, placeItems, placeOf, placeSeveral, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 
 const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
 const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
@@ -58,7 +62,9 @@ type Editing =
 
 const keyOf = (node: ContentNode): string => (node.kind === 'deck' ? `deck:${node.deck.id}` : `note:${node.entry.path}`)
 
-const carriedOf = (node: ContentNode): CarriedItem =>
+const NOTHING_CHOSEN: ReadonlySet<string> = new Set()
+
+const carriedOf = (node: ContentNode): Chosen =>
   node.kind === 'deck'
     ? { kind: 'deck', id: node.deck.id }
     : node.kind === 'folder'
@@ -163,6 +169,8 @@ export function ContentTree({
   const [openFolders, setOpenFolders] = useOpenSet('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
   const [dragged, setDragged] = useState<CarriedItem | null>(null)
+  const [chosenKeys, setChosenKeys] = useState<ReadonlySet<string>>(NOTHING_CHOSEN)
+  const anchor = useRef<string | null>(null)
   const [dropFolder, setDropFolder] = useState<string | null>(null)
   const [externalDrag, setExternalDrag] = useState(false)
   const [copyTarget, setCopyTarget] = useState('Contents')
@@ -265,6 +273,16 @@ export function ContentTree({
     }
   }
   flatten(nodes, 0, null, null)
+
+  const chosenRows = chosenKeys.size ? rows.filter((row) => chosenKeys.has(keyOf(row.node)) && !isAlone(row.node)) : []
+  const chosenItems = outermost(chosenRows.map((row) => carriedOf(row.node)), decks)
+  const isChosen = (item: CarriedItem): boolean => chosenItems.length > 1 && chosenKeys.has(carriedKey(item) ?? '')
+  const withChosen = (item: CarriedItem): CarriedItem[] => (isChosen(item) ? chosenItems : [item])
+  const clearChosen = (): void => setChosenKeys(NOTHING_CHOSEN)
+  const chooseTo = (key: string): void => {
+    anchor.current ??= activeKey
+    setChosenKeys(between(rows.map((row) => keyOf(row.node)), anchor.current, key))
+  }
 
   const activePath = activeNote ?? activePdf ?? activeFolder
   const activeKey = activePath ? `note:${activePath}` : activeDeckId != null ? `deck:${activeDeckId}` : null
@@ -401,6 +419,22 @@ export function ContentTree({
       (folder) => moveCarried(carriedOf(node), folder)
     )
 
+  const chosenMenu = (e: MouseEvent): MenuItem[] => {
+    const targets = folderPaths
+      .filter((folder) => chosenItems.some((item) => canDropItem(item, folder)))
+      .map((folder): MenuItem => [folder === '' ? 'Contents' : placePath(sharedSpaces, folder), () => void moveSeveral(chosenItems, folder)])
+    return [
+      ...placeSeveral(
+        sharedSpaces,
+        chosenItems.map((is) => ({ is, item: is.kind === 'deck' ? { kind: 'deck', folder: placeOf(decks, is) } : is })),
+        notify,
+        moveSeveral
+      ),
+      ...(targets.length ? [[`Move ${chosenItems.length} items to…`, () => context.show(e, targets)] satisfies MenuItem] : []),
+      ['Clear selection', clearChosen]
+    ]
+  }
+
   const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
     onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
 
@@ -489,7 +523,7 @@ export function ContentTree({
   const canAcceptDrag = (e: DragEvent, folder: string): 'move' | 'copy' | null => {
     if (hasFavoriteDrag(e.dataTransfer)) return null
     const active = dragged ?? getActiveCarried()
-    if (active) return canDropItem(active, folder) ? 'move' : null
+    if (active) return withChosen(active).some((item) => canDropItem(item, folder)) ? 'move' : null
     if (hasCarried(e.dataTransfer)) return 'move'
     if (hasExternalFiles(e.dataTransfer)) return 'copy'
     return null
@@ -563,7 +597,30 @@ export function ContentTree({
   const carriedName = (item: CarriedItem): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : item.kind === 'image' ? 'image' : folderTitle(item.path)
 
+  const moveSeveral = async (items: readonly Chosen[], folder: string): Promise<void> => {
+    await moveTogether({
+      items: items.filter((item) => canDropItem(item, folder)),
+      folder,
+      title: folderTitle(folder),
+      decks,
+      reload,
+      onNoteMoved,
+      onRelocated: (moves) => setOpenFolders((prev) => new Set([...prev].map((path) => moves.reduce((at, { from, to }) => movedPath(at, from, to), path)))),
+      notify
+    })
+    if (folder) toggleFolders([folder], true)
+    clearChosen()
+  }
+
+  const mayLeaveTogether = (items: readonly Chosen[], folder: string): Promise<boolean> => mayLeave(leavingTogether(sharedSpaces, decks, items, folder, carriedName))
+
+  const dropSeveral = async (items: readonly Chosen[], folder: string): Promise<void> => {
+    const movable = items.filter((item) => canDropItem(item, folder))
+    if (movable.length && (await mayLeaveTogether(movable, folder))) await moveSeveral(movable, folder)
+  }
+
   const dropCarried = async (item: CarriedItem, folder: string): Promise<void> => {
+    if (isChosen(item)) return dropSeveral(chosenItems, folder)
     if (!canDropItem(item, folder)) return
     if (await mayLeave({ name: carriedName(item), from: placeOf(decks, item), to: folder })) moveCarried(item, folder)
   }
@@ -665,7 +722,17 @@ export function ContentTree({
     if (e.target !== e.currentTarget) return
     const { node } = row
     const hasChildren = (node.kind === 'deck' || node.kind === 'folder') && node.children.length > 0
-    if (e.key === 'ArrowDown' && index + 1 < rows.length) {
+    const nextRow = rows[e.key === 'ArrowDown' ? index + 1 : e.key === 'ArrowUp' ? index - 1 : -1]
+    if (e.shiftKey && nextRow) {
+      e.preventDefault()
+      if (!chosenKeys.size) anchor.current = keyOf(node)
+      chooseTo(keyOf(nextRow.node))
+      focusRow(keyOf(nextRow.node))
+    } else if (e.key === 'Escape' && chosenKeys.size) {
+      e.preventDefault()
+      e.stopPropagation()
+      clearChosen()
+    } else if (e.key === 'ArrowDown' && index + 1 < rows.length) {
       e.preventDefault()
       focusRow(keyOf(rows[index + 1].node))
     } else if (e.key === 'ArrowUp' && index > 0) {
@@ -720,9 +787,19 @@ export function ContentTree({
 
   const latest = useRef<RowActions>(null!)
   latest.current = {
-    activate,
+    click: (node, e) => {
+      const key = keyOf(node)
+      if (e.shiftKey) return chooseTo(key)
+      if (isMac ? e.metaKey : e.ctrlKey) {
+        anchor.current = key
+        return setChosenKeys(toggled(chosenKeys, key))
+      }
+      anchor.current = key
+      clearChosen()
+      activate(node)
+    },
     setOpen,
-    contextMenu: (node, e) => context.show(e, menu(node, e)),
+    contextMenu: (node, e) => context.show(e, isChosen(carriedOf(node)) ? chosenMenu(e) : menu(node, e)),
     rowKey: (e, key) => {
       const index = rows.findIndex((row) => keyOf(row.node) === key)
       if (index >= 0) onRowKey(e, rows[index], index)
@@ -731,6 +808,7 @@ export function ContentTree({
       const carried = carriedOf(node)
       e.dataTransfer.effectAllowed = 'copyMove'
       writeCarried(e.dataTransfer, carried, name, 'sidebar')
+      setCarriedTogether(withChosen(carried))
       setDragged(carried)
     },
     dragOver: (node, e) => dropProps(node, true).onDragOver(e),
@@ -780,7 +858,7 @@ export function ContentTree({
       {newForm((e) => (e.kind === 'deck' ? e.parentId === null && !e.folder : e.folder === ''), 0)}
       {rows.length === 0 && !editing && <p className={styles.empty}>Nothing here yet. Add a deck, folder or note, or drop files here.</p>}
 
-      <div ref={tree} role="tree" aria-label="Contents" className={styles.tree}>
+      <div ref={tree} role="tree" aria-label="Contents" aria-multiselectable className={styles.tree}>
         {rows.map((row, index) => {
           const { node } = row
           const key = keyOf(node)
@@ -800,7 +878,8 @@ export function ContentTree({
               }
               renaming={node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path}
               dropInto={node.kind === 'folder' && dropFolder === node.entry.path}
-              dragging={draggingKey === key}
+              dragging={draggingKey === key || (dragged !== null && isChosen(dragged) && chosenKeys.has(key))}
+              chosen={chosenKeys.has(key)}
               frame={
                 row.space === null
                   ? ''
@@ -827,7 +906,7 @@ export function ContentTree({
           )
         })}
       </div>
-      {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
+      {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer. {isMac ? '⌘' : 'Ctrl'}-click selects several.</p>}
       {externalDrag && dropFolder !== null && (
         <div className={styles.dropBanner} role="status">
           Drop to add to {dropFolder ? `“${folderTitle(dropFolder)}”` : 'Contents'}
@@ -840,7 +919,7 @@ export function ContentTree({
 }
 
 interface RowActions {
-  activate: (node: ContentNode) => void
+  click: (node: ContentNode, e: MouseEvent) => void
   setOpen: (node: ContentNode, open: boolean) => void
   contextMenu: (node: ContentNode, e: MouseEvent) => void
   rowKey: (e: KeyboardEvent, key: string) => void
@@ -899,6 +978,7 @@ const TreeRow = memo(function TreeRow({
   renaming,
   dropInto,
   dragging,
+  chosen,
   frame,
   space,
   alone,
@@ -915,6 +995,7 @@ const TreeRow = memo(function TreeRow({
   renaming: boolean
   dropInto: boolean
   dragging: boolean
+  chosen: boolean
   /** The classes that frame an open space and what is in it. */
   frame: string
   space: boolean
@@ -938,17 +1019,17 @@ const TreeRow = memo(function TreeRow({
         role="treeitem"
         tabIndex={0}
         aria-level={depth + 1}
-        aria-selected={active}
+        aria-selected={active || chosen}
         aria-expanded={hasChildren ? open : undefined}
         data-key={key}
-        className={[styles.row, node.kind === 'folder' ? styles.folderRow : '', active ? styles.active : '', dragging ? styles.dragging : '', dropInto ? styles.dropInto : ''].join(' ')}
+        className={[styles.row, node.kind === 'folder' ? styles.folderRow : '', active ? styles.active : '', chosen ? styles.chosen : '', dragging ? styles.dragging : '', dropInto ? styles.dropInto : ''].join(' ')}
         style={{ paddingLeft: indent(depth) }}
         title={title}
         draggable={!renaming}
         onDragStart={(e) => actions.dragStart(node, e, name)}
         onDragOver={(e) => actions.dragOver(node, e)}
         onDrop={(e) => actions.drop(node, e)}
-        onClick={() => !renaming && actions.activate(node)}
+        onClick={(e) => !renaming && actions.click(node, e)}
         onContextMenu={(e) => actions.contextMenu(node, e)}
         onKeyDown={(e) => !renaming && actions.rowKey(e, key)}
       >
@@ -993,6 +1074,7 @@ const TreeRow = memo(function TreeRow({
           <span className={styles.name}>{name}</span>
         )}
         {space && node.kind === 'folder' && <SharedMark path={node.entry.path} />}
+        {sharedSpaces.length > 0 && node.kind !== 'folder' && <WorkerMark {...(node.kind === 'deck' ? { deckId: node.deck.id } : { path: node.entry.path })} />}
         {node.kind === 'folder' && !renaming && (
           <MenuButton
             align="end"
