@@ -104,7 +104,7 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
         <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
       </SettingRow>
       {folderMissing && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className={styles.notice}>
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
@@ -115,7 +115,7 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
         </Alert>
       )}
       {heldBack && heldBack.length > 0 && (
-        <Alert>
+        <Alert className={styles.notice}>
           <Info aria-hidden />
           <AlertDescription className={styles.held}>
             <p className={styles.note}>
@@ -128,7 +128,7 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
         </Alert>
       )}
       {emptied?.map(({ path, files, decks = 0, cards = 0 }) => (
-        <Alert key={path}>
+        <Alert key={path} className={styles.notice}>
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
