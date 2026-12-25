@@ -155,7 +155,7 @@ describe('arranging the layout without an edit mode', () => {
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === text)!
   const sectionTitles = (): string[] => [...host.querySelectorAll('.section-toggle')].map((b) => b.textContent ?? '')
 
-  it('hides a section from its menu and brings it back from Add a block', async () => {
+  it('hides a section from its menu and brings it back from Add widget', async () => {
     await show()
     expect(host.textContent).not.toContain('Edit layout')
     expect(sectionTitles()).toContain('Statistics')
@@ -164,14 +164,14 @@ describe('arranging the layout without an edit mode', () => {
     act(() => menuItem('Hide').click())
     expect(sectionTitles()).not.toContain('Statistics')
 
-    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add widget'))!)
     act(() => menuItem('Statistics').click())
     expect(sectionTitles()).toContain('Statistics')
   })
 
   it('opens a new text block for writing, with a Done button to finish', async () => {
     await show()
-    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add widget'))!)
     act(() => menuItem('Text').click())
     const done = (): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Done')
     expect(done()).toBeDefined()

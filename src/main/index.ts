@@ -27,6 +27,7 @@ import { currentNotes, notesHandlers } from './notesHandlers'
 import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
+import { webAddressOfNewWindow } from './newWindows'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
@@ -294,6 +295,10 @@ win = new BrowserWindow({
   titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
+})
+Electrobun.events.on(`new-window-open-${win.webview.id}`, (e: { data: { detail: unknown } }) => {
+  const url = webAddressOfNewWindow(e.data.detail)
+  if (url) Utils.openExternal(url)
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath, () => plugins.list())
 if (service.hasSubdecks()) void migrateSubdecks()

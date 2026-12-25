@@ -138,9 +138,9 @@ export function describeChange(before: Space, after: Space, title: (m: SpaceModu
   if (removedGroups.length) return `Deleted the group “${removedGroups[0].title || 'Untitled group'}”`
   if (after.groups.some((a) => !before.groups.some((g) => g.id === a.id))) return 'Added a group'
   const added = [...now.values()].filter((p) => !was.has(p.module.id))
-  if (added.length) return added.length === 1 ? `Added ${named(added[0].module)}` : `Added ${added.length} modules`
+  if (added.length) return added.length === 1 ? `Added ${named(added[0].module)}` : `Added ${added.length} widgets`
   const removed = [...was.values()].filter((p) => !now.has(p.module.id))
-  if (removed.length) return removed.length === 1 ? `Removed ${named(removed[0].module)} from the space` : `Removed ${removed.length} modules`
+  if (removed.length) return removed.length === 1 ? `Removed ${named(removed[0].module)} from the space` : `Removed ${removed.length} widgets`
   const moved = [...was.values()].find((p) => {
     const q = now.get(p.module.id)!
     return q.group !== p.group || q.after !== p.after

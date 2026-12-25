@@ -64,6 +64,14 @@ it('makes a folder a space from what it holds, and turns it back into a folder',
   expect(service.settings().favoriteSpaces).toEqual([])
 })
 
+it('leaves the folder of the images out of the notes and of a new space', () => {
+  notes.createNote('Math', 'Intro')
+  notes.saveImage('Math/Intro.md', 'image/png', new Uint8Array([1]))
+  expect(JSON.stringify(call('list_notes'))).not.toContain('attachments')
+  call('create_space', { path: 'Math' })
+  expect(groupsOf('Math').map((g) => g.title)).toEqual(['Overview', 'Notes'])
+})
+
 it('changes color, pattern and favorite, and tells the window', () => {
   notes.createFolder('', 'Math')
   call('create_space', { path: 'Math', empty: true })
@@ -106,6 +114,24 @@ it('refuses modules for things that are not there, and unknown spaces', () => {
   expect(() => call('add_space_module', { path: 'Math', module: { kind: 'deck', deck_id: 99 } })).toThrow('no deck')
   expect(() => call('get_space', { path: 'Other' })).toThrow('no space')
   expect(() => call('create_space', { path: 'Ghost' })).toThrow('no folder')
+})
+
+it('adds a link and changes its address, title and embedding, and takes only web addresses', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const link = () => groupsOf('Math')[0].modules[0]
+  const { module_id } = call('add_space_module', { path: 'Math', group_title: 'Videos', module: { kind: 'link', url: 'youtu.be/dQw4w9WgXcQ', title: 'Lecture' } })
+  expect(link()).toMatchObject({ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Lecture', embed: true })
+  call('update_space_module', { path: 'Math', module_id, url: 'https://example.org/notes', embed: false })
+  expect(link()).toMatchObject({ url: 'https://example.org/notes', title: 'Lecture', embed: false })
+  call('update_space_module', { path: 'Math', module_id, title: 'Notes' })
+  expect(link()).toMatchObject({ url: 'https://example.org/notes', title: 'Notes', embed: false })
+  for (const url of ['javascript:alert(1)', 'file:///etc/passwd', '']) {
+    expect(() => call('add_space_module', { path: 'Math', module: { kind: 'link', url } })).toThrow('not a web address')
+    expect(() => call('update_space_module', { path: 'Math', module_id, url })).toThrow('not a web address')
+  }
+  expect(groupsOf('Math')[0].modules).toHaveLength(1)
+  expect(link()).toMatchObject({ url: 'https://example.org/notes' })
 })
 
 it('lists what the space does not show yet, and adds it', () => {

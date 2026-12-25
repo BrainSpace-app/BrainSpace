@@ -95,7 +95,7 @@
 
 .active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-on-soft);
   font-weight: 600;
 }
 
@@ -235,7 +235,6 @@ button.chevron:hover {
   color: var(--muted);
   font-size: 0.8rem;
   line-height: 1.4;
-  opacity: 0.8;
 }
 
 .due, .study {
@@ -248,6 +247,10 @@ button.chevron:hover {
 
 .study {
   color: var(--accent);
+}
+
+.active .study {
+  color: inherit;
 }
 
 /* an open space: its row and what is in it, framed together */

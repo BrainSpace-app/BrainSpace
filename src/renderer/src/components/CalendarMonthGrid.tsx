@@ -112,8 +112,8 @@ export function CalendarMonthGrid({
   return (
     <div className={styles.month} role="grid" aria-label="Month calendar" onDragEnd={endDrag}>
       <div className={styles.weekdays} role="row">
-        {weekdayLabels.map((label, idx) => (
-          <div key={label} role="columnheader" className={`${styles.weekday} ${idx >= 5 ? styles.weekendHead : ''}`}>
+        {weekdayLabels.map((label) => (
+          <div key={label} role="columnheader" className={styles.weekday}>
             {label}
           </div>
         ))}

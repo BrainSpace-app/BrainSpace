@@ -1,13 +1,14 @@
 import type { EditorView } from '@codemirror/view'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, plainLine, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
+import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, onNotesChanged, savedNote, saveOpenNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { placePath, useSharedSpaces } from '../sharedSpaces'
+import { removeMadeNote } from '../undoFiles'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -33,19 +34,20 @@ async function unsavedNoteName(folder: string, name: string, made: string[]): Pr
   }
 }
 
-export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = () => {} }: {
+export function Note({ path, name, line = null, notify, onOpenNote, onMoved = () => {} }: {
   path: string
   name: string
   /** The line to show first (from 1), e.g. a search result's. */
   line?: number | null
   notify: Notify
   onOpenNote: (path: string) => void
-  /** The note got a new name, typed into its title. */
-  onRenamed?: (from: string, to: string) => void
+  onMoved?: (from: string, to: string | null) => void
 }) {
   const { spaces: sharedSpaces } = useSharedSpaces()
   const [text, setText] = useState<string | null>(null)
-  const [notes, setNotes] = useState<NoteFile[]>([])
+  const [listed, setListed] = useState<NoteFile[] | null>(null)
+  const notes = listed ?? []
+  const noteExists = useCallback((link: string): boolean => !listed || !!linkedNote(listed, link), [listed])
   const [pdfPaths, setPdfPaths] = useState<string[]>([])
   const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
   const [saving, setSaving] = useState<Saving>('saved')
@@ -156,7 +158,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     let shown = true
     load(() => shown).catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
-      void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
+      void window.api.noteTree().then((tree) => setListed(allNotes(tree)), () => {})
       void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
       void window.api.noteBacklinks(path).then(setBacklinks, () => {})
     }
@@ -180,9 +182,11 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       if (failed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
     }
     const close = setOpenNote({ save: saveOrThrow, reread: async () => { await reread(); look() } })
+    const stopListening = onNotesChanged(look)
     return () => {
       shown = false
       close()
+      stopListening()
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', onHide)
       void save(true)
@@ -205,7 +209,13 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     try {
       const created = await window.api.createNote(target.includes('/') ? parentPath(target) : parentPath(path), target.split('/').at(-1)!)
       notesChanged()
-      notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`)
+      notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`, 'ok', async () => {
+        await saveOpenNote()
+        await removeMadeNote(created)
+        notesChanged()
+        onMoved(created, null)
+        onOpenNote(path)
+      })
       onOpenNote(created)
     } catch (e) {
       notify(errorMessage(e), 'error')
@@ -243,7 +253,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       await save()
       const to = await window.api.renameNote(path, next)
       notesChanged()
-      if (to !== path) onRenamed(path, to)
+      if (to !== path) onMoved(path, to)
     } catch (e) {
       setTitle(name)
       notify(errorMessage(e), 'error')
@@ -285,7 +295,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
           noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
           pdfPaths={pdfPaths}
-          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
+          onOpenNote={(link) => void openLink(link)} noteExists={noteExists} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
       )}
 
       {backlinks.length > 0 && (

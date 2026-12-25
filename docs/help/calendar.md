@@ -57,7 +57,7 @@ space or make it a folder again, its events stay in the calendar without a subje
 ## On the start page
 
 **Calendar** on the start page lists what is planned today in every subject and the next exam. Tick off a deadline or study block directly in the list. **Open the
-calendar** opens the whole calendar. In **Edit dashboard** you can move, resize or hide it like the other sections.
+calendar** opens the whole calendar. You can move, resize or hide it like the other widgets.
 
 The calendar is kept on this device, like your spaces: it does not [sync](help:sync) yet.
 

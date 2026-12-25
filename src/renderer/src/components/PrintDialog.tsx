@@ -16,6 +16,7 @@ import { PrintQuiz, QuizKey, quizKeyStyles } from './PrintQuiz'
 import { useCardTypeSettings } from './CardTypeSettings'
 import { printedVariant } from '../../../shared/cardTypes'
 import { DialogButtons, Segmented, SettingRow } from './ui'
+import styles from '../css/PrintDialog.module.css'
 import '../print.css'
 
 // Printing a deck with its subdecks, or the decks of a folder, as a PDF: the sheet below is rendered next to the app (hidden on screen, see
@@ -341,44 +342,46 @@ export function PrintDialog({ printed, decks, notify, onClose }: { printed: Prin
               </button>
             ))}
           </div>
-          <SettingRow label="Answers">
-            <Segmented
-              value={options.answers}
-              onChange={(answers) => set({ answers })}
-              options={[
-                ['below', 'Below each question'],
-                ['end', 'At the end (self-test)']
-              ]}
-            />
-          </SettingRow>
-          {cardTypes.on && (
-            <SettingRow label="Cards">
+          <div className={styles.options}>
+            <SettingRow label="Answers">
               <Segmented
-                value={options.asked}
-                onChange={(asked) => set({ asked })}
+                value={options.answers}
+                onChange={(answers) => set({ answers })}
                 options={[
-                  ['qa', 'Question & answer'],
-                  ['quiz', 'Quiz to tick']
+                  ['below', 'Below each question'],
+                  ['end', 'At the end (self-test)']
                 ]}
               />
             </SettingRow>
-          )}
-          {options.asked === 'quiz' && (
-            <p className="muted small">
-              Cards with other types (multiple choice, matching, …) become tasks to tick, match or fill in on paper; the
-              others stay question and answer.
-            </p>
-          )}
-          <SettingRow label="Colors">
-            <Segmented
-              value={options.colors}
-              onChange={(colors) => set({ colors })}
-              options={[
-                ['color', 'Color'],
-                ['bw', 'Black & white']
-              ]}
-            />
-          </SettingRow>
+            {cardTypes.on && (
+              <SettingRow label="Cards">
+                <Segmented
+                  value={options.asked}
+                  onChange={(asked) => set({ asked })}
+                  options={[
+                    ['qa', 'Question & answer'],
+                    ['quiz', 'Quiz to tick']
+                  ]}
+                />
+              </SettingRow>
+            )}
+            {options.asked === 'quiz' && (
+              <p className="muted small">
+                Cards with other types (multiple choice, matching, …) become tasks to tick, match or fill in on paper; the
+                others stay question and answer.
+              </p>
+            )}
+            <SettingRow label="Colors">
+              <Segmented
+                value={options.colors}
+                onChange={(colors) => set({ colors })}
+                options={[
+                  ['color', 'Color'],
+                  ['bw', 'Black & white']
+                ]}
+              />
+            </SettingRow>
+          </div>
         </Modal>
       )}
       {sheet && createPortal(<PrintSheet ref={sheetRef} cover={cover} sections={sheet} options={options} />, document.body)}

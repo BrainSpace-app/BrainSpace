@@ -31,10 +31,13 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 `[[Note name|text]]` to show other text for the link. A note lists the notes that link to it under
 **Linked from**.
 
+A link to a note that does not exist yet is grey with a dashed line. Click it to make the note. **Undo** in the message
+afterwards moves the new note to the Trash and takes you back, unless you have written something in it.
+
 ## Finding and using notes
 
 - **Search:** the search ([[⌘K]]) finds notes as well as decks and cards.
-- **Dashboard:** All decks can show a **Notes** block with your notes. See
+- **Dashboard:** All decks can show a **Notes** widget with your notes. See
   [Decks and dashboards](help:decks).
 - **Spaces:** a folder of notes can become a page for its subject, with its decks and files. See
   [Spaces](help:spaces).

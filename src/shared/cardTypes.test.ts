@@ -244,6 +244,13 @@ describe('checking answers', () => {
     expect(checkAnswer(choice, { type: 'choice', chosen: [2, 3] })).toBe('wrong')
   })
 
+  it('counts giving up as wrong, also when leaving everything out would be mostly right', () => {
+    const oneRight: Variant = { type: 'choice', question: 'x', options: [{ text: 'a', correct: true }, ...['b', 'c', 'd'].map((text) => ({ text, correct: false }))] }
+    expect(checkAnswer(oneRight, { type: 'choice', chosen: [] })).toBe('wrong')
+    expect(checkAnswer(matching, { type: 'matching', chosen: [null, null, null] })).toBe('wrong')
+    expect(checkAnswer(ordering, { type: 'ordering', order: [] })).toBe('wrong')
+  })
+
   it('checks true or false', () => {
     const v: Variant = { type: 'trueFalse', statement: 'x', correct: false }
     expect(checkAnswer(v, { type: 'trueFalse', value: false })).toBe('right')

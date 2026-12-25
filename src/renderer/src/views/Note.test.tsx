@@ -392,3 +392,57 @@ it('lists the notes that link here with their line as plain text', async () => {
   expect(host.querySelector('[aria-label="Linked from"]')?.textContent).toContain('needs non-negative weights, see A')
   expect(host.querySelector('[aria-label="Linked from"]')?.textContent).not.toContain('*')
 })
+
+const treeOf = (...names: string[]): unknown => names.map((name) => ({ kind: 'note', name, path: `${name}.md` }))
+const linkTo = (note: string): HTMLElement => host.querySelector<HTMLElement>(`[data-note="${note}"]`)!
+
+it('shows which links lead to no note, and follows the notes that come and go', async () => {
+  onDisk = 'See [[B]], [[C#Part]] and [[#Part]].'
+  let tree = treeOf('A', 'B')
+  Object.assign(window.api, { noteTree: () => Promise.resolve(tree) })
+  await open()
+  const missing = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>('[data-note][title]')].map((link) => link.dataset.note)
+  expect(missing()).toEqual(['C'])
+  expect(linkTo('C').title).toBe('There is no note “C” yet')
+  tree = treeOf('A', 'C')
+  await act(() => {
+    notesChangedElsewhere()
+    return Promise.resolve()
+  })
+  expect(missing()).toEqual(['B'])
+})
+
+const followLinkToMissingNote = async (readNew: () => Promise<string>) => {
+  onDisk = 'See [[C]].'
+  const deleteNote = vi.fn(() => Promise.resolve(1))
+  const readNote = (path: string): Promise<string> => (path === 'C.md' ? readNew() : Promise.resolve(onDisk))
+  Object.assign(window.api, { noteTree: () => Promise.resolve(treeOf('A')), createNote: () => Promise.resolve('C.md'), readNote, deleteNote })
+  const notify = vi.fn<(message: string, kind?: string, undo?: () => Promise<void>) => void>()
+  const onOpenNote = vi.fn()
+  const onMoved = vi.fn()
+  await act(() => Promise.resolve(root.render(<Note path="A.md" name="A" notify={notify} onOpenNote={onOpenNote} onMoved={onMoved} />)))
+  await act(async () => {
+    linkTo('C').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  const [message, , undo] = notify.mock.lastCall!
+  return { message, undo: undo!, deleteNote, onOpenNote, onMoved }
+}
+
+it('makes the note of a link, and undo puts it in the Trash and goes back', async () => {
+  const { message, undo, deleteNote, onOpenNote, onMoved } = await followLinkToMissingNote(() => Promise.resolve(''))
+  expect(onOpenNote).toHaveBeenCalledExactlyOnceWith('C.md')
+  expect(message).toBe('Created the note “C”')
+  await act(() => undo())
+  expect(deleteNote).toHaveBeenCalledExactlyOnceWith('C.md')
+  expect(onMoved).toHaveBeenCalledExactlyOnceWith('C.md', null)
+  expect(onOpenNote).toHaveBeenLastCalledWith('A.md')
+})
+
+it('keeps the note of a link on undo once something is written in it', async () => {
+  const { undo, deleteNote, onOpenNote, onMoved } = await followLinkToMissingNote(() => Promise.resolve('My text'))
+  await expect(undo()).rejects.toThrow('“C” has text in it now, so it stays')
+  expect(deleteNote).not.toHaveBeenCalled()
+  expect(onMoved).not.toHaveBeenCalled()
+  expect(onOpenNote).toHaveBeenCalledExactlyOnceWith('C.md')
+})

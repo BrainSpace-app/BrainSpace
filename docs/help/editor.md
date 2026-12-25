@@ -1,11 +1,14 @@
 # The card editor
 
-The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text blocks on a dashboard.
+The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text widgets on Home and in spaces.
 
 You open it in two places:
 
 - **Add cards** on a dashboard, or [[⌘N]]. Write the front and the back, then click **Add card** or press [[⌘↵]]. The fields empty again for the next card.
 - An existing card: click it in a deck's card list, then click **Edit** or press E. Make your changes and click **Save**.
+
+If the deck or one of its subdecks already has a card with the same front, a note below the front says so, and **Show card**
+shows that card. Capitals and formatting make no difference. You can add or save the card anyway.
 
 Escape closes the dialog. With changes you have not saved or added, it asks before discarding them.
 
@@ -33,7 +36,7 @@ Next to it are the buttons for **B** (bold, [[⌘B]]), *I* (italic, [[⌘I]]) an
 
 The alignment button lines the paragraph up on the left, in the center, on the right, or on both sides. Text without an alignment is centered, as it is on the cards.
 
-The toolbar's menus also work with the keyboard: Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
+The toolbar also works with the keyboard. Tab stops at it once, and the left and right arrows move between its buttons. Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
 
 ## Colors
 
