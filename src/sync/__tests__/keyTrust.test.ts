@@ -47,6 +47,15 @@ async function sealedBy(byte: number, id = idOf(byte)): Promise<Uint8Array> {
   return codec.seal(DOC, 'update', CARD)
 }
 
+it('makes one key for a new document, also when many files ask for it at once', async () => {
+  const { vault } = await person()
+  const listed = new Listed()
+  const codec = new EncryptedCodec(listed, vault)
+  const ids = await Promise.all(Array.from({ length: 50 }, (_, i) => codec.mediaIds(DOC, i.toString(16).padStart(64, '0'))))
+  expect(listed.keys).toHaveLength(1)
+  expect(new Set(ids.flat()).size).toBe(50)
+})
+
 describe('which keys of a document count', () => {
   it('takes a new key from the owner, and none that anyone could have made', async () => {
     const [ada, bob, server] = [await person(), await person(), await person()]
