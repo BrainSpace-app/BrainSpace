@@ -106,14 +106,15 @@ function formOf(
   space: string | null,
   initialTime?: LocalTime | null,
   initialMinutes?: number | null,
-  studyTitle?: string
+  studyTitle?: string,
+  initialKind: EventKind = studyTitle ? 'block' : 'lecture'
 ): Form {
   if (!event) {
     return {
-      kind: studyTitle ? 'block' : 'lecture',
+      kind: initialKind,
       title: studyTitle ?? '',
       date,
-      time: initialTime ?? '10:00',
+      time: initialTime ?? (initialKind === 'exam' ? '' : '10:00'),
       minutes: initialMinutes ?? 90,
       room: '',
       weekly: initialTime === undefined || initialTime === null,
@@ -165,6 +166,7 @@ export function CalendarEventDialog({
   initialTime,
   initialMinutes,
   studyTitle,
+  initialKind,
   space,
   spaces,
   onSave,
@@ -180,6 +182,7 @@ export function CalendarEventDialog({
   /** Optional duration in minutes when created by dragging a time range. */
   initialMinutes?: number | null
   studyTitle?: string
+  initialKind?: EventKind
   /** The space a new event belongs to. */
   space: string | null
   /** The spaces to choose from; none to keep the event's space as it is. */
@@ -188,7 +191,7 @@ export function CalendarEventDialog({
   onRemove?: (event: CalendarEvent) => void
   onClose: () => void
 }) {
-  const [form, setForm] = useState(() => formOf(event, date, space, initialTime, initialMinutes, studyTitle))
+  const [form, setForm] = useState(() => formOf(event, date, space, initialTime, initialMinutes, studyTitle, initialKind))
   const [problem, setProblem] = useState<string | null>(null)
   const set = (patch: Partial<Form>): void =>
     setForm((now) => {

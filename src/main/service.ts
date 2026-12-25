@@ -146,6 +146,7 @@ type Snapshot =
 export interface FolderImport {
   decks: ImportUndo[]
   folder: string | null
+  events?: string[]
 }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
@@ -1246,6 +1247,10 @@ export class Service {
       for (const id of done.decks.flatMap((undo) => undo.addedDecks)) if (!left.has(id)) delete folders[id]
       this.setSetting('deckFolders', folders)
       if (done.folder !== null) this.setSetting('spaces', relocateSpaces(readSpaces(this.settings().spaces), done.folder, null))
+      if (done.events?.length) {
+        const stored = this.settings()[CALENDAR_SETTING]
+        if (Array.isArray(stored)) this.setSetting(CALENDAR_SETTING, stored.filter((e: { id?: unknown }) => !done.events!.includes(e?.id as string)))
+      }
     })
   }
 

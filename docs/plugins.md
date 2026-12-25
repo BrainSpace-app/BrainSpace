@@ -19,7 +19,7 @@ settings and files are kept apart from its code in `<data dir>/plugin-data/<id>/
 uninstalling can optionally delete the data too. `<data dir>/plugins.json` stores the user's on/off switch, the latest
 check result and a crash marker.
 
-`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` alone, which are plain data):
+`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` and `spaceBackgrounds` alone, which are plain data):
 
 - **A script (`main`)** runs in **its own process** (the app's own Bun). It talks to the app in JSON lines over
   stdin and stdout (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`).
@@ -56,6 +56,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `stats.block` | window | a block inside the dashboard's Statistics section, with the statistics as data (1.14); unlike `dashboard.block` |
 | `settings` | window | a plug-in's own settings section |
 | `theme` | manifest only | color themes, chosen in Settings › Appearance (1.12) |
+| `space.background` | manifest only | backgrounds to choose for a space (1.16) |
 | `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
 | `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
 | `study.beforeAnswer`, `study.afterAnswer` | script | told before and after an answer is recorded |
@@ -70,8 +71,8 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `graph.method` | script | embeddings for the card graph (the older protocol) |
 
 A window module may only register for points it declared in `extends`; anything else makes the load fail. `card.type`,
-`graph.view`, `stats.block`, `theme` and `sync.target` are implied by the manifest fields `cardTypes`, `graphViews`,
-`statsBlocks`, `themes` and `syncTargets` (4.2).
+`graph.view`, `stats.block`, `theme`, `space.background` and `sync.target` are implied by the manifest fields
+`cardTypes`, `graphViews`, `statsBlocks`, `themes`, `spaceBackgrounds` and `syncTargets` (4.2).
 
 ### 1.3 Checks on every load
 
@@ -98,8 +99,8 @@ everything.
 4. **Window**: the window loads the module and `activate` runs without throwing; it reports with `plugin:uiReport`.
    This step shows as pending until reported.
 
-A plug-in that requires others is checked only once all of them are running; until then it waits (1.9). Themes are
-data checked with the manifest (1.12).
+A plug-in that requires others is checked only once all of them are running; until then it waits (1.9). Themes and
+space backgrounds are data checked with the manifest (1.12, 1.16).
 
 **What the checks are for.** They find plug-ins that crash, hang or break the app's core features. They do not find
 plug-ins that are harmful: a plug-in can tell that it runs against a scratch copy (for example from the data it is
@@ -373,6 +374,62 @@ of `themes`).
   folder does. A store that is eventually consistent, or that two devices can write to in the same instant without
   one of them noticing, can let two devices take the same lock.
 
+### 1.16 Space backgrounds
+
+A plug-in can offer backgrounds for spaces, as data in the manifest, with no script or window module (a plug-in may
+consist only of `spaceBackgrounds`). This is a complete plug-in, `plugin.json` alone in the folder `nature`:
+
+```json
+{
+  "id": "nature",
+  "name": "Nature",
+  "version": "1.0.0",
+  "author": "Ada",
+  "description": "Quiet backgrounds for spaces.",
+  "spaceBackgrounds": [
+    {
+      "id": "hills",
+      "label": "Hills",
+      "light": { "background": "#e8f3ea", "ink": "#1f5a3224" },
+      "dark": { "background": "#14241a", "ink": "#c8f0d41f" },
+      "color": "mint",
+      "pattern": "waves",
+      "tile": { "size": 48, "path": "M0 36 Q12 20 24 36 T48 36", "line": 2 }
+    },
+    {
+      "id": "evening",
+      "label": "Evening",
+      "light": { "background": "#f3e8f5", "ink": "#4a1f5a1f" },
+      "dark": { "background": "#22162a", "ink": "#ffffff1a" },
+      "color": "lilac",
+      "pattern": "dots"
+    }
+  ]
+}
+```
+
+- **Declare:** at most 20 backgrounds, `id` as for card types and unique, `label` at most 40 characters. This adds the
+  point `space.background`.
+- **Colors:** `light` and `dark` are both required. `background` is the color of the page, `#rrggbb`. `ink` is the color
+  of the pattern, `#rrggbb` or `#rrggbbaa`. Text sits on both, so a light background must be light (a relative luminance
+  of at least 0.6), a dark one dark (at most 0.12), and the ink must not cover it: laid over the background, it must
+  keep a luminance of at least 0.25 in light and at most 0.15 in dark. An ink with a low opacity, as in the example,
+  always fits.
+- **Pattern:** `tile` is an SVG path that repeats: `size` is the side of the square in pixels (8 to 240) and also its
+  coordinate system, `path` is the `d` of the path (starts with `M`, at most 4000 characters: path commands, digits,
+  spaces, `,`, `.`, `+` and `-`; no exponents and no line breaks). With `line` (0.25 to 12) the path is drawn as a line
+  of that width, without it the path is filled. For a pattern without seams, a line that leaves the tile on one side
+  must come in at the same place on the other.
+- **Fallback:** `color` (`plain`, `sky`, `aqua`, `mint`, `sun`, `sand`, `peach`, `rose`, `lilac`, `slate`; default
+  `plain`) and `pattern` (`none`, `dots`, `grid`, `lines`, `stripes`, `diamonds`, `checks`, `rings`, `waves`; default
+  `none`) are what the space shows when the plug-in is off or removed. Without a `tile`, `pattern` is also drawn over
+  the background, in the color of `ink`.
+- **How it is used:** the window gets the backgrounds of plug-ins that are on through the channel `plugin:backgrounds`
+  (`api.pluginBackgrounds()`) and checks them again. A space, or the defaults for new spaces, keeps the choice as
+  `background`, `plugin:<plugin id>/<background id>`, beside its `color` and `pattern`. The MCP tools report it, and
+  setting a color or pattern through them removes it. Anything else in a value makes the manifest invalid; the rules
+  are in `src/shared/pluginBackgrounds.ts`.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -448,7 +505,8 @@ declares and has been told to trust the source.
   add images. A notes editor tool works on the text of the open note.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
-- A theme sets only the 18 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+- A theme sets only the 18 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A space
+  background is one color for each mode and one path in one color: no gradients, no pictures (1.16). A sync target
   is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
   its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
   same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network
@@ -468,9 +526,9 @@ This section uses what exists in the repository: the contract in `specs/plugins.
 | to react to studying or to changes in the app, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
 | to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings, an item in the Plug-ins menu | a **window module** (`ui`) | `deck.action`, `settings` |
 | both | both; the window module calls the script with `api.call(name, ...)` | the dialog plug-in |
-| only colors | `themes` in the manifest, no script and no window module | a theme pack |
+| only colors or backgrounds for spaces | `themes` or `spaceBackgrounds` in the manifest, no script and no window module | a theme pack |
 
-At least one of `main`, `ui` and `themes` is required. A plug-in that only has a `ui` has no process and cannot hook into the
+At least one of `main`, `ui`, `themes` and `spaceBackgrounds` is required. A plug-in that only has a `ui` has no process and cannot hook into the
 script-side points. A script never touches the window directly: it answers calls and sends events.
 
 ### 4.2 The manifest (`plugin.json`)
@@ -483,9 +541,9 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
 | `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
-| `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
+| `main` | one of the two (or `themes`, `spaceBackgrounds`) | the script, relative to the folder (built: `main.mjs`) |
 | `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
-| `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
+| `ui`, `styles` | one of the two (or `themes`, `spaceBackgrounds`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
@@ -495,14 +553,16 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
 | `cardTypes` | no | `{ id, label }`, at most 10: `id` matches `^[a-z][a-z0-9-]{0,39}$` and is unique, `label` at most 60 characters. Needs `ui`; implies `card.type` (1.11) |
 | `themes` | no | `{ id, label, light?, dark? }`, at most 10: `id` as for card types, `label` at most 60 characters, at least one of `light` and `dark`, each a map of at most 60 variables from `THEME_VARIABLES` to values (1.12). Implies `theme`; a plug-in may have `themes` and neither `main` nor `ui` |
+| `spaceBackgrounds` | no | `{ id, label, light, dark, color?, pattern?, tile? }`, at most 20: `id` as for card types, `label` at most 40 characters, `light` and `dark` each `{ background, ink }` in hex, `color` and `pattern` built-in names, `tile` `{ size, path, line? }` (1.16). Implies `space.background`; a plug-in may have `spaceBackgrounds` and neither `main` nor `ui` |
 | `graphViews` | no | `{ id, label }`, at most 10, `label` at most 40 characters. Needs `ui`; implies `graph.view` (1.13) |
 | `statsBlocks` | no | `{ id, title }`, at most 10, `title` at most 60 characters. Needs `ui`; implies `stats.block` (1.14) |
 | `syncTargets` | no | `{ id, label }`, at most 5, `label` at most 60 characters. Needs `main`; implies `sync.target` (1.15) |
 | `menuItems` | no | `{ id, label, shortcut? }`, at most 20: `id` is `a-z`, `0-9` and `-`, starts with a letter, at most 40 characters and unique; `label` at most 60 characters; `shortcut` as in 1.10. The window module registers what each one does |
 
 Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats`, `exportFormats`,
-`menuItems`, `cardTypes`, `graphViews`, `statsBlocks`, `themes` or `syncTargets` also adds `mcp.tool`, `import.format`,
-`export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme` or `sync.target` to `extends`.
+`menuItems`, `cardTypes`, `graphViews`, `statsBlocks`, `themes`, `spaceBackgrounds` or `syncTargets` also adds `mcp.tool`,
+`import.format`, `export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme`, `space.background` or
+`sync.target` to `extends`.
 
 The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
@@ -904,6 +964,7 @@ Treat it as legacy; new plug-ins use `serve`. Its README describes it.
   import and export formats and an MCP tool.
 - `src/main/__tests__/fixtures/plugins/base-provider` and `adapter`: a plug-in that others build on and one that
   requires it (`exports`, `requires`, `plugin.call`, `api.require`); `fake-events` handles the events and `menu-items`
-  declares menu items. `card-types` declares a card type, `themes-only` is a plug-in made of themes alone and
+  declares menu items. `card-types` declares a card type, `themes-only` is a plug-in made of themes alone, `backgrounds-only` one made of space
+  backgrounds alone and
   `fake-sync-target` answers `sync.target` from a folder.
 - `src/shared/pluginUi.ts`: the exact types of everything `api.register` accepts.

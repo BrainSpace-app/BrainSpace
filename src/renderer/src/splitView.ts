@@ -17,6 +17,7 @@ export const DEFAULT_SHARE = 0.5
 const MIN_SHARE = 0.25
 const MAX_SHARE = 0.75
 const SNAP = 0.03
+const HOLD = 0.03
 const STORAGE_KEY = 'brainspace.splitLayout'
 
 export const clampShare = (share: number): number =>
@@ -65,7 +66,8 @@ export const carriedOf = (pane: OpenPane): CarriedItem => ({ kind: pane.page ===
 export const boundaryOf = (open: boolean, { share, side }: SplitLayout): number => (!open ? 0.5 : side === 'right' ? 1 - share : share)
 
 /** The half under the pointer, `x` being its share of the width from the left. */
-export const sideAt = (x: number, boundary: number): SplitSide => (x < boundary ? 'left' : 'right')
+export const sideAt = (x: number, boundary: number, held: SplitSide | null = null): SplitSide =>
+  x < boundary + (held === 'left' ? HOLD : held === 'right' ? -HOLD : 0) ? 'left' : 'right'
 
 export const samePane = (a: OpenPane | null, b: OpenPane | null): boolean => !!a && !!b && a.page === b.page && a.path === b.path
 

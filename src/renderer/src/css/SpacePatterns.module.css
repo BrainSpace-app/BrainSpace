@@ -1,0 +1,49 @@
+.dots {
+  background-image: radial-gradient(var(--pattern-ink) 1.5px, transparent 1.6px);
+  background-size: var(--grid) var(--grid);
+}
+.grid {
+  background-image:
+    linear-gradient(var(--pattern-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--pattern-ink) 1px, transparent 1px);
+  background-size: var(--grid) var(--grid);
+}
+.lines {
+  background-image: linear-gradient(var(--pattern-ink) 1px, transparent 1px);
+  background-size: 100% var(--grid);
+}
+.stripes,
+.diamonds {
+  --slant:
+    var(--pattern-line) 0.4px, transparent 1px calc(50% - 1px),
+    var(--pattern-line) calc(50% - 0.4px) calc(50% + 0.4px),
+    transparent calc(50% + 1px) calc(100% - 1px), var(--pattern-line) calc(100% - 0.4px);
+}
+.stripes {
+  --pattern-line: var(--pattern-ink);
+  background-image: linear-gradient(135deg, var(--slant));
+  background-size: var(--grid) var(--grid);
+}
+.diamonds {
+  --pattern-line: color-mix(in srgb, var(--pattern-ink) 70%, transparent);
+  background-image: linear-gradient(to top right, var(--slant)), linear-gradient(to bottom right, var(--slant));
+  background-size: var(--grid) calc(var(--grid) * 1.5);
+}
+.checks {
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--pattern-ink) 32%, transparent) 0 25%, transparent 0 50%);
+  background-size: calc(var(--grid) * 2) calc(var(--grid) * 2);
+}
+.rings {
+  --ring: transparent calc(var(--grid) * 0.26 - 1px), var(--pattern-ink) calc(var(--grid) * 0.26 - 0.4px) calc(var(--grid) * 0.26 + 0.4px), transparent calc(var(--grid) * 0.26 + 1px);
+  background-image: radial-gradient(circle at 25% 25%, var(--ring)), radial-gradient(circle at 75% 75%, var(--ring));
+  background-size: calc(var(--grid) * 2) calc(var(--grid) * 2);
+}
+.waves {
+  --bend: calc(var(--grid) * 0.7071);
+  --wave: transparent calc(var(--bend) - 1px), var(--pattern-ink) calc(var(--bend) - 0.4px) calc(var(--bend) + 0.4px), transparent calc(var(--bend) + 1px);
+  background-image:
+    radial-gradient(circle at 50% calc(100% + var(--grid) * 0.5), var(--wave)),
+    radial-gradient(circle at 50% calc(var(--grid) * -0.5), var(--wave));
+  background-size: calc(var(--grid) * 2) var(--grid);
+  background-position: 0 0, var(--grid) 0;
+}

@@ -8,15 +8,22 @@ import {
   SPACE_FORMAT_VERSION,
   below,
   fromFileSpace,
+  readFileExams,
+  toFileExams,
   toFileSpace,
+  withExamIds,
   type ImportedIntoFolder,
   type SpaceFileAnnotations,
   type SpaceFileDeck,
+  type SpaceFileExam,
   type SpaceFileSpace,
   type SpaceFileManifest
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
+import { CALENDAR_SETTING, readCalendarEvents, toLocalDate, type CalendarEvent } from '../shared/calendar'
+import { shownExam, withOwnExamDate } from '../shared/exam'
+import { newId } from '../shared/spaces'
 import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
@@ -112,9 +119,26 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   }
   const deckIndex = new Map(decks.map((d, i) => [d.id, i]))
   const folders = new Set(['', ...dirs])
+  const events = readCalendarEvents(service.settings()[CALENDAR_SETTING])
+  const today = toLocalDate(new Date())
+  const withExamDates = (space: Space, path: string): Space => ({
+    ...space,
+    groups: space.groups.map((g) => ({
+      ...g,
+      modules: g.modules.map((m) => {
+        if (m.kind !== 'exam') return m
+        const shown = shownExam(m, path, events, today)
+        return shown?.inCalendar && shown.event.space === path
+          ? { ...m, title: shown.event.title || m.title, date: shown.event.date, eventId: shown.event.id }
+          : withOwnExamDate(m, path, events, today)
+      })
+    }))
+  })
   const spaces = Object.entries(readSpaces(service.settings().spaces)).flatMap(([path, space]): SpaceFileSpace[] => {
     const folder = below(root, path)
-    return folder === null || !folders.has(folder) ? [] : [{ folder, space: toFileSpace(space, root, deckIndex, imageKey) }]
+    if (folder === null || !folders.has(folder)) return []
+    const exams = toFileExams(events, path)
+    return [{ folder, space: toFileSpace(withExamDates(space, path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
   })
 
   const pdfs = new PdfAnnotations(notes)
@@ -147,7 +171,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
 
 export interface ParsedSpaceFile {
   manifest: SpaceFileManifest
-  spaces: { folder: string; space: unknown }[]
+  spaces: { folder: string; space: unknown; exams: SpaceFileExam[] }[]
   /** `index`: the deck's place in decks.json, which the pages name it by. */
   decks: { index: number; entry: SpaceFileDeck; bytes: Uint8Array }[]
   dirs: string[]
@@ -249,8 +273,8 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
   })
   const spacesList = json(zip, 'spaces.json', false)
   const spaces = (Array.isArray(spacesList) ? spacesList : []).flatMap((item: unknown) => {
-    const { folder, space } = (item ?? {}) as { folder?: unknown; space?: unknown }
-    if (folder === '' || safeRelative(folder) !== null) return [{ folder: folder as string, space }]
+    const { folder, space, exams } = (item ?? {}) as { folder?: unknown; space?: unknown; exams?: unknown }
+    if (folder === '' || safeRelative(folder) !== null) return [{ folder: folder as string, space, exams: readFileExams(exams) }]
     skipped.push(`the page of ${String(folder)}`)
     return []
   })
@@ -433,14 +457,35 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
     }
     return images.get(key) ?? null
   }
+  const stored = service.settings()[CALENDAR_SETTING]
+  const calendar = readCalendarEvents(stored)
+  const addedExams: CalendarEvent[] = []
+  const examIds = (path: string, exams: SpaceFileExam[]): Map<string, string> => {
+    const ids = new Map<string, string>()
+    for (const exam of exams) {
+      const known = [...calendar, ...addedExams].find((e) => e.kind === 'exam' && e.space === path && e.title === exam.title && e.date === exam.date && e.time === exam.time)
+      if (known) ids.set(exam.id, known.id)
+      else {
+        let id = newId()
+        while ([...calendar, ...addedExams].some((e) => e.id === id)) id = newId()
+        addedExams.push({ ...exam, id, kind: 'exam', space: path })
+        ids.set(exam.id, id)
+      }
+    }
+    return ids
+  }
   const spaces: Record<string, Space> = {}
-  for (const { folder, space: raw } of file.spaces) {
+  for (const { folder, space: raw, exams } of file.spaces) {
     const path = pathOf(folder)
     if (path === null || !existsSync(notes.absolute(path))) continue
     const space = fromFileSpace(raw, pathOf, (index) => deckIds.get(index) ?? null, imageName)
-    if (space) spaces[path] = space
+    if (space) spaces[path] = withExamIds(space, examIds(path, exams))
   }
   if (Object.keys(spaces).length) service.setSetting('spaces', { ...readSpaces(service.settings().spaces), ...spaces })
+  if (addedExams.length) {
+    service.setSetting(CALENDAR_SETTING, [...(Array.isArray(stored) ? (stored as unknown[]) : []), ...addedExams])
+    done.events = addedExams.map((e) => e.id)
+  }
   return {
     kind: 'space',
     name: file.manifest.name,
