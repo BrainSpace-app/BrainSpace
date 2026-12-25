@@ -72,12 +72,14 @@ Bun (whose `bun:sqlite` is the app's SQLite) and only executables and libraries 
 architecture, and no better-sqlite3 or other Node addon (only the tests use better-sqlite3).
 
 `.github/workflows/ci.yml` runs on pull requests: typecheck, lint (once, on Linux x64), tests, `pnpm dist`, `pnpm dist:packages`, the start
-check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
-Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
-electrobun.config.ts uses too) also creates a GitHub release with the packages.
-`.github/workflows/tag-release.yml` sets that tag: when a push to `main` changes `package.json` and its `version` has no
-tag yet, it tags the commit and starts `ci.yml` on the tag. So merging a pull request that raises `version` releases it.
-If a build of the release fails for a reason outside the code, rerun the failed jobs of that run.
+check and the binary check on Linux x64. A manual run or a release does the same on Linux, Windows and macOS, each on
+x64 and arm64.
+To release, raise `version` in package.json (electrobun.config.ts uses it too) with a pull request, then start
+`.github/workflows/release.yml` on `main`: Actions > Release > Run workflow. It drafts a GitHub release for the version,
+runs `ci.yml`, which attaches the packages, and publishes the release once every job passed. Publishing also creates the
+tag `v<version>`; a version that has a tag already is refused. If a job fails for a reason outside the code, rerun the
+failed jobs. After a fix on `main`, start the workflow again with the same version: it uses the draft that is there, so
+delete the draft first if its notes should list the fix.
 The job `sync server` runs the app's server tests against the release pinned in `server-version.json` — its `version`,
 whose Linux asset is downloaded and checked against the pinned `sha256` (or, when `server-version.json` names a `ref`,
 against that ref built from source); pull requests from forks skip it, as they
