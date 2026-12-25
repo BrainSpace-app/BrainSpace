@@ -12,7 +12,7 @@ import { HERE_FOR_MS } from '../../shared/sharedSpaces'
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
 import { SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
 import { createVault } from '../crypto'
-import { ServerClient, type ServerTransport, serverVault } from '../server'
+import { ServerClient, serverVault } from '../server'
 import { FakeSpaceServer } from './fakeSpaceServer'
 
 const COST = { memory: 64, iterations: 1, parallelism: 1 }
@@ -25,7 +25,7 @@ interface Inner {
   workers: object | null
   activity: object | null
   engine: { activity: object | null }
-  live: { server: { transport: ServerTransport & { presenceEvent(data: string): Promise<string | null> } } }
+  live: { server: { transport: { presenceEvent(data: string): Promise<string | null> } } }
 }
 
 interface Device {

@@ -39,7 +39,7 @@ function sharedDoc(): { read: Y.Doc; raw: string } {
   }
   return { read, raw: raw + JSON.stringify([...read.share.keys()].map((name) => read.getMap(name).toJSON())) }
 }
-const stored = (): Record<string, unknown>[] => Object.values(sharedDoc().read.getMap('activity').toJSON() as Record<string, Record<string, unknown>>)
+const stored = (): Record<string, unknown>[] => [...sharedDoc().read.getMap<Record<string, unknown>>('activity').values()]
 
 function push(fill: (space: Y.Doc) => void): void {
   const { read } = sharedDoc()
@@ -126,7 +126,7 @@ describe('the activity of a shared space', () => {
     expect((await told(ada)).filter((one) => /renamed|moved/.test(one))).toEqual(['bob moved card Rings x2 from Bodies', 'bob renamed deck Bodies from Fields'])
 
     later()
-    bob.service.deleteDeck(fields, 'with-cards' as never)
+    bob.service.deleteDeck(fields)
     bob.service.deleteCards(bob.service.searchCards('f1', null, 10).map((card) => card.id))
     await people.settle(bob, ada)
     expect((await told(ada)).filter((one) => one.includes('deleted'))).toEqual(['bob deleted card Rings', 'bob deleted deck Bodies'])

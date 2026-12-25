@@ -277,7 +277,7 @@ function repeatable(seed: number): void {
 
 function repeatableWinners(seed: number): void {
   const next = random(seed + 0.25)
-  const engine = SyncEngine.prototype as unknown as { attach(loaded: { doc: Y.Doc }): void }
+  const engine = SyncEngine.prototype as unknown as { attach: (this: SyncEngine, loaded: { doc: Y.Doc }) => void }
   const attach = engine.attach
   vi.spyOn(engine, 'attach').mockImplementation(function (this: SyncEngine, loaded) {
     loaded.doc.clientID = Math.floor(next() * 2 ** 32)
@@ -287,8 +287,9 @@ function repeatableWinners(seed: number): void {
 
 function repeatableUids(seed: number): void {
   const next = random(seed + 0.75)
-  const pragma = Database.prototype.pragma
-  vi.spyOn(Database.prototype, 'pragma').mockImplementation(function (this: Database.Database, source, options) {
+  const connection = Database.prototype as { pragma: (this: Database.Database, source: string, options?: Database.PragmaOptions) => unknown }
+  const { pragma } = connection
+  vi.spyOn(connection, 'pragma').mockImplementation(function (this: Database.Database, source, options) {
     if (source.startsWith('journal_mode')) {
       this.function('randomblob', (size) => Buffer.from(Array.from({ length: Number(size) }, () => Math.floor(next() * 256))))
       this.function('random', () => Math.floor(next() * 2 ** 32))
