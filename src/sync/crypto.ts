@@ -515,7 +515,7 @@ export class EncryptedCodec implements Codec {
     const isAlone = !before && listed.every((key) => key.from === 'unproven')
     const mayRead = (key: DocKey): boolean => key.from !== 'unproven' || rule === 'read' || rule === 'adopt' || (rule === 'known' && (seen.has(key.id) || isAlone))
     const keys = listed.filter(mayRead)
-    const newest = keys.find((key) => key.from !== 'unproven' && !before?.older.includes(key.id)) ?? keys.find((key) => key.id === before?.write) ?? (before || rule === 'known' ? undefined : keys[0])
+    const newest = keys.find((key) => key.from !== 'unproven' && !seen.has(key.id)) ?? keys.find((key) => key.id === before?.write) ?? (before || rule === 'known' ? undefined : keys[0])
     if (!newest) {
       if (keys.length || (hasAny && rule === 'refuse-and-wait')) this.unwritable.add(doc)
       return keys

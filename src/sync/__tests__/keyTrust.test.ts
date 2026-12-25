@@ -134,6 +134,21 @@ describe('which keys of a document count', () => {
     expect(again.withoutTrustedKey()).toEqual([DOC])
   })
 
+  it('takes a new key also when the server lists the known one first', async () => {
+    const ada = await person()
+    const store = new Listed()
+    const state: { known: KnownKeys | null } = { known: null }
+    const codec = codecOf(ada, store, 'refuse', [], state)
+    const [first, second] = await codec.wrapKeys(DOC, [1, 2].map((byte) => ({ id: idOf(byte), raw: raw(byte) })))
+    await store.write(DOC, first.id, first.wrapped)
+    await codec.reload(DOC)
+    store.keys.push(second)
+    await codec.reload(DOC)
+    expect(keyOf(await codec.seal(DOC, 'update', CARD))).toBe(idOf(2))
+    await codec.reload(DOC)
+    expect(keyOf(await codecOf(ada, store, 'refuse', [], state).seal(DOC, 'update', CARD))).toBe(idOf(2))
+  })
+
   it('keeps the owners’ keys in the vault, beside the verified members', async () => {
     const { where, vault } = await person()
     await writeOwners(where, vault, (owners) => ({ ...owners, [DOC]: 'a key' }))
