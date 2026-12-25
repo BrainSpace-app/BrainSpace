@@ -446,6 +446,7 @@ describe('packing and unpacking a space', () => {
       expect(events.some((e) => ids.includes(e.id))).toBe(false)
       expect(calendarOf(side).some((e) => e.kind === 'lecture' && e.space === space)).toBe(false)
       const [midterm, final] = widgets(side, space)
+      expect([midterm.date, final.date]).toEqual([null, null])
       for (const widget of [midterm, final]) expect(shownBy(side, space, widget)).toMatchObject({ inCalendar: true, event: { title: widget.title } })
       expect(midterm.eventId).toBe(events.find((e) => e.title === 'Midterm')!.id)
       expect(final.eventId).toBe(events.find((e) => e.title === 'Final')!.id)

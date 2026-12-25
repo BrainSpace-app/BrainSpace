@@ -70,7 +70,7 @@ export function withExamIds(space: Space, ids: ReadonlyMap<string, string>): Spa
         if (m.kind !== 'exam') return m
         const { eventId, ...rest } = m
         const linked = eventId === undefined ? undefined : ids.get(eventId)
-        return linked === undefined ? rest : { ...rest, eventId: linked }
+        return linked === undefined ? rest : { ...rest, date: null, eventId: linked }
       })
     }))
   }
