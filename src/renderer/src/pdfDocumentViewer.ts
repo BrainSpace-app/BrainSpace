@@ -287,8 +287,10 @@ export function usePdfDocumentViewer({
   const setZoom = useCallback((zoom: PdfZoom) => {
     const viewer = viewerRef.current
     if (!viewer?.pdfDocument) return
-    if (typeof zoom === 'number') viewer.currentScale = zoom
-    else viewer.currentScaleValue = zoom
+    if (typeof zoom === 'number') {
+      viewer.currentScale = zoom
+      setZoomState(zoom)
+    } else viewer.currentScaleValue = zoom
   }, [])
 
   const zoomIn = useCallback(() => viewerRef.current?.increaseScale(), [])
