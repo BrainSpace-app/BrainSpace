@@ -29,7 +29,7 @@ const SECONDS_PER_NEW_CARD = 20
 const SECONDS_PER_REVIEW = 8
 
 export function minutesPerDay({ newPerDay, reviewsPerDay }: FolderOptions): number | null {
-  if (!newPerDay) return null
+  if (!newPerDay || reviewsPerDay === 0) return null
   const started = Math.min(newPerDay, reviewsPerDay ?? Infinity)
   const reviews = Math.min(started * REVIEWS_PER_NEW_CARD, (reviewsPerDay ?? Infinity) - started)
   const minutes = (started * SECONDS_PER_NEW_CARD + reviews * SECONDS_PER_REVIEW) / 60
@@ -43,9 +43,8 @@ export function daysToStart({ newPerDay, reviewsPerDay }: FolderOptions, newCard
 
 const FASTEST = 40
 
-export function effortOf({ newPerDay }: FolderOptions): number {
-  if (newPerDay === null) return 1
-  return Math.min(1, Math.sqrt(newPerDay / FASTEST))
+export function effortOf({ newPerDay, reviewsPerDay }: FolderOptions): number {
+  return Math.min(1, Math.sqrt(Math.min(newPerDay ?? Infinity, reviewsPerDay ?? Infinity) / FASTEST))
 }
 
 export const parseLimit = (text: string): number | null => {
@@ -53,10 +52,18 @@ export const parseLimit = (text: string): number | null => {
   return value === '' || !/^\d{1,5}$/.test(value) ? null : Number(value)
 }
 
+const upTo = (count: number, what: string): string => `at most ${count} ${what}${count === 1 ? '' : 's'} a day`
+
+function openWorkload({ newPerDay, reviewsPerDay }: FolderOptions): string {
+  if (reviewsPerDay === 0) return 'No cards at all: new cards count as reviews too.'
+  if (newPerDay === 0) return reviewsPerDay === null ? 'No new cards, only the reviews that are due.' : `No new cards, and ${upTo(reviewsPerDay, 'review')}.`
+  return reviewsPerDay === null ? 'Everything that is due, however long it takes.' : `Reviews first, then new cards, ${upTo(reviewsPerDay, 'card')}.`
+}
+
 export function workload(options: FolderOptions, newCards: number): string {
   const minutes = minutesPerDay(options)
   const days = daysToStart(options, newCards)
-  if (minutes === null) return options.newPerDay === 0 ? 'No new cards, only the reviews that are due.' : 'Everything that is due, however long it takes.'
+  if (minutes === null) return openWorkload(options)
   if (days === null) return `About ${minutes} min a day.`
   return `About ${minutes} min a day. ${newCards === 1 ? 'The new card is' : `All ${newCards} new cards are`} started in ${days === 1 ? '1 day' : `${days} days`}.`
 }

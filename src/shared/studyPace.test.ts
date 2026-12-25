@@ -17,7 +17,8 @@ it('guesses the time a day, more for a faster pace, and none without a number of
   expect(minutes).toEqual([5, 15, 30, 55])
   expect(minutesPerDay(NO_LIMITS)).toBeNull()
   expect(minutesPerDay({ newPerDay: 0, reviewsPerDay: null })).toBeNull()
-  expect(minutesPerDay({ newPerDay: 20, reviewsPerDay: 0 })).toBe(5)
+  expect(minutesPerDay({ newPerDay: 20, reviewsPerDay: 0 })).toBeNull()
+  expect(minutesPerDay({ newPerDay: null, reviewsPerDay: 50 })).toBeNull()
 })
 
 it('says how many days it takes to start every new card', () => {
@@ -33,6 +34,8 @@ it('goes from no effort to all of it', () => {
   expect(effortOf({ newPerDay: 10, reviewsPerDay: null })).toBe(0.5)
   expect(effortOf({ newPerDay: 500, reviewsPerDay: null })).toBe(1)
   expect(effortOf(NO_LIMITS)).toBe(1)
+  expect(effortOf({ newPerDay: 20, reviewsPerDay: 0 })).toBe(0)
+  expect(effortOf({ newPerDay: null, reviewsPerDay: 10 })).toBe(0.5)
 })
 
 it('reads a typed limit, and nothing typed as no limit', () => {
@@ -44,4 +47,11 @@ it('says how much a pace is a day and when every new card is started', () => {
   expect(workload({ newPerDay: 10, reviewsPerDay: 100 }, 0)).toBe('About 15 min a day.')
   expect(workload({ newPerDay: 0, reviewsPerDay: null }, 59)).toBe('No new cards, only the reviews that are due.')
   expect(workload(NO_LIMITS, 59)).toBe('Everything that is due, however long it takes.')
+})
+
+it('says what a review limit does to the day, as new cards use it up too', () => {
+  expect(workload({ newPerDay: null, reviewsPerDay: 50 }, 59)).toBe('Reviews first, then new cards, at most 50 cards a day.')
+  expect(workload({ newPerDay: null, reviewsPerDay: 1 }, 59)).toBe('Reviews first, then new cards, at most 1 card a day.')
+  expect(workload({ newPerDay: 0, reviewsPerDay: 50 }, 59)).toBe('No new cards, and at most 50 reviews a day.')
+  for (const newPerDay of [null, 0, 20]) expect(workload({ newPerDay, reviewsPerDay: 0 }, 59)).toBe('No cards at all: new cards count as reviews too.')
 })
