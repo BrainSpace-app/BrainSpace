@@ -8,7 +8,7 @@ import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
-import { examToAdd, ownExam, ownExamId, shownExam, type ExamModule } from '../shared/exam'
+import { examToAdd, isOwnExam, ownExam, shownExam, type ExamModule, type ShownExam } from '../shared/exam'
 import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -31,6 +31,7 @@ import {
 } from '../shared/spaces'
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
+import { keepExamLinks } from './examLinks'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -143,16 +144,26 @@ export function registerSpaceTools(
     const events = calendar()
     service.setSetting(CALENDAR_SETTING, events.some((e) => e.id === event.id) ? events.map((e) => (e.id === event.id ? event : e)) : [...events, event])
   }
-  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
-    const { eventId: _eventId, ...unlinked } = m
-    if (date === null) {
-      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => !(e.id === ownExamId(m) && e.space === path)))
-      return { ...unlinked, title: title ?? m.title, date: null }
+  const withoutExam = (path: string, m: ExamModule, shown: ShownExam | null): ExamModule => {
+    const { eventId, ...unlinked } = { ...m, date: null }
+    if (shown?.inCalendar && isOwnExam(shown.event, m, path)) {
+      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => e.id !== shown.event.id))
+      return unlinked
     }
-    const shown = examOf(path, m)?.event
-    const event = shown ?? (date === undefined ? null : examToAdd(m, date, path, calendar()))
-    if (event && (title !== undefined || date !== undefined)) saveExam({ ...event, title: title ?? event.title, date: date ?? event.date })
-    return { ...m, ...(!shown && event && event.id !== ownExamId(m) && { eventId: event.id }), title: title ?? m.title, date: event && date !== undefined ? null : m.date }
+    if (shown?.inCalendar && eventId === shown.event.id && examOf(path, unlinked)?.event.id === eventId)
+      throw new Error(`The countdown shows the exam "${shown.event.title}" of the calendar, and would go on showing it as the next exam of the space; delete_calendar_event with the id ${eventId} removes that exam`)
+    return unlinked
+  }
+  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
+    if (title === undefined && date === undefined) return m
+    const named = { ...m, title: title ?? m.title }
+    const shown = examOf(path, m)
+    if (date === null) return withoutExam(path, named, shown)
+    const day = date ?? shown?.event.date
+    if (day === undefined) return named
+    const event = shown?.inCalendar ? shown.event : examToAdd(m, day, path, calendar())
+    saveExam({ ...event, title: title ?? event.title, date: day })
+    return shown?.inCalendar && date === undefined ? named : { ...named, eventId: event.id, date: null }
   }
 
   const nameOf = (m: SpaceModule, path: string): string => {
@@ -440,7 +451,7 @@ export function registerSpaceTools(
         title: z.string().optional().describe('For a to-do list, a link or an exam countdown'),
         url: z.string().optional().describe('For a link: its web address'),
         embed: z.boolean().optional().describe('For a link: show the page or video inside the space instead of as a link'),
-        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null for none'),
+        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null to take the exam it made out of the calendar; an exam that was made in the calendar stays there'),
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
         size: z.enum(['small', 'medium', 'large']).optional().describe('For an image'),
@@ -449,8 +460,9 @@ export function registerSpaceTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) =>
-      text(
+    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) => {
+      if (title !== undefined || date !== undefined) keepExamLinks(service)
+      return text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
@@ -475,6 +487,7 @@ export function registerSpaceTools(
           return group_id || before_module_id ? moveModule(replaced, module_id, { group: target, before: before_module_id }) : replaced
         })
       )
+    }
   )
 
   server.registerTool(
@@ -890,7 +903,7 @@ export function registerSpaceTools(
       const undoToken = undoPoint()
       const { id: _id, w, collapsed, ...kind } = found
       const exam = found.kind === 'exam' ? examOf(from, found) : null
-      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id }), w, collapsed }
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]
