@@ -41,7 +41,9 @@ export async function answerCard(
 
 /** A plug-in may change the rating of an answer to another of the four: a whole number from 1 to 4. */
 export function acceptRating(answer: unknown, before: AnswerEvent): AnswerEvent | null {
-  const rating = (answer as { rating?: unknown } | null)?.rating
+  if (!answer || typeof answer !== 'object') return null
+  const rating = (answer as { rating?: unknown }).rating
+  if (rating === undefined || rating === null) return { ...before }
   if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 4) return null
   return { ...before, rating }
 }
@@ -65,7 +67,7 @@ export function acceptOutcome(answer: unknown, before: AnswerOutcome, now = Date
     const days = Math.min(Math.round(intervalDays), MAX_INTERVAL_DAYS)
     return { ...before, ...suspended, due: now + days * DAY, intervalDays: days }
   }
-  return suspend === true || due === before.due ? { ...before, ...suspended } : null
+  return { ...before, ...suspended }
 }
 
 const cardTypesOn = (service: Service): void => {

@@ -104,7 +104,7 @@ describe('study.rating', () => {
     expect(ratings(id)).toEqual([3])
   })
 
-  it.each([0, 5, 2.5, '3', {}, null, Number.NaN])('ignores the rating %j', async (rating) => {
+  it.each([0, 5, 2.5, '3', null, Number.NaN])('ignores the rating %j', async (rating) => {
     const id = add()
     await answerCard(service, answerer({ 'study.rating': () => ({ rating }) }), id, 2, 0)
     expect(ratings(id)).toEqual([2])
@@ -117,10 +117,17 @@ describe('study.rating', () => {
     expect(acceptRating({ rating: 4 }, before)).toEqual({ ...before, rating: 4 })
   })
 
+  it('takes an answer that names no rating as unchanged', () => {
+    const before: AnswerEvent = { cardId: 1, deckId: 1, rating: 2, takenMs: 0 }
+    expect(acceptRating({}, before)).toEqual(before)
+    expect(acceptRating({ rating: undefined }, before)).toEqual(before)
+    expect(acceptRating({ rating: 'x' }, before)).toBeNull()
+  })
+
   it('hands the rating through the plug-ins in order, each seeing the one before', async () => {
     const seen: string[] = []
     const plugin = (id: string, answer: (rating: number) => unknown): HookTarget => {
-      const manifest = parseManifest({ id, name: id, version: '1', main: 'main.js', extends: ['study.rating'] })
+      const manifest = parseManifest({ id, name: id, version: '1', api: 1, main: 'main.js', extends: ['study.rating'] })
       const call = (_point: string, [e]: unknown[]): Promise<unknown> => {
         const { rating } = e as AnswerEvent
         seen.push(`${id} ${rating}`)
@@ -238,13 +245,17 @@ describe('acceptOutcome', () => {
   it('takes a due date inside what makes sense', () => {
     expect(acceptOutcome({ due: NOW + 5 * DAY + 0.4 }, before, NOW)).toEqual({ ...before, due: NOW + 5 * DAY })
   })
-  it.each([null, 'x', {}, { due: 'soon' }, { due: Number.NaN }, { due: NOW - 5 * DAY }, { due: NOW + 40_000 * DAY }])('drops %j', (answer) => {
+  it('takes an answer that changes nothing as unchanged', () => {
+    expect(acceptOutcome({}, before, NOW)).toEqual(before)
+    expect(acceptOutcome({ suspend: false }, before, NOW)).toEqual(before)
+    expect(acceptOutcome({ due: null, intervalDays: null }, before, NOW)).toEqual(before)
+  })
+  it.each([null, 'x', { due: 'soon' }, { due: Number.NaN }, { due: NOW - 5 * DAY }, { due: NOW + 40_000 * DAY }, { intervalDays: 'x' }, { intervalDays: -1 }])('drops %j', (answer) => {
     expect(acceptOutcome(answer, before, NOW)).toBeNull()
   })
   it('takes days and suspension, drops other suspend values', () => {
     expect(acceptOutcome({ intervalDays: 2.6, suspend: true }, before, NOW)).toEqual({ ...before, due: NOW + 3 * DAY, intervalDays: 3, suspend: true })
     expect(acceptOutcome({ due: before.due, suspend: 'yes' }, before, NOW)).toEqual(before)
-    expect(acceptOutcome({ suspend: false }, before, NOW)).toBeNull()
   })
 })
 
