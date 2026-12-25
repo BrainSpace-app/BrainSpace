@@ -128,6 +128,11 @@ export function isPrivatePath(mounts: readonly SharedSpaceMount[], path: string)
   return mount !== null && path !== mount.path && sameName(path.slice(mount.path.length + 1).split('/')[0], PRIVATE_FOLDER)
 }
 
+export function leftOutOf(mounts: readonly SharedSpaceMount[], root: string): (path: string) => boolean {
+  const rootIsPrivate = isPrivatePath(mounts, root)
+  return (path) => !rootIsPrivate && isPrivatePath(mounts, path)
+}
+
 export function sharedWith(mounts: readonly SharedSpaceMount[], path: string): SharedSpaceMount | null {
   return isPrivatePath(mounts, path) ? null : sharedSpaceOf(mounts, path)
 }

@@ -148,9 +148,8 @@ The mobile app shows the decks of shared spaces, but not their notes and files y
 
 On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared.
 
-If you drag something out of **Only for me** into the space, BrainSpace asks first. A space you export as a file does not
-contain **Only for me**. To export it as well, use the menu of the folder itself. **Save a copy…** copies everything, with
-**Only for me**.
+If you drag something out of **Only for me** into the space, BrainSpace asks first. A space you export or copy with **Save a
+copy…** does not contain **Only for me**. To export or copy it as well, use the menu of the folder itself.
 
 ## Roles
 

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
@@ -14,6 +14,8 @@ import { appVersion, chooseFile, chooseSavePath, safeFileName, type Handlers } f
 import { importIntoFolder } from './importInto'
 import type { MediaStore } from './media'
 import { packFolder } from './spaceFile'
+import { copyOut } from './copyOut'
+import { readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { IMPORT_EXTENSIONS, SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import type { ImportResult } from '../shared/api'
 import type { Service } from './service'
@@ -150,10 +152,9 @@ export function notesHandlers(
     },
     // out of the app, where the user chooses: a copy, so what is in the space stays
     'notes:saveCopy': async (path: string): Promise<string | null> => {
-      const source = notes().absolute(path)
-      const target = await chooseSavePath(basename(source))
+      const target = await chooseSavePath(basename(notes().absolute(path)))
       if (!target) return null
-      cpSync(source, target, { recursive: true, errorOnExist: true, force: false })
+      copyOut(notes(), readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), path, target)
       Utils.showItemInFolder(target)
       return target
     },

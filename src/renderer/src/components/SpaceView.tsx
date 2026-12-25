@@ -1405,7 +1405,7 @@ export function SpaceView({
   /** Copies a file or folder out of the app, into a folder the user picks. */
   const saveCopy = (path: string): void =>
     void window.api.saveNoteCopy(path).then(
-      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
+      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”${withoutPrivate(sharedSpaces, path)}`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
   const openFile = (path: string): void => (isLinkFile(path) ? openLinkFile(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))

@@ -17,7 +17,7 @@ import {
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
-import { isPrivatePath, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
+import { leftOutOf, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
@@ -75,8 +75,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
   if (!node) throw new Error(`There is no folder “${root}”`)
 
-  const shared = readSharedSpaces(service.settings()[SHARED_SPACES_SETTING])
-  const leftOut = (path: string): boolean => isPrivatePath(shared, path) && !isPrivatePath(shared, root)
+  const leftOut = leftOutOf(readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), root)
 
   const zip: Zippable = {}
   const decks: DeckInfo[] = decksBelow(node.children).filter((deck) => !deck.folderPath || !leftOut(deck.folderPath))
