@@ -27,6 +27,7 @@ import { PDF_PANELS, readPdfPanels, roomFor, visibleSides, type PdfPanels, type 
 import { boundsOf, isImageOnly, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
 import { flowingText } from '../pdfQuote'
 import { onPdfsChanged, pdfsChanged } from '../pdfSession'
+import { onPointerRelease } from '../pointerRelease'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { updateSetting, useSetting } from '../settings'
 import { inActivePane } from '../splitView'
@@ -408,11 +409,7 @@ export function PdfViewer({
     if (e.button !== 0) return
     setScanHint(false)
     const { clientX, clientY } = e
-    window.addEventListener(
-      'mouseup',
-      (up) => setTimeout(() => readPointer(up, Math.hypot(up.clientX - clientX, up.clientY - clientY) > DRAG_DISTANCE)),
-      { once: true }
-    )
+    onPointerRelease((up) => setTimeout(() => readPointer(up, Math.hypot(up.clientX - clientX, up.clientY - clientY) > DRAG_DISTANCE)))
   }
 
   const focusAnnotation = (ann: PdfAnnotation): void => {
