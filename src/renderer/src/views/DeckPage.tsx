@@ -87,7 +87,7 @@ export function DeckPage({
             </button>
             {deck.name}
           </h1>
-          <span className="muted">
+          <span className={`muted ${styles.summary}`}>
             {plural(deck.total, 'card')}
             <LastEdit folder={placeOf(decks, { kind: 'deck', id: deck.id })} item={{ deckId: deck.id, name: deck.name }} separated />
           </span>

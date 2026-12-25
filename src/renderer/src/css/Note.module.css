@@ -6,7 +6,7 @@
 .title:focus-visible { box-shadow: inset 0 -0.1333rem 0 var(--accent); }
 /* right under the title, closer to it than to the text */
 .dates { margin: -0.5rem 0 0.4rem; font-variant-numeric: tabular-nums; }
-.dates:has(button) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dates:has(button) { display: flex; gap: 0.3em; white-space: nowrap; }
 
 /* with notes linking here, the room to write below the text comes after their list */
 .linked :global(.cm-content) { padding-bottom: 2rem; }

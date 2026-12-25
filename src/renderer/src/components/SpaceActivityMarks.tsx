@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { ActivityEntry, WorkingOn } from '../../../shared/spaceActivity'
 import styles from '../css/SpaceActivityMarks.module.css'
 import { openActivity, useActivity, type HistoryOf } from '../spaceActivityStore'
-import { lastEditLabel } from '../spaceActivityText'
+import { lastEditParts } from '../spaceActivityText'
 import { MemberAvatars, type AvatarMember } from './MemberAvatars'
 
 const TICK_MS = 60_000
@@ -50,14 +50,17 @@ function useLastEntry(space: string, item: HistoryOf): ActivityEntry | null {
 export function LastEdit({ space, item, keepsBoth, separated, children }: { space: string; item: HistoryOf; keepsBoth: boolean; separated: boolean; children: ReactNode }) {
   const now = useNow()
   const entry = useLastEntry(space, item)
-  const label = useMemo(() => entry && lastEditLabel(entry, Math.max(now, entry.at)), [entry, now])
-  if (!label) return children
+  if (!entry) return children
+  const [what, who, when] = lastEditParts(entry, Math.max(now, entry.at))
+  const label = `${what}${who}${when}`
   return (
     <>
       {keepsBoth && children}
       {(separated || (keepsBoth && children)) && ' · '}
-      <button type="button" className={styles.lastEdit} title={`${label}. Show its history`} onClick={(e) => openActivity({ space, item, from: e.currentTarget })}>
-        {label}
+      <button type="button" className={styles.lastEdit} aria-label={`${label}. Show its history`} title={label} onClick={(e) => openActivity({ space, item, from: e.currentTarget })}>
+        <span>{what}</span>
+        <span className={styles.who}>{who}</span>
+        <span>{when}</span>
       </button>
     </>
   )

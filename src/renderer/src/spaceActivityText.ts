@@ -82,10 +82,12 @@ export function agoLabel(at: number, now: number): string {
 
 const LAST: Partial<Record<ActivityAction, string>> = { added: 'Added', renamed: 'Renamed', moved: 'Moved' }
 
-export function lastEditLabel(entry: ActivityEntry, now: number): string {
+export function lastEditParts(entry: ActivityEntry, now: number): [what: string, who: string, when: string] {
   const what = (entry.kind !== 'card' && LAST[entry.action]) || 'Last edited'
-  return `${what} by ${entry.me ? 'you' : entry.by}, ${agoLabel(entry.at, now)}`
+  return [`${what} by `, entry.me ? 'you' : entry.by, `, ${agoLabel(entry.at, now)}`]
 }
+
+export const lastEditLabel = (entry: ActivityEntry, now: number): string => lastEditParts(entry, now).join('')
 
 export function workingLabel(on: WorkingOn, deckName: (id: number) => string | undefined): string | null {
   const name = on.deckId !== null ? deckName(on.deckId) : on.path !== null ? itemName(on.path.split('/').at(-1)!) : undefined
