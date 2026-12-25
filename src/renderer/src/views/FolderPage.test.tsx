@@ -1547,7 +1547,7 @@ describe('daily limits of a folder', () => {
     await show('Spanish')
     act(() => button('Daily limits').click())
     await settle()
-    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    const [fresh, reviews] = ['New cards per day', 'Max reviews per day'].map((label) => document.querySelector<HTMLInputElement>(`.modal input[aria-label="${label}"]`)!)
     expect([fresh.value, reviews.value]).toEqual(['5', ''])
 
     const type = (input: HTMLInputElement, value: string): void => {
@@ -1563,6 +1563,27 @@ describe('daily limits of a folder', () => {
       await Promise.resolve()
     })
     expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
+
+  it('sets both limits with a preset, and saves nothing before Save', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const preset = (name: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.modal [aria-pressed]')].find((b) => b.querySelector('strong')?.textContent === name)!
+    expect(preset('No limit').getAttribute('aria-pressed')).toBe('true')
+    act(() => preset('Focused').click())
+    expect(preset('Focused').getAttribute('aria-pressed')).toBe('true')
+    expect(setFolderOptions).not.toHaveBeenCalled()
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: 20, reviewsPerDay: 200 })
   })
 })
 

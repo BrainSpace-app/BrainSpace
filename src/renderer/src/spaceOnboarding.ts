@@ -13,7 +13,7 @@ export interface SpaceDesign extends SpaceLook {
   template: SpaceTemplate | null
 }
 
-export type SpaceStepId = 'name' | 'icon' | 'look' | 'start'
+export type SpaceStepId = 'name' | 'icon' | 'look' | 'start' | 'pace'
 
 export interface SpaceStep {
   id: SpaceStepId
@@ -26,7 +26,8 @@ const STEPS: readonly SpaceStep[] = [
   { id: 'name', label: 'Name', title: 'What is it about?', text: 'Name the space after a subject, a course or an exam.' },
   { id: 'icon', label: 'Icon', title: 'Pick an icon', text: 'It marks the space in the sidebar, on its tile and at the top of its page.' },
   { id: 'look', label: 'Background', title: 'Choose a background', text: 'Every page in the space gets this background.' },
-  { id: 'start', label: 'Start', title: 'What should it start with?', text: 'You can add, move and remove everything later.' }
+  { id: 'start', label: 'Start', title: 'What should it start with?', text: 'You can add, move and remove everything later.' },
+  { id: 'pace', label: 'Daily goal', title: 'How much a day?', text: 'You can change it any time.' }
 ]
 
 export const stepsFor = (target: SpaceTarget): readonly SpaceStep[] => (target.kind === 'new' ? STEPS : STEPS.filter((step) => step.id !== 'name'))

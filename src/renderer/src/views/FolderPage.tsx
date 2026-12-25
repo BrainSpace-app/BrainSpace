@@ -194,7 +194,7 @@ export function FolderPage({
           </div>
         </header>
       )}
-      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
+      {editingLimits && <FolderLimitsDialog path={path} name={name} newCards={below.reduce((sum, d) => sum + d.progress.new, 0)} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}

@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FolderOptions } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { DEFAULT_SPACE_DEFAULTS, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import type { PluginBackgroundGroup } from '../../../shared/pluginBackgrounds'
@@ -26,7 +27,7 @@ const PAPERS: PluginBackgroundGroup[] = [
 
 let root: Root
 let host: HTMLElement
-const onCreate = vi.fn<(place: SpacePlace, space: Space) => Promise<void>>()
+const onCreate = vi.fn<(place: SpacePlace, space: Space, limits: FolderOptions | null) => Promise<void>>()
 const onClose = vi.fn()
 
 beforeEach(() => {
@@ -34,7 +35,8 @@ beforeEach(() => {
   ;(window as unknown as { api: object }).api = {
     noteTree: () => Promise.resolve(notes),
     pdfList: () => Promise.resolve([]),
-    noteFiles: () => Promise.resolve([])
+    noteFiles: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: 7, reviewsPerDay: null })
   }
   onCreate.mockReset().mockResolvedValue(undefined)
   onClose.mockReset()
@@ -112,11 +114,16 @@ describe('SpaceOnboarding', () => {
     await click(card('Exam prep'))
     expect(card('Exam prep').getAttribute('aria-pressed')).toBe('true')
     expect(dialog().textContent).toContain('Bookmarks')
+    await click(button('Next'))
+    expect(currentStep()).toBe('Step 5: Daily goal')
+    expect(card('No limit').getAttribute('aria-pressed')).toBe('true')
+    await click(card('Steady'))
     expect(onCreate).not.toHaveBeenCalled()
     await click(button('Create space'))
     expect(onCreate).toHaveBeenCalledOnce()
-    const [place, space] = onCreate.mock.calls[0]
+    const [place, space, limits] = onCreate.mock.calls[0]
     expect(place).toEqual({ kind: 'new', parent: '', name: 'Chemistry' })
+    expect(limits).toEqual({ newPerDay: 10, reviewsPerDay: 100 })
     expect(space).toMatchObject({ icon: 'Atom', color: 'mint', pattern: 'grid' })
     expect(space.groups.map((g) => g.title)).toEqual(['Exam', 'Progress', 'To-dos', 'Decks', 'Bookmarks'])
   })
@@ -144,7 +151,7 @@ describe('SpaceOnboarding', () => {
     await click(button('Night stars'))
     expect(await pressEnter(button('Night stars'))).toBe(true)
     expect(currentStep()).toBe('Step 3: Start')
-    await click(button('Create space'))
+    await click(button('Skip and create'))
     expect(onCreate.mock.calls[0][1]).toMatchObject({ color: 'lilac', pattern: 'rings', background: 'plugin:papers/stars' })
   })
 
@@ -201,7 +208,7 @@ describe('SpaceOnboarding', () => {
     expect(nameInput()!.value).toBe('Physics')
     await submitName('Physics 2')
     await click(button('Skip and create'))
-    expect(onCreate).toHaveBeenLastCalledWith({ kind: 'new', parent: '', name: 'Physics 2' }, expect.objectContaining({ color: 'peach' }))
+    expect(onCreate).toHaveBeenLastCalledWith({ kind: 'new', parent: '', name: 'Physics 2' }, expect.objectContaining({ color: 'peach' }), null)
   })
 
   it('goes on with Enter, leaves a new choice to it first, and ignores a held key', async () => {
@@ -243,6 +250,29 @@ describe('SpaceOnboarding', () => {
     expect(place).toEqual({ kind: 'folder', path: 'Art' })
     expect(space.groups.map((g) => g.title)).toEqual(['Overview', 'Notes'])
   })
+
+  it('shows the daily limits a folder has, and leaves them alone unless another pace is picked', async () => {
+    await open({ kind: 'folder', path: 'Art' })
+    await click(button('Step 4: Daily goal'))
+    expect(dialog().querySelector<HTMLInputElement>('[aria-label="New cards per day"]')!.value).toBe('7')
+    expect(dialog().querySelector('[aria-label="Pace"] [aria-pressed="true"]')).toBeNull()
+    await click(button('Create space'))
+    expect(onCreate.mock.calls[0][2]).toBeNull()
+  })
+
+  it.each(['12', ''])('goes from a limit of "%s" to the button that creates the space with Enter, and creates nothing by itself', async (text) => {
+    await open({ kind: 'folder', path: 'Art' })
+    await click(button('Step 4: Daily goal'))
+    const field = dialog().querySelector<HTMLInputElement>('[aria-label="New cards per day"]')!
+    type(field, text)
+    expect(await pressEnter(field)).toBe(true)
+    expect(document.activeElement).toBe(button('Create space'))
+    expect(await pressEnter(button('Create space'), { repeat: true })).toBe(true)
+    expect(onCreate).not.toHaveBeenCalled()
+    await click(button('Create space'))
+    expect(onCreate.mock.calls[0][2]).toEqual({ newPerDay: text ? 12 : null, reviewsPerDay: null })
+  })
+
   it('says at the step it is on when a folder cannot be made a space', async () => {
     onCreate.mockRejectedValueOnce(new Error('The settings could not be saved'))
     await open({ kind: 'folder', path: 'Art' })

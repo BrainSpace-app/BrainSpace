@@ -1,9 +1,11 @@
 import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { DeckInfo } from '../../../shared/api'
+import type { DeckInfo, FolderOptions } from '../../../shared/api'
+import { newCardsWithin } from '../../../shared/folderLimits'
 import { contentTree, findFolderNode } from '../../../shared/folders'
 import { foldersIn } from '../../../shared/notes'
 import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import { NO_LIMITS } from '../../../shared/studyPace'
 import styles from '../css/SpaceOnboarding.module.css'
 import { useNoteContents } from '../noteContents'
 import { loadSpaceIcons } from '../spaceIcons'
@@ -13,6 +15,7 @@ import { SpaceIconPicker } from './SpaceIconPicker'
 import { SpaceLookFields } from './SpaceLookFields'
 import { SpacePreview } from './SpacePreview'
 import { SpaceStartCards } from './SpaceTemplates'
+import { StudyPacePicker } from './StudyPacePicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
 import { Input } from './shadcn/input'
@@ -55,7 +58,7 @@ export function SpaceOnboarding({
   target: SpaceTarget
   decks: readonly DeckInfo[]
   defaults: SpaceDefaults
-  onCreate: (place: SpacePlace, space: Space) => Promise<void>
+  onCreate: (place: SpacePlace, space: Space, limits: FolderOptions | null) => Promise<void>
   onClose: () => void
 }) {
   const contents = useNoteContents()
@@ -66,10 +69,13 @@ export function SpaceOnboarding({
   const [name, setName] = useState('')
   const [parent, setParent] = useState(target.kind === 'new' ? target.parent : '')
   const [design, setDesign] = useState(() => startingDesign(defaults))
+  const [chosenLimits, setChosenLimits] = useState<FolderOptions | null>(null)
+  const [storedLimits, setStoredLimits] = useState<FolderOptions>(NO_LIMITS)
   const [problem, setProblem] = useState<{ text: string } | null>(null)
   const [creating, setCreating] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const next = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const entered = useRef(0)
 
@@ -90,12 +96,27 @@ export function SpaceOnboarding({
     return findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), target.path)?.children ?? []
   }, [target, contents, decks])
 
+  const existing = target.kind === 'folder' ? target.path : null
+  const newCards = useMemo(() => (existing === null ? 0 : newCardsWithin(decks, existing)), [decks, existing])
+
   const planned = useMemo(() => plannedSpace(design.template, children, defaults), [design.template, children, defaults])
   const space = useMemo(() => designedSpace(planned, design), [planned, design])
 
   const focusStep = (): void => (input.current ?? heading.current)?.focus()
 
   useEffect(() => void loadSpaceIcons(), [])
+
+  useEffect(() => {
+    if (existing === null) return
+    let current = true
+    window.api.getFolderOptions(existing).then(
+      (options) => current && setStoredLimits(options),
+      () => {}
+    )
+    return () => {
+      current = false
+    }
+  }, [existing])
 
   useEffect(() => {
     if (entered.current === at) return
@@ -137,7 +158,7 @@ export function SpaceOnboarding({
     setCreating(true)
     setProblem(null)
     try {
-      await onCreate(target.kind === 'folder' ? target : { ...target, parent, name: name.trim() }, space)
+      await onCreate(target.kind === 'folder' ? target : { ...target, parent, name: name.trim() }, space, chosenLimits)
     } catch (reason) {
       refuse(errorMessage(reason))
     } finally {
@@ -157,7 +178,8 @@ export function SpaceOnboarding({
     const choice = from.closest('button')
     if (choice && !isChosen(choice)) return
     event.preventDefault()
-    if (from instanceof HTMLInputElement && from.value) panel.current?.querySelector<HTMLElement>('[role="radio"]')?.focus()
+    if (step.id === 'pace' && from instanceof HTMLInputElement) next.current?.focus()
+    else if (from instanceof HTMLInputElement && from.value) panel.current?.querySelector<HTMLElement>('[role="radio"]')?.focus()
     else advance()
   }
 
@@ -280,6 +302,10 @@ export function SpaceOnboarding({
                   onChoose={(template) => setDesign({ ...design, template })}
                 />
               )}
+
+              {step.id === 'pace' && (
+                <StudyPacePicker value={chosenLimits ?? storedLimits} onChange={setChosenLimits} newCards={newCards} playful={defaults.playful} disabled={creating} />
+              )}
             </div>
           </div>
           <SpacePreview name={shownName} space={space} start={design.template?.id ?? 'overview'} playful={defaults.playful} />
@@ -307,7 +333,14 @@ export function SpaceOnboarding({
               Skip and create
             </Button>
           )}
-          <Button disabled={busy} onClick={advance}>
+          <Button
+            ref={next}
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault()
+            }}
+            onClick={advance}
+          >
             {last ? (
               <>
                 <Check /> Create space

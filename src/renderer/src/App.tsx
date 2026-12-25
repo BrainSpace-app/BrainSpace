@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, FolderOptions, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
 import { ONBOARDING_SETTING, readOnboardingSeen, showsOnboarding } from './onboarding'
@@ -561,12 +561,19 @@ export function App() {
   const openFolder = (path: string): void => go({ page: 'folder', path })
   const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
   const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
-  const createSpace = async (place: SpacePlace, space: Space): Promise<void> => {
+  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null): Promise<void> => {
     const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
     if (place.kind === 'new') notesChanged()
     setSpaces((now) => ({ ...now, [path]: space }))
     setSpaceTarget(null)
     if (place.kind === 'new') openFolder(path)
+    if (!limits) return
+    try {
+      await window.api.setFolderOptions(path, limits)
+      await reload()
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])

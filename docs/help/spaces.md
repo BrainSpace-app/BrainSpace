@@ -14,9 +14,11 @@ its design, and the preview beside them shows the space as you choose:
 3. **Background:** a color with a pattern, or a [background from a plug-in](help:spaces#the-look-of-a-space). It starts
    as set in **Settings › Spaces**.
 4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
+5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
+   a limit. These are the [daily limits](help:studying#deck-options) of the space.
 
 **Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
-yet, [[↵]] picks it first. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
+yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
 [[Esc]] cancels. The folder and the space are only made when you create the space.
 
 To turn a folder you have into a space, open it from the sidebar and choose **Make it a space**. The same steps follow,

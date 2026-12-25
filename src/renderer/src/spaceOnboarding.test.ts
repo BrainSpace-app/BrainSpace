@@ -70,6 +70,6 @@ describe('the design of a new space', () => {
 })
 
 it('asks for a name only when the folder is new', () => {
-  expect(stepsFor({ kind: 'new', parent: '' }).map((s) => s.id)).toEqual(['name', 'icon', 'look', 'start'])
-  expect(stepsFor({ kind: 'folder', path: 'Uni' }).map((s) => s.id)).toEqual(['icon', 'look', 'start'])
+  expect(stepsFor({ kind: 'new', parent: '' }).map((s) => s.id)).toEqual(['name', 'icon', 'look', 'start', 'pace'])
+  expect(stepsFor({ kind: 'folder', path: 'Uni' }).map((s) => s.id)).toEqual(['icon', 'look', 'start', 'pace'])
 })
