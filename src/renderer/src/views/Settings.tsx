@@ -11,8 +11,8 @@ import { ReminderSettings } from '../components/ReminderSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
-import { SpaceLookFields } from '../components/SpaceView'
-import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
+import { SpaceLookFields } from '../components/SpaceLookFields'
+import { DEFAULT_SPACE_DEFAULTS, withLook, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { ShortcutInput } from '../components/ShortcutInput'
 import { ThemeGallery } from '../components/ThemeGallery'
@@ -24,12 +24,23 @@ import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
 import { notesFolderChanged } from '../noteContents'
-import { usePluginFormats } from '../plugins/info'
+import { usePluginFormats, usePlugins } from '../plugins/info'
+import { useContributions } from '../plugins/registry'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
 export type SettingsSectionId = 'appearance' | 'study' | 'spaces' | 'calendar' | 'sync' | 'integrations' | 'plugins' | 'data'
+
+type PluginPageId = `plugin:${string}`
+
+interface PluginSettingsPage {
+  id: PluginPageId
+  pluginId: string
+  label: string
+  description: string
+  iconUrl: string | null
+}
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -51,6 +62,23 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
   data: 'Storage, imports, exports, and backups for your collection.'
+}
+
+type SettingsTab = (typeof SECTIONS)[number] | PluginSettingsPage
+
+function usePluginSettingsPages(): PluginSettingsPage[] {
+  const plugins = usePlugins()
+  const pluginIds = [...new Set(useContributions('settings').map(({ pluginId }) => pluginId))]
+  return pluginIds.map((pluginId) => {
+    const plugin = plugins.find(({ id }) => id === pluginId)
+    return {
+      id: `plugin:${pluginId}`,
+      pluginId,
+      label: plugin?.name ?? pluginId,
+      description: plugin?.description || 'Settings of this plug-in.',
+      iconUrl: plugin?.icon ?? null
+    }
+  })
 }
 
 export function Settings({
@@ -82,26 +110,21 @@ export function Settings({
   reload: () => Promise<void>
   notify: Notify
 }) {
-  const [section, setSection] = useState<SettingsSectionId>(initialSection)
+  const pluginPages = usePluginSettingsPages()
+  const [chosenSection, setSection] = useState<SettingsSectionId | PluginPageId>(initialSection)
+  const pluginPage = pluginPages.find(({ id }) => id === chosenSection)
+  const section = chosenSection.startsWith('plugin:') && !pluginPage ? 'plugins' : chosenSection
+  const tabs = SECTIONS.flatMap<SettingsTab>((tab) => (tab.id === 'plugins' ? [tab, ...pluginPages] : [tab]))
   const [importing, setImporting] = useState(false)
   const [appInfo, setAppInfo] = useState<VersionInfo | null>(null)
   const formats = usePluginFormats()
   const [importDeck, setImportDeck] = useState<number | null>(null)
   const intoDeck = importDeck ?? decks[0]?.id ?? null
   const opener = useRef(document.activeElement as HTMLElement | null)
-  const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
-    appearance: null,
-    study: null,
-    spaces: null,
-    calendar: null,
-    sync: null,
-    integrations: null,
-    plugins: null,
-    data: null
-  })
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const idPrefix = useId()
-  const tabId = (id: SettingsSectionId): string => `${idPrefix}-tab-${id}`
-  const panelId = (id: SettingsSectionId): string => `${idPrefix}-panel-${id}`
+  const tabId = (id: string): string => `${idPrefix}-tab-${id}`
+  const panelId = (id: string): string => `${idPrefix}-panel-${id}`
   const run = useRun(notify)
 
   useEffect(() => {
@@ -113,13 +136,13 @@ export function Settings({
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
     let next: number | null = null
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % SECTIONS.length
-    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + SECTIONS.length) % SECTIONS.length
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
     else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = SECTIONS.length - 1
+    else if (event.key === 'End') next = tabs.length - 1
     if (next === null) return
     event.preventDefault()
-    const nextId = SECTIONS[next].id
+    const nextId = tabs[next].id
     setSection(nextId)
     tabRefs.current[nextId]?.focus()
   }
@@ -163,22 +186,23 @@ export function Settings({
         <div className={styles.layout}>
           <div className={styles.sidebar}>
             <div className={styles.sectionList} role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-              {SECTIONS.map(({ id, label, icon: Icon }, index) => (
+              {tabs.map((tab, index) => (
                 <Button
-                  ref={(element) => { tabRefs.current[id] = element }}
+                  ref={(element) => { tabRefs.current[tab.id] = element }}
                   variant="ghost"
-                  key={id}
-                  id={tabId(id)}
+                  key={tab.id}
+                  id={tabId(tab.id)}
                   role="tab"
-                  aria-selected={section === id}
-                  aria-controls={panelId(id)}
-                  tabIndex={section === id ? 0 : -1}
-                  className={section === id ? styles.activeSection : styles.section}
-                  onClick={() => setSection(id)}
+                  aria-selected={section === tab.id}
+                  aria-controls={panelId(tab.id)}
+                  tabIndex={section === tab.id ? 0 : -1}
+                  className={`${section === tab.id ? styles.activeSection : styles.section} ${'pluginId' in tab ? styles.pluginSection : ''}`}
+                  title={'pluginId' in tab ? tab.label : undefined}
+                  onClick={() => setSection(tab.id)}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                 >
-                  <Icon size={18} aria-hidden="true" />
-                  {label}
+                  {'pluginId' in tab ? <PluginTabIcon url={tab.iconUrl} /> : <tab.icon size={18} aria-hidden="true" />}
+                  <span className={styles.sectionLabel}>{tab.label}</span>
                 </Button>
               ))}
             </div>
@@ -192,8 +216,8 @@ export function Settings({
           </div>
           <div className={styles.content} key={section} role="tabpanel" id={panelId(section)} aria-labelledby={tabId(section)}>
             <div className={styles.pageHeading}>
-              <h2>{SECTIONS.find(({ id }) => id === section)?.label}</h2>
-              <p>{SECTION_DESCRIPTIONS[section]}</p>
+              <h2>{tabs.find(({ id }) => id === section)?.label}</h2>
+              <p>{pluginPage?.description ?? SECTION_DESCRIPTIONS[section as SettingsSectionId]}</p>
             </div>
             {section === 'appearance' && (
               <>
@@ -268,15 +292,8 @@ export function Settings({
 
             {section === 'spaces' && (
               <SettingsSection title="Every space">
-                <Row label="Background" description="A new space starts with this color and pattern; each space can change its own.">
-                  <div className={styles.spaceLook}>
-                    <SpaceLookFields
-                      color={spaceDefaults.color}
-                      pattern={spaceDefaults.pattern}
-                      onColor={(color) => onSpaceDefaults({ ...spaceDefaults, color })}
-                      onPattern={(pattern) => onSpaceDefaults({ ...spaceDefaults, pattern })}
-                    />
-                  </div>
+                <Row wide label="Background" description="A new space starts with this background; each space can change its own.">
+                  <SpaceLookFields look={spaceDefaults} onChange={(look) => onSpaceDefaults(withLook(spaceDefaults, look))} />
                 </Row>
                 <Row label="Playful" description="New widgets pop in, and a space cheers when nothing is due or a to-do list is done.">
                   <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />
@@ -311,12 +328,9 @@ export function Settings({
 
             {section === 'integrations' && <McpSettings notify={notify} />}
 
-            {section === 'plugins' && (
-              <>
-                <Plugins notify={notify} />
-                <PluginSettingsSections />
-              </>
-            )}
+            {section === 'plugins' && <Plugins notify={notify} />}
+
+            {pluginPage && <PluginSettingsSections pluginId={pluginPage.pluginId} />}
 
             {section === 'data' && (
               <>
@@ -393,6 +407,10 @@ export function Settings({
       </DialogContent>
     </Dialog>
   )
+}
+
+function PluginTabIcon({ url }: { url: string | null }) {
+  return url ? <img src={url} alt="" className={styles.pluginIcon} /> : <Puzzle size={16} aria-hidden="true" />
 }
 
 function NotesSettings({ notify }: { notify: Notify }) {

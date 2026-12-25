@@ -87,10 +87,8 @@ inside it (see below); a plain Yjs update is one from format version 1, and is r
 Yjs updates.
 
 - `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
-  or reviews — those are only in the `user` document. Folders and spaces are in no document: which folder or space a
-  deck is in (the `deckFolders` setting, by local deck id), notes, PDFs and space pages stay on each device, so a deck
-  arrives at the top level on another device and is shared without its folder or space. Syncing them is tracked in
-  [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244) and [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
+  or reviews — those are only in the `user` document. The folder or space a
+  deck is in is in the `user` document, so a shared deck arrives without it.
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
   - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
@@ -114,6 +112,48 @@ Yjs updates.
     `resetAfter` is the uid of the last review before the reset (null: it had none). Entries from versions without
     `resetAt` count from the time of the `resetAfter` review. Entries from versions without `bookmarked` leave the
     card's bookmark as it is.
+
+  - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
+    (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
+    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+    `v/text/<device>` and `v/place/<device>` are `{ n, seen }`: how often that device changed the content, or the name
+    or folder, of the entry, and the counts of all devices (`text/<device>` or `place/<device>` → `n`) it knew then.
+    A device writes only its own. Entries without these fields were not changed since they were made.
+  - `aliases`: map of uid → uid. When two devices made the same folder, or a file with the same content, at the same
+    place, the one with the uid that sorts first stays; the other is removed and points to it here. The uid of a
+    deleted note or file that a device brought back points to its new entry.
+  - `deleted`: map of uid → the counts the deleting device knew of the entry. A device that knows a higher count has
+    a change the deletion did not know, and brings the item back under a new uid.
+  - `values`: map of key → JSON text. `place/<deck uid>`: the reference of the deck's folder. `limit/<folder>`,
+    `favorite/<folder>`: the folder's daily limits, and that it is a favorite. `space/<folder>`: the page's `color`,
+    `pattern`, `icon` and `groups` (`id`, `title`, `collapsed`, `modules`: the ids in order).
+    `block/<folder>/<module id>`: one module, a deck as `deck` (its uid) and a path as `ref`. A module that no group
+    lists goes at the end of the last group. `event/<id>`: a calendar event, its `space` a reference. `defaults`: the
+    look of new spaces. `mark/<file>/<id>`: a highlight in a PDF.
+  - `media`: map of image file name → SHA-256, for the images on the pages of spaces.
+
+A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
+folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
+
+**Rules for the notes folder.** A client compares what it has with what it had after its last sync, and writes only
+what changed here. It first reads the documents, then takes in its own changes, then sends. After reading, it repairs
+what two devices can do together, always in the order of the uids so that every device does the same: a parent that is
+missing or not a folder becomes the top, a circle of folders is cut, and two entries with one name (capitals do not
+matter) become one or get a number. When the entry of an item here became another one that way and the contents differ
+by now, the text or file here is kept as a conflict copy. When two devices changed a file, or the same passage of a note,
+without knowing of each other (neither `seen` has the other's count), both versions are kept, one as a conflict copy.
+A name with `/` or `\`, or that starts with a dot, is
+ignored. A change beats a deletion that was made without knowing it, also a change that was taken in but not sent yet,
+and what another device deleted goes to the Trash. A file's bytes are sent before the entry that names them.
+What a device had after its last sync is saved together with its own changes, and again with each file it moves or
+downloads, so an interrupted sync goes on from there.
+
+Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
+the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in
+a document it read stops syncing with that target before it changes anything, and asks the user to update. A
+writer raises `compatible` only for a change that an app knowing the lower format would damage by writing, such as a
+field whose meaning changes or a value older apps would overwrite with a wrong one. A new field that older apps
+simply leave alone does not raise it. No version of BrainSpace writes `meta` yet.
 
 Times are epoch milliseconds; card states are the JSON the scheduler stores.
 
@@ -309,3 +349,59 @@ What the encryption does not protect against a server that cannot be trusted:
 
 Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
 part of this format version.
+
+## Writing a client
+
+What another app, such as the mobile app, has to do to sync with a BrainSpace sync server alongside the desktop app.
+The sections above give the bytes; this one gives the order and the rules. `src/sync/` is the reference: it uses
+only `fetch`, WebCrypto, Yjs and `hash-wasm`.
+
+### Steps
+
+1. **Info.** `GET /api/v1/info` must answer `name: "brainspace-sync"` and `api: 1`. Refuse a server that lacks a
+   feature the client needs (the desktop app's list is `REQUIRED_FEATURES` in `src/sync/server.ts`).
+2. **Sign in.** OAuth 2.0 authorization code with PKCE (`S256`) at `/authorize`, client id `brainspace`, redirecting
+   to `http://127.0.0.1:<port>/callback` or to the app's own scheme. Send `login_hint` when signing in to a known
+   account. Exchange the code at `POST /token` (form-encoded, with `device_name`). The access token lasts an hour.
+3. **Keys.** `GET /api/v1/keys` gives `keys.json` with the key pair. Open the vault key with the sync password or the
+   recovery key. On the account's first device, create it and `PUT` it without `If-Match`. Replacing existing keys needs
+   `If-Match` with their ETag. On a 412 another device was faster: read again. `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`).
+4. **List.** `GET /docs` gives each document with this user's `role` (`owner`, `write`, `read`).
+5. **Pull.** For each listed document, and for `user`, read `GET /docs/{doc}/updates?after=<cursor>` until
+   `X-More` is gone. Open each blob, unwrap a `BSU1` envelope, and apply the Yjs update. Stop at a blob that does not
+   open, so the cursor stays before it and it is tried again. A 404 for a document read before means it is no longer
+   shared with this user, and the copy here becomes their own.
+6. **Check the format.** If a document's `meta.compatible` is above the format the client knows, stop before writing
+   anything to the database, moving a cursor or pushing (see "Documents").
+7. **Apply.** Write what changed into the local database, then repair the tree (name clashes, cycles, cards without
+   a deck) as described under "Documents". The repairs are changes like any other.
+8. **Write.** Put local changes into the documents, then save the database rows, the documents and the cursors in one
+   transaction.
+9. **Push.** `POST /docs/{doc}/updates` with each update sealed (kind `update`) in a `BSU1` envelope. Keep an update
+   pending until the server answered 200. Before the first write to a document in a sync, read its key list again
+   and write with its first key.
+10. **Snapshot.** The owner replaces a document's updates once the server holds 100 (`X-Update-Count`):
+    `PUT /docs/{doc}/snapshot?upto=n` with `X-Seq: n`. On a 409, read everything, then try again.
+11. **Images.** `POST /docs/{doc}/media/query` with the ids, then `PUT` or `GET /docs/{doc}/media/{id}`. Check the
+    SHA-256 after decrypting.
+12. **Events.** `POST /events/ticket`, then `GET /events?ticket=…` without the Authorization header. Sync on `doc`
+    and whenever a stream opens. Open a new stream with a new ticket when it breaks, or when 60 seconds pass without
+    data (the server pings every 25 seconds). Poll every few minutes as well.
+
+### Rules
+
+- Fields of decks and cards are plain values in `Y.Map`s, set one field at a time. Never replace a whole entry, so
+  fields this client does not know stay as they are. Never use `Y.Text` for them.
+- Progress goes only under `<card uid>/<this device>`, with `at` set to `max(now, newest at of the card + 1)`, and
+  written within seconds of the change, also offline. The device id is random per installation.
+- Reviews are only added, or removed when an answer is undone. Progress and reviews never go into a deck document.
+- When a card's content changes, append a version to `history/<card uid>` (at most 50), and remove the card from
+  `conflicts`.
+- Do not write to a document whose role is `read`, or to one whose rekey after a removal has not finished. Keep its
+  local changes pending.
+- A 429 is waited out per document (`Retry-After`). What waits stays pending.
+- On a 401, renew the tokens once and repeat the request. A refresh token works once, and once more within 30 seconds
+  for an answer that got lost. Share one renewal among requests made at the same time. A 400 from `/token` means the
+  device is signed out: sign in again and replace only the tokens, keeping the vault key, the cursors and the pending
+  changes.
+- Follow no redirects (`redirect: "error"`), so tokens and passwords go only to the configured address.

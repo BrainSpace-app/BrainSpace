@@ -1,10 +1,10 @@
 import { Folder, GraduationCap, Network, Palette, RotateCcw, SquareDashedMousePointer, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
-import type { Space, SpaceDefaults } from '../../../shared/spaces'
+import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { SettingRow as Row, SettingsSection, SettingsSwitch } from './SettingsFields'
-import { SpaceLookFields } from './SpaceView'
+import { SpaceLookFields } from './SpaceLookFields'
 import { SpaceIconPicker } from './SpaceIconPicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
@@ -53,12 +53,16 @@ export function SpaceSettingsDialog({
 }) {
   const [section, setSection] = useState<SectionId>('look')
   const current = SECTIONS.find((s) => s.id === section)!
-  const leave = (then: () => void) => (): void => {
+  const close = (): void => {
+    setSection('look')
     onClose()
+  }
+  const leave = (then: () => void) => (): void => {
+    close()
     then()
   }
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className={styles.dialog} aria-modal="true">
         <header className={styles.header}>
           <div className={styles.headerText}>
@@ -99,29 +103,24 @@ export function SpaceSettingsDialog({
             </div>
             {section === 'look' && (
               <SettingsSection title="Icon">
-                <SpaceIconPicker
-                  value={space.icon}
-                  onChange={(icon) => {
-                    const { icon: _old, ...rest } = space
-                    onChange(icon ? { ...rest, icon } : rest)
-                  }}
-                />
+                <div className={fieldStyles.block}>
+                  <SpaceIconPicker
+                    value={space.icon}
+                    onChange={(icon) => {
+                      const { icon: _old, ...rest } = space
+                      onChange(icon ? { ...rest, icon } : rest)
+                    }}
+                  />
+                </div>
               </SettingsSection>
             )}
             {section === 'look' && (
               <SettingsSection title="Background">
-                <Row label="Color and pattern" description="New spaces start with what is set in Settings › Spaces.">
-                  <div className={styles.spaceLook}>
-                    <SpaceLookFields
-                      color={space.color}
-                      pattern={space.pattern}
-                      onColor={(color) => onChange({ ...space, color })}
-                      onPattern={(pattern) => onChange({ ...space, pattern })}
-                    />
-                  </div>
+                <Row wide label="Color, pattern or a plug-in’s background" description="New spaces start with what is set in Settings › Spaces.">
+                  <SpaceLookFields look={space} onChange={(look) => onChange(withLook(space, look))} />
                 </Row>
                 <div className={fieldStyles.actions}>
-                  <Button variant="outline" size="sm" onClick={() => onChange({ ...space, color: defaults.color, pattern: defaults.pattern })}>
+                  <Button variant="outline" size="sm" onClick={() => onChange(withLook(space, defaults))}>
                     Use the defaults
                   </Button>
                 </div>

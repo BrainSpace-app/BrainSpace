@@ -1,4 +1,4 @@
-import { newGroup, type Space, type SpaceGroup, type SpaceModule } from './spaces'
+import { newGroup, withLook, type Space, type SpaceGroup, type SpaceModule } from './spaces'
 
 // Undoing a change of a space's layout. A change is kept as the space before and after it; undoing it changes back
 // only what the change itself changed, on the space as it is now, so what changed since (a group folded, a module
@@ -23,8 +23,10 @@ function placed(space: Space): Map<string, Placed> {
 const changedFields = (a: SpaceModule, b: SpaceModule): string[] =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'id' && k !== 'collapsed' && !same(a[k as keyof SpaceModule], b[k as keyof SpaceModule]))
 
+const sameLook = (a: Space, b: Space): boolean => a.color === b.color && a.pattern === b.pattern && a.background === b.background
+
 const unfolded = (space: Space): unknown => ({
-  ...space,
+  ...withLook(space, space),
   seen: undefined,
   groups: space.groups.map((g) => ({ ...g, collapsed: false, modules: g.modules.map((m) => ({ ...m, collapsed: false })) }))
 })
@@ -100,10 +102,13 @@ export function revert(current: Space, before: Space, after: Space): Space {
 
   const { icon: _icon, ...rest } = current
   const icon = before.icon !== after.icon ? before.icon : current.icon
-  return {
-    ...rest,
+  const look = {
     color: before.color !== after.color ? before.color : current.color,
     pattern: before.pattern !== after.pattern ? before.pattern : current.pattern,
+    background: before.background !== after.background ? before.background : current.background
+  }
+  return {
+    ...withLook(rest, look),
     ...(icon !== undefined && { icon }),
     groups: kept
   }
@@ -114,7 +119,7 @@ export function revert(current: Space, before: Space, after: Space): Space {
  * of one module, or the heading of one group. Null for any other change.
  */
 export function typingKey(before: Space, after: Space): string | null {
-  if (before.color !== after.color || before.pattern !== after.pattern || before.icon !== after.icon || before.groups.length !== after.groups.length) return null
+  if (!sameLook(before, after) || before.icon !== after.icon || before.groups.length !== after.groups.length) return null
   const keys: string[] = []
   for (let i = 0; i < before.groups.length; i++) {
     const [b, a] = [before.groups[i], after.groups[i]]
@@ -152,6 +157,6 @@ export function describeChange(before: Space, after: Space, title: (m: SpaceModu
   const edited = [...was.values()].find((p) => changedFields(p.module, now.get(p.module.id)!.module).length)
   if (edited) return changedFields(edited.module, now.get(edited.module.id)!.module).join() === 'w' ? `Resized ${named(edited.module)}` : `Changed ${named(edited.module)}`
   if (before.icon !== after.icon) return 'Changed the icon of the space'
-  if (before.color !== after.color || before.pattern !== after.pattern) return 'Changed the look of the space'
+  if (!sameLook(before, after)) return 'Changed the look of the space'
   return 'Changed the space'
 }

@@ -46,6 +46,7 @@ import type { MediaFiles } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
+  storedLayout,
   RATING_KEYS,
   dayStart,
   describeInterval,
@@ -146,6 +147,7 @@ type Snapshot =
 export interface FolderImport {
   decks: ImportUndo[]
   folder: string | null
+  events?: string[]
 }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
@@ -205,7 +207,7 @@ export class Service {
         id, name, parentId, path, depth, icon, cover, description,
         folderPath: parentId === null ? (folders[id] ?? null) : null,
         showQuestionWithAnswer: config.showQuestionWithAnswer,
-        dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
+        dashboard: storedLayout(dashboard),
         progress: mine?.progress ?? { ...emptyProgress },
         counts: mine?.due ?? { new: 0, review: 0, learning: 0 },
         total: mine?.total ?? 0
@@ -1246,6 +1248,10 @@ export class Service {
       for (const id of done.decks.flatMap((undo) => undo.addedDecks)) if (!left.has(id)) delete folders[id]
       this.setSetting('deckFolders', folders)
       if (done.folder !== null) this.setSetting('spaces', relocateSpaces(readSpaces(this.settings().spaces), done.folder, null))
+      if (done.events?.length) {
+        const stored = this.settings()[CALENDAR_SETTING]
+        if (Array.isArray(stored)) this.setSetting(CALENDAR_SETTING, stored.filter((e: { id?: unknown }) => !done.events!.includes(e?.id as string)))
+      }
     })
   }
 

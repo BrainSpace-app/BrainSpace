@@ -1,15 +1,12 @@
 import { Plus, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Space } from '../../../shared/spaces'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Button } from '../components/shadcn/button'
 import { Input } from '../components/shadcn/input'
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from '../components/shadcn/dialog'
 import styles from '../css/SpacesPage.module.css'
-import { foldersIn } from '../../../shared/notes'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/shadcn/select'
-import { errorMessage, plural } from '../util'
+import { plural } from '../util'
 
 export function SpacesPage({
   spaces,
@@ -26,27 +23,10 @@ export function SpacesPage({
   onOpen: (path: string) => void
   onFavorite: (path: string, favorite: boolean) => void
   onStudy: (path: string, ids: number[]) => void
-  onCreate: (parent: string, name: string) => Promise<void>
+  onCreate: (parent: string) => void
 }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
-  const [name, setName] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [parent, setParent] = useState('')
-  const [locations, setLocations] = useState<string[]>([])
-  const [error, setError] = useState('')
-  const open = name !== null
-  useEffect(() => {
-    if (!open) return
-    let current = true
-    window.api.noteTree().then(
-      (tree) => {
-        if (current) setLocations(foldersIn(tree).map((folder) => folder.path))
-      },
-      (reason) => { if (current) setError(errorMessage(reason)) }
-    )
-    return () => { current = false }
-  }, [open])
   const paths = Object.keys(spaces)
   const folders = [...new Set(paths.filter((path) => path.includes('/')).map((path) => path.split('/')[0]))].sort()
   const filters = [
@@ -68,51 +48,8 @@ export function SpacesPage({
           <h1>All spaces</h1>
           <p>{plural(paths.length, 'space')} · {favorites.length} starred in sidebar</p>
         </div>
-        <Button className={styles.create} onClick={() => {
-          setParent(active.endsWith('/') ? active.slice(0, -1) : '')
-          setName('')
-          setError('')
-        }}><Plus /> New space</Button>
+        <Button className={styles.create} onClick={() => onCreate(active.endsWith('/') ? active.slice(0, -1) : '')}><Plus /> New space</Button>
       </header>
-      <Dialog open={open} onOpenChange={(open) => !open && !creating && setName(null)}>
-        <DialogContent aria-describedby={undefined}>
-          <DialogTitle>New space</DialogTitle>
-          <form
-            className={styles.form}
-            onSubmit={async (event) => {
-              event.preventDefault()
-              if (!name?.trim() || creating) return
-              setCreating(true)
-              try {
-                setError('')
-                await onCreate(parent, name.trim())
-                setName(null)
-              } catch (reason) {
-                setError(errorMessage(reason))
-              } finally {
-                setCreating(false)
-              }
-            }}
-          >
-            <Input aria-label="Space name" placeholder="Space name" value={name ?? ''} disabled={creating} onChange={(e) => setName(e.target.value)} />
-            <div className={styles.location}>
-              <span>Location</span>
-              <Select value={parent || '/'} onValueChange={(path) => setParent(path === '/' ? '' : path)} disabled={creating}>
-                <SelectTrigger aria-label="Location"><SelectValue /></SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value="/">Top level</SelectItem>
-                  {locations.map((path) => <SelectItem key={path} value={path}>{path}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            {error && <p role="alert" className={styles.error}>{error}</p>}
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={creating} onClick={() => setName(null)}>Cancel</Button>
-              <Button type="submit" disabled={creating || !name?.trim()}>Create</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
       {paths.length === 0 ? (
         <p className="muted">Create a space or open a folder in the sidebar and choose “Make it a space”.</p>
       ) : (

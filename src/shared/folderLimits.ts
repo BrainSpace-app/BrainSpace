@@ -1,4 +1,4 @@
-import type { Counts, FolderOptions } from './api'
+import type { Counts, DeckInfo, FolderOptions } from './api'
 import { isWithin } from './notes'
 
 /** What a deck has left to study today by its own options, and the folder it is filed in. */
@@ -88,3 +88,6 @@ export function cappedCounts(decks: readonly { id: number; folderPath?: string |
     { new: 0, learning: 0, review: 0 }
   )
 }
+
+export const newCardsWithin = (decks: readonly Pick<DeckInfo, 'folderPath' | 'progress'>[], folder: string): number =>
+  decks.reduce((sum, d) => (d.folderPath && isWithin(d.folderPath, folder) ? sum + d.progress.new : sum), 0)

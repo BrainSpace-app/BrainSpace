@@ -25,6 +25,11 @@ const base64Of = (file: File): Promise<string> =>
     reader.readAsDataURL(file)
   })
 
+function withBlock(text: string, block: string): string {
+  const gap = text.trim().length === 0 || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n'
+  return `${text}${gap}${block}\n`
+}
+
 export const PdfSplitNote = forwardRef<
   PdfSplitNoteHandle,
   {
@@ -72,9 +77,15 @@ export const PdfSplitNote = forwardRef<
       const value = latest.current
       if (!targetPath || value === null || value === saved.current) return
       try {
-        await window.api.writeNote(targetPath, value)
+        const written = await window.api.writeNote(targetPath, value, saved.current)
         saves.current++
         saved.current = value
+        if (written !== value && latest.current === value) {
+          saved.current = written
+          setText(written)
+          latest.current = written
+          setSaving('saved')
+        }
         if (latest.current === value) setSaving('saved')
       } catch (e) {
         setSaving('failed')
@@ -163,15 +174,21 @@ export const PdfSplitNote = forwardRef<
           if (!target) return false
         }
         await save(target, true)
-        const existing = target === notePath && latest.current !== null ? latest.current : await window.api.readNote(target)
         const image = payload.image ? await window.api.saveNoteImage(target, 'image/png', payload.image.base64) : null
         const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: payload.quote, comment: payload.comment })
-        const sep = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
-        const next = `${existing}${sep}${block}\n`
-        await window.api.writeNote(target, next)
-        saved.current = next
-        setText(next)
-        setSaving('saved')
+        const isOpen = target === notePath && latest.current !== null
+        const existing = isOpen ? latest.current! : await window.api.readNote(target)
+        const next = withBlock(existing, block)
+        const written = await window.api.writeNote(target, next, isOpen ? saved.current : existing)
+        saves.current++
+        if (isOpen && latest.current !== existing) {
+          saved.current = next
+          handleChange(withBlock(latest.current!, block))
+        } else {
+          saved.current = written
+          setText(written)
+          setSaving('saved')
+        }
         notify(`Inserted into “${noteName(target.split('/').at(-1)!)}”`)
         return true
       }
@@ -179,6 +196,7 @@ export const PdfSplitNote = forwardRef<
   )
 
   const handleChange = (value: string): void => {
+    latest.current = value
     setText(value)
     setSaving(value === saved.current ? 'saved' : 'saving')
     clearTimeout(timer.current)

@@ -45,8 +45,8 @@ prerelease carries none.
 
 At startup the app compares its version with the tag of the latest GitHub release (`src/main/updateCheck.ts`, rules in
 `src/shared/version.ts`) and shows a notice when it is a major version behind (before 1.0: a newer minor version), or when
-the release's notes carry the line `Security: yes`, which the maintainers add by hand when they publish a release that
-fixes a security problem (the notes are made from PR titles, so the word alone would raise the notice for everyone).
+the release's notes carry the line `Security: yes`, which the maintainers add by hand to the draft while `release.yml`
+builds it, or right after it is published, when a release fixes a security problem (the notes are made from PR titles, so the word alone would raise the notice for everyone).
 Newer patch and minor versions are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
 The check runs at most once a day: the answer and its ETag are kept in the `updateCheckCache` setting, and after a day the
 request carries `If-None-Match`, so that an unchanged release is a 304, which does not count against GitHub's limit of 60
@@ -72,9 +72,17 @@ Bun (whose `bun:sqlite` is the app's SQLite) and only executables and libraries 
 architecture, and no better-sqlite3 or other Node addon (only the tests use better-sqlite3).
 
 `.github/workflows/ci.yml` runs on pull requests: typecheck, lint (once, on Linux x64), tests, `pnpm dist`, `pnpm dist:packages`, the start
-check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
-Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
-electrobun.config.ts uses too) also creates a GitHub release with the packages.
+check and the binary check on Linux x64. A manual run or a release does the same on Linux, Windows and macOS, each on
+x64 and arm64.
+To release, raise `version` in package.json (electrobun.config.ts uses it too) with a pull request, then start
+`.github/workflows/release.yml` on `main`: Actions > Release > Run workflow. It drafts a GitHub release for the version,
+runs `ci.yml`, which attaches the packages, and publishes the release once every job passed. Publishing also creates the
+tag `v<version>`; a version that has a tag already is refused. If a job fails for a reason outside the code, rerun the
+failed jobs. When the only cause is that GitHub had no free runner, `.github/workflows/retry-missing-runner.yml` does
+that by itself after 30 minutes, up to three times, for a release as well as for a manual run of `ci.yml`. After a fix
+on `main`, start the workflow again with the same version: it uses the draft that is there, so delete the draft first if
+its notes should list the fix. An earlier run can then no longer attach or publish anything, and no run changes a
+published release.
 The job `sync server` runs the app's server tests against the release pinned in `server-version.json` — its `version`,
 whose Linux asset is downloaded and checked against the pinned `sha256` (or, when `server-version.json` names a `ref`,
 against that ref built from source); pull requests from forks skip it, as they
@@ -97,7 +105,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts` and a Plug-ins menu that `pluginMenu.ts` describes
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `sync.ts` - sync in the app: the target and its secrets, and when the engine runs
-  - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
+  - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token, together with the page that plays YouTube videos (`videoPlayer.ts`: YouTube refuses to play without a referrer, which a `views://` window does not send; the page is loaded from `http://localhost:<port>/`, not `127.0.0.1`, because YouTube rejects an IP address as the embedder for some videos)
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
   - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and each view's places between openings; `strength.ts` tells how well a card is remembered now, for the brain view
@@ -183,8 +191,9 @@ The window's side is in `src/renderer/src/plugins/`:
 - `menuItems.ts` - `runMenuItem` runs a menu item's handler (from the application menu through `onPluginMenuItem`, from the manager's **Run** button, or from a shortcut); `shortcutsOf` lists the shortcuts the window itself catches on Linux, through the fifth argument of `listenForShortcuts` in `windowShortcuts.ts`.
 - `NoteTools.tsx` - the row of notes editor tools above the editor and `NoteEditorHandle` (over the editor's CodeMirror view, which `MarkdownEditor` gives out through its `onEditor` prop). `noteSession.ts` has `notesChangedElsewhere`, which the window calls on `data:changed`: the notes list is loaded again and the open note is read again unless it holds unsaved typing.
 - `themes.ts` - `usePluginThemes` (the themes of the plug-ins that are on, from `api.pluginThemes()`, kept current on `plugins:changed` and checked again) and `applyThemeVariables`, which sets only allowed variables with valid values on the root element. `appearance.ts` picks the chosen theme (`pluginTheme`) and mode, and `components/ThemeGallery.tsx` has the **Plug-in theme** select. `src/shared/pluginThemes.ts` has `THEME_VARIABLES`, the value rules and `parseThemes` (the manifest) and `sanitizeThemeGroups` (the window).
+- `backgrounds.ts` - `useLoadedBackgrounds` (the space backgrounds of the plug-ins that are on, from `api.pluginBackgrounds()`, kept current on `plugins:changed` and checked again) and `SpaceBackgroundsContext`, which hands them to the spaces; `spaceLook.ts` turns one into a class and CSS variables. `src/shared/pluginBackgrounds.ts` has the value rules, `parseBackgrounds` (the manifest), `sanitizeBackgroundGroups` (the window) and `tileImage`, which makes the SVG of a tile.
 - `PluginQuestion.tsx` - a card asked as a plug-in's card type (`cardTypeOf` finds the registered type; the renderer sits in `PluginBoundary`, and `onFail` lets `Study.tsx` fall back to the plain card). `onAnswer` is turned into a verdict and a suggested rating there. The editor part (`edit`) is used by `components/VariantsEditor.tsx`.
 - The graph views and the statistics blocks are rendered by `views/CardGraph.tsx` (a toggle group, a deep-frozen copy of the graph, `deckIds` of its scope, `onSelectCard` and `onEditCard`; it serves the graph of all decks, a deck, a folder and a space) and `PluginStatsBlocks` in `plugins/slots.tsx` (in the start page's Statistics section, the Statistics module of `SpaceView.tsx` and `FolderPage.tsx`; it loads `stats` and `heatmap` of its `deckIds` itself, only when a plug-in has a block, which is why `stats:get` and `stats:heatmap` take a deck, a list of decks or null).
 - `util.ts` has `tellPlugins`, which `App.tsx` (`deck.opened`, `folder.opened`) and `Study.tsx` (`study.ended`, with `deckId` null and `deckIds` for a list of decks) call; it sends `app:event`.
 
-The tests: `src/main/__tests__/plugin*.test.ts` run the plug-ins in `src/main/__tests__/fixtures/plugins/` (a working one and broken ones that crash, never answer, throw or hang in studying, answer the scheduler with nonsense, and so on; also `fake-events`, `throws-on-event`, `missing-event-handler`, `errors-on-ready` for the events, `base-provider`, `adapter` and `calls-on-ready` for plug-ins that need each other, `rating-filter` and `garbage-rating` for `study.rating`, and `menu-items`; `card-types` declares a card type, `themes-only` only themes and `fake-sync-target` answers `sync.target` from a folder) with Node; `pluginFixtures.ts` copies one and adds `backend.mjs`, made from `src/shared/pluginBackend.ts`.
+The tests: `src/main/__tests__/plugin*.test.ts` run the plug-ins in `src/main/__tests__/fixtures/plugins/` (a working one and broken ones that crash, never answer, throw or hang in studying, answer the scheduler with nonsense, and so on; also `fake-events`, `throws-on-event`, `missing-event-handler`, `errors-on-ready` for the events, `base-provider`, `adapter` and `calls-on-ready` for plug-ins that need each other, `rating-filter` and `garbage-rating` for `study.rating`, and `menu-items`; `card-types` declares a card type, `themes-only` only themes, `backgrounds-only` only space backgrounds and `fake-sync-target` answers `sync.target` from a folder) with Node; `pluginFixtures.ts` copies one and adds `backend.mjs`, made from `src/shared/pluginBackend.ts`.

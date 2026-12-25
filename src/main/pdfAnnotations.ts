@@ -109,6 +109,10 @@ export class PdfAnnotations {
     })
   }
 
+  all(): Map<string, PdfAnnotation[]> {
+    return new Map(this.stored().map((path) => [path, this.list(path)]))
+  }
+
   add(pdfPath: string, input: PdfAnnotationInput, now = Date.now()): PdfAnnotation {
     if (!existsSync(this.notes.absolute(pdfPath))) throw new Error('This PDF was moved or deleted')
     const annotation: PdfAnnotation = {

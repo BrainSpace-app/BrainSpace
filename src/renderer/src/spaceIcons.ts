@@ -47,17 +47,17 @@ export function useSpaceIconSet(wanted = true): IconSet | null {
 }
 
 /** "FlaskConical" → "flask conical", to search the icons by their words. */
-const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+export const spokenIcon = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
 
 /** The icons whose name has every word of the query, the suggested ones first; at most `limit`. */
 export function findIcons(names: readonly string[], query: string, limit = 120): string[] {
   const parts = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!parts.length) return SUGGESTED_ICONS.filter((name) => names.includes(name))
   const hits = names.filter((name) => {
-    const spoken = words(name)
+    const spoken = spokenIcon(name)
     return parts.every((part) => spoken.includes(part))
   })
-  const rank = (name: string): number => (SUGGESTED_ICONS.includes(name) ? 0 : words(name).split(' ').some((w) => parts.includes(w)) ? 1 : 2)
+  const rank = (name: string): number => (SUGGESTED_ICONS.includes(name) ? 0 : spokenIcon(name).split(' ').some((w) => parts.includes(w)) ? 1 : 2)
   return hits.sort((a, b) => rank(a) - rank(b)).slice(0, limit)
 }
 

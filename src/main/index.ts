@@ -22,9 +22,12 @@ import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
+import { DiskLibrary } from './library'
 import { currentNotes, notesHandlers } from './notesHandlers'
+import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
+import { webAddressOfNewWindow } from './newWindows'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
@@ -159,7 +162,9 @@ const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesA
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
+const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash: (file) => moveToTrash(file, (f) => Utils.moveToTrash(f)) })
 const sync = new SyncController({
+  library,
   store,
   service,
   media,
@@ -246,7 +251,7 @@ const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...appleCalendarHandlers(service),
-  ...notesHandlers(service, notesFolder, { media, importAnki }),
+  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined) }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -287,6 +292,10 @@ win = new BrowserWindow({
   titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
+})
+Electrobun.events.on(`new-window-open-${win.webview.id}`, (e: { data: { detail: unknown } }) => {
+  const url = webAddressOfNewWindow(e.data.detail)
+  if (url) Utils.openExternal(url)
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath, () => plugins.list())
 if (service.hasSubdecks()) void migrateSubdecks()
@@ -367,7 +376,7 @@ if (!smokeTest) {
 Utils.onNotificationClick(() => win?.activate())
 
 if (mcp.config().enabled) await mcp.start()
-if (!smokeTest) sync.start()
+if (!smokeTest) void library.detectCloud().finally(() => sync.start())
 
 const shutDown = async (): Promise<void> => {
   if (devQuitFile) writeFileSync(devQuitFile, '')

@@ -51,6 +51,8 @@ export function useSetting<T>(key: string, read: (stored: unknown) => T): [T, (u
   return [value, set]
 }
 
+export const storedSetting = (key: string): unknown => loaded[key]
+
 /** Changes a stored setting from outside the components that show it, and updates them. */
 export function updateSetting<T>(key: string, read: (stored: unknown) => T, update: (current: T) => T): void {
   const current = read(loaded[key])

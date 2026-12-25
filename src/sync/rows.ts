@@ -1,5 +1,6 @@
 import type { Store } from '../main/db'
 import type { SqliteDatabase } from '../main/sqlite'
+import { readVersion, type Version } from './libraryTree'
 
 // The sync's view of the database: rows by uid, the changes the triggers noted, and the stored Yjs documents
 // (see `Store.migrateSync` for the tables).
@@ -78,6 +79,37 @@ const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, c.cre
   (SELECT r.uid FROM revlog r WHERE r.id = c.reset_after_review_id) AS reset_uid`
 const REVIEW = `r.uid, c.uid AS card_uid, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review,
   r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended`
+
+export interface FileRow {
+  uid: string
+  path: string
+  kind: 'folder' | 'note' | 'file'
+  fileId: string
+  modified: number
+  size: number
+  text: string | null
+  hash: string | null
+  kept: boolean
+  sentTo: string[] | null
+  version: Version
+  base: string | null
+}
+
+const PUT_FILE = `INSERT OR REPLACE INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const fileColumns = (row: FileRow): (string | number | null)[] => [
+  row.uid,
+  row.path,
+  row.kind,
+  row.fileId,
+  row.modified,
+  row.size,
+  row.text,
+  row.hash,
+  row.kept ? 1 : 0,
+  row.sentTo && JSON.stringify(row.sentTo),
+  JSON.stringify(row.version),
+  row.base
+]
 
 const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBufferLike)
 
@@ -285,6 +317,91 @@ export class SyncRows {
     this.db.prepare(`DELETE FROM revlog WHERE uid = ?`).run(uid)
   }
 
+  // --- the library ---
+
+  filesRoot(): string | null {
+    return (this.db.prepare(`SELECT files_root AS root FROM sync_state`).get() as { root: string | null }).root
+  }
+
+  setFilesRoot(root: string): void {
+    this.db.prepare(`UPDATE sync_state SET files_root = ?`).run(root)
+  }
+
+  clearFiles(): void {
+    this.db.exec(`DELETE FROM sync_files`)
+  }
+
+  files(): FileRow[] {
+    type Stored = Omit<FileRow, 'kept' | 'sentTo' | 'version'> & { kept: number; sentTo: string | null; version: string }
+    const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept, sent_to AS sentTo, version, base FROM sync_files ORDER BY path`).all() as Stored[]
+    return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
+  }
+
+  addFiles(rows: readonly FileRow[]): void {
+    const put = this.db.prepare(PUT_FILE)
+    this.transaction(() => {
+      for (const row of rows) put.run(...fileColumns(row))
+    })
+  }
+
+  setFilePaths(paths: ReadonlyMap<string, string>): void {
+    const put = this.db.prepare(`UPDATE sync_files SET path = ? WHERE uid = ? AND path <> ?`)
+    this.transaction(() => {
+      for (const [uid, path] of paths) put.run(path, uid, path)
+    })
+  }
+
+  setFiles(next: readonly FileRow[]): void {
+    const before = new Map(this.files().map((row) => [row.uid, JSON.stringify(fileColumns(row))]))
+    const put = this.db.prepare(PUT_FILE)
+    const remove = this.db.prepare(`DELETE FROM sync_files WHERE uid = ?`)
+    this.transaction(() => {
+      for (const row of next) {
+        const columns = fileColumns(row)
+        if (before.get(row.uid) !== JSON.stringify(columns)) put.run(...columns)
+        before.delete(row.uid)
+      }
+      for (const uid of before.keys()) remove.run(uid)
+    })
+  }
+
+  hasUnsentFiles(target: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM sync_files WHERE sent_to IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(sent_to) WHERE value = ?) LIMIT 1`).get(target) !== undefined
+  }
+
+  markFilesSent(target: string, targets: readonly string[]): void {
+    const put = this.db.prepare(`UPDATE sync_files SET sent_to = ? WHERE uid = ?`)
+    this.transaction(() => {
+      for (const { uid, sentTo } of this.files()) {
+        if (!sentTo || sentTo.includes(target)) continue
+        const next = [...sentTo, target]
+        put.run(targets.every((name) => next.includes(name)) ? null : JSON.stringify(next), uid)
+      }
+    })
+  }
+
+  values(): Map<string, { local: string | null; remote: string | null }> {
+    const rows = this.db.prepare(`SELECT key, local, remote FROM sync_values`).all() as { key: string; local: string | null; remote: string | null }[]
+    return new Map(rows.map(({ key, local, remote }) => [key, { local, remote }]))
+  }
+
+  setValues(local: ReadonlyMap<string, string>, remote: ReadonlyMap<string, string>): void {
+    const before = this.values()
+    const put = this.db.prepare(`INSERT OR REPLACE INTO sync_values (key, local, remote) VALUES (?, ?, ?)`)
+    const remove = this.db.prepare(`DELETE FROM sync_values WHERE key = ?`)
+    for (const key of new Set([...local.keys(), ...remote.keys()])) {
+      const [mine, theirs] = [local.get(key) ?? null, remote.get(key) ?? null]
+      const known = before.get(key)
+      if (!known || known.local !== mine || known.remote !== theirs) put.run(key, mine, theirs)
+      before.delete(key)
+    }
+    for (const key of before.keys()) remove.run(key)
+  }
+
+  forgetValues(prefix: string): void {
+    this.db.prepare(`DELETE FROM sync_values WHERE substr(key, 1, ?) = ?`).run(prefix.length, prefix)
+  }
+
   // --- the stored documents ---
 
   docs(): StoredDoc[] {
@@ -419,6 +536,6 @@ export class SyncRows {
 
   /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
   forget(): void {
-    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0`)
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; UPDATE sync_state SET tracking = 0, files_root = NULL`)
   }
 }

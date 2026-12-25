@@ -7,7 +7,7 @@ import { SyncSettings } from './SyncSettings'
 
 vi.mock('../platform', async (original) => ({ ...(await original<typeof import('../platform')>()), isMobile: true }))
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
 
 let root: Root
 let host: HTMLElement

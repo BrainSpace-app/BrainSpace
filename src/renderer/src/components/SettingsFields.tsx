@@ -22,11 +22,11 @@ export function SettingsSection({ title, actions, children }: { title: string; a
   )
 }
 
-export function SettingRow({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
+export function SettingRow({ label, description, wide = false, children }: { label: string; description?: string; wide?: boolean; children: ReactNode }) {
   const id = useId()
   return (
     <FieldLabel.Provider value={id}>
-      <div className={styles.row} role="group" aria-labelledby={id}>
+      <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} role="group" aria-labelledby={id}>
         <div className={styles.label}>
           <span id={id}>{label}</span>
           {description && <p className={styles.description}>{description}</p>}

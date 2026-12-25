@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, FolderOptions, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
 import { ONBOARDING_SETTING, readOnboardingSeen, showsOnboarding } from './onboarding'
@@ -7,7 +7,7 @@ import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XI
 import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
-import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
@@ -33,9 +33,12 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ShareDialog } from './components/ShareDialog'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
+import { SpaceOnboarding } from './components/SpaceOnboarding'
+import type { SpacePlace, SpaceTarget } from './spaceOnboarding'
 import { SpacesPage } from './views/SpacesPage'
 import { CalendarPage } from './views/CalendarPage'
-import { spaceBackdrop } from './components/SpaceView'
+import { spaceSurface } from './spaceLook'
+import { SpaceBackgroundsContext, useLoadedBackgrounds } from './plugins/backgrounds'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
 import { SearchDialog } from './components/SearchDialog'
@@ -143,6 +146,7 @@ export function App() {
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
   const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
+  const spaceBackgrounds = useLoadedBackgrounds()
   // the spaces kept at the top of the sidebar and the start page
   const [favorites, setFavorites] = useSetting('favoriteSpaces', (stored: unknown): string[] =>
     Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
@@ -296,8 +300,9 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
+      void reloadSettings()
       timer = setTimeout(() => {
-        reloadSettings().then(reload).catch(() => {})
+        reload().catch(() => {})
         notesChangedElsewhere()
       }, 300)
     })
@@ -555,9 +560,21 @@ export function App() {
   const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
   const openFolder = (path: string): void => go({ page: 'folder', path })
-  const createSpace = (path: string): void => {
-    setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
-    openFolder(path)
+  const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
+  const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
+  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null): Promise<void> => {
+    const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
+    if (place.kind === 'new') notesChanged()
+    setSpaces((now) => ({ ...now, [path]: space }))
+    setSpaceTarget(null)
+    if (place.kind === 'new') openFolder(path)
+    if (!limits) return
+    try {
+      await window.api.setFolderOptions(path, limits)
+      await reload()
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
@@ -645,6 +662,8 @@ export function App() {
   runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
 
   const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
+
+  const surface = pageSpace ? spaceSurface(spaces[pageSpace], spaceBackgrounds) : null
 
   // where the page is: All decks › parent decks › the deck (› Study)
   /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
@@ -817,11 +836,7 @@ export function App() {
         onOpen={openFolder}
         onFavorite={favorite}
         onStudy={(path, ids) => go({ page: 'studyFolder', path, ids })}
-        onCreate={async (parent, name) => {
-          const path = await window.api.createNoteFolder(parent, name)
-          notesChanged()
-          createSpace(path)
-        }}
+        onCreate={designSpace}
       />
     )
   } else if (route.page === 'folder') {
@@ -838,14 +853,7 @@ export function App() {
         onStudy={(id) => go({ page: 'study', id })}
         space={spaces[route.path] ?? null}
         spaceDefaults={spaceDefaults}
-        onSpace={(space: Space | null) =>
-          setSpaces((now) => {
-            const next = { ...now }
-            if (space) next[route.path] = space
-            else delete next[route.path]
-            return next
-          })
-        }
+        onMakeSpace={() => setSpaceTarget({ kind: 'folder', path: route.path })}
         onReviseSpace={(update) => setSpaces((now) => reviseSpace(now, route.path, update))}
         undoShortcut={undoShortcut}
         version={version}
@@ -881,6 +889,7 @@ export function App() {
     <HelpContext.Provider value={openHelp}>
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
+      <SpaceBackgroundsContext.Provider value={spaceBackgrounds}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
         <Sidebar
@@ -915,7 +924,7 @@ export function App() {
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
-          onCreateSpace={createSpace}
+          onNewSpace={() => designSpace()}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           calendarOpen={route.page === 'calendar'}
@@ -935,7 +944,7 @@ export function App() {
         />
 
         <div className="study-workspace">
-          <div className={`content ${pageSpace ? spaceBackdrop(spaces[pageSpace]) : ''}`}>
+          <div className={`content ${surface ? `${styles.backdrop} ${surface.className}` : ''}`} style={surface?.style}>
             <TopBar
               crumbs={crumbs}
               canBack={history.at > 0}
@@ -1004,6 +1013,10 @@ export function App() {
               notify={notify}
             />
           </Suspense>
+        )}
+
+        {spaceTarget && (
+          <SpaceOnboarding target={spaceTarget} decks={decks} defaults={spaceDefaults} onCreate={createSpace} onClose={() => setSpaceTarget(null)} />
         )}
 
         {deleting && (
@@ -1153,6 +1166,7 @@ export function App() {
         </div>
       </div>
       </PluginHostProvider>
+      </SpaceBackgroundsContext.Provider>
       </SpaceIconsContext.Provider>
       </FolderRoomsContext.Provider>
     </HelpContext.Provider>

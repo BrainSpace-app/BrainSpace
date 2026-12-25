@@ -60,6 +60,18 @@ describe('Notes', () => {
     expect(notes.read(path)).toBe('# Verbs\n')
   })
 
+  it('merges typing with what changed in the file since, and keeps both versions of one passage', () => {
+    notes.createNote('', 'A')
+    notes.write('A.md', 'one\ntwo synced')
+    expect(notes.save('A.md', 'one typed\ntwo', 'one\ntwo')).toBe('one typed\ntwo synced')
+    expect(notes.read('A.md')).toBe('one typed\ntwo synced')
+    notes.write('A.md', 'synced')
+    expect(notes.save('A.md', 'typed', 'before')).toBe('typed')
+    const [other] = notes.tree().map((e) => e.path).filter((path) => path !== 'A.md')
+    expect(other).toMatch(/^A \(conflict \d{4}-\d\d-\d\d\)\.md$/)
+    expect([notes.read('A.md'), notes.read(other)]).toEqual(['typed', 'synced'])
+  })
+
   it('refuses names that exist already or are not one plain name', () => {
     notes.createNote('', 'Inbox')
     expect(() => notes.createNote('', 'Inbox')).toThrow('“Inbox.md” already exists')

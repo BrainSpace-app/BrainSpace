@@ -112,7 +112,7 @@ export function SendToNoteDialog({
       const image = includeImage && payload.image ? await window.api.saveNoteImage(targetPath, 'image/png', payload.image.base64) : null
       const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: includeText ? payload.quote : '', comment: extraNote })
       const separator = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
-      await window.api.writeNote(targetPath, `${existing}${separator}${block}\n`)
+      await window.api.writeNote(targetPath, `${existing}${separator}${block}\n`, existing)
       await rereadOpenNote()
       onSelectedNote?.(targetPath)
       notify(`Added PDF reference to “${noteName(targetPath.split('/').at(-1)!)}”`)
