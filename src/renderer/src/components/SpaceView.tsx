@@ -1,5 +1,6 @@
 import {
   Ellipsis,
+  Link2,
   LayoutGrid,
   LayoutTemplate,
   Play,
@@ -85,6 +86,7 @@ import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slot
 import { plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
+import linkStyles from '../css/LinkBlock.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
@@ -92,6 +94,8 @@ import { FieldInput } from './FieldInput.lazy'
 import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
+import { LinkBlock, LinkFileBlock, openLinkFile } from './LinkBlock'
+import { isLinkFile, LINK_EXTENSION, linkFileText, suggestedLinkName, webAddress } from '../../../shared/links'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
@@ -112,6 +116,7 @@ import {
   DropdownMenuTrigger
 } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
+import { Switch } from './shadcn/switch'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 
@@ -856,7 +861,7 @@ export function SpaceView({
    * Where a drop at the pointer goes: into the folder under it, or into the group under it, before the module the
    * pointer is ahead of (left of the middle of a module in its row, or above a row), else at the group's end.
    */
-  const dropPlace = (target: HTMLElement, x: number, y: number): { into?: string; group?: string; before?: string } => {
+  const dropPlace = (target: Element, x: number, y: number): { into?: string; group?: string; before?: string } => {
     const into = target.closest<HTMLElement>('[data-folder]')?.dataset.folder
     if (into !== undefined) return { into }
     const groupEl = target.closest<HTMLElement>('[data-group]')
@@ -998,6 +1003,55 @@ export function SpaceView({
     setDrop(null)
   }
 
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  const [pasting, setPasting] = useState<{ url: string | null; files: File[]; place: { into?: string; group?: string; before?: string }; name: string; embed: boolean } | null>(null)
+  const pasteAt = useRef<(e: ClipboardEvent) => void>(() => {})
+  pasteAt.current = (e) => {
+    const at = pointer.current
+    if (!at || (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
+    const files = [...(e.clipboardData?.files ?? [])]
+    const text = e.clipboardData?.getData('text/plain').trim() ?? ''
+    const url = !files.length && /^(https?:\/\/|www\.)\S+$/i.test(text) ? (webAddress(text)?.href ?? null) : null
+    if (!files.length && !url) return
+    e.preventDefault()
+    const under = document.elementFromPoint(at.x, at.y)
+    const place = under ? dropPlace(under, at.x, at.y) : {}
+    setPasting({ url, files, place, name: url ? suggestedLinkName(url) : '', embed: true })
+  }
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => pasteAt.current(e)
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [])
+  const pasteTarget = (place: { into?: string; group?: string }): string =>
+    place.into !== undefined
+      ? `into the folder “${nameOf(place.into)}”`
+      : `into ${groups.find((g) => g.id === place.group)?.title ? `the group “${groups.find((g) => g.id === place.group)!.title}”` : 'this space'}`
+  const confirmPaste = async (): Promise<void> => {
+    if (!pasting) return
+    const { url, files, place, embed } = pasting
+    const name = pasting.name.trim() || (url ? suggestedLinkName(url) : '')
+    setPasting(null)
+    if (!url) return dropFiles(files.map((file) => ({ file, entry: null })), place)
+    if (place.into === undefined) {
+      insertModules([newModule({ kind: 'link', url, title: name, embed })], place)
+      return
+    }
+    const into = place.into
+    try {
+      const path = await window.api.saveNoteFile(into, name + LINK_EXTENSION, new Blob([linkFileText(url)]))
+      await asOneStep(
+        () => `Put the link “${name}” into “${nameOf(into)}”`,
+        (also) => also(() => unmade(() => removeCopies([path])))
+      )
+      setFilesVersion((v) => v + 1)
+      notesChanged()
+      notify(`Put the link into “${nameOf(into)}”`)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
   const moveWidget = (id: string, place: Placement): void => {
     const current = known.current
     const fromLoose = loose.find((m) => m.id === id)
@@ -1030,7 +1084,7 @@ export function SpaceView({
     }
   })
 
-  const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo'
+  const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo' || m.kind === 'link'
   const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[], list: boolean) => {
     const index = modules.indexOf(m)
     const previous = modules[index - 1]
@@ -1040,7 +1094,7 @@ export function SpaceView({
         {editable(m) && editingModule !== m.id && (
           <>
             <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
-              <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : 'Rename list'}
+              <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : m.kind === 'link' ? 'Edit link' : 'Rename list'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
@@ -1229,10 +1283,11 @@ export function SpaceView({
                         size="sm"
                         className={styles.folderDeck}
                         title={isPdfPath(path) && onOpenPdf ? `${nameOf(path)}: click to open PDF` : `${nameOf(path)}: double-click to open`}
-                        onClick={() => (isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
-                        onDoubleClick={() => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
+                        onClick={() => (isLinkFile(path) ? openLinkFile(path) : isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
+                        onDoubleClick={() => (isLinkFile(path) ? undefined : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
                       >
-                        <FileIcon path={path} className={styles.rowFileIcon} /> <span>{path.split('/').at(-1)}</span>
+                        {isLinkFile(path) ? <Link2 className={styles.rowFileIcon} /> : <FileIcon path={path} className={styles.rowFileIcon} />}{' '}
+                        <span>{isLinkFile(path) ? nameOf(path).replace(/\.url$/i, '') : path.split('/').at(-1)}</span>
                       </Button>
                     </div>
                   </li>
@@ -1291,7 +1346,7 @@ export function SpaceView({
       (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
-  const openFile = (path: string): void => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
+  const openFile = (path: string): void => (isLinkFile(path) ? openLinkFile(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
   const fileMenu = (path: string): MenuItem[] => [
     ['Open', () => openFile(path)],
     openWithItem(path, false),
@@ -1327,6 +1382,8 @@ export function SpaceView({
         return 'Image'
       case 'todo':
         return m.title || 'To-do list'
+      case 'link':
+        return m.title || 'Link'
       case 'stats':
         return 'Statistics'
       case 'tiles':
@@ -1440,6 +1497,7 @@ export function SpaceView({
         )
       }
       case 'file':
+        if (isLinkFile(m.path) && files.includes(m.path)) return <LinkFileBlock path={m.path} title={nameOf(m.path).replace(/\.url$/i, '')} />
         return files.includes(m.path) ? (
           <div
             className={styles.file}
@@ -1481,6 +1539,8 @@ export function SpaceView({
         )
       case 'image':
         return <ImageBlock image={m.image} size={m.size} editing={editingModule === m.id} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'link':
+        return <LinkBlock url={m.url} title={m.title} embed={m.embed} editing={editingModule === m.id} onChange={(patch) => changeModule(m.id, patch)} />
       case 'todo':
         return <TodoList module={m} editing={editingModule === m.id} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
@@ -1597,6 +1657,12 @@ export function SpaceView({
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
       data-takes-drops
+      onPointerMove={(e) => {
+        pointer.current = { x: e.clientX, y: e.clientY }
+      }}
+      onPointerLeave={() => {
+        pointer.current = null
+      }}
       onContextMenu={(e) => {
         if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
         notePoint(e)
@@ -1928,11 +1994,55 @@ export function SpaceView({
           }}
           onAdd={(widgets) => {
             setAdding(null)
-            insertModules(widgets.map(newModule), adding)
+            const modules = widgets.map(newModule)
+            insertModules(modules, adding)
+            const link = modules.find((m) => m.kind === 'link')
+            if (link) setEditingModule(link.id)
           }}
           onClose={() => setAdding(null)}
         />
       )}
+
+      <Dialog open={pasting !== null} onOpenChange={(open) => !open && setPasting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {pasting?.url ? 'Add this link?' : pasting?.files.length === 1 ? `Add “${pasting.files[0].name}”?` : `Add ${plural(pasting?.files.length ?? 0, 'file')}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {pasting &&
+                (pasting.url
+                  ? `${pasting.url} goes ${pasteTarget(pasting.place)}${pasting.place.into !== undefined ? ' as a link file' : ''}.`
+                  : `It is copied ${pasteTarget(pasting.place)}.`)}
+            </DialogDescription>
+          </DialogHeader>
+          {pasting?.url && (
+            <div className={styles.pasteForm}>
+              <Input
+                value={pasting.name}
+                aria-label="Name"
+                placeholder="Name"
+                onChange={(e) => setPasting({ ...pasting, name: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && void confirmPaste()}
+              />
+              {pasting.place.into === undefined && (
+                <label className={linkStyles.toggle}>
+                  <Switch checked={pasting.embed} onCheckedChange={(embed) => setPasting({ ...pasting, embed })} />
+                  Show it in the space
+                </label>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPasting(null)}>
+              Cancel
+            </Button>
+            <Button autoFocus={!pasting?.url} onClick={() => void confirmPaste()}>
+              Add
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={trashing !== null} onOpenChange={(open) => !open && setTrashing(null)}>
         <DialogContent>

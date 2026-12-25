@@ -97,7 +97,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts` and a Plug-ins menu that `pluginMenu.ts` describes
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `sync.ts` - sync in the app: the target and its secrets, and when the engine runs
-  - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
+  - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token, together with the page that plays YouTube videos (`videoPlayer.ts`: YouTube refuses to play without a referrer, which a `views://` window does not send; the page is loaded from `http://localhost:<port>/`, not `127.0.0.1`, because YouTube rejects an IP address as the embedder for some videos)
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
   - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and each view's places between openings; `strength.ts` tells how well a card is remembered now, for the brain view

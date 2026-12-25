@@ -155,6 +155,19 @@ describe('SpaceOnboarding', () => {
     expect(onCreate.mock.calls[0][1]).toMatchObject({ color: 'lilac', pattern: 'rings', background: 'plugin:papers/stars' })
   })
 
+  it('keeps the groups of the preview in place when the look changes, and brings in new ones with another start', async () => {
+    await open({ kind: 'folder', path: 'Art' })
+    const group = (title: string) => [...dialog().querySelectorAll<HTMLElement>('[class*="groupTitle"]')].find((g) => g.textContent === title)
+    const before = group('Notes')!
+    await click(button('Next'))
+    await click(button('Rose'))
+    await click(button('Waves'))
+    expect(group('Notes')).toBe(before)
+    await click(button('Next'))
+    await click(card('Exam prep'))
+    expect(group('Notes')).not.toBe(before)
+  })
+
   it('creates nothing when it is cancelled at any step', async () => {
     await open()
     await click(button('Cancel'))

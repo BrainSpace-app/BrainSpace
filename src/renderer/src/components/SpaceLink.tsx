@@ -14,7 +14,7 @@ export function SpaceLink({ node, onOpen }: { node: FolderNode; onOpen: (path: s
   const due = dueIn(cappedCounts(decks, useFolderRooms()))
   const { name, path } = node.entry
   return (
-    <Button variant="ghost" className={styles.link} aria-label={`Open the space ${name}`} onClick={() => onOpen(path)}>
+    <Button variant="ghost" className={styles.link} title={`Open the space ${name}`} onClick={() => onOpen(path)}>
       <SpaceIcon path={path} size={20} />
       <span className={styles.text}>
         <strong>{name}</strong>

@@ -8,7 +8,7 @@ import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
-import { examToAdd, ownExam, ownExamId, shownExam, type ExamModule } from '../shared/exam'
+import { examToAdd, isOwnExam, ownExam, shownExam, type ExamModule, type ShownExam } from '../shared/exam'
 import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -34,7 +34,9 @@ import {
   type SpaceModuleKind,
   type SpacePattern
 } from '../shared/spaces'
+import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
+import { keepExamLinks } from './examLinks'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -80,6 +82,12 @@ const moduleKind = z.discriminatedUnion('kind', [
     kind: z.literal('todo'),
     title: z.string().optional(),
     items: z.array(z.object({ text: z.string(), done: z.boolean().optional() })).optional()
+  }),
+  z.object({
+    kind: z.literal('link'),
+    url: z.string().describe('A web address: a video (YouTube, Vimeo), an article or any page'),
+    title: z.string().optional(),
+    embed: z.boolean().optional().describe('Show the page or video inside the space (default) instead of as a link')
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
@@ -144,22 +152,33 @@ export function registerSpaceTools(
     const events = calendar()
     service.setSetting(CALENDAR_SETTING, events.some((e) => e.id === event.id) ? events.map((e) => (e.id === event.id ? event : e)) : [...events, event])
   }
-  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
-    const { eventId: _eventId, ...unlinked } = m
-    if (date === null) {
-      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => !(e.id === ownExamId(m) && e.space === path)))
-      return { ...unlinked, title: title ?? m.title, date: null }
+  const withoutExam = (path: string, m: ExamModule, shown: ShownExam | null): ExamModule => {
+    const { eventId, ...unlinked } = { ...m, date: null }
+    if (shown?.inCalendar && isOwnExam(shown.event, m, path)) {
+      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => e.id !== shown.event.id))
+      return unlinked
     }
-    const shown = examOf(path, m)?.event
-    const event = shown ?? (date === undefined ? null : examToAdd(m, date, path, calendar()))
-    if (event && (title !== undefined || date !== undefined)) saveExam({ ...event, title: title ?? event.title, date: date ?? event.date })
-    return { ...m, ...(!shown && event && event.id !== ownExamId(m) && { eventId: event.id }), title: title ?? m.title, date: event && date !== undefined ? null : m.date }
+    if (shown?.inCalendar && eventId === shown.event.id && examOf(path, unlinked)?.event.id === eventId)
+      throw new Error(`The countdown shows the exam "${shown.event.title}" of the calendar, and would go on showing it as the next exam of the space; delete_calendar_event with the id ${eventId} removes that exam`)
+    return unlinked
+  }
+  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
+    if (title === undefined && date === undefined) return m
+    const named = { ...m, title: title ?? m.title }
+    const shown = examOf(path, m)
+    if (date === null) return withoutExam(path, named, shown)
+    const day = date ?? shown?.event.date
+    if (day === undefined) return named
+    const event = shown?.inCalendar ? shown.event : examToAdd(m, day, path, calendar())
+    saveExam({ ...event, title: title ?? event.title, date: day })
+    return shown?.inCalendar && date === undefined ? named : { ...named, eventId: event.id, date: null }
   }
 
   const nameOf = (m: SpaceModule, path: string): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
+    if (m.kind === 'link') return m.title || m.url
     if (m.kind === 'exam') return examOf(path, m)?.event.title || m.title || m.kind
     return m.kind
   }
@@ -173,6 +192,7 @@ export function registerSpaceTools(
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
+    ...(m.kind === 'link' && { url: m.url, title: m.title, embed: m.embed }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
     ...(m.kind === 'exam' && { title: examOf(path, m)?.event.title || m.title, date: examOf(path, m)?.event.date ?? null }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
@@ -186,6 +206,12 @@ export function registerSpaceTools(
     favorite: favorites().includes(path),
     groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
   })
+
+  const linkUrl = (input: string): string => {
+    const address = webAddress(input)
+    if (!address) throw new Error(`"${input}" is not a web address (http or https)`)
+    return address.href
+  }
 
   const toKind = (input: ModuleInput): SpaceModuleKind => {
     switch (input.kind) {
@@ -205,6 +231,8 @@ export function registerSpaceTools(
         return { kind: 'text', html: input.html }
       case 'image':
         return { kind: 'image', image: input.image ?? null, size: input.size ?? 'medium' }
+      case 'link':
+        return { kind: 'link', url: linkUrl(input.url), title: input.title ?? '', embed: input.embed !== false }
       case 'todo':
         return {
           kind: 'todo',
@@ -423,15 +451,17 @@ export function registerSpaceTools(
     'update_space_module',
     {
       description:
-        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size) or place (a group, before another module). Items replace the list; give id to keep an item.",
+        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size, a link's address, title and whether it shows in the space) or place (a group, before another module). Items replace the list; give id to keep an item.",
       inputSchema: {
         path,
         module_id: z.string(),
         width: z.number().int().min(1).max(4).optional(),
         collapsed: z.boolean().optional(),
         html: z.string().optional().describe('For a text module'),
-        title: z.string().optional().describe('For a to-do list or an exam countdown'),
-        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null for none'),
+        title: z.string().optional().describe('For a to-do list, a link or an exam countdown'),
+        url: z.string().optional().describe('For a link: its web address'),
+        embed: z.boolean().optional().describe('For a link: show the page or video inside the space instead of as a link'),
+        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null to take the exam it made out of the calendar; an exam that was made in the calendar stays there'),
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
         size: z.enum(['small', 'medium', 'large']).optional().describe('For an image'),
@@ -440,8 +470,9 @@ export function registerSpaceTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, date, items, image, size, group_id, before_module_id }) =>
-      text(
+    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) => {
+      if (title !== undefined || date !== undefined) keepExamLinks(service)
+      return text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
@@ -450,6 +481,7 @@ export function registerSpaceTools(
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
             : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : image, size: size ?? found.size }
+            : found.kind === 'link' ? { ...found, ...base, title: title ?? found.title, url: url === undefined ? found.url : linkUrl(url), embed: embed ?? found.embed }
             : found.kind === 'todo'
               ? {
                   ...found,
@@ -465,6 +497,7 @@ export function registerSpaceTools(
           return group_id || before_module_id ? moveModule(replaced, module_id, { group: target, before: before_module_id }) : replaced
         })
       )
+    }
   )
 
   server.registerTool(
@@ -880,7 +913,7 @@ export function registerSpaceTools(
       const undoToken = undoPoint()
       const { id: _id, w, collapsed, ...kind } = found
       const exam = found.kind === 'exam' ? examOf(from, found) : null
-      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id }), w, collapsed }
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]
