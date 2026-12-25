@@ -1626,10 +1626,10 @@ export class SyncEngine {
     if (!media) return
     for (const doc of new Set([...fresh, ...newThere])) {
       const loaded = this.docs.get(doc)
-      const images = loaded ? imagesOf(loaded.doc) : []
-      const isHere = ([name]: [string, string]): boolean => media.has(name)
-      if (fresh.has(doc)) transport.expect?.('images-in', doc, images.filter((image) => !isHere(image)).map(([, hash]) => ({ id: hash, size: null })))
-      if (newThere.includes(doc)) transport.expect?.('images-out', doc, images.filter(isHere).map(([name, hash]) => ({ id: hash, size: media.size?.(name) ?? null })))
+      if (!loaded) continue
+      const hashes = new Map(imagesOf(loaded.doc))
+      if (fresh.has(doc)) transport.expect?.('images-in', doc, [...hashes].flatMap(([name, hash]) => (media.has(name) ? [] : [{ id: hash, size: null }])))
+      if (newThere.includes(doc)) transport.expect?.('images-out', doc, [...this.referenced(loaded)].flatMap((name) => (media.has(name) ? [{ id: hashes.get(name) ?? name, size: media.size?.(name) ?? null }] : [])))
     }
   }
 

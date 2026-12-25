@@ -25,6 +25,8 @@ export class TransferPace {
   msPerTransfer = 0
   msPerByte = 0
 
+  constructor(private readonly roundTrip: () => number = () => 0) {}
+
   get isKnown(): boolean {
     return this.sums.x > 0 && (this.count >= ENOUGH_TRANSFERS || this.ms >= ENOUGH_MS) && this.ms >= ENOUGH_MS / 3
   }
@@ -51,7 +53,7 @@ export class TransferPace {
   }
 
   with(count: number, bytes: number, ms: number): TransferPace {
-    const next = new TransferPace()
+    const next = new TransferPace(this.roundTrip)
     Object.assign(next, this)
     next.add(count, bytes, ms)
     return next
@@ -64,7 +66,7 @@ export class TransferPace {
   private solve(): void {
     const { nn, nx, xx, nt, xt, n, x, t } = this.sums
     const evenly = t / Math.max(n * TYPICAL_SMALL + x, 1)
-    const [transferPrior, bytePrior] = [evenly * TYPICAL_SMALL, evenly]
+    const [transferPrior, bytePrior] = [Math.max(evenly * TYPICAL_SMALL, this.roundTrip()), evenly]
     const a = nn * (1 + PRIOR) + Number.EPSILON
     const c = xx * (1 + PRIOR) + Number.EPSILON
     const p = nt + nn * PRIOR * transferPrior

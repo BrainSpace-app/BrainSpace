@@ -16,6 +16,8 @@ const CLOSE_ENOUGH = 0.12
 type Way = 'in' | 'out'
 type Kind = 'documents' | 'files' | 'images'
 
+const GUESSED_SIZE: Record<Kind, number | null> = { documents: 32 * 1024, images: 128 * 1024, files: null }
+
 interface Waiting {
   count: number
   size: number | null
@@ -59,7 +61,8 @@ class SyncRun {
   private done = 0
   private running: Running | null = null
   private lastEnd: { place: SyncPlace; way: Way; at: number } | null = null
-  private lastWay: Way = 'in'
+  private lastWay: Way | null = null
+  private roundTrip = Infinity
   private planned = false
   private shown: { at: number; ms: number; known: number } | null = null
 
@@ -114,6 +117,10 @@ class SyncRun {
       return { kind: group.kind, size: waiting.size }
     }
     return null
+  }
+
+  answered(ms: number): void {
+    this.roundTrip = Math.min(this.roundTrip, ms)
   }
 
   start(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string, size: number | null): void {
@@ -173,7 +180,7 @@ class SyncRun {
 
   private paceOf(place: SyncPlace, way: Way): TransferPace {
     const key = `${place}/${way}`
-    const pace = this.paces.get(key) ?? new TransferPace()
+    const pace = this.paces.get(key) ?? new TransferPace(() => (this.roundTrip === Infinity ? 0 : this.roundTrip))
     this.paces.set(key, pace)
     return pace
   }
@@ -188,7 +195,7 @@ class SyncRun {
         known.bytes += count * size
       }
     }
-    return known.count ? known.bytes / known.count : null
+    return known.count ? known.bytes / known.count : GUESSED_SIZE[kind]
   }
 
   private left(): Map<string, Left> | null {
@@ -245,6 +252,11 @@ class SyncRun {
     return borrowed > known ? null : Math.max(0, ms)
   }
 
+  private wayNow(left: Map<string, Left>): Way {
+    const ways = [...left].filter(([, { bytes }]) => bytes > 0).sort(([, a], [, b]) => b.bytes - a.bytes).map(([key]): Way => (key.endsWith('/out') ? 'out' : 'in'))
+    return this.lastWay && (ways.includes(this.lastWay) || !ways.length) ? this.lastWay : (ways[0] ?? 'in')
+  }
+
   private steady(ms: number | null, now: number): number | null {
     if (ms === null) {
       if (this.shown && now - this.shown.known > HELD_MS) this.shown = null
@@ -271,7 +283,7 @@ class SyncRun {
     const total = done + [...left.values()].reduce((sum, { bytes }) => sum + bytes, 0)
     if (total <= 0) return null
     const remaining = this.steady(this.timeFor(left, now), now)
-    return { phase: this.lastWay === 'in' ? 'downloading' : 'uploading', done: Math.round(done), total: Math.round(total), remainingMs: remaining === null ? null : Math.round(remaining) }
+    return { phase: this.wayNow(left) === 'in' ? 'downloading' : 'uploading', done: Math.round(done), total: Math.round(total), remainingMs: remaining === null ? null : Math.round(remaining) }
   }
 }
 
@@ -331,7 +343,16 @@ export class SyncTracker {
     }
   }
 
+  private async answered<T>(work: Promise<T>): Promise<T> {
+    const started = this.clock()
+    const result = await work
+    this.run?.answered(this.clock() - started)
+    return result
+  }
+
   attach(transport: SyncTransport, place: SyncPlace): void {
+    const listDocs = transport.listDocs.bind(transport)
+    const hasMedia = transport.hasMedia.bind(transport)
     const pull = transport.pull.bind(transport)
     const push = transport.push.bind(transport)
     const getMedia = transport.getMedia.bind(transport)
@@ -340,12 +361,14 @@ export class SyncTracker {
     transport.expect = (stage, doc, transfers, target) => this.run?.expect(target === ELSEWHERE ? elsewhere : place, stage, doc, transfers)
     transport.pull = (doc, cursor) =>
       cursor !== null
-        ? pull(doc, cursor)
+        ? this.answered(pull(doc, cursor))
         : this.measured(
-            () => pull(doc, cursor),
+            () => this.answered(pull(doc, cursor)),
             (run) => run.start(place, ['documents-in'], '', doc, null),
             ({ updates }) => updates.reduce((sum, update) => sum + update.length, 0)
           )
+    transport.listDocs = () => this.answered(listDocs())
+    transport.hasMedia = (doc, hashes) => this.answered(hasMedia(doc, hashes))
     transport.push = (doc, update) =>
       this.measured(
         () => push(doc, update),

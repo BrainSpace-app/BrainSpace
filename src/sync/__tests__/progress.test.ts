@@ -180,6 +180,16 @@ it('takes the usual size for what has no size yet, and never goes over the total
   expect(middle(errors(end, started))).toBeLessThan(0.1)
 })
 
+it('tells about files with a size while images without one still wait', async () => {
+  const slow = attach(new SlowTransport({ perFile: 0, bytesPerSecond: MB }))
+  tracker.begin(['server'])
+  slow.expect?.('images-in', 'd-1', [{ id: 'image', size: null }])
+  slow.expect?.('files-in', 'user', Array.from({ length: 10 }, (_, i) => ({ id: String(i), size: MB })))
+  slow.media.set('user/0', new Uint8Array(3 * MB))
+  await finished((async () => void (await slow.getMedia('user', '0')))())
+  expect(progressed()[0].total).toBeGreaterThan(10 * MB - 1)
+})
+
 it('does not guess for files far larger than any it has seen', async () => {
   const slow = attach(new SlowTransport({ perFile: 100, bytesPerSecond: MB }))
   tracker.begin(['server'])
