@@ -138,6 +138,30 @@ see everyone. The sidebar and **All spaces** mark shared spaces with an icon of 
 
 The mobile app shows the decks of shared spaces, but not their notes and files yet.
 
+## Who changed what
+
+In the space, click the clock next to the pictures of the members. **Activity** shows what everyone did, the newest first.
+A dot marks what is new since you last looked. In the sidebar and in **All spaces**, the same dot marks a space with
+something new.
+
+- **To see one person only:** choose their name in the menu at the top.
+- **To open an item:** click its line. What was deleted cannot be opened.
+- **To see the changes of one note or deck:** open it and click **Last edited by …** below its name.
+
+Under **Now** you see what the others have open. Their small picture also shows on that item. It goes away about a minute
+after they close it.
+
+**What is recorded:** who added, edited, renamed, moved or deleted a note, PDF, file, folder, deck, card or the page, and
+when; who joined and who left. Several changes to the same item within half an hour are one line. The last 500 stay.
+Someone with the role `Can read` changes nothing for the others, so nothing of it is recorded.
+
+**Who sees it:** all members of the space, also people who join later. Whoever runs the server cannot read it.
+
+**What is never in it:** anything in **Only for me**, your learning progress and reviews, bookmarks, daily limits, and what
+a note or card says. While you study, the others do not see which deck it is.
+
+A name is what the other person's app says. BrainSpace does not prove it, so do not take it as evidence.
+
 ## Only for me
 
 **Only for me** is a folder in each shared space that the others do not get. It syncs to your own devices only.
