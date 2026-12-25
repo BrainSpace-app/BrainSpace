@@ -70,6 +70,28 @@ const WIKI_LINK = /\[\[([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?)\]\]/g
 export const wikiLinkText = (text: string): string =>
   text.replace(WIKI_LINK, (_, target: string, rest: string) => rest.includes('|') ? rest.slice(rest.indexOf('|') + 1) : target)
 
+export const plainLine = (markdown: string): string =>
+  wikiLinkText(markdown.trim().replace(/^(?:(?:#{1,6}|[-*+])\s+|>\s*)+(?:\[[ xX]\]\s+)?/, ''))
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/g, '$1')
+    .replace(/(?<![\w*])\*(?=\S)([^*]+)(?<=\S)\*(?![\w*])/g, '$1')
+    .replace(/(?<!\w)_(?=\S)([^_]+)(?<=\S)_(?!\w)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+
+export function plainMatch(markdown: string, query: string): string {
+  const plain = plainLine(markdown)
+  return plain.toLowerCase().includes(query.trim().toLowerCase()) ? plain : markdown
+}
+
+export function withoutTitle(markdown: string, name: string): string {
+  const [heading, title] = /^\s*#[ \t]+(.+)(?:\r?\n|$)/.exec(markdown) ?? []
+  return heading !== undefined && plainLine(title).toLowerCase() === name.toLowerCase() ? markdown.slice(heading.length) : markdown
+}
+
+export const noteExcerpt = (markdown: string): string => markdown.split('\n').map(plainLine).filter(Boolean).join(' ')
+
 export const linkTargets = (text: string): string[] => [...text.matchAll(WIKI_LINK)].map((match) => match[1].trim())
 
 /** The note a `[[link]]` means: the one at that path in the notes folder, or else one by that name. */

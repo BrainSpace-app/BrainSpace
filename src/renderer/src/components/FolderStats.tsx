@@ -1,10 +1,9 @@
-import { PartyPopper, RotateCcw } from 'lucide-react'
+import { PartyPopper } from 'lucide-react'
 import { countContent, folderStats, type ContentNode } from '../../../shared/folders'
 import { wellKnownShare } from '../../../shared/progress'
 import styles from '../css/FolderPage.module.css'
 import { ProgressBar, Tile } from './Charts'
 import { CountChips } from './CountChips'
-import { Button } from './shadcn/button'
 import { dueIn, type FolderRoom } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 
@@ -47,15 +46,12 @@ export function StatBar({ nodes }: { nodes: readonly ContentNode[] }) {
 export function FolderStats({
   nodes,
   celebrate,
-  bare,
-  onForget
+  bare
 }: {
   nodes: readonly ContentNode[]
   celebrate?: boolean
   /** Without its frame and heading, inside a module that has them. */
   bare?: boolean
-  /** Asks to make all these cards new again. */
-  onForget?: () => void
 }) {
   const { stats, due } = numbersOf(nodes, useFolderRooms())
   return (
@@ -64,13 +60,6 @@ export function FolderStats({
       <StatTiles nodes={nodes} />
       {(!bare || (celebrate && stats.cards > 0 && due === 0)) && <StatCounts nodes={nodes} celebrate={celebrate} />}
       <StatBar nodes={nodes} />
-      {onForget && stats.cards > stats.progress.new && (
-        <div>
-          <Button className={styles.forget} variant="outline" size="sm" onClick={onForget} title="Make all cards of these decks new again">
-            <RotateCcw /> Forget & relearn…
-          </Button>
-        </div>
-      )}
     </section>
   )
 }

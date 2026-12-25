@@ -11,11 +11,26 @@ import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, Card
 
 export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
 
+export interface PluginStudiedCard {
+  id: number
+  answerShown: boolean
+  reversed: boolean
+}
+
+export interface PluginHostView {
+  kind: 'deck' | 'folder' | 'note' | 'pdf' | 'other'
+  deckId: number | null
+  path: string | null
+  space: string | null
+  card: PluginStudiedCard | null
+}
+
 /** The app, as the plug-in's parts see it. */
 export interface PluginHost {
   decks: DeckInfo[]
   /** The deck that is open, or null (all decks, a note, settings). */
   deck: DeckInfo | null
+  view: PluginHostView
   notify: Notify
   /** Reloads the decks and what shows them. */
   reload(): Promise<void>
@@ -51,6 +66,7 @@ export interface PluginPage {
   id: string
   title: string
   icon?: ReactNode
+  hidesPanel?: string
   render(props: PageProps): ReactNode
 }
 
@@ -61,6 +77,7 @@ export interface PluginNav {
   icon?: ReactNode
   pageId: string
   params?: Record<string, unknown>
+  placement?: 'main'
 }
 
 export interface PluginPanel {

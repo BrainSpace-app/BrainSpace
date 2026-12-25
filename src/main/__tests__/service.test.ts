@@ -407,6 +407,8 @@ describe('studying', () => {
     service.setDeckOptions(1, { ...opts, learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(service.getDeckOptions(1)).toMatchObject({ learnSteps: [2, 20], desiredRetention: 0.85 })
     expect(() => service.setDeckOptions(1, { ...opts, desiredRetention: 0.2 })).toThrow('retention')
+    expect(() => service.setDeckOptions(1, { ...opts, newPerDay: 5.5 })).toThrow('New cards/day must be a whole number')
+    expect(() => service.setDeckOptions(1, { ...opts, reviewsPerDay: 5.5 })).toThrow('Reviews/day must be a whole number')
     expect(() => service.setDeckOptions(1, { ...opts, learnSteps: [-1] })).toThrow('Steps')
     const card = add('x')
     // a step beyond the learn ahead limit is waited for
@@ -2144,7 +2146,7 @@ describe('daily limits of a folder or space', () => {
     service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: null })
     expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
     expect(() => service.setFolderOptions('School', { newPerDay: -1, reviewsPerDay: null })).toThrow('0 or more')
-    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('whole number')
     expect(() => service.setFolderOptions('', { newPerDay: 1, reviewsPerDay: null })).toThrow('Choose a folder')
   })
 
@@ -2238,6 +2240,35 @@ describe('daily limits of a folder or space', () => {
   })
 })
 
+describe('a card with the same front', () => {
+  it('is found whatever its capitals and formatting, in the deck and its subdecks only', () => {
+    const cells = add('<p>What is a <b>cell</b>?</p>')
+    const other = service.createDeck('Other', null).id
+    const sub = service.createDeck('Sub', 1).id
+    const inSub = add('Mitosis', 'x', sub)
+    expect(service.sameFront('what is  a CELL?', 1, null)?.id).toBe(cells.id)
+    expect(service.sameFront('Mitosis', 1, null)?.id).toBe(inSub.id)
+    expect(service.sameFront('what is a cell', 1, null)).toBeNull()
+    expect(service.sameFront('What is a cell?', other, null)).toBeNull()
+  })
+
+  it('is not the card itself, an empty front, or one with another picture', () => {
+    const card = add('Name this <img src="a.png">')
+    expect(service.sameFront(card.front, 1, card.id)).toBeNull()
+    expect(service.sameFront('<p><br></p>', 1, null)).toBeNull()
+    expect(service.sameFront('Name this <img src="b.png">', 1, null)).toBeNull()
+    expect(service.sameFront('name this <img alt="" src="a.png">', 1, null)?.id).toBe(card.id)
+  })
+
+  it('tells pictures apart however an import wrote them', () => {
+    const quoted = add("Name this <img src='a.png'>")
+    const bare = add('Name this <img src=b.png>')
+    expect(service.sameFront('Name this', 1, null)).toBeNull()
+    expect(service.sameFront('Name this <img src="a.png">', 1, null)?.id).toBe(quoted.id)
+    expect(service.sameFront('Name this <img src="b.png">', 1, null)?.id).toBe(bare.id)
+  })
+})
+
 describe('the card graph of a space', () => {
   it('takes the cards of several decks, and remembers its topics apart from each deck', () => {
     const a = service.createDeck('Verbs', null).id
@@ -2249,4 +2280,16 @@ describe('the card graph of a space', () => {
     expect(service.graphCards([a, b]).map((card) => card.front).sort()).toEqual(['casa', 'essere'])
     expect(service.graphCards(a).map((card) => card.front)).toEqual(['essere'])
   })
+})
+
+it('prints the cards of several decks with their subdecks, in the order they were made', () => {
+  const biology = service.createDeck('Biology')
+  const cells = service.createDeck('Cells', biology.id)
+  const spanish = service.createDeck('Spanish')
+  add('mitosis', 'x', cells.id)
+  add('hola', 'x', spanish.id)
+  add('elsewhere')
+  add('organs', 'x', biology.id)
+  expect(service.printCards([biology.id, spanish.id]).map((c) => c.front)).toEqual(['mitosis', 'hola', 'organs'])
+  expect(service.printCards(spanish.id).map((c) => c.front)).toEqual(['hola'])
 })

@@ -37,7 +37,7 @@
 
 .when {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(max-content, 1fr) repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 0.6rem;
   & [data-slot='select-trigger'] { width: 100%; }

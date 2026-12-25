@@ -26,6 +26,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     study: () => Promise.resolve(session),
+    sameFront: () => Promise.resolve(null),
     getCard: () => Promise.resolve(session.item!.card),
     settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
@@ -244,7 +245,9 @@ it('shows the summary when a session with answers is ended with End, and leaves 
   await answerOneCard(onDone)
 
   act(() => buttonLabelled('End')!.click())
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
+  expect(host.textContent).toContain('1 card left to study in “Verbs”')
+  expect(host.textContent).not.toContain('Session complete')
   expect(host.querySelector('.flashcard')).toBeNull()
   expect(onDone).not.toHaveBeenCalled()
 
@@ -261,10 +264,59 @@ it('shows the summary on Esc after an answer, and leaves on a second Esc', async
     })
 
   escape()
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
   expect(onDone).not.toHaveBeenCalled()
   escape()
   expect(onDone).toHaveBeenCalledTimes(1)
+})
+
+describe('the summary of a session without cards left', () => {
+  const press = (key: string, repeat = false) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })))
+
+  const finish = async (onDone: () => void, nextLearningAt: number | null = null) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const study = vi.fn().mockResolvedValueOnce(session).mockResolvedValue({ ...session, item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt })
+    Object.assign((window as unknown as { api: object }).api, { study })
+    await answerOneCard(onDone)
+    return clock
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('closes on the first Esc', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    expect(host.textContent).toContain('Session complete')
+    press('Escape')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on the first click on End', async () => {
+    const onDone = vi.fn()
+    await finish(onDone)
+    act(() => buttonLabelled('End')!.click())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on Enter, but not on the one that rated the last card', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone)
+    press('Enter')
+    clock.mockReturnValue(5_000)
+    press('Enter', true)
+    expect(onDone).not.toHaveBeenCalled()
+    press('Enter')
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays on Enter while a learning card is about to come back', async () => {
+    const onDone = vi.fn()
+    const clock = await finish(onDone, 60_000)
+    expect(host.textContent).toContain('Short break')
+    clock.mockReturnValue(5_000)
+    press('Enter')
+    expect(onDone).not.toHaveBeenCalled()
+  })
 })
 
 it('leaves at once when a session is ended before any answer', async () => {
@@ -410,4 +462,138 @@ it('leaves its keys to a shadcn dialog open over the study, and keeps them with 
   await show('popover')
   await press(window, '3')
   expect(answer).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(Number))
+})
+
+describe('Enter on a choice card', () => {
+  const choiceSession = {
+    ...session,
+    item: {
+      ...session.item!,
+      presentation: { type: 'choice', question: 'Capital of Italy?', options: [{ text: 'Rome', correct: true }, { text: 'Milan', correct: false }] }
+    }
+  } as unknown as StudySession
+
+  const option = (text: string): HTMLButtonElement => buttonLabelled(text)!
+
+  const showFocusRing = (button: HTMLButtonElement): void => {
+    const matches = button.matches.bind(button)
+    vi.spyOn(button, 'matches').mockImplementation((selector: string) => selector === ':focus-visible' || matches(selector))
+    button.focus()
+  }
+
+  const press = (target: HTMLElement, key: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => void target.dispatchEvent(event))
+    return event
+  }
+
+  beforeEach(async () => {
+    Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(choiceSession) })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    await vi.waitFor(() => expect(option('Rome')).toBeTruthy(), { timeout: 10_000 })
+  })
+
+  const clickRome = (): void => {
+    const rome = option('Rome')
+    act(() => {
+      rome.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      showFocusRing(rome)
+      rome.click()
+    })
+  }
+
+  it('checks the answer that was clicked instead of pressing it again', async () => {
+    clickRome()
+    expect(press(option('Rome'), 'Enter').defaultPrevented).toBe(true)
+    await settle()
+    expect(host.textContent).toContain('to be')
+  })
+
+  it('still presses an answer that was reached with Tab, also after a click', async () => {
+    clickRome()
+    press(option('Rome'), 'Tab')
+    showFocusRing(option('Milan'))
+    expect(press(option('Milan'), 'Enter').defaultPrevented).toBe(false)
+    await settle()
+    expect(host.textContent).not.toContain('to be')
+  })
+})
+
+describe('Don’t know', () => {
+  const pairs = [{ left: 'libro', right: 'book' }, { left: 'casa', right: 'house' }]
+  const options = [{ text: 'Rome', correct: true }, ...['Milan', 'Turin', 'Genoa'].map((text) => ({ text, correct: false }))]
+
+  it.each([
+    { type: 'choice', question: 'Capital of Italy?', options },
+    { type: 'matching', prompt: 'Match', pairs },
+    { type: 'ordering', prompt: 'Order', steps: ['one', 'two', 'three'] }
+  ])('shows the answer of a $type card and counts as not right', async (presentation) => {
+    const asked = { ...session, item: { ...session.item!, presentation } } as unknown as StudySession
+    Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(asked) })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    await vi.waitFor(() => expect(buttonLabelled('Don’t know')).toBeTruthy(), { timeout: 10_000 })
+    act(() => buttonLabelled('Don’t know')!.click())
+    await settle()
+    expect(host.textContent).toContain('Not right')
+    expect(host.textContent).toContain('to be')
+    expect(host.textContent).toContain('Rate Again')
+    if (presentation.type === 'ordering') expect([...host.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['1.one', '2.two', '3.three'])
+  })
+})
+
+it('goes to the next empty gap of a cloze on Enter, and checks once every gap is filled in', async () => {
+  const cloze = { ...session, item: { ...session.item!, presentation: { type: 'cloze', text: '{{Rome}} is in {{Italy}}, {{Paris}} in France' } } } as unknown as StudySession
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(cloze) })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const gap = (n: number): HTMLInputElement => host.querySelector<HTMLInputElement>(`input[aria-label="Gap ${n}"]`)!
+  await vi.waitFor(() => expect(gap(1)).toBeTruthy(), { timeout: 10_000 })
+  const fill = (n: number, text: string): void =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(gap(n), text)
+      gap(n).dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const enter = (target: EventTarget): void => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+
+  fill(2, 'Italy')
+  enter(gap(2))
+  expect(document.activeElement).toBe(gap(3))
+  fill(3, 'Paris')
+  enter(gap(3))
+  expect(document.activeElement).toBe(gap(1))
+  gap(1).blur()
+  enter(window)
+  expect(document.activeElement).toBe(gap(1))
+  expect(host.textContent).not.toContain('Right')
+
+  fill(1, 'Rome')
+  enter(gap(1))
+  await settle()
+  expect(host.textContent).toContain('Right')
+})
+
+it('reports the card, whether its answer is shown, and that the session is over', async () => {
+  const onCard = vi.fn()
+  const study = vi.fn(() => Promise.resolve(session))
+  ;(window.api as unknown as { study: typeof study }).study = study
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: false })
+
+  act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })))
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: true, reversed: false })
+
+  act(() => root.render(<></>))
+  expect(onCard).toHaveBeenLastCalledWith(null)
+})
+
+it('says when a card is asked with its sides swapped', async () => {
+  const onCard = vi.fn()
+  const swapped = { ...session, item: { ...session.item!, presentation: { type: 'reversed', index: 0 } } } as unknown as StudySession
+  ;(window.api as unknown as { study: () => Promise<StudySession> }).study = () => Promise.resolve(swapped)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
 })

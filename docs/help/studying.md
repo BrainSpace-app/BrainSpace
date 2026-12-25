@@ -6,7 +6,7 @@ know Anki, most of this will feel familiar.
 
 ## Studying a deck
 
-Open a deck and click **Study**, or press [[⇧⌘S]]. Studying a deck always includes its subdecks.
+Open a deck and click **Study**, or press [[⇧⌘S]].
 
 1. You see the question. Think of the answer.
 2. Click **Show answer**, or press [[Space]] or [[Enter]].
@@ -41,6 +41,7 @@ this off in the [deck options](help:studying#deck-options).
 If the next learning card is further away, you see **Waiting for the next card** with the time left.
 Stay on that screen and the card appears by itself when it is due. When everything is done, a summary shows the cards you studied, the time it took, how many you
 remembered and how your answers were spread over Again, Hard, Good and Easy.
+If you end a session early, the summary says how many cards are left.
 
 A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
 
@@ -129,9 +130,9 @@ all come back on the same day.
 ## Deck options
 
 Open a deck's options with **Options…** in the deck's **⋯** menu. Each deck has its own options. They apply to the cards in that
-deck. A subdeck's cards follow the subdeck's own options.
+deck.
 
-- **Name** and **Inside**: the deck's name, and which deck it sits in ("Top level" for none).
+- **Name**: the deck's name.
 - **New cards per day**: how many new cards you can start each day. Default 20. Use 0 to pause new
   cards.
 - **Max reviews per day**: the most reviews you get each day. Default 200. New cards you study count
@@ -152,24 +153,8 @@ deck. A subdeck's cards follow the subdeck's own options.
 
 Learning cards have no daily limit. Once you have started a card, you always get to finish its steps.
 
-### Limits of a parent deck and its subdecks
-
-When you study a deck, its subdecks are studied with it. A card is only shown while **its own deck
-and every deck above it, up to the one you are studying,** still have room in their daily limits.
-
-Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spanish" allow 15 each.
-
-- Studying **Languages**, you get at most 20 new cards in total, and at most 15 of them from French
-  and at most 15 from Spanish.
-- Studying **French** on its own, you get up to 15 new French cards. The limit of Languages does not
-  apply here.
-- Cards you studied today count everywhere. If you already did 15 new French cards, studying
-  Languages afterwards gives you at most 5 more, all from Spanish.
-- Deleting a card you studied today does not give its place back. Your answers stay in the limits, the
-  statistics and the streaks. Only imported answers go with their card.
-
-New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
-reviews with "Max reviews per day".
+Cards you studied today stay in the limits, the statistics and the streaks, also when you delete them. Only
+imported answers go with their card.
 
 ### Daily limits of a folder or space
 
@@ -178,7 +163,7 @@ A folder or a [space](help:spaces) can have daily limits of its own, so you need
 empty means no limit.
 
 When you study the folder (or a group of a space), the limits count for all its decks together, also those in
-subfolders and spaces inside it, in the same way as the limits of a parent deck above:
+subfolders and spaces inside it:
 
 - A card is only shown while its deck, its folder and every folder around it still have room. Each deck's own
   limits apply as well.
@@ -283,7 +268,7 @@ into smaller cards. You can find all leeches by searching for the tag "leech".
 
 ### Forget & relearn
 
-**Forget & relearn** makes all cards of a deck and its subdecks new again, so you learn the deck from
+**Forget & relearn** makes all cards of a deck new again, so you learn the deck from
 the start. You find it in the deck's menu, in its right-click menu in the sidebar, and as a button on
 the deck's dashboard. BrainSpace asks before it does anything.
 

@@ -49,7 +49,7 @@ const HINTS: Record<EventKind, string> = {
 const formatButtonDate = (date: LocalDate): string =>
   fromLocalDate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
-function DatePickerButton({
+export function DatePickerButton({
   value,
   label,
   earliest,

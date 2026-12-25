@@ -65,7 +65,7 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
 - **Organization:** Nested decks, customizable deck dashboards, tags, search, and keyboard shortcuts.
 
 ### Spaces, Notes & PDFs
-- **Spaces:** Turn any folder into a dedicated page for a subject, grouping its decks, Markdown notes, slides, and other files into modules — with custom icons, backgrounds, and undo ([help](docs/help/spaces.md)).
+- **Spaces:** Turn any folder into a dedicated page for a subject, grouping its decks, Markdown notes, slides, and other files into widgets — with custom icons, backgrounds, and undo ([help](docs/help/spaces.md)).
 - **Markdown notes & PDFs:** Take linked Markdown notes with `[[wikilinks]]` and backlinks, and view lecture slides in the built-in PDF viewer with highlights, diagram crops, and page-linked cards.
 - **Card graph:** Visualize relationships across your decks as a topic map or memory-strength brain view.
 

@@ -116,7 +116,7 @@ it('folds a deck open below its line to show its cards, without opening the deck
   expect(toggle().getAttribute('aria-expanded')).toBe('true')
   expect(searchCards).toHaveBeenCalledWith('', 1, expect.any(Number))
   expect(host.textContent).toContain('essere')
-  expect(button('Bookmarked')).toBeDefined()
+  expect(button('Only bookmarked cards')).toBeDefined()
 
   act(() => toggle().click())
   expect(host.textContent).not.toContain('essere')
@@ -252,6 +252,19 @@ it('makes the folder a space with its decks, folders and notes in groups', async
   expect(space.get()?.groups.map((g) => g.title)).toEqual(['Overview', 'Decks', 'Folders', 'Notes'])
   expect(host.querySelector('[aria-label="Space of Spanish"]')).not.toBeNull()
   expect(host.textContent).toContain('Grammar')
+})
+
+it('opens the search of the space from its header', async () => {
+  const onSearch = vi.fn()
+  const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
+  act(() =>
+    root.render(
+      <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSearch={onSearch} />
+    )
+  )
+  await settle()
+  act(() => button('Search').click())
+  expect(onSearch).toHaveBeenCalledOnce()
 })
 
 it('adds a to-do list, ticks it off and folds a group', async () => {
@@ -1299,6 +1312,20 @@ describe('stat and action modules', () => {
     expect(text).toContain('4Due today')
   })
 
+  it('makes the decks of the space new again from the menu of the statistics, without a button for it', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 's', kind: 'stats', w: 4 }]), started, { onForgetAll })
+    expect(button('Forget & relearn…')).toBeUndefined()
+    act(() => void button('Options for Statistics').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Forget & relearn…')!.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.body.textContent).toContain('Forget & relearn “Spanish”?')
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+
   it('studies the decks of its group from a button in the group', async () => {
     const onStudyAll = vi.fn()
     await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
@@ -1546,6 +1573,99 @@ it('shows a new group in a space that has no study material yet', async () => {
   expect(host.querySelector('[data-group="overview"]')).not.toBeNull()
 })
 
+it('starts an empty space from a template, and takes it back with Undo', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace(
+    { color: 'sky', pattern: 'dots', groups: [{ id: STARTER_GROUP_ID, title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] },
+    []
+  )
+  const headings = (): string[] => [...host.querySelectorAll('[data-group]')].map((g) => g.querySelector('h2')?.textContent ?? '')
+  const card = (name: string): HTMLButtonElement | undefined =>
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Templates"] button')].find((b) => b.textContent?.startsWith(name))
+  expect(card('Empty')).toBeDefined()
+  act(() => card('Lecture')!.click())
+  await settle()
+  expect(headings()).toEqual(['Slides', 'Decks', 'Notes', 'To-dos', 'Exam'])
+  expect(host.textContent).not.toContain('Add your first study material')
+  expect(button('Undo').title).toContain('Applied the template “Lecture”')
+  act(() => button('Undo').click())
+  await settle()
+  expect(headings()).toEqual([])
+  expect(card('Lecture')).toBeDefined()
+})
+
+it('applies a template to a space with content from the menu, once', async () => {
+  const notify = vi.fn()
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [{ id: 't', kind: 'text', html: 'Mine', w: 2, collapsed: false }] }] }, decks, { notify })
+  const apply = async (): Promise<void> => {
+    await spaceAction('Apply a template…')
+    const cards = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] [aria-label="Templates"] button')]
+    expect(cards.map((c) => c.querySelector('strong')?.textContent)).toEqual(['Lecture', 'Language', 'Exam prep'])
+    act(() => cards[0].click())
+    await settle()
+  }
+  await apply()
+  const kinds = (title: string): (string | null)[] => {
+    const group = [...host.querySelectorAll('[data-group]')].find((g) => g.querySelector('h2')?.textContent === title)
+    return [...(group?.querySelectorAll('[data-kind]') ?? [])].map((m) => m.getAttribute('data-kind'))
+  }
+  expect(kinds('Decks')).toEqual(['text', 'deck'])
+  expect(kinds('Slides')).toEqual(['file'])
+  expect(kinds('Notes')).toEqual(['note'])
+  expect(kinds('New in this space')).toEqual(['folder'])
+  expect(notify).not.toHaveBeenCalled()
+  await apply()
+  expect(notify).toHaveBeenCalledWith('This space already has everything from “Lecture”')
+  expect(kinds('Decks')).toEqual(['text', 'deck'])
+  act(() => button('Undo').click())
+  await settle()
+  expect([...host.querySelectorAll('[data-group]')].map((g) => g.querySelector('h2')?.textContent)).toEqual(['Decks', 'New in this space'])
+  expect(kinds('Decks')).toEqual(['text'])
+})
+
+it('offers only widths that change something in a list, and shows the list as tiles after one is chosen', async () => {
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const widths = async (): Promise<HTMLElement[]> => {
+    act(() => void button('Options for Nouns').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+    await settle()
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((item) => item.textContent.includes('%'))
+  }
+  const inList = await widths()
+  expect(inList.map((item) => item.textContent.trim())).toEqual(['25%', '75%', '100%'])
+  expect(inList.some((item) => item.querySelector('svg'))).toBe(false)
+  act(() => inList[1].click())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(space.get()!.groups[1].modules[0].w).toBe(3)
+  const inTiles = await widths()
+  expect(inTiles.map((item) => item.textContent.trim())).toEqual(['25%', '50%', '75%', '100%'])
+  expect(inTiles.filter((item) => item.querySelector('svg')).map((item) => item.textContent.trim())).toEqual(['75%'])
+})
+
+it('shows a note in a list with its title once and the beginning of its text', async () => {
+  Object.assign((window as unknown as { api: object }).api, { readNote: () => Promise.resolve('# Nouns\n\nThe **gender** of [[Words]].') })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      { id: 'top', title: 'Top', collapsed: false, modules: [] },
+      { id: 'n', title: 'Notes', collapsed: false, modules: [{ id: 'm', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }
+    ]
+  })
+  const text = host.querySelector('[data-group="n"]')!.textContent
+  expect(text.match(/Nouns/g)).toHaveLength(1)
+  expect(text).toContain('The gender of Words.')
+})
+
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   act(() => {
@@ -1642,6 +1762,98 @@ it('shows a statistics group named Overview that the learner made, also after th
   })
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
+})
+
+function pasteText(text: string, target: EventTarget = document): void {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  act(() => void target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })))
+}
+
+it('asks before a pasted link goes into the space where the pointer is, and adds it only then', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  act(() => button('Cancel').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toEqual([])
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'youtube.com – Video', embed: true }])
+})
+
+it('offers a "Show it in the space" switch for a pasted link, on by default, and adds the link with what it says', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText(url)
+  await settle()
+  const toggle = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Show it in the space')
+  expect(toggle().getAttribute('aria-checked')).toBe('true')
+  act(() => toggle().click())
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url, embed: false }])
+})
+
+it('shows no "Show it in the space" switch when a pasted link goes into a folder as a link file', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(week)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  expect(document.querySelector('[role="dialog"] [role="switch"]')).toBeNull()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('puts a pasted link into the folder when the pointer is on an icon of the folder', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  week.appendChild(icon)
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(icon)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('leaves pasting alone outside the space and for text that is not a link', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  pasteText('https://example.org')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  pasteText('just some words')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
 describe('a space without cards', () => {

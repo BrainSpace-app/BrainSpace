@@ -31,9 +31,9 @@
 .editor :global(.cm-search button[name='close']:hover) { background: var(--surface-2); color: var(--text); }
 .editor :global(.cm-searchMatch) { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
 .editor :global(.cm-tooltip) { border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); overflow: hidden; }
-.editor :global(.cm-tooltip-autocomplete > ul) { font-family: inherit; max-height: 16rem; }
-.editor :global(.cm-tooltip-autocomplete > ul > li) { padding: 0.3rem 0.75rem; }
-.editor :global(.cm-tooltip-autocomplete > ul > li[aria-selected]) { background: var(--accent-soft); color: var(--accent); }
+.editor :global(.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul) { padding: 0.25rem; font-family: inherit; font-size: 0.875rem; max-height: 16rem; }
+.editor :global(.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li) { padding: 0.375rem 0.5rem; border-radius: 0.4rem; line-height: 1.5; }
+.editor :global(.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]) { background: var(--accent-soft); color: var(--accent); }
 
 /* Markdown marks that still show (on the caret's line) stay quiet. */
 .editor :global(.tok-processingInstruction), .editor :global(.tok-meta) { color: var(--muted); }
@@ -62,6 +62,7 @@
 .pdfImage:hover { outline-color: var(--accent); }
 
 .link, .wikiLink { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.18em; cursor: pointer; }
+.missingNote { color: var(--muted); text-decoration-style: dashed; text-decoration-color: currentColor; }
 .pdfLink {
   display: inline-block;
   padding: 0.04em 0.45em;

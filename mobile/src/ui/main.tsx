@@ -5,7 +5,7 @@ import { loadSettings } from '../../../src/renderer/src/settings'
 import { api } from '../bridge'
 import { App } from './App'
 import '../../../src/renderer/src/styles.css'
-import '../../../src/renderer/src/css/shadcnBase.module.css'
+import '../../../src/renderer/src/shadcnBase.css'
 import './css/app.css'
 
 window.api = api
