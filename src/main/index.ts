@@ -161,9 +161,11 @@ const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesA
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
-const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash: (file) => moveToTrash(file, (f) => Utils.moveToTrash(f)) })
+const trash = (file: string): Promise<string | null> => moveToTrash(file, (f) => Utils.moveToTrash(f))
+const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash })
 const sync = new SyncController({
   library,
+  trash,
   store,
   service,
   media,

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -6,6 +6,7 @@ import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import { SHARED_SPACES_SETTING, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import type { SyncPresence, SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SignInListener, type SyncLibrary, type SyncPlatform } from '../sync/controller'
+import type { KeepDeck } from '../sync/engine'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import { KEEP_RELEASED } from '../sync/rows'
@@ -13,7 +14,9 @@ import type { SyncMedia } from '../sync/transport'
 import { webdavFiles } from '../sync/webdav'
 import type { Store } from './db'
 import { MCP_SETTING } from '../shared/mcpTools'
+import { EXTENSION, packDeck, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
+import { safeName } from './notes'
 import type { PluginSyncHost } from './pluginSync'
 import type { SecretStore } from './secrets'
 import type { Service } from './service'
@@ -106,10 +109,30 @@ export interface SyncDeps {
   clock?: () => number
   library?: SyncLibrary
   spaceFolders?: SyncPlatform['spaceFolders']
+  trash?: (file: string) => Promise<unknown>
   /** The sync targets of plug-ins. */
   pluginTargets?: PluginSyncHost
   /** For tests. */
   fetch?: typeof fetch
+}
+
+export function deckKeeper({ store, media, backupDir, trash, clock }: Pick<SyncDeps, 'store' | 'media' | 'backupDir' | 'trash' | 'clock'>): KeepDeck {
+  return (deckId) => {
+    const packed = packDeck(store, media, deckId, { progress: true }, 'BrainSpace', (clock ?? Date.now)())
+    const folder = join(backupDir, 'deleted-decks', crypto.randomUUID())
+    const file = join(folder, `${safeName(packed.manifest.name, 'Deck')}.${EXTENSION}`)
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(file, writeDeckFile(packed))
+    return async () => {
+      if (!trash) return
+      try {
+        await trash(file)
+      } catch (e) {
+        throw new Error(`a copy is in ${file} (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
+      if (!readdirSync(folder).length) rmdirSync(folder)
+    }
+  }
 }
 
 function desktopPlatform(deps: SyncDeps): SyncPlatform {
@@ -130,6 +153,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
     pluginTargets: deps.pluginTargets,
     library: deps.library,
     spaceFolders: deps.spaceFolders,
+    keepDeck: deckKeeper(deps),
     backUp: async () => {
       mkdirSync(deps.backupDir, { recursive: true })
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)

@@ -8,7 +8,7 @@ import { pluginFiles, type PluginSyncHost } from '../main/pluginSync'
 import type { SecretStore } from '../main/secrets'
 import type { Service } from '../main/service'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from './crypto'
-import { SyncEngine, type SyncResult } from './engine'
+import { SyncEngine, type KeepDeck, type SyncResult } from './engine'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
@@ -176,6 +176,7 @@ export interface SyncLibrary extends LibraryHost {
 export interface SyncPlatform {
   library?: SyncLibrary
   spaceFolders?: SharedSpaceEngine
+  keepDeck?: KeepDeck
   /** The files of a folder or WebDAV target. */
   files(target: OwnTarget): Files
   /** Folder targets: `child` is the path of a folder inside one. */
@@ -315,7 +316,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc) })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck })
   }
 
   /**

@@ -53,12 +53,14 @@ export interface LibraryProblem {
 export interface EmptiedSpace {
   path: string
   files: number
+  decks: number
+  cards: number
 }
 
 export const NOTE_LIMIT = 2 * 1024 * 1024
 export const FILE_LIMIT = 50 * 1024 * 1024
 const EMPTIED_FROM = 5
-const MANY_FILES = 5
+export const MANY = 5
 const MAX_FAILURES = 3
 
 interface OnDisk {
@@ -163,6 +165,11 @@ export class Library {
 
   status(): { missing: boolean; left: LibraryProblem[]; emptied: EmptiedSpace[] } {
     return { missing: this.missing, emptied: [...this.emptied.values()], left: [...this.left, ...this.failed, ...[...this.unsent.values()].flat()] }
+  }
+
+  noteEmptied(doc: string, lost: Partial<Omit<EmptiedSpace, 'path'>>): void {
+    const path = this.pathOf(doc)
+    if (path !== null) this.emptied.set(doc, { files: 0, decks: 0, cards: 0, ...this.emptied.get(doc), ...lost, path })
   }
 
   images(doc: Y.Doc): Set<string> {
@@ -501,7 +508,7 @@ export class Library {
       try {
         changed = (await exchange.run()) || changed
         if (exchange.arranged && !exchange.changedLately && !this.isLost(mount.doc)) running.set(mount.doc, exchange)
-        if (exchange.lostMany()) this.emptied.set(mount.doc, { path, files: exchange.trashedFiles })
+        if (exchange.lostMany()) this.noteEmptied(mount.doc, { files: exchange.trashedFiles })
         if (exchange.emptied) this.left.push({ path, reason: 'everything in this shared space was gone from this device. Nothing was deleted for the others, and it comes back' })
       } catch (e) {
         changed = true
@@ -806,7 +813,7 @@ class Exchange {
   }
 
   lostMany(): boolean {
-    return this.trashedFiles >= MANY_FILES && this.trashedFiles * 2 >= this.filesBefore
+    return this.trashedFiles >= MANY && this.trashedFiles * 2 >= this.filesBefore
   }
 
   private changedMeanwhile(before: LibraryItem[]): boolean {

@@ -412,7 +412,7 @@ describe('the folder of a shared space', () => {
     expect(text(bob, 'Algebra/Exam/.git/config')).toBe('own history')
     expect(tree(ada).filter((path) => path.includes('Exam'))).toEqual([])
     expect(bob.trashed).toHaveLength(9)
-    expect(bob.engine.libraryStatus().emptied).toEqual([{ path: 'Algebra', files: 9 }])
+    expect(bob.engine.libraryStatus().emptied).toEqual([{ path: 'Algebra', files: 9, decks: 0, cards: 0 }])
     expect(ada.engine.libraryStatus().emptied).toEqual([])
     expect(spacesOf(bob.engine)).toEqual(['Algebra'])
     expect(everythingIn(doc)).not.toContain('.git')
@@ -657,6 +657,58 @@ describe('a reader', () => {
     const other = people.person('bob', 'bob-two')
     await people.settle(bob, other)
     for (const d of [bob, other]) expect(decksOf(d)['Algebra/Mine']).toEqual(['Own card'])
+  })
+})
+
+describe('decks and cards that another member deletes', () => {
+  let kept: string[]
+  const cardsIn = (d: PersonDevice, deck: number): string => d.service.searchCards('', deck, 1000).map((card) => card.front).sort().join(' ')
+  const deckNamed = (d: PersonDevice, name: string): number => d.store.listDecks().find((deck) => deck.name === name)!.id
+
+  beforeEach(async () => {
+    await joined()
+    for (const front of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']) ada.service.addCard({ deckId: deckNamed(ada, 'Rings'), front, back: 'x', tags: '' })
+    await people.settle(ada, bob)
+    kept = []
+    bob.engine = new SyncEngine({
+      store: bob.store,
+      device: 'bob',
+      clock: () => people.bench.now,
+      library: bob.library,
+      keepDeck: (id) => {
+        const what = `${bob.store.listDecks().find((deck) => deck.id === id)!.name}: ${cardsIn(bob, id)}`
+        return () => Promise.resolve(void kept.push(what))
+      }
+    })
+    await people.sync(bob)
+  })
+
+  it('leaves a copy of the deck, once, and says that most is gone', async () => {
+    ada.service.deleteDeck(deckNamed(ada, 'Rings'))
+    await people.settle(ada, bob)
+    expect(decksOf(bob)).toEqual({})
+    expect(kept).toEqual(['Rings: What is a ring? r1 r2 r3 r4 r5 r6'])
+    expect(bob.engine.libraryStatus().emptied).toEqual([{ path: 'Algebra', files: 0, decks: 1, cards: 7 }])
+  })
+
+  it('leaves a copy when many cards go, and none for a single one', async () => {
+    const [first, ...others] = ada.service.searchCards('r', deckNamed(ada, 'Rings'), 1000).filter((card) => /^r\d/.test(card.front))
+    ada.service.deleteCards([first.id])
+    await people.settle(ada, bob)
+    expect(kept).toEqual([])
+    ada.service.deleteCards(others.map((card) => card.id))
+    await people.settle(ada, bob)
+    expect(kept).toHaveLength(1)
+    expect(decksOf(bob)['Algebra/Rings']).toHaveLength(1)
+  })
+
+  it('leaves none for what this user deleted or for a deck that only moved', async () => {
+    placeDeck(ada, deckNamed(ada, 'Rings'), 'Uni/Algebra/Week 1')
+    await people.settle(ada, bob)
+    bob.service.deleteDeck(deckNamed(bob, 'Rings'))
+    await people.settle(bob, ada)
+    expect(kept).toEqual([])
+    expect(bob.engine.libraryStatus().emptied).toEqual([])
   })
 })
 

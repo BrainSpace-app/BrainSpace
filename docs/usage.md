@@ -157,7 +157,8 @@ your devices. Appearance and other settings, assistant conversations and plug-in
 switch **Sync notes and files** turns this off per device; folders and spaces are synced either way. It starts off when
 the notes folder is in iCloud Drive, Dropbox or a similar folder. Changes to different passages of a note on two devices
 are merged; when both changed the same passage, the other version becomes a note beside it, "… (conflict <date>)".
-Something deleted on one device goes to the Trash on the others. When the notes folder is missing or suddenly empty,
+Something deleted on one device goes to the Trash on the others. When another member deletes a deck of a shared space
+or many of its cards, a deck file (`.bsdeck`) with what was here goes to the Trash too. When the notes folder is missing or suddenly empty,
 nothing is deleted elsewhere. Files over 50 MB and notes over 2 MB stay on their device, and the settings list them.
 On a sync server, the old versions of changed files count towards the storage.
 

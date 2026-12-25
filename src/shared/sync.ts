@@ -85,7 +85,7 @@ export interface SyncLibraryStatus {
   cloudApp: string | null
   folderMissing: boolean
   left: { path: string; reason: string }[]
-  emptied?: { path: string; files: number }[]
+  emptied?: { path: string; files: number; decks?: number; cards?: number }[]
   heldBack?: string[]
 }
 

@@ -86,6 +86,15 @@ const filesNote = ({ files, cloudApp }: SyncLibraryStatus): string => {
   return `Your notes folder is in ${cloudApp}, which can bring it to your other computers. Turn this on to have your notes on devices without ${cloudApp} too. Folders and spaces are always synced.`
 }
 
+function countsOf(files: number, decks: number, cards: number): string {
+  const parts = [
+    files && `${files} notes and files`,
+    decks && `${decks} ${decks === 1 ? 'deck' : 'decks'}`,
+    cards && `${cards} ${cards === 1 ? 'card' : 'cards'}`
+  ].filter((part) => typeof part === 'string')
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+}
+
 function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
   const run = useRun(notify)
   const { files, folderMissing, left, emptied } = library
@@ -105,13 +114,13 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
           </AlertDescription>
         </Alert>
       )}
-      {emptied?.map(({ path, files }) => (
+      {emptied?.map(({ path, files, decks = 0, cards = 0 }) => (
         <Alert key={path}>
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
-              {files} notes and files of the shared space {path} were deleted on another device or by another member. They are in the Trash of this computer. To bring them back, take them
-              out of the Trash and put them into the space again.
+              {countsOf(files, decks, cards)} of the shared space {path} were deleted or moved out on another device or by another member. They are in the Trash of this computer.
+              To bring them back, take them out of the Trash and put them into the space again{decks + cards > 0 ? '; deleted decks are deck files there, which you can import' : ''}.
             </p>
           </AlertDescription>
         </Alert>

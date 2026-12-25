@@ -6,7 +6,7 @@ import { parseCardState } from '../shared/scheduler'
 import { isDeckUid } from '../shared/syncId'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceMount } from '../shared/sharedSpaces'
-import { announcedIn, Library, SHARED, type LibraryHost } from './library'
+import { announcedIn, Library, MANY, SHARED, type LibraryHost } from './library'
 import { SyncRows, USER_SCOPE, type CardRow, type DeckRow, type DirtyKind, type MountRow, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import type { FolderObstacle, IsSharedAlone, KeptSpace, SharedSpaceEngine } from './sharedSpaceEngine'
@@ -252,6 +252,8 @@ export interface SyncResult {
   pushed: number
 }
 
+export type KeepDeck = (deckId: number) => () => Promise<void>
+
 export interface EngineOptions {
   store: Store
   /** This installation's id; it names the device's progress entries. */
@@ -266,6 +268,7 @@ export interface EngineOptions {
   clock?: () => number
   library?: LibraryHost
   isSharedAlone?: IsSharedAlone
+  keepDeck?: KeepDeck
 }
 
 const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
@@ -473,6 +476,8 @@ export class SyncEngine {
   private doubled = new Set<string>()
   private owners = new Map<string, string>()
   private releasedStale = false
+  private readonly takenByOthers = new Map<string, string>()
+  private keptDecks: { name: string; trash: () => Promise<void> }[] = []
   private readonly unclear = new Set<string>()
   private readonly leftOut = new Map<string, number>()
   private readonly rows: SyncRows
@@ -634,6 +639,7 @@ export class SyncEngine {
         for (const event of events) {
           if (event.path.length) this.changed[name].add(String(event.path[0]))
           else for (const key of event.keys.keys()) this.changed[name].add(key)
+          if (!event.path.length && isSharedDoc(id) && this.isFromOthers()) this.noteTaken(id, name, event)
         }
       })
     watch('decks')
@@ -1147,9 +1153,76 @@ export class SyncEngine {
     if (repaired) this.rows.markDirty('deck', uid)
   }
 
+  private isFromOthers(): boolean {
+    const author = unwrapUpdate(this.incoming ?? new Uint8Array(0)).author
+    return !author || author.user !== this.userName || (this.userName === null && author.device !== this.device)
+  }
+
+  private noteTaken(doc: string, kind: 'decks' | 'cards', event: { changes: { keys: Map<string, { action: string }> } }): void {
+    event.changes.keys.forEach(({ action }, uid) => {
+      if (action === 'delete') this.takenByOthers.set(`${kind}/${uid}`, doc)
+      else this.takenByOthers.delete(`${kind}/${uid}`)
+    })
+  }
+
+  private keepTaken(changed: Changed): void {
+    if (!this.takenByOthers.size) return
+    const tree = new Tree(this.rows.decks())
+    const isTaken = (kind: 'decks' | 'cards', uid: string): boolean => this.takenByOthers.has(`${kind}/${uid}`) && !this.find(kind, uid)
+    const decks = [...changed.decks].flatMap((uid) => {
+      const deck = isTaken('decks', uid) ? tree.uid(uid) : undefined
+      return deck && !this.isAwaited(deck) ? [deck] : []
+    })
+    const cards = [...changed.cards].flatMap((uid) => {
+      const card = isTaken('cards', uid) ? this.rows.card(uid) : undefined
+      return card ? [{ uid, deck: card.deck_id }] : []
+    })
+    const within = new Set(decks.flatMap((deck) => tree.below(deck).map((below) => below.id)))
+    const kept = new Set(decks.map((deck) => deck.id).filter((id) => !within.has(id)))
+    const counts = new Map<number, number>()
+    for (const { deck } of cards) counts.set(deck, (counts.get(deck) ?? 0) + 1)
+    for (const [deck, count] of counts) if (count >= MANY && !within.has(deck)) kept.add(deck)
+    for (const id of kept) this.keepCopy(tree.id(id)!)
+    this.noteLost(decks.map((deck) => deck.uid), cards.map((card) => card.uid))
+    this.takenByOthers.clear()
+  }
+
+  private keepCopy(deck: DeckRow): void {
+    if (!this.options.keepDeck) return
+    try {
+      this.keptDecks.push({ name: deck.name, trash: this.options.keepDeck(deck.id) })
+    } catch (e) {
+      this.setAside.add(`No copy of the deck ${deck.name}, which another member deleted, could be kept: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  private noteLost(decks: readonly string[], cards: readonly string[]): void {
+    for (const { doc } of this.rows.mounts()) {
+      const loaded = this.docs.get(doc)
+      if (!loaded || !this.library) continue
+      const lost = {
+        decks: decks.filter((uid) => this.takenByOthers.get(`decks/${uid}`) === doc).length,
+        cards: cards.filter((uid) => this.takenByOthers.get(`cards/${uid}`) === doc).length
+      }
+      const gone = lost.decks + lost.cards
+      if (gone >= MANY && gone >= this.entries(loaded, 'decks').size + this.entries(loaded, 'cards').size) this.library.noteEmptied(doc, lost)
+    }
+  }
+
+  private async trashCopies(): Promise<void> {
+    for (const { name, trash } of this.keptDecks.splice(0)) {
+      try {
+        await trash()
+      } catch (e) {
+        this.setAside.add(`The deck ${name}, which another member deleted: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+  }
+
   /** Writes what other devices changed into the database; whether anything was written. */
   private apply(changed: Changed): boolean {
     this.followOwners()
+    this.keepTaken(changed)
     const any = changed.decks.size + changed.cards.size + changed.reviews.size + changed.progress.size > 0
     if (!any) return false
 
@@ -1347,6 +1420,8 @@ export class SyncEngine {
         if (!first) this.write(this.rows.takeDirty())
         this.changed = this.retry
         this.retry = noChanges()
+        this.takenByOthers.clear()
+        this.keptDecks = []
         this.from = target
         const awaited = new Set(this.rows.mounts().filter(({ doc }) => !this.hasContent(doc)).map(({ doc }) => doc))
         const ended = new Set<string>()
@@ -1407,6 +1482,7 @@ export class SyncEngine {
       })
     )
 
+    await this.trashCopies()
     const arranged = await this.exchangeLibrary(transport, target)
     await this.registerMedia()
     let pushed = 0
