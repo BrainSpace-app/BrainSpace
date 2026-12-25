@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "fake-events",
   "name": "Fake events",
   "version": "1.0.0",

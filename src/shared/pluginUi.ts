@@ -292,4 +292,5 @@ export interface PluginUiApi {
 /** What a plug-in's script exports to the app as `BrainSpacePlugin`. What `activate` returns is given to the plug-ins that require this one (`api.require`). */
 export interface PluginModule {
   activate(api: PluginUiApi): unknown
+  deactivate?(): unknown
 }

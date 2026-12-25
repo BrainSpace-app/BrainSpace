@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "base-provider",
   "name": "Base provider",
   "version": "1.0.0",

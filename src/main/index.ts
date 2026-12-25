@@ -106,7 +106,8 @@ const plugins = new PluginManager({
   },
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath,
-  secrets: systemSecrets('BrainSpace plug-ins')
+  secrets: systemSecrets('BrainSpace plug-ins'),
+  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
