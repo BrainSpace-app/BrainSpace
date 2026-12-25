@@ -833,8 +833,8 @@ describe('a shared space', () => {
     withThree()
     const notify = vi.fn<Notify>()
     await showTree({ ...open, notify })
-    const { moveNote } = window.api
-    window.api.moveNote = (path, folder) => (path.endsWith('Synapses.md') ? Promise.reject(new Error('It is open elsewhere')) : moveNote(path, folder))
+    const api = { ...window.api }
+    window.api.moveNote = (path, folder) => (path.endsWith('Synapses.md') ? Promise.reject(new Error('It is open elsewhere')) : api.moveNote(path, folder))
     choose('Plan')
     choose('Synapses')
     menuOf('Plan')

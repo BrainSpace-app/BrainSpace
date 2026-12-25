@@ -107,8 +107,6 @@
 .chosen:hover {
   background: var(--accent-soft);
   color: var(--accent-on-soft);
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
 }
 
 .dragging {
