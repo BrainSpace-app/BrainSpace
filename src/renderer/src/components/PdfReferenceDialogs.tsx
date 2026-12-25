@@ -212,7 +212,7 @@ export function SendToNoteDialog({
           </label>
         </div>
 
-        <div className="dialog-actions">
+        <div className={styles.actions}>
           <Button type="button" variant="outline" onClick={() => close()}>
             Cancel
           </Button>
@@ -394,7 +394,7 @@ export function SendToDeckDialog({
           </label>
         </div>
 
-        <div className="dialog-actions">
+        <div className={styles.actions}>
           <Button type="button" variant="outline" onClick={() => close()}>
             Cancel
           </Button>

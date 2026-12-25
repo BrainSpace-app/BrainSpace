@@ -12,7 +12,7 @@ export const EXTENSION_POINTS = {
   page: 'A page of its own, for example a new study mode',
   nav: 'An entry in the sidebar',
   panel: 'A panel beside the page, opened from the top bar',
-  'dashboard.block': 'A block on the deck dashboard',
+  'dashboard.block': 'A widget on Home or in a space',
   'stats.block': 'A block among the statistics of a deck',
   'deck.action': 'A button on the deck dashboard',
   'deck.menu': 'An item in the menu of a deck',
@@ -176,6 +176,8 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/
 const EXPORT_NAME = /^[a-zA-Z][\w.-]{0,63}$/
 const MAX_REQUIRES = 10
 const MAX_EXPORTS = 50
+const FILE_EXTENSION = /^[a-z0-9]+([._-][a-z0-9]+)*$/
+const MAX_FILE_EXTENSION = 32
 const MENU_ITEM_ID = /^[a-z][a-z0-9-]{0,39}$/
 const MAX_MENU_ITEMS = 20
 const MAX_MENU_LABEL = 60
@@ -202,6 +204,14 @@ const relativePath = (value: unknown, what: string): string => {
     throw new Error(`plugin.json: the ${what} script must stay inside the plug-in’s folder`)
   }
   return value
+}
+
+const fileExtension = (value: string, format: string): string => {
+  const extension = value.replace(/^\./, '').toLowerCase()
+  if (extension.length > MAX_FILE_EXTENSION || !FILE_EXTENSION.test(extension)) {
+    throw new Error(`plugin.json: “${value}” of the format “${format}” is not a file extension (a-z and 0-9, with single . _ - between them, at most ${MAX_FILE_EXTENSION} characters)`)
+  }
+  return extension
 }
 
 /** The manifest, or an error saying what is wrong with it. */
@@ -246,13 +256,13 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !Array.isArray(raw.extensions) || !raw.extensions.every(isText)) {
       throw new Error('plugin.json: each import format needs an id, a label and extensions')
     }
-    return { id: raw.id, label: raw.label, extensions: raw.extensions.map((e) => e.replace(/^\./, '').toLowerCase()) }
+    return { id: raw.id, label: raw.label, extensions: raw.extensions.map((e) => fileExtension(e, raw.id as string)) }
   })
   const exportFormats = list(m.exportFormats, 'exportFormats').map((raw): ExportFormat => {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !isText(raw.extension)) {
       throw new Error('plugin.json: each export format needs an id, a label and an extension')
     }
-    return { id: raw.id, label: raw.label, extension: raw.extension.replace(/^\./, '').toLowerCase() }
+    return { id: raw.id, label: raw.label, extension: fileExtension(raw.extension, raw.id) }
   })
   const methods = list(m.methods, 'methods').map((raw): EmbeddingMethod => {
     if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || raw.input !== 'text' || typeof raw.download !== 'number' || !(raw.download >= 0)) {

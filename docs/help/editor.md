@@ -1,11 +1,14 @@
 # The card editor
 
-The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text blocks on a dashboard.
+The front and the back of a card are written in the card editor. It works like a small word processor, with a toolbar above each field. The same editor is used for text widgets on Home and in spaces.
 
 You open it in two places:
 
 - **Add cards** on a dashboard, or [[⌘N]]. Write the front and the back, then click **Add card** or press [[⌘↵]]. The fields empty again for the next card.
 - An existing card: click it in a deck's card list, then click **Edit** or press E. Make your changes and click **Save**.
+
+If the deck or one of its subdecks already has a card with the same front, a note below the front says so, and **Show card**
+shows that card. Capitals and formatting make no difference. You can add or save the card anyway.
 
 Escape closes the dialog. With changes you have not saved or added, it asks before discarding them.
 
@@ -32,6 +35,8 @@ Next to it are the buttons for **B** (bold, [[⌘B]]), *I* (italic, [[⌘I]]) an
 **• List** makes a bulleted or a numbered list.
 
 The alignment button lines the paragraph up on the left, in the center, on the right, or on both sides. Text without an alignment is centered, as it is on the cards.
+
+The toolbar also works with the keyboard. Tab stops at it once, and the left and right arrows move between its buttons. Enter or the down arrow opens the focused menu, the arrow keys move in it, Enter chooses, and Escape closes it. The text you selected stays selected.
 
 ## Colors
 
@@ -69,7 +74,7 @@ To add one, open **+ Insert** and choose **∑ Formula**. A dialog opens:
 
 If you select some text before you open the dialog, it starts with that text.
 
-You can also type a formula straight into the field, as in Anki. Write an inline formula as `\( x^2 \)` and a display formula as `\[ \sum_{i=1}^n i \]`. As soon as you type the closing part, it turns into a typeset formula.
+You can also type a formula straight into the field, as in Anki. Write an inline formula as `\( x^2 \)` and a display formula as `\[ \sum_{i=1}^n i \]`. As soon as you type the closing part, it turns into a typeset formula. In code, these delimiters stay as you wrote them.
 
 To change a formula, click it. The same dialog opens with **Save** and **Remove**. Saving an empty formula removes it too.
 

@@ -132,6 +132,7 @@ describe('Add card while a card type is open', () => {
 
   it('does not add the card while the type is half filled in, and shows what is missing each time', async () => {
     await click('Cloze')
+    scrolledTo = []
     type('textarea', 'no gap')
     await click('Add card')
     await click('Add card')

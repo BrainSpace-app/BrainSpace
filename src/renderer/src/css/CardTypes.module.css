@@ -95,6 +95,7 @@
   border-radius: 0.9333rem; background: var(--surface); box-shadow: 0 0 0 0.2rem var(--accent-soft);
 }
 .formHead { display: flex; align-items: center; gap: 0.6667rem; }
+.formQuestion > [role='alert'] { margin: 0; }
 .formActions { display: flex; justify-content: flex-end; gap: 0.5333rem; }
 .items { display: grid; gap: 0.4rem; }
 .item { display: flex; align-items: center; gap: 0.4rem; }
@@ -117,6 +118,7 @@
 .study /* bottom left of the card (or the viewer's preview box), out of the question's way */
 .cornerType { position: absolute; left: 1rem; bottom: 0.8667rem; display: inline-flex; color: var(--muted); opacity: 0.7; }
 .checking { display: inline-flex; align-items: center; gap: 0.5333rem; margin: 0; color: var(--muted); }
+.checkOrGiveUp { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5333rem; }
 .question { margin: 0; font-size: 1.15rem; font-weight: 600; }
 .options { display: grid; gap: 0.5333rem; width: min(100%, 32rem); }
 .option {
@@ -158,6 +160,8 @@
 .gap { width: 8em; padding: 0.1333rem 0.4rem; text-align: center; font: inherit; }
 .gapAnswer { color: var(--good); font-weight: 600; }
 .gapAnswer s { color: var(--again); font-weight: 400; }
+.gapAnswer.missed { color: var(--text); }
+.gapAnswer.missed u { text-decoration: underline dashed var(--again); text-underline-offset: 0.25em; }
 .steps { display: grid; gap: 0.4rem; width: min(100%, 32rem); margin: 0; padding: 0; list-style: none; text-align: left; }
 .steps li {
   display: flex; align-items: center; gap: 0.4rem;
@@ -176,20 +180,13 @@
 .verdictBox .wrong { color: var(--again); }
 .feedback { color: var(--text); font-weight: 400; }
 .nextButton { padding-inline: 1.3333rem; }
-.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.otherRatingRow { flex-basis: 100%; text-align: center; }
+.otherRating { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
 .otherRating:hover { color: var(--text); text-decoration: underline; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
 /* --- the card list and viewer --- */
-/* the Types column; in a very narrow list it gives way, so front and back keep their room */
-th.colTypes { width: 9.3333rem; }
 .rowIcons { display: inline-flex; align-items: center; gap: 0.2667rem; vertical-align: middle; color: var(--accent); }
-@container (max-width: 52rem) {
-  th.colTypes { width: 5.2rem; }
-}
-@container (max-width: 36rem) {
-  .colTypes { display: none; }
-}
 .preview { display: grid; gap: 0.8rem; justify-items: center; }
 .previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .previewButton {

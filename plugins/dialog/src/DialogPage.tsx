@@ -6,6 +6,7 @@ import type { PageProps, PluginUiApi } from '../../../src/shared/pluginUi'
 import { CardContent } from '@/components/CardContent'
 import { Button } from '@/components/shadcn/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/shadcn/select'
+import { useKeysOutsideDialogs } from '@/dialogLayers'
 import { errorMessage } from '@/util'
 import { dialogClient } from './client'
 import styles from './dialog.module.css'
@@ -280,18 +281,14 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
   }, [turns, heard])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return
-      if (e.key === 'Escape') host.closePage()
-      else if ((phase === 'feedback' || phase === 'selfgrade') && ['1', '2', '3', '4'].includes(e.key)) choose(Number(e.key) as Rating)
-      else if (e.key === ' ' && phase === 'listening') {
-        e.preventDefault()
-        client.stopListening().catch(() => {})
-      }
+  useKeysOutsideDialogs((e) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') return
+    if (e.key === 'Escape') host.closePage()
+    else if ((phase === 'feedback' || phase === 'selfgrade') && ['1', '2', '3', '4'].includes(e.key)) choose(Number(e.key) as Rating)
+    else if (e.key === ' ' && phase === 'listening') {
+      e.preventDefault()
+      client.stopListening().catch(() => {})
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   })
 
   /** Takes another grade and goes on to the next card. */
@@ -360,7 +357,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
           <h1>{deckName}</h1>
           {counts && (
             <div className="counts">
-              {([['new', 'New'], ['learning', 'Learning'], ['review', 'Due']] as const).map(([key, label]) => (
+              {([['new', 'New'], ['learning', 'Learning'], ['review', 'Reviews']] as const).map(([key, label]) => (
                 <div key={key} className={`count ${key} ${item?.queue === key ? 'active' : ''}`}>
                   <b>{counts[key]}</b>
                   <span>{label}</span>
@@ -371,7 +368,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
         </div>
         <div className="row-actions">
           <Select value={deckLanguage ?? DEFAULT_LANGUAGE} onValueChange={changeLanguage}>
-            <SelectTrigger className={styles.language} title="The language this deck is asked in (its subdecks too)">
+            <SelectTrigger className={styles.language} title="The language this deck is asked in">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

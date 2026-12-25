@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname } from 'node:path'
 import { pipeline, type Readable } from 'node:stream'
 import type { MediaStore } from './media'
+import { sendYouTubePlayer } from './videoPlayer'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
@@ -37,6 +38,8 @@ const PLUGIN_TYPES: Record<string, string> = {
 /** The biggest file a plug-in takes in one upload. */
 export const PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024
 
+export const PACKAGED_WINDOW_URL = 'views://mainview/index.html'
+
 /** What the plug-in manager offers the server (an interface, so that the server needs no manager). */
 export interface PluginRoutes {
   /** The plug-in's script takes a file; its answer goes back to the window. */
@@ -51,6 +54,14 @@ export interface MediaServer {
   base: string
   close(): Promise<void>
 }
+
+function originOf(url: string): string {
+  const { protocol, host } = new URL(url)
+  return `${protocol}//${host}`
+}
+
+const fromAnotherPage = (req: IncomingMessage, windowOrigin: string): boolean =>
+  req.headers.origin !== undefined && req.headers.origin !== windowOrigin
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -151,15 +162,19 @@ function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUploa
  * `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it); `noteUpload` takes
  * the files dropped into the window.
  */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload): Promise<MediaServer> {
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload, windowUrl = PACKAGED_WINDOW_URL): Promise<MediaServer> {
+  const windowOrigin = originOf(windowUrl)
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
+    if (req.method !== 'GET' && fromAnotherPage(req, windowOrigin)) return void res.writeHead(403).end()
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
     res.setHeader('Access-Control-Allow-Origin', '*')
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
     if (first === token && rest.length === 1 && rest[0] === 'import-upload') return importUploaded(req, res, importUpload)
+    if (first === token && req.method === 'GET' && rest.length === 3 && rest[0] === 'player' && rest[1] === 'youtube')
+      return sendYouTubePlayer(res, rest[2], new URL(req.url ?? '', 'http://127.0.0.1').searchParams)
     let file: string | null = null
     let types = TYPES
     try {

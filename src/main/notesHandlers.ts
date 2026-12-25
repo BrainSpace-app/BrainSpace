@@ -57,7 +57,7 @@ export function notesHandlers(
       service.setSetting(FOLDER_SETTING, folder)
       return folder
     },
-    'notes:tree': () => notes().tree(),
+    'notes:tree': () => notes().treeWithoutImageFolders(service.foldersInUse()),
     // a folder or a space with its decks, notes, files and page, as a .bsspace file the user names
     'notes:exportFolder': async (path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null> => {
       const name = path.split('/').at(-1) ?? 'space'
@@ -100,7 +100,7 @@ export function notesHandlers(
       return to
     },
     'notes:backlinks': (path: string) => notes().backlinks(path),
-    'notes:search': (query: string) => notes().search(query),
+    'notes:search': (query: string, folder?: string) => notes().search(query, undefined, folder),
     'notes:saveImage': (path: string, mediaType: string, base64: string) =>
       notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
     'notes:delete': async (path: string): Promise<number | null> => {
@@ -174,6 +174,6 @@ export function notesHandlers(
     'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
     'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
     'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
-    'pdfs:search': (query: string) => pdfs().search(query)
+    'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }

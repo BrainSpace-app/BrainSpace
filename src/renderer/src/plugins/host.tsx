@@ -1,12 +1,13 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import type { PluginHost } from '../../../shared/pluginUi'
+import type { PluginHost, PluginHostView } from '../../../shared/pluginUi'
 import type { Notify } from '../util'
 
 /** What the app offers every plug-in part; `hostFor` binds the parts' own plug-in (its pages and panels). */
 export interface HostBase {
   decks: DeckInfo[]
   deck: DeckInfo | null
+  view: PluginHostView
   notify: Notify
   reload: () => Promise<void>
   openDeck: (id: number | null) => void
@@ -24,6 +25,7 @@ const none = (): void => {}
 const STANDALONE: HostBase = {
   decks: [],
   deck: null,
+  view: { kind: 'other', deckId: null, path: null, space: null, card: null },
   notify: (message) => console.info(message),
   reload: () => Promise.resolve(),
   openDeck: none,
@@ -45,6 +47,7 @@ export function PluginHostProvider({ base, children }: { base: HostBase; childre
 export const toPluginHost = (base: HostBase, pluginId: string): PluginHost => ({
   decks: base.decks,
   deck: base.deck,
+  view: base.view,
   notify: base.notify,
   reload: base.reload,
   openDeck: base.openDeck,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -44,6 +44,7 @@ describe('spaces', () => {
       ['Folders', ['folder']],
       ['Notes', ['note']]
     ])
+    expect(space.groups[2].modules[0].w).toBe(COLUMNS)
     expect(space).toMatchObject({ color: 'sky', pattern: 'dots' })
     expect(unsorted(space, children)).toEqual([])
   })
@@ -87,6 +88,26 @@ describe('spaces', () => {
     expect(group.modules[0]).toMatchObject({ w: 4, collapsed: false })
     expect(group.modules[2]).toMatchObject({ items: [{ id: 'x', text: 'Chapter 1', done: true }] })
     expect(readSpaceDefaults({ color: 'neon', playful: false })).toEqual({ ...DEFAULT_SPACE_DEFAULTS, playful: false })
+  })
+
+  it('reads a link, embedded unless it says otherwise', () => {
+    const spaces = readSpaces({
+      Math: {
+        groups: [
+          {
+            id: 'g',
+            modules: [
+              { id: 'a', kind: 'link', url: 'https://youtu.be/abcdefgh', title: 'Lecture 1' },
+              { id: 'b', kind: 'link', url: 'https://example.org', embed: false }
+            ]
+          }
+        ]
+      }
+    })
+    expect(spaces.Math.groups[0].modules).toMatchObject([
+      { kind: 'link', url: 'https://youtu.be/abcdefgh', title: 'Lecture 1', embed: true, w: 2 },
+      { kind: 'link', url: 'https://example.org', title: '', embed: false }
+    ])
   })
 
   it('follows a renamed folder with the space and what is in it, and drops the space of a trashed one', () => {

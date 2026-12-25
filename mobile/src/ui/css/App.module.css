@@ -1,0 +1,104 @@
+.app {
+  --tab-bar: calc(3.3rem + env(safe-area-inset-bottom));
+  height: 100%;
+}
+
+.content {
+  height: 100%;
+}
+
+.tabBar {
+  position: fixed;
+  z-index: 20;
+  inset: auto 0 0;
+  display: flex;
+  padding: 0.25rem env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-top: 0.5px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: saturate(1.8) blur(20px);
+  -webkit-backdrop-filter: saturate(1.8) blur(20px);
+}
+
+.tab,
+.tab:hover:not(:disabled),
+.tab:active:not(:disabled) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  min-height: 3rem;
+  padding: 0.2rem 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  transform: none;
+}
+
+.tabActive,
+.tabActive:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.tabLabel {
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+
+.toastRegion {
+  position: fixed;
+  z-index: 60;
+  inset: auto 1rem calc(var(--tab-bar) + 0.75rem);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 100%;
+  padding: 0.75rem 0.75rem 0.75rem 1.1rem;
+  border-radius: 0.9rem;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.9375rem;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  animation: toast-in 0.25s ease-out;
+}
+
+.toastAboveRatings {
+  bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
+}
+
+.toastError {
+  background: var(--again);
+  color: var(--on-rating);
+}
+
+.toastUndo,
+.toastUndo:hover:not(:disabled) {
+  padding: 0.3rem 0.8rem;
+  border: 0;
+  border-radius: 99rem;
+  background: color-mix(in srgb, var(--bg) 22%, transparent);
+  color: inherit;
+  font-weight: 600;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tabBar {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

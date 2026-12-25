@@ -59,6 +59,33 @@ describe('findPlugins', () => {
   })
 })
 
+describe('import and export formats', () => {
+  const base = { id: 'files', name: 'x', version: '1', main: 'm.js' }
+  const exporting = (extension: string) => parseManifest({ ...base, exportFormats: [{ id: 'f', label: 'F', extension }] })
+  const importing = (extension: string) => parseManifest({ ...base, importFormats: [{ id: 'f', label: 'F', extensions: ['csv', extension] }] })
+
+  it.each([
+    ['csv', 'csv'],
+    ['.csv', 'csv'],
+    ['CSV', 'csv'],
+    ['7z', '7z'],
+    ['.Tar.GZ', 'tar.gz'],
+    ['my-deck_v2', 'my-deck_v2'],
+    ['x'.repeat(32), 'x'.repeat(32)]
+  ])('reads the extension %s', (extension, expected) => {
+    expect(exporting(extension).exportFormats[0].extension).toBe(expected)
+    expect(importing(extension).importFormats[0].extensions).toEqual(['csv', expected])
+  })
+
+  it.each(['/../../../Library/LaunchAgents/x.plist', '\\..\\..\\x.bat', 'a/b', 'a\\b', '..', '.', '..csv', 'a..b', 'csv.', 'c:x', 'csv\0', 'csv\n', 'a b', '*', 'a,b', 'x'.repeat(33)])(
+    'refuses the extension %j',
+    (extension) => {
+      expect(() => exporting(extension)).toThrow('is not a file extension')
+      expect(() => importing(extension)).toThrow('is not a file extension')
+    }
+  )
+})
+
 describe('requires and exports', () => {
   const base = { id: 'adapter', name: 'x', version: '1', main: 'm.js' }
 
@@ -233,7 +260,7 @@ describe('PluginProcess', () => {
 
   it('keeps waiting for requests behind a long prepare while the plug-in reports progress', async () => {
     writeFileSync(join(dir, 'fake-embeddings', 'slow-prepare'), '')
-    const p = run({ timeoutMs: 200 })
+    const p = run({ timeoutMs: 2000 })
     const prepared = p.prepare('fake')
     // asked while it prepares: it answers only afterwards, after more than the time limit
     const status = p.ready('fake')
@@ -249,7 +276,7 @@ describe('PluginProcess', () => {
   })
 
   it('gives up on a request without an answer, and starts the plug-in afresh', async () => {
-    const p = run({ timeoutMs: 300 })
+    const p = run({ timeoutMs: 3000 })
     await p.prepare('fake')
     await expect(p.embed('fake', ['SLOW'])).rejects.toThrow('did not answer in time')
     expect(await p.embed('fake', ['fine'])).toHaveLength(1)

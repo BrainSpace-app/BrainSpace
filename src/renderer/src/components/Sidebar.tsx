@@ -21,7 +21,7 @@ import {
 import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { keys } from '../platform'
-import { PluginNavSection } from '../plugins/slots'
+import { PluginMainNav, PluginNavSection } from '../plugins/slots'
 import { copyDroppedFiles } from '../sidebarDrop'
 import type { Notify } from '../util'
 import { ContentTree } from './ContentTree'
@@ -47,6 +47,7 @@ export function Sidebar({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onPrintFolder,
   onShareDeck,
   onExportDeck,
 
@@ -98,6 +99,8 @@ export function Sidebar({
   onForgetDeck: (deck: DeckInfo) => void
   /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to print the cards of the decks in a folder or space. */
+  onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
@@ -285,7 +288,7 @@ export function Sidebar({
         BrainSpace
       </div>
 
-      <button className={`tree-row home ${styles.searchButton}`} aria-haspopup="dialog" onClick={onSearch}>
+      <button className={`tree-row home ${styles.searchButton}`} data-tour="search" aria-haspopup="dialog" onClick={onSearch}>
         <span className="tree-icon">
           <SearchIcon size={16} />
         </span>
@@ -296,6 +299,7 @@ export function Sidebar({
       <nav className="tree">
         <button
           className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
+          data-tour="home"
           onClick={() => onOpen(null)}
           onDragOver={(e) => {
             const active = getActiveCarried()
@@ -339,7 +343,7 @@ export function Sidebar({
           <span className="tree-name">Home</span>
           <span className={styles.count}>{all.due}</span>
         </button>
-        <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+        <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} data-tour="spaces" onClick={onSpaces}>
           <span className="tree-icon">
             <LayoutGrid size={16} />
           </span>
@@ -351,7 +355,8 @@ export function Sidebar({
           </span>
           <span className="tree-name">Card graph</span>
         </button>
-        <button className={`tree-row ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
+        <PluginMainNav active={activePluginPage} onOpen={onOpenPluginPage} />
+        <button className={`tree-row ${calendarOpen ? 'active' : ''}`} data-tour="calendar" onClick={onCalendar}>
           <span className="tree-icon">
             <CalendarDays size={16} />
           </span>
@@ -484,6 +489,7 @@ export function Sidebar({
           onDeleteDeck={onDeleteDeck}
           onForgetDeck={onForgetDeck}
           onPrintDeck={onPrintDeck}
+          onPrintFolder={onPrintFolder}
           onShareDeck={onShareDeck}
           onExportDeck={onExportDeck}
           reload={reload}
@@ -507,13 +513,13 @@ export function Sidebar({
       <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
 
       <div className={styles.footer}>
-        <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
+        <button className={`tree-row ${settingsOpen ? 'active' : ''}`} data-tour="settings" onClick={onSettings}>
           <span className="tree-icon">
             <SettingsIcon size={18} />
           </span>
           <span className="tree-name">Settings</span>
         </button>
-        <button className={`tree-row ${helpOpen ? 'active' : ''}`} onClick={onHelp}>
+        <button className={`tree-row ${helpOpen ? 'active' : ''}`} data-tour="help" onClick={onHelp}>
           <span className="tree-icon">
             <CircleHelpIcon size={16} />
           </span>

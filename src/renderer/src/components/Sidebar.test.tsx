@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../../shared/notes'
 import { CARRY_TYPE } from '../dragItem'
+import { registrationsFor, registry } from '../plugins/registry'
 import { Sidebar } from './Sidebar'
 
 const notes: NoteEntry[] = [
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
 it('opens the search from its row', () => {
@@ -233,4 +235,60 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
     favHeader.dispatchEvent(dropSpace)
   })
   expect(onFavoriteSpace).toHaveBeenCalledWith('Physics', true)
+})
+
+it('shows a plug-in entry placed in main below Card graph, and the others in the Plug-ins section', () => {
+  const onOpenPluginPage = vi.fn()
+  registrationsFor('chat', ['nav'], registry).nav({ id: 'chat', label: 'Chat', pageId: 'chat', params: { from: 'sidebar' }, placement: 'main' })
+  registrationsFor('timer', ['nav'], registry).nav({ id: 'timer', label: 'Timer', pageId: 'timer' })
+  act(() =>
+    root.render(
+      <Sidebar
+        decks={[]}
+        activeId={null}
+        onOpen={vi.fn()}
+        onSearch={vi.fn()}
+        onGraph={vi.fn()}
+        graphOpen={false}
+        onSettings={vi.fn()}
+        onSyncSettings={vi.fn()}
+        onHelp={vi.fn()}
+        onDeleteDeck={vi.fn()}
+        onForgetDeck={vi.fn()}
+        onPrintDeck={vi.fn()}
+        onShareDeck={vi.fn()}
+        onExportDeck={vi.fn()}
+        activeNote={null}
+        onOpenNote={vi.fn()}
+        activeFolder={null}
+        onOpenFolder={vi.fn()}
+        onNoteMoved={vi.fn()}
+        settingsOpen={false}
+        activePluginPage={{ pluginId: 'chat', pageId: 'chat' }}
+        onOpenPluginPage={onOpenPluginPage}
+        helpOpen={false}
+        reload={() => Promise.resolve()}
+        notify={vi.fn()}
+        resizer={null}
+        newDeckRequest={0}
+      />
+    )
+  )
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
+  const names = rows.map((row) => row.querySelector('.tree-name')?.textContent)
+  const chat = names.indexOf('Chat')
+  expect(names[chat - 1]).toBe('Card graph')
+  expect(rows[chat].classList.contains('active')).toBe(true)
+  const section = () => host.querySelector('[aria-label="Plug-ins"]')
+  expect(section()?.textContent).toBe('Plug-insTimer')
+
+  act(() => rows[chat].click())
+  expect(onOpenPluginPage).toHaveBeenCalledWith('chat', 'chat', { from: 'sidebar' })
+
+  act(() => registry.removePlugin('timer'))
+  expect(section()).toBeNull()
+  expect(host.textContent).toContain('Chat')
+
+  act(() => registry.removePlugin('chat'))
+  expect(host.textContent).not.toContain('Chat')
 })

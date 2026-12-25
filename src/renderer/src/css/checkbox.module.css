@@ -1,3 +1,7 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.base {
 .checkbox {
   display: inline-flex;
   align-items: center;
@@ -17,3 +21,4 @@
 .checkbox:disabled { opacity: 0.5; cursor: not-allowed; }
 .indicator { display: flex; }
 .indicator svg { width: 0.8rem; height: 0.8rem; }
+}

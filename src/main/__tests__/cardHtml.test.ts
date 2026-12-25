@@ -17,8 +17,42 @@ it('keeps what the editor can make and removes the rest', () => {
 })
 
 it('leaves formulas and text that only looks like a tag alone', () => {
-  expect(toEditorHtml('\\(x<y\\) and \\(a > b\\)')).toBe('\\(x<y\\) and \\(a > b\\)')
-  expect(toEditorHtml('3 <x and y> 2')).toBe('3 <x and y> 2')
+  expect(toEditorHtml('\\(x<y\\) and \\(a > b\\)')).toBe('\\(x&lt;y\\) and \\(a > b\\)')
+  expect(toEditorHtml('3 <x and y> 2')).toBe('3 &lt;x and y> 2')
+})
+
+it('keeps the markup and entities a formula may hold', () => {
+  for (const html of ['\\(a<br>b\\)', '\\(x &lt; y\\)', '\\[<div>a &amp; b</div><div>c</div>\\]', '\\(<span style="color: #e5484d">x</span>\\)'])
+    expect(toEditorHtml(html)).toBe(html)
+})
+
+it('gives the same result when its own output is cleaned again', () => {
+  for (const html of ['\\(x<y\\)', '3 <x and y> 2', '<p title="a>b">1 < 2</p>', '<img src=a.png alt=\'"<b>"\'>']) {
+    const cleaned = toEditorHtml(html)
+    expect(toEditorHtml(cleaned)).toBe(cleaned)
+  }
+})
+
+it.each([
+  ['a slash instead of a space', 'a<img/onerror=alert(1) src=x>', 'a<img src="x">'],
+  ['a slash in a tag the editor does not make', '<svg/onload=alert(1)>', ''],
+  ['a tag inside a formula', '\\(<img src=x onerror=alert(1)>\\)', '\\(&lt;img src=x onerror=alert(1)>\\)'],
+  ['a quoted attribute inside a formula', '\\(<b onclick="alert(1)">x</b>\\)', '\\(<b>x</b>\\)'],
+  ['a formula that starts in one attribute and ends in another', '<img alt="\\(" onerror="alert(1)" src="\\)">', '<img alt="\\(">'],
+  ['brackets in an attribute', '<img alt="<>" onerror="alert(1)">', '<img alt="&lt;&gt;">'],
+  ['a tag that is not closed', '<img src=x onerror=alert(1) ', '&lt;img src=x onerror=alert(1) '],
+  ['an unknown tag', '<x onfocus=alert(1) autofocus tabindex=1>', '&lt;x onfocus=alert(1) autofocus tabindex=1>'],
+  ['a tag in an attribute of an unknown tag', '<x a="<img src=x onerror=alert(1)>">', '&lt;x a="&lt;img src=x onerror=alert(1)>">'],
+  ['a tag put together by a removed comment', '<<!-- -->img src=x onerror=alert(1)>', '&lt;img src=x onerror=alert(1)>'],
+  ['a tag put together by a removed tag', '<<a>img src=x onerror=alert(1)>', '&lt;img src=x onerror=alert(1)>']
+])('lets no handler through with %s', (_name, html, cleaned) => {
+  expect(toEditorHtml(html)).toBe(cleaned)
+})
+
+it('keeps only images from the media folder', () => {
+  for (const src of ['javascript:x', 'java&#115;cript&#58;x', 'javascript&colon;x', 'data:image/svg+xml,x', 'https://example.com/a.png', '//example.com/a.png', '&#x2f;&#47example.com', '..\\a.png'])
+    expect(toEditorHtml(`<img src="${src}">`)).toBe('<img>')
+  expect(toEditorHtml('<img src="a&amp;b &#39;1&#39;.png">')).toBe('<img src="a&amp;b &#39;1&#39;.png">')
 })
 
 it('finds the images of a field however their src is written', () => {

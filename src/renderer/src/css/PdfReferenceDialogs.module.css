@@ -1,6 +1,6 @@
-.form { display: grid; gap: 0.9rem; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .previewBox {
-  display: grid; gap: 0.5rem; padding: 0.7rem;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 0.7rem;
   border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.75);
   background: var(--surface-2);
 }
@@ -21,7 +21,7 @@
   font-size: 0.78rem; font-weight: 500;
 }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
-.field { display: grid; gap: 0.3rem; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; }
 .field label { font-size: 0.82rem; font-weight: 500; color: var(--muted); }
 .textarea {
   width: 100%; min-height: 4.5rem; padding: 0.55rem 0.7rem; resize: vertical;
@@ -43,3 +43,4 @@
 .noteItem:hover { background: var(--surface-2); }
 .noteItemActive { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .noteFolder { color: var(--muted); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.3rem; }

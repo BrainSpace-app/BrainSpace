@@ -2,6 +2,8 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Help } from '../views/Help'
+import { HelpContext, HelpLink } from './HelpLink'
 import { Modal, useDiscardQuestion } from './Modal'
 import { RowMenu } from './RowMenu'
 import { Dialog, DialogContent, DialogTitle } from './shadcn/dialog'
@@ -33,7 +35,15 @@ function Form({ onClose }: { onClose: () => void }) {
 }
 
 const backdrop = (): HTMLElement => document.querySelector('.backdrop')!
-const escape = (): void => void act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+const escape = (): void => void act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+const click = (element: Element): Promise<void> =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  })
 /** A key pressed where the focus is, as the browser sends it; returns whether nothing handled it. */
 const press = (key: string, init: KeyboardEventInit = {}): boolean => {
   let unhandled = true
@@ -51,26 +61,22 @@ const type = (value: string): void => {
   })
 }
 
-it('closes an empty form at once, by a click next to it', () => {
+it('closes an empty form at once, by a click next to it', async () => {
   const onClose = vi.fn()
   act(() => {
     root.render(<Form onClose={onClose} />)
   })
-  act(() => {
-    backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-  })
+  await click(backdrop())
   expect(onClose).toHaveBeenCalledTimes(1)
 })
 
-it('keeps a form with input open on a click next to it, and asks on Escape and Done', () => {
+it('keeps a form with input open on a click next to it, and asks on Escape and Done', async () => {
   const onClose = vi.fn()
   act(() => {
     root.render(<Form onClose={onClose} />)
   })
   type('Ciao')
-  act(() => {
-    backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-  })
+  await click(backdrop())
   expect(onClose).not.toHaveBeenCalled()
   expect(document.body.textContent).not.toContain('Discard this card?')
 
@@ -124,46 +130,78 @@ it('forgets the question when the input is undone, and asks anew later', () => {
   expect(onClose).not.toHaveBeenCalled()
 })
 
-it('keeps its focus events from the document, where a dialog of the UI kit traps the focus', () => {
-  const atDocument = vi.fn()
-  document.addEventListener('focusin', atDocument)
-  act(() =>
-    root.render(
-      <Modal title="Install a plug-in?" onClose={() => {}} footer={<button>Install</button>}>
-        <p>Sure?</p>
-      </Modal>
-    )
-  )
-  act(() => {
-    document.querySelector('button')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-  })
-  expect(atDocument).not.toHaveBeenCalled()
-  document.removeEventListener('focusin', atDocument)
+it('stays open on a click on a message over it', async () => {
+  const onClose = vi.fn()
+  const toast = document.body.appendChild(document.createElement('div'))
+  toast.className = 'toast-region'
+  toast.innerHTML = '<button>Undo</button>'
+  act(() => root.render(<Form onClose={onClose} />))
+  await click(toast.querySelector('button')!)
+  expect(onClose).not.toHaveBeenCalled()
+  await click(backdrop())
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the document from seeing the focus leave for it, but not what loses the focus', () => {
-  const atDocument = vi.fn()
-  const onBlur = vi.fn()
-  document.addEventListener('focusout', atDocument)
-  act(() =>
-    root.render(
-      <>
-        <button onBlur={onBlur}>Behind</button>
-        <Modal title="Invitations" onClose={() => {}}>
-          <button>Done</button>
+it('is named by its title and hides the page behind it from screen readers', () => {
+  act(() => root.render(<Form onClose={vi.fn()} />))
+  const dialog = document.querySelector('.modal')!
+  expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Add cards')
+  expect(dialog.getAttribute('aria-modal')).toBe('true')
+  expect(host.getAttribute('aria-hidden')).toBe('true')
+})
+
+it('focuses the field that asks for it, also over another dialog that holds the focus', () => {
+  const render = (both: boolean): void =>
+    act(() =>
+      root.render(
+        <Modal title="Edit card" onClose={vi.fn()}>
+          <button>Code</button>
+          {both && (
+            <Modal title="Insert code" onClose={vi.fn()}>
+              <select />
+              <textarea autoFocus />
+            </Modal>
+          )}
         </Modal>
-      </>
+      )
     )
-  )
-  atDocument.mockClear()
-  const leave = (relatedTarget: HTMLElement | null): void =>
-    act(() => void button('Behind').dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget })))
-  leave(button('Done'))
-  expect(atDocument).not.toHaveBeenCalled()
-  expect(onBlur).toHaveBeenCalledTimes(1)
-  leave(null)
-  expect(atDocument).toHaveBeenCalledTimes(1)
-  document.removeEventListener('focusout', atDocument)
+  render(false)
+  expect(document.activeElement).toBe(button('Code'))
+  render(true)
+  expect(document.activeElement).toBe(document.querySelector('textarea'))
+  render(false)
+  expect(document.activeElement).toBe(button('Code'))
+})
+
+it('lets the help opened from it come to the front, close alone and give the focus back', async () => {
+  const onClose = vi.fn()
+  function Page() {
+    const [help, setHelp] = useState(false)
+    return (
+      <HelpContext.Provider value={() => setHelp(true)}>
+        <Modal title="Deck options" onClose={onClose} actions={<HelpLink to="studying#deck-options" />}>
+          <input />
+        </Modal>
+        {help && <Help to="studying#deck-options" onOpen={vi.fn()} onClose={() => setHelp(false)} onIntroduction={vi.fn()} />}
+      </HelpContext.Provider>
+    )
+  }
+  act(() => root.render(<Page />))
+  const link = button('?')
+  act(() => link.focus())
+  act(() => link.click())
+  const dialogs = [...document.querySelectorAll('[role="dialog"]')]
+  expect(dialogs).toHaveLength(2)
+  expect(dialogs[0].classList.contains('modal')).toBe(true)
+  expect(dialogs[1].contains(document.activeElement)).toBe(true)
+  expect(dialogs[0].getAttribute('aria-hidden')).toBe('true')
+  press('Escape')
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(link)
+  press('Escape')
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 it('moves the focus into the dialog, keeps Tab inside it, and gives the focus back when it closes', () => {

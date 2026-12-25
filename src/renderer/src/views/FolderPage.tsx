@@ -29,6 +29,7 @@ const limitSummary = (limits: FolderOptions | null): string => {
 /** The page of a folder: everything in it, decks, notes and folders below it, as one tree. */
 export function FolderPage({
   decks,
+  decksLoaded,
   path,
   onOpenDeck,
   onOpenNote,
@@ -45,6 +46,8 @@ export function FolderPage({
   favorite = false,
   onFavorite = () => {},
   onStudyAll = () => {},
+  onAddCards = () => {},
+  onSearch = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
   reloadDecks = () => Promise.resolve(),
@@ -58,6 +61,7 @@ export function FolderPage({
   spaceFolders
 }: {
   decks: DeckInfo[]
+  decksLoaded?: boolean
   path: string
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
@@ -82,6 +86,8 @@ export function FolderPage({
   onFavorite?: (favorite: boolean) => void
   /** Studies these decks together. */
   onStudyAll?: (deckIds: number[]) => void
+  onAddCards?: (deckId: number) => void
+  onSearch?: () => void
   /** Studies the decks of a folder inside the space. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of these decks. */
@@ -109,7 +115,7 @@ export function FolderPage({
   const loadLimits = useCallback(() => {
     void window.api.getFolderOptions(path).then(setLimits, () => setLimits(null))
   }, [path])
-  useEffect(loadLimits, [loadLimits])
+  useEffect(loadLimits, [loadLimits, version])
 
   const folder = useMemo(
     () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
@@ -171,7 +177,7 @@ export function FolderPage({
               </Button>
             )}
             {due > 0 && (
-              <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+              <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due cards of all decks in this folder together">
                 <GraduationCapIcon size={18} /> Study ({due})
               </Button>
             )}
@@ -189,7 +195,7 @@ export function FolderPage({
           </div>
         </header>
       )}
-      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={loadLimits} />}
+      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}
@@ -198,6 +204,7 @@ export function FolderPage({
           name={name}
           nodes={folder.children}
           decks={decks}
+          decksLoaded={decksLoaded}
           space={space}
           defaults={spaceDefaults}
           version={version}
@@ -212,6 +219,8 @@ export function FolderPage({
           favorite={favorite}
           onFavorite={onFavorite}
           onStudyAll={onStudyAll}
+          onAddCards={onAddCards}
+          onSearch={onSearch}
           onStudyDeck={onStudy}
           onStudyFolder={onStudyFolder}
           onGraph={onGraph}
@@ -235,7 +244,7 @@ export function FolderPage({
         </>
       )}
       {showSpace ? null : folder.children.length === 0 ? (
-        <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
+        <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or click the + next to its name there.</p>
       ) : (
         <FolderContents
           key={path}

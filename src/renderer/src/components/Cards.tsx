@@ -1,6 +1,7 @@
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/Cards.module.css'
 import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
@@ -8,6 +9,7 @@ import type { SyncCardVersion } from '../../../shared/sync'
 import historyStyles from '../css/CardHistory.module.css'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
+import { useKeysOutsideDialogs } from '../dialogLayers'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
@@ -23,6 +25,7 @@ import { Bookmark, ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
+import { SameFrontNote } from './SameFrontNote'
 import { DialogButtons, IconButton } from './ui'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -40,7 +43,8 @@ export function CardList({
   onChanged,
   onTag,
   notify,
-  empty
+  empty,
+  compact = false
 }: {
   decks: DeckInfo[]
   deckId: number | readonly number[] | null
@@ -55,6 +59,7 @@ export function CardList({
   notify: Notify
   /** Shown when no card is listed, in place of the usual message. */
   empty?: ReactNode
+  compact?: boolean
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   /** Until the first search answers, an empty list says nothing. */
@@ -160,21 +165,14 @@ export function CardList({
   }
 
   // ⌘A selects every card in the list, Escape clears the selection (not while typing somewhere)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal')) return
-      if (document.querySelector('.modal')) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
-        e.preventDefault()
-        setSelected(new Set(cards.map((c) => c.id)))
-      } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [cards, selected.size])
+  useKeysOutsideDialogs((e) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
+      e.preventDefault()
+      setSelected(new Set(cards.map((c) => c.id)))
+    } else if (e.key === 'Escape' && selected.size) setSelected(new Set())
+  })
   const chosen = cards.filter((c) => selected.has(c.id))
-  // a column for the card types, when a listed card has some
-  const showTypes = cardTypes.on && cards.some((c) => c.variants.length > 0)
   const allChosen = cards.length > 0 && chosen.length === cards.length
 
   /**
@@ -279,7 +277,7 @@ export function CardList({
               if (more && box.scrollTop + box.clientHeight > box.scrollHeight - 300) setLimit(cards.length + PAGE)
             }}
           >
-          <table className="cards">
+          <table className={`cards ${compact ? styles.compact : ''}`}>
             <thead>
               <tr>
                 <th className="col-check">
@@ -293,19 +291,13 @@ export function CardList({
                 <th className="col-num">#</th>
                 <th>Front</th>
                 <th>Back</th>
-                <th className="col-tags">Tags</th>
-                {showTypes && (
-                  <th className={typeStyles.colTypes} title="Other ways the card is asked while studying">
-                    Types
-                  </th>
-                )}
                 <th className="col-status">Status</th>
                 <th className="col-actions" />
               </tr>
             </thead>
             <tbody>
               {cards.map((c, i) => (
-                <CardRow key={c.id} card={c} index={i} selected={selected.has(c.id)} showTypes={showTypes} due={formatDue(c, now)} actions={rowActions} />
+                <CardRow key={c.id} card={c} index={i} selected={selected.has(c.id)} showTypes={cardTypes.on} due={formatDue(c, now)} actions={rowActions} />
               ))}
             </tbody>
           </table>
@@ -384,6 +376,8 @@ const CardRow = memo(function CardRow({
   due: string
   actions: RowActions
 }) {
+  const hasTags = parseTags(c.tags).length > 0
+  const hasTypes = showTypes && c.variants.length > 0
   return (
     <tr
       className={`${c.suspended ? 'suspended' : ''} ${selected ? 'selected' : ''}`}
@@ -395,24 +389,30 @@ const CardRow = memo(function CardRow({
       </td>
       <td className="col-num">{i + 1}</td>
       <td>
-        {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
-        <button type="button" className={styles.openCard}>
-          {previewText(c.front)}
-        </button>
+        <div className={styles.card}>
+          <div className={styles.front}>
+            {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
+            <button type="button" className={styles.openCard}>
+              <span className={styles.text}>{previewText(c.front)}</span>
+            </button>
+          </div>
+          {(hasTags || hasTypes) && (
+            <div className={styles.details}>
+              {hasTags && <TagList tags={c.tags} onTag={actions.tag} />}
+              {hasTypes && <CardTypeIcons variants={c.variants} />}
+            </div>
+          )}
+        </div>
       </td>
-      <td>{previewText(c.back)}</td>
-      <td className="col-tags"><TagList tags={c.tags} onTag={actions.tag} /></td>
-      {showTypes && (
-        <td className={typeStyles.colTypes}>
-          <CardTypeIcons variants={c.variants} />
-        </td>
-      )}
       <td>
+        <span className={styles.text}>{previewText(c.back)}</span>
+      </td>
+      <td className={styles.status} title={!c.suspended && c.kind !== 'new' ? due : undefined}>
         <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
           {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
         </span>
         {/* when it is due, for cards that have a date (not new, not suspended) */}
-        {!c.suspended && c.kind !== 'new' && <span className="due">{due}</span>}
+        {!c.suspended && c.kind !== 'new' && <span className={styles.due}>{due}</span>}
       </td>
       <td className="col-actions">
         <div className="row-buttons">
@@ -481,6 +481,7 @@ export function CardViewer({
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
   const [formDirty, setFormDirty] = useState(false)
+  const [formActions, setFormActions] = useState<HTMLElement | null>(null)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
@@ -589,6 +590,7 @@ export function CardViewer({
       onKeyDown={onKey}
       keepOpen={unsaved}
       notice={question}
+      footer={editing && <div className={styles.formActions} ref={setFormActions} />}
       actions={
         !editing && (
           <>
@@ -637,6 +639,7 @@ export function CardViewer({
           key={card.id}
           card={card}
           decks={decks}
+          actions={formActions}
           notify={notify}
           onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
@@ -712,6 +715,7 @@ export function CardViewer({
 function CardForm({
   card,
   decks,
+  actions,
   notify,
   onCancel,
   onSaved,
@@ -720,6 +724,7 @@ function CardForm({
 }: {
   card: CardRecord
   decks: DeckInfo[]
+  actions: HTMLElement | null
   notify: Notify
   onCancel: () => void
   onSaved: () => Promise<void>
@@ -755,6 +760,7 @@ function CardForm({
   return (
     <div className="form-grid">
       <FieldInput label="Front" value={front} onChange={setFront} notify={notify} autoFocus />
+      <SameFrontNote front={front} deckId={deckId} exceptId={card.id} />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
       <div className={tagStyles.field}>
         <span>Tags</span>
@@ -768,27 +774,31 @@ function CardForm({
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>
-      <div className="row-actions form-actions">
-        <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
-          Delete
-        </button>
-        <button
-          className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
-          title="Mark the card to find it again; it is saved at once"
-          onClick={() => {
-            setBookmarked(!bookmarked)
-            return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
-          }}
-        >
-          <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
-        </button>
-        {card.kind !== 'new' && (
-          <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
-            Reset progress
-          </button>
+      {actions &&
+        createPortal(
+          <>
+            <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
+              Delete
+            </button>
+            <button
+              className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
+              title="Mark the card to find it again; it is saved at once"
+              onClick={() => {
+                setBookmarked(!bookmarked)
+                return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
+              }}
+            >
+              <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
+            </button>
+            {card.kind !== 'new' && (
+              <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
+                Reset progress
+              </button>
+            )}
+            <DialogButtons onCancel={onCancel} onConfirm={save} />
+          </>,
+          actions
         )}
-        <DialogButtons onCancel={onCancel} onConfirm={save} />
-      </div>
     </div>
   )
 }

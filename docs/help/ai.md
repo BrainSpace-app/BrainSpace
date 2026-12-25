@@ -13,12 +13,12 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 
 | Tool | What it does |
 | ---- | ------------ |
-| `list_decks` | Lists all decks as a tree, with what is due today and how much is learned. |
+| `list_decks` | Lists all decks as a tree, with what is due today and the share of cards that are well known (21 days or more between reviews; suspended cards are left out). |
 | `create_deck` | Creates a deck, with a description and icon if wanted. `Semester 1::Math` creates both levels. |
-| `get_deck` | Shows a deck's description, icon, background image, study options and subdecks. |
+| `get_deck` | Shows a deck's description, icon, background image and study options. |
 | `update_deck` | Changes a deck's name, place in the tree, description, icon, background image and study options. |
-| `delete_deck` | Deletes a deck with its subdecks and cards. Can be undone. |
-| `list_cards` | Lists all cards of a deck (with subdecks) or of all decks, page by page. |
+| `delete_deck` | Deletes a deck with its cards. Can be undone. |
+| `list_cards` | Lists all cards of a deck or of all decks, page by page. |
 | `search_cards` | Finds cards by text or tag. |
 | `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
@@ -141,8 +141,8 @@ Open a deck with due cards and click **Talk**.
 - Say "repeat" to hear the question again, or "stop" to end.
 - After the feedback you can change the grade with the four buttons, or [[1]] to [[4]].
 - **Pause** and **Continue** stop and resume. **End** ([[Esc]]) goes back to the deck.
-- The menu at the top sets the language of this deck. Its subdecks use it too. Without it, the deck uses its
-  parent's language or the default from Settings.
+- The menu at the top sets the language of this deck. Without it, the deck uses the default
+  from Settings.
 
 The model remembers the last few cards of the session, so each question can lead on from the one before.
 

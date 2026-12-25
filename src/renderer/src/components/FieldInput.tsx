@@ -52,7 +52,8 @@ import {
   type TextFormatType
 } from 'lexical'
 import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import styles from '../css/FieldInput.module.css'
 import { $createImageNodes, ImageNode } from '../editor/ImageNode'
 import { $createPdfRefNode, PdfRefNode } from '../editor/PdfRefNode'
 import { matchPdfClipboard } from '../pdfClipboard'
@@ -62,11 +63,13 @@ import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
 import { CodeDialog } from './CodeDialog'
 import { HelpLink } from './HelpLink'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../editor/CodeNode'
 import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
 import { keys } from '../platform'
+import { Toolbar as ToolbarPrimitive } from 'radix-ui'
 import { PluginEditorTools } from '../plugins/EditorTools'
 
 const IMPORT_TAG = 'field-import'
@@ -392,58 +395,106 @@ const BLOCKS: [Block, string][] = [
   ['quote', 'Quote']
 ]
 
-/** A toolbar button that opens a small panel below it, e.g. the colors. */
+type RunAfterClose = (action: () => void) => void
+
 function ToolMenu({
   label,
   title,
   wide,
+  returnToEditor,
   children
 }: {
   label: ReactNode
   title: string
-  /** For a label that changes, e.g. the paragraph style: a fixed width, so the toolbar does not jump. */
   wide?: boolean
-  children: (close: () => void) => ReactNode
+  returnToEditor: RefObject<boolean>
+  children: ReactNode | ((runAfterClose: RunAfterClose) => ReactNode)
 }) {
+  const [editor] = useLexicalComposerContext()
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    // in the capture phase: the focus stays in the editor, and the dialog around it must not close with the panel
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
+  const afterClose = useRef<(() => void) | null>(null)
+
+  const onOpenChange = (next: boolean): void => {
+    const comesFromAnotherMenu = !!document.activeElement?.closest('[role="menu"]')
+    if (next && !comesFromAnotherMenu) returnToEditor.current = !!editor.getRootElement()?.contains(document.activeElement)
+    setOpen(next)
+  }
+
+  const onCloseAutoFocus = (e: Event): void => {
+    const action = afterClose.current
+    afterClose.current = null
+    const focusIsElsewhere = !!document.activeElement && document.activeElement !== document.body
+    if (focusIsElsewhere) e.preventDefault()
+    else if (returnToEditor.current) {
       e.preventDefault()
-      e.stopPropagation()
-      setOpen(false)
+      focusEditor(editor)
     }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
+    action?.()
+  }
+
   return (
-    <span className="tool-menu" ref={ref}>
-      <button
-        type="button"
-        title={title}
-        className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
+    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
+      <ToolbarPrimitive.Button asChild>
+        <DropdownMenuTrigger
+          data-slot={undefined}
+          title={title}
+          className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {label}
+          <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
+        </DropdownMenuTrigger>
+      </ToolbarPrimitive.Button>
+      <DropdownMenuContent
+        className={styles.panel}
+        align="start"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen(!open)}
+        onClick={() => (returnToEditor.current = true)}
+        onKeyDown={moveSideways}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
-        {label}
-        <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
-      </button>
-      {open && (
-        <div className="tool-panel" onMouseDown={(e) => e.preventDefault()}>
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </span>
+        {typeof children === 'function' ? children((action) => (afterClose.current = action)) : children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function focusEditor(editor: LexicalEditor): void {
+  editor.focus(() => {
+    const root = editor.getRootElement()
+    if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true })
+  })
+}
+
+function moveSideways(e: ReactKeyboardEvent<HTMLElement>): void {
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  e.preventDefault()
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+  items[items.indexOf(document.activeElement as HTMLElement) + step]?.focus()
+}
+
+function Swatches({
+  label,
+  none,
+  colors,
+  onPick
+}: {
+  label: string
+  none: string
+  colors: typeof TEXT_COLORS
+  onPick: (value: string | null) => void
+}) {
+  return (
+    <>
+      <DropdownMenuLabel className={styles.label}>{label}</DropdownMenuLabel>
+      <div role="group" aria-label={label} className={styles.swatches}>
+        <DropdownMenuItem className={`${styles.swatch} ${styles.none}`} title={none} aria-label={none} onSelect={() => onPick(null)} />
+        {colors.map(([name, value]) => (
+          <DropdownMenuItem key={name} className={styles.swatch} title={name} aria-label={name} style={{ background: value }} onSelect={() => onPick(value)} />
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -465,6 +516,7 @@ function Toolbar({
   const [align, setAlign] = useState<ElementFormatType>('')
   const [block, setBlock] = useState<Block>('paragraph')
   const [inTable, setInTable] = useState(false)
+  const returnToEditor = useRef(false)
 
   useEffect(
     () =>
@@ -503,153 +555,152 @@ function Toolbar({
   const table = (change: () => void): void => editor.update(change)
 
   const formatButton = ({ format, label, title }: (typeof FORMATS)[number]): ReactNode => (
-    <button
+    <ToolbarPrimitive.Button
       key={format}
-      type="button"
       title={title}
       className={active.has(format) ? 'active' : ''}
       onMouseDown={keepFocus}
       onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format)}
     >
       {label}
-    </button>
+    </ToolbarPrimitive.Button>
   )
   const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center')) ?? ALIGNMENTS[0]
 
   return (
-    <div className="editor-toolbar">
-      <ToolMenu label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
-        {(close) => (
-          <div className="tool-list">
-            {BLOCKS.map(([b, label]) => (
-              <button key={b} type="button" className={`block-${b} ${block === b ? 'active' : ''}`} onClick={() => (setBlockType(b), close())}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+    <ToolbarPrimitive.Root className="editor-toolbar" aria-label="Formatting">
+      <ToolMenu returnToEditor={returnToEditor} label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
+        {BLOCKS.map(([b, label]) => (
+          <DropdownMenuItem
+            key={b}
+            role="menuitemradio"
+            aria-checked={block === b}
+            className={`${styles.item} ${styles[b]}`}
+            onSelect={() => setBlockType(b)}
+          >
+            {label}
+          </DropdownMenuItem>
+        ))}
       </ToolMenu>
       <span className="sep" />
       {FORMATS.slice(0, 3).map(formatButton)}
-      <ToolMenu label="More" title="Strikethrough, highlight, subscript and superscript">
-        {() => <div className="tool-row">{FORMATS.slice(3).map(formatButton)}</div>}
+      <ToolMenu returnToEditor={returnToEditor} label="More" title="Strikethrough, highlight, subscript and superscript">
+        <div className={styles.row}>
+          {FORMATS.slice(3).map(({ format, label, title }) => (
+            <DropdownMenuItem
+              key={format}
+              role="menuitemcheckbox"
+              aria-checked={active.has(format)}
+              aria-label={title}
+              title={title}
+              className={styles.tool}
+              onSelect={(e) => {
+                e.preventDefault()
+                editor.update(() => void editor.dispatchCommand(FORMAT_TEXT_COMMAND, format), { tag: SKIP_DOM_SELECTION_TAG })
+              }}
+            >
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </div>
       </ToolMenu>
-      <ToolMenu label={<span className="tool-color">A</span>} title="Text and background color">
-        {(close) => (
+      <ToolMenu returnToEditor={returnToEditor} label={<span className="tool-color">A</span>} title="Text and background color">
+        <Swatches label="Text" none="Default" colors={TEXT_COLORS} onPick={(value) => color('color', value)} />
+        <Swatches label="Background" none="None" colors={BACKGROUND_COLORS} onPick={(value) => color('background-color', value)} />
+      </ToolMenu>
+      <span className="sep" />
+      <ToolMenu returnToEditor={returnToEditor} label="• List" title="Lists">
+        <DropdownMenuItem className={styles.item} onSelect={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}>
+          • Bulleted list
+        </DropdownMenuItem>
+        <DropdownMenuItem className={styles.item} onSelect={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>
+          1. Numbered list
+        </DropdownMenuItem>
+      </ToolMenu>
+      <ToolMenu returnToEditor={returnToEditor} label={currentAlign[2]} title="Alignment">
+        <div className={styles.row}>
+          {ALIGNMENTS.map(([a, title, icon]) => (
+            <DropdownMenuItem
+              key={a}
+              role="menuitemradio"
+              aria-checked={(align || 'center') === a}
+              aria-label={title}
+              title={title}
+              className={styles.tool}
+              onSelect={() => editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, a)}
+            >
+              {icon}
+            </DropdownMenuItem>
+          ))}
+        </div>
+      </ToolMenu>
+      <span className="sep" />
+      <ToolMenu returnToEditor={returnToEditor} label="+ Insert" title="Insert a table, formula, code block or image">
+        {(runAfterClose) => (
           <>
-            <span className="tool-panel-label">Text</span>
-            <div className="tool-swatches">
-              <button type="button" className="swatch none" title="Default" onClick={() => (color('color', null), close())} />
-              {TEXT_COLORS.map(([name, value]) => (
-                <button key={name} type="button" className="swatch" title={name} style={{ background: value }} onClick={() => (color('color', value), close())} />
-              ))}
-            </div>
-            <span className="tool-panel-label">Background</span>
-            <div className="tool-swatches">
-              <button type="button" className="swatch none" title="None" onClick={() => (color('background-color', null), close())} />
-              {BACKGROUND_COLORS.map(([name, value]) => (
-                <button key={name} type="button" className="swatch" title={name} style={{ background: value }} onClick={() => (color('background-color', value), close())} />
-              ))}
-            </div>
-          </>
-        )}
-      </ToolMenu>
-      <span className="sep" />
-      <ToolMenu label="• List" title="Lists">
-        {(close) => (
-          <div className="tool-list">
-            <button type="button" onClick={() => (editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined), close())}>
-              • Bulleted list
-            </button>
-            <button type="button" onClick={() => (editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined), close())}>
-              1. Numbered list
-            </button>
-          </div>
-        )}
-      </ToolMenu>
-      <ToolMenu label={currentAlign[2]} title="Alignment">
-        {(close) => (
-          <div className="tool-row">
-            {ALIGNMENTS.map(([a, title, icon]) => (
-              <button
-                key={a}
-                type="button"
-                title={title}
-                // unaligned text shows centered, like on the cards
-                className={(align || 'center') === a ? 'active' : ''}
-                onClick={() => (editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, a), close())}
-              >
-                {icon}
-              </button>
-            ))}
-          </div>
-        )}
-      </ToolMenu>
-      <span className="sep" />
-      <ToolMenu label="+ Insert" title="Insert a table, formula, code block or image">
-        {(close) => (
-          <div className="tool-list">
             {[
               [2, 2],
               [3, 3],
               [4, 3]
             ].map(([rows, columns]) => (
-              <button
+              <DropdownMenuItem
                 key={`${rows}x${columns}`}
-                type="button"
-                onClick={() => {
+                className={styles.item}
+                onSelect={() =>
                   editor.dispatchCommand(INSERT_TABLE_COMMAND, { rows: String(rows), columns: String(columns), includeHeaders: { rows: true, columns: false } })
-                  close()
-                }}
+                }
               >
                 ▦ Table, {rows} × {columns}
-              </button>
+              </DropdownMenuItem>
             ))}
-            <hr />
-            <button type="button" title="Or type \( … \)" onClick={() => (onAddMath(), close())}>
+            <DropdownMenuSeparator className={styles.separator} />
+            <DropdownMenuItem className={styles.item} title="Or type \( … \)" onSelect={() => runAfterClose(onAddMath)}>
               ∑ Formula
-            </button>
-            <button type="button" onClick={() => (onAddCode(), close())}>
+            </DropdownMenuItem>
+            <DropdownMenuItem className={styles.item} onSelect={() => runAfterClose(onAddCode)}>
               {'</>'} Code block
-            </button>
-            <button type="button" title="Or paste or drop one" onClick={() => (onAddImage(), close())}>
+            </DropdownMenuItem>
+            <DropdownMenuItem className={styles.item} title="Or paste or drop one" onSelect={onAddImage}>
               ▣ Image
-            </button>
-          </div>
+            </DropdownMenuItem>
+          </>
         )}
       </ToolMenu>
       {inTable && (
-        <ToolMenu label="Table" title="Rows and columns of this table">
-          {(close) => (
-            <div className="tool-list">
-              <button type="button" onClick={() => (table(() => $insertTableRowAtSelection(true)), close())}>Add row below</button>
-              <button type="button" onClick={() => (table(() => $insertTableColumnAtSelection(true)), close())}>Add column right</button>
-              <button type="button" onClick={() => (table(() => $deleteTableRowAtSelection()), close())}>Delete row</button>
-              <button type="button" onClick={() => (table(() => $deleteTableColumnAtSelection()), close())}>Delete column</button>
-              <hr />
-              <button
-                type="button"
-                className="danger-item"
-                onClick={() => {
-                  table(() => {
-                    const node = $getSelection()?.getNodes()[0]
-                    if (node) $findMatchingParent(node, $isTableNode)?.remove()
-                  })
-                  close()
-                }}
-              >
-                Delete table
-              </button>
-            </div>
-          )}
+        <ToolMenu returnToEditor={returnToEditor} label="Table" title="Rows and columns of this table">
+          <DropdownMenuItem className={styles.item} onSelect={() => table(() => $insertTableRowAtSelection(true))}>
+            Add row below
+          </DropdownMenuItem>
+          <DropdownMenuItem className={styles.item} onSelect={() => table(() => $insertTableColumnAtSelection(true))}>
+            Add column right
+          </DropdownMenuItem>
+          <DropdownMenuItem className={styles.item} onSelect={() => table(() => $deleteTableRowAtSelection())}>
+            Delete row
+          </DropdownMenuItem>
+          <DropdownMenuItem className={styles.item} onSelect={() => table(() => $deleteTableColumnAtSelection())}>
+            Delete column
+          </DropdownMenuItem>
+          <DropdownMenuSeparator className={styles.separator} />
+          <DropdownMenuItem
+            variant="destructive"
+            className={styles.item}
+            onSelect={() =>
+              table(() => {
+                const node = $getSelection()?.getNodes()[0]
+                if (node) $findMatchingParent(node, $isTableNode)?.remove()
+              })
+            }
+          >
+            Delete table
+          </DropdownMenuItem>
         </ToolMenu>
       )}
       <PluginEditorTools editor={editor} notify={notify} />
       <span className="spacer" />
-      <button type="button" className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
+      <ToolbarPrimitive.Button className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
         HTML
-      </button>
-    </div>
+      </ToolbarPrimitive.Button>
+    </ToolbarPrimitive.Root>
   )
 }
 

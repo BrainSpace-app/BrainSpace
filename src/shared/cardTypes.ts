@@ -608,6 +608,7 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
     case 'choice': {
       if (given.type !== 'choice') break
       const chosen = new Set(given.chosen)
+      if (chosen.size === 0) return 'wrong'
       const right = variant.options.filter((o, i) => o.correct === chosen.has(i)).length
       return share(right, variant.options.length)
     }
