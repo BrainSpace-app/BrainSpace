@@ -58,6 +58,9 @@ Whoever runs the server can add members and keys to its database. The apps do no
   words…** and **They match** confirms them and gives them the newest key; else the owner removes them. On a server
   without `member-proof`, everyone who joined through a link is shown like this until then; they read the space with the
   keys from the link.
+- A member and whoever runs the server can still let someone in together, as long as the member is in the space: the
+  proof they make is a right one. That person is in the list of members, so the owner should look at it when removing
+  someone.
 - **A member takes new keys only from the owner.** The sealed part of a link holds the owner's public key, and each copy
   of a key proves that its owner made it. The owner's own devices take only keys wrapped with their vault key.
 - The formats, and what remains to be trusted to the server, are in `docs/sync-format.md`.
