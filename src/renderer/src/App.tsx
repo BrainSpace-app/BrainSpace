@@ -31,8 +31,7 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ShareDialog } from './components/ShareDialog'
-import { SharedSpaceDialogs } from './components/SharedSpaceDialogs'
-import { SharedPlace } from './components/SharedSpaceMarks'
+import { SharedPlace } from './components/SharedSpaceEntry'
 import { placeName, placeTitle, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
 import { sharedWith } from '../../shared/sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
@@ -79,6 +78,7 @@ const AddCardsDialog = lazy(() => import('./components/AddCardsDialog').then((m)
 const PrintDialog = lazy(() => import('./components/PrintDialog').then((m) => ({ default: m.PrintDialog })))
 const CardGraph = lazy(() => import('./views/CardGraph').then((m) => ({ default: m.CardGraph })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
+const SharedSpaceDialogs = lazy(() => import('./components/SharedSpaceDialogs').then((m) => ({ default: m.SharedSpaceDialogs })))
 const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
 const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
@@ -285,6 +285,12 @@ export function App() {
     const mount = sharedWith(shared.spaces, folderOf(deck) ?? '')
     if (mount) shared.share(mount.path)
     else setSharing(deck)
+  }
+  const showSharedDeck = (space: string, name: string): void => {
+    const deck = decks.find((one) => one.name === name && isWithin(folderOf(one) ?? '', space))
+    if (!deck) return
+    shared.close()
+    setSharing(deck)
   }
   const askDeleteSpace = (path: string): void => {
     if (shared.mayRemove(path)) setDeletingSpace(path)
@@ -1054,7 +1060,11 @@ export function App() {
             }}
           />
         )}
-        <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} />
+        {(shared.dialog !== null || shared.leaving !== null) && (
+          <Suspense fallback={null}>
+            <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} onShowDeck={showSharedDeck} />
+          </Suspense>
+        )}
         {exporting && <ExportDeckFileDialog deck={exporting} notify={notify} onClose={() => setExporting(null)} />}
 
         {deckFile && (

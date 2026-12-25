@@ -5,6 +5,8 @@ import {
   isPrivatePath,
   PRIVATE_FOLDER,
   privateFolderOf,
+  readSharedSpaces,
+  SHARED_SPACES_SETTING,
   sharedSpaceOf,
   sharedWith,
   type SharedSpaceMount,
@@ -14,21 +16,24 @@ import type { SyncRole } from '../../shared/sync'
 import type { MenuItem } from './components/RowMenu'
 import type { CarriedItem } from './dragItem'
 import { unlessSame } from './noteSession'
-import { plural, type Notify } from './util'
+import { useSetting } from './settings'
+import { errorMessage, plural, type Notify } from './util'
 
 export const ONLY_FOR_ME = 'Only for me'
 export const ROLE_LABELS: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
 
-type Dialog = { kind: 'share'; path: string } | { kind: 'join' }
+type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null }
 
 export interface Leaving {
   name: string
+  count?: number
   from: string | null
   to: string
 }
 
 export interface LeavingQuestion {
   name: string
+  count: number
   space: SharedSpaceSummary
   answer: (move: boolean) => void
 }
@@ -39,7 +44,7 @@ export interface SharedSpacesState {
   leaving: LeavingQuestion | null
   mayLeave: (move: Leaving) => Promise<boolean>
   share: (path: string) => void
-  join: () => void
+  join: (link?: string) => void
   close: () => void
   mayRemove: (path: string) => boolean
 }
@@ -61,11 +66,15 @@ export const useSharedSpaces = (): SharedSpacesState => useContext(SharedSpacesC
 
 export const spaceName = (path: string): string => noteName(path.split('/').at(-1) ?? path)
 
+const hasSharedSpaces = (stored: unknown): boolean => readSharedSpaces(stored).length > 0
+
 export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   const [spaces, setSpaces] = useState<SharedSpaceSummary[]>(NO_SPACES)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [hasMounts] = useSetting(SHARED_SPACES_SETTING, hasSharedSpaces)
+  const isUsed = hasMounts || spaces.length > 0 || dialog !== null
   useEffect(() => {
-    if (typeof window.api.sharedSpaces !== 'function') return
+    if (!isUsed || typeof window.api.sharedSpaces !== 'function') return
     let heard = false
     const stop = window.api.onSharedSpaces((next) => {
       heard = true
@@ -76,11 +85,11 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
       () => {}
     )
     return stop
-  }, [])
+  }, [isUsed])
   const [leaving, setLeaving] = useState<LeavingQuestion | null>(null)
   const pending = useRef<LeavingQuestion | null>(null)
   const mayLeave = useCallback(
-    ({ name, from, to }: Leaving): Promise<boolean> => {
+    ({ name, count = 1, from, to }: Leaving): Promise<boolean> => {
       const mount = sharedWith(spaces, to)
       const space = mount && from !== null && isPrivatePath(spaces, from) ? spaces.find((one) => one.doc === mount.doc) : undefined
       if (!space) return Promise.resolve(true)
@@ -91,14 +100,14 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
           setLeaving(null)
           resolve(move)
         }
-        pending.current = { name, space, answer }
+        pending.current = { name, count, space, answer }
         setLeaving(pending.current)
       })
     },
     [spaces]
   )
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
-  const join = useCallback(() => setDialog({ kind: 'join' }), [])
+  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null }), [])
   const close = useCallback(() => setDialog(null), [])
   const mayRemove = useCallback(
     (path: string): boolean => {
@@ -112,6 +121,8 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   )
   return useMemo(() => ({ spaces, dialog, leaving, mayLeave, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, share, join, close, mayRemove])
 }
+
+export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0
 
 export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: string): boolean =>
   mounts.some((mount) => privateFolderOf(mount.path) === path)
@@ -139,6 +150,12 @@ export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string |
     deck = decks.find((one) => one.id === parent)
   }
   return deck?.folderPath ?? null
+}
+
+export function leavingTogether<T extends CarriedItem>(mounts: readonly SharedSpaceMount[], decks: readonly DeckInfo[], items: readonly T[], to: string, nameOf: (item: T) => string): Leaving {
+  const kept = items.filter((item) => isPrivatePath(mounts, placeOf(decks, item) ?? ''))
+  const [first = items[0]] = kept
+  return { name: nameOf(first), ...(kept.length > 1 ? { count: kept.length } : {}), from: placeOf(decks, first), to }
 }
 
 export function withPlaceNames(entries: NoteEntry[], mounts: readonly SharedSpaceMount[]): NoteEntry[] {
@@ -191,17 +208,43 @@ export async function preparePlace(move: PlaceMove): Promise<void> {
 
 export type PlacedItem = { kind: 'deck'; folder: string | null } | { kind: 'folder' | 'note' | 'pdf' | 'file'; path: string }
 
-export function placeItems(spaces: readonly SharedSpaceSummary[], item: PlacedItem, notify: Notify, moveTo: (folder: string) => unknown): MenuItem[] {
-  const path = item.kind === 'deck' ? item.folder : item.path
-  const move = path ? placeMove(spaces, path, item.kind === 'folder' ? 'folder' : 'item') : null
-  if (!move) return []
-  const start = async (): Promise<void> => {
-    try {
-      await preparePlace(move)
-      await moveTo(move.folder)
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
-    }
+const placeOfItem = (item: PlacedItem): string | null => (item.kind === 'deck' ? item.folder : item.path)
+
+const moveOf = (spaces: readonly SharedSpaceSummary[], item: PlacedItem): PlaceMove | null => {
+  const path = placeOfItem(item)
+  return path ? placeMove(spaces, path, item.kind === 'folder' ? 'folder' : 'item') : null
+}
+
+async function startPlacing(move: PlaceMove, notify: Notify, moveTo: () => unknown): Promise<void> {
+  try {
+    await preparePlace(move)
+    await moveTo()
+  } catch (e) {
+    notify(errorMessage(e), 'error')
   }
-  return [[move.label, () => void start()]]
+}
+
+export function placeItems(spaces: readonly SharedSpaceSummary[], item: PlacedItem, notify: Notify, moveTo: (folder: string) => unknown): MenuItem[] {
+  const move = moveOf(spaces, item)
+  return move ? [[move.label, () => void startPlacing(move, notify, () => moveTo(move.folder))]] : []
+}
+
+export function placeSeveral<T>(
+  spaces: readonly SharedSpaceSummary[],
+  items: readonly { item: PlacedItem; is: T }[],
+  notify: Notify,
+  moveTo: (items: T[], folder: string) => unknown
+): MenuItem[] {
+  const groups = new Map<string, { move: PlaceMove; items: T[] }>()
+  for (const { item, is } of items) {
+    const move = moveOf(spaces, item)
+    if (!move) continue
+    const group = groups.get(move.folder) ?? { move, items: [] }
+    group.items.push(is)
+    groups.set(move.folder, group)
+  }
+  return [...groups.values()].map(({ move, items: some }) => [
+    move.folder === move.space ? `Share ${plural(some.length, 'item')} with “${spaceName(move.space)}”` : `Move ${plural(some.length, 'item')} to “${ONLY_FOR_ME}”`,
+    () => void startPlacing(move, notify, () => moveTo(some, move.folder))
+  ])
 }

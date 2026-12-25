@@ -561,6 +561,7 @@ export class SpaceSharing {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
       })
       this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
+      this.tell()
     } finally {
       this.joiningNow.delete(doc)
     }

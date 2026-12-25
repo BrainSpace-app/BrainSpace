@@ -144,6 +144,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'spaceActivity:unseen': () => sync.spaceActivityUnseen(),
     'spaceActivity:workingOn': (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item),
     'spaceActivity:workers': (space: string) => sync.spaceWorkers(space),
+    'sharedSpaces:clipboardLink': () => null,
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]

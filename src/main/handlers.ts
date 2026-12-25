@@ -30,7 +30,7 @@ import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
-import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
+import { findJoinLink, SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
 import type { ActivityQuery } from '../shared/spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
@@ -309,6 +309,7 @@ export function createHandlers(
   handle('spaceActivity:unseen', () => sync.spaceActivityUnseen())
   handle('spaceActivity:workingOn', (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item))
   handle('spaceActivity:workers', (space: string) => sync.spaceWorkers(space))
+  handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())

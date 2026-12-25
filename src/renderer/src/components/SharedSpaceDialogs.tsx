@@ -7,17 +7,18 @@ import { Button } from './shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { ShareSpaceDialog } from './ShareSpaceDialog'
 
-function LeavingDialog({ question: { name, space, answer } }: { question: LeavingQuestion }) {
+function LeavingDialog({ question: { name, count, space, answer } }: { question: LeavingQuestion }) {
   const title = spaceName(space.path)
+  const them = count === 1 ? 'it' : 'them'
   return (
     <Dialog open onOpenChange={(open) => !open && answer(false)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Move “{name}” out of “{ONLY_FOR_ME}”?
+            Move {count === 1 ? `“${name}”` : `${count} items`} out of “{ONLY_FOR_ME}”?
           </DialogTitle>
           <DialogDescription>
-            {space.role === 'read' ? `The others get it if you can edit “${title}” later.` : `Everyone in “${title}” gets it.`}
+            {space.role === 'read' ? `The others get ${them} if you can edit “${title}” later.` : `Everyone in “${title}” gets ${them}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -36,32 +37,39 @@ export function SharedSpaceDialogs({
   reload,
   onSettings,
   onOpen,
-  onMoved
+  onMoved,
+  onShowDeck
 }: {
   notify: Notify
   reload: () => Promise<void>
   onSettings: () => void
   onOpen: (path: string) => void
   onMoved: (from: string, to: string) => void
+  onShowDeck: (space: string, deck: string) => void
 }) {
   const { dialog, leaving, close } = useSharedSpaces()
-  const settle = async (path: string, folder: string): Promise<string> => {
+  const refresh = async (): Promise<void> => {
     await reloadSettings()
-    let at = path
+    await reload()
+    notesChanged()
+  }
+  const showArrived = async (path: string): Promise<void> => {
+    close()
+    await refresh()
+    onOpen(path)
+  }
+  const settle = async (path: string, folder: string): Promise<void> => {
     if (folder) {
       try {
-        at = await window.api.moveNote(path, folder)
-        onMoved(path, at)
+        onMoved(path, await window.api.moveNote(path, folder))
       } catch {
         notify(`You joined. The space is at the top level, as it could not go into “${folder}”.`, 'error')
       }
     }
-    await reload()
-    notesChanged()
-    return at
+    await refresh()
   }
   if (leaving) return <LeavingDialog question={leaving} />
-  if (dialog?.kind === 'share') return <ShareSpaceDialog key={dialog.path} path={dialog.path} notify={notify} onSettings={onSettings} onClose={close} />
-  if (dialog?.kind === 'join') return <JoinSpaceDialog notify={notify} onSettings={onSettings} onJoined={settle} onOpen={onOpen} onClose={close} />
+  if (dialog?.kind === 'share') return <ShareSpaceDialog key={dialog.path} path={dialog.path} notify={notify} onSettings={onSettings} onShowDeck={(deck) => onShowDeck(dialog.path, deck)} onClose={close} />
+  if (dialog?.kind === 'join') return <JoinSpaceDialog key={dialog.link} link={dialog.link} notify={notify} onArrived={showArrived} onJoined={settle} onClose={close} />
   return null
 }
