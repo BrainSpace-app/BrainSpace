@@ -238,6 +238,7 @@ function AddPerson({ info, busy, work, onInfo, notify }: { info: SharedSpaceInfo
 function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSpaceMember; info: SharedSpaceInfo; busy: boolean; work: Work; onInfo: (info: SharedSpaceInfo) => void; notify: Notify }) {
   const [open, setOpen] = useState<'words' | 'remove' | null>(null)
   const manages = info.role === 'owner' && member.role !== 'owner' && !member.me
+  const accepted = member.verified && !member.unconfirmed
   const changeRole = (role: MemberRole): void =>
     work(async () => {
       const next = await window.api.sharedSpaceSetRole(info.path, member.name, role)
@@ -284,6 +285,7 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
         )}
       </div>
       {member.keyChanged && <p className={styles.warning}>The key of {member.name} changed. Compare the words again.</p>}
+      {member.unconfirmed && <p className={styles.warning}>It is not certain that you let {member.name} in. Compare the words with them, or remove them. Until then they get no new keys.</p>}
       {open === 'words' && (
         <div className={styles.person} role="group" aria-label={`Words of ${member.name}`}>
           <p className={`selectable ${styles.words}`}>{member.fingerprintWords}</p>
@@ -296,12 +298,12 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
               disabled={busy}
               onClick={() =>
                 work(async () => {
-                  onInfo(await window.api.sharedSpaceVerify(info.path, member.name, !member.verified, member.fingerprint))
+                  onInfo(await window.api.sharedSpaceVerify(info.path, member.name, !accepted, member.fingerprint))
                   setOpen(null)
                 })
               }
             >
-              {member.verified ? 'No longer verified' : 'They match'}
+              {accepted ? 'No longer verified' : 'They match'}
             </Button>
           </div>
         </div>

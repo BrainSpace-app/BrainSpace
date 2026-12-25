@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { REQUIRED_FEATURES, SHARED_SPACES_FEATURES } from '../server'
+import { DELETE_SPACE_FEATURE, MEMBER_PROOF_FEATURE, REQUIRED_FEATURES, SHARED_SPACES_FEATURES } from '../server'
 
 type Role = 'owner' | 'write' | 'read'
 
@@ -16,7 +16,7 @@ interface FakeLink {
 
 interface FakeDoc {
   owner: string
-  members: Map<string, { role: Role; state: 'member' | 'invited'; deckName: string }>
+  members: Map<string, { role: Role; state: 'member' | 'invited'; deckName: string; proof?: string }>
   keys: { id: string; wrapped: Map<string, string> }[]
   updates: { seq: number; data: Uint8Array }[]
   media: Map<string, Uint8Array>
@@ -48,7 +48,7 @@ export class FakeSpaceServer {
   readonly vaults = new Map<string, string>()
   readonly requests: { user: string; line: string }[] = []
   readonly presence: { user: string; doc: string }[] = []
-  features = [...REQUIRED_FEATURES, ...SHARED_SPACES_FEATURES]
+  features = [...REQUIRED_FEATURES, ...SHARED_SPACES_FEATURES, MEMBER_PROOF_FEATURE, DELETE_SPACE_FEATURE]
   readonly ownCopies = new Set<string>()
   offline = false
   fail: (line: string) => 'before' | 'after' | null = () => null
@@ -106,7 +106,7 @@ export class FakeSpaceServer {
     return reply(200, own.concat([...this.docs].flatMap(([id, doc]) => (this.has(id, user) ? [{ id: id.replace(/\/.*/, ''), role: doc.members.get(user)!.role, owner: doc.owner, seq: 0 }] : []))))
   }
 
-  private doc(method: string, [, given, part, name]: string[], user: string, init: RequestInit, query: URLSearchParams): Response {
+  private doc(method: string, [, given, part, name, what]: string[], user: string, init: RequestInit, query: URLSearchParams): Response {
     const id = placeOf(given, user)
     if ((part === 'keys' && method === 'PUT') || (part === 'updates' && method === 'POST')) this.create(id, user)
     const doc = this.docs.get(id)
@@ -136,6 +136,11 @@ export class FakeSpaceServer {
       return media ? new Response(new Uint8Array(media)) : reply(404, {})
     }
     const owner = doc.owner === user
+    if (!part && method === 'DELETE') {
+      if (!owner) return reply(403, {})
+      this.docs.delete(id)
+      return reply(204)
+    }
     if (part === 'keys') {
       if (method === 'GET') return reply(200, [...doc.keys].reverse().flatMap((key) => (key.wrapped.has(user) ? [{ id: key.id, wrapped: key.wrapped.get(user) }] : [])))
       const key = doc.keys.find((known) => known.id === name) ?? { id: name, wrapped: new Map<string, string>() }
@@ -144,11 +149,15 @@ export class FakeSpaceServer {
       return reply(204)
     }
     if (part === 'members') {
-      if (method === 'GET') return reply(200, [...doc.members].filter(([, m]) => owner || m.state === 'member').map(([member, { role, state }]) => ({ name: member, role, state })))
+      if (method === 'GET') return reply(200, [...doc.members].filter(([, m]) => owner || m.state === 'member').map(([member, { role, state, proof }]) => ({ name: member, role, state, ...(owner && proof ? { proof } : {}) })))
       if (!owner && !(method === 'DELETE' && name === user)) return reply(403, {})
       if (method === 'DELETE') {
         if (!doc.members.delete(name)) return reply(404, {})
         for (const [link, { doc: of }] of this.links) if (of === id && name !== user) this.links.delete(link)
+        return reply(204)
+      }
+      if (what === 'proof') {
+        doc.members.get(name)!.proof = (JSON.parse(text(init.body)) as { proof: string }).proof
         return reply(204)
       }
       const body = JSON.parse(text(init.body)) as { role: Role; keys: { id: string; wrapped: string }[]; deckName?: string }
@@ -170,7 +179,7 @@ export class FakeSpaceServer {
   private link(method: string, [, id, what]: string[], user: string, init: RequestInit): Response {
     const link = this.links.get(id)
     if (what === 'join') this.beforeJoin()
-    const body = method === 'POST' ? (JSON.parse(text(init.body)) as { proof: string; keys: { id: string; wrapped: string }[] }) : null
+    const body = method === 'POST' ? (JSON.parse(text(init.body)) as { proof: string; keys: { id: string; wrapped: string }[]; memberProof?: string }) : null
     const proof = body?.proof ?? new Headers(init.headers).get('X-Link-Proof') ?? ''
     if (!link || link.usesLeft === 0 || createHash('sha256').update(proof).digest('hex') !== link.proofHash) return reply(404, { error: 'not found' })
     const doc = this.docs.get(link.doc)!
@@ -178,7 +187,7 @@ export class FakeSpaceServer {
     if (this.ownCopies.has(`${user} ${link.doc}`)) return reply(409, {})
     if (!body.keys.some((key) => key.id === doc.keys.at(-1)!.id)) return reply(409, {})
     if (!this.has(link.doc, user)) {
-      doc.members.set(user, { role: link.role, state: 'member', deckName: '' })
+      doc.members.set(user, { role: link.role, state: 'member', deckName: '', ...(this.features.includes(MEMBER_PROOF_FEATURE) ? { proof: body.memberProof } : {}) })
       if (link.usesLeft !== null) link.usesLeft--
     }
     for (const { id: key, wrapped } of body.keys) doc.keys.find((known) => known.id === key)?.wrapped.set(user, wrapped)

@@ -40,6 +40,27 @@ under **Private** stays with them. Everyone sees who is in the space.
   that sharing ended. The app names the deck.
 - A joined space never takes over an existing folder: it gets a free name.
 - Documents of other people are kept out of unencrypted cloud storage (`othersDocs`).
+- When the owner ends the sharing, the document on the server is deleted (feature `doc-delete`), but only after the
+  owner's app had all of it, files and images included, put it into the owner's own documents and sent those. Until then,
+  and when something of it is missing on that device, it stays on the server. The other devices of the owner, and
+  members, find it gone and keep an ordinary space.
+
+## Who gets the keys
+
+Whoever runs the server can add members and keys to its database. The apps do not trust it with either:
+
+- **New keys go only to people who were let in.** Joining through a link, the app sends a proof made with the space's
+  newest key over the space, the account's name and its public key; the server stores it (feature `member-proof`) and
+  cannot make one. The owner's app gives a new key to a member with a right proof, or whom it added or confirmed itself. It
+  renews the proofs after each new key, so a removed person, who knows the older ones, cannot be let in again, and the
+  owner's other devices know the members too.
+- Any other member gets no keys. The owner sees them as not confirmed (`unconfirmed` in `SharedSpaceMember`). **Compare
+  words…** and **They match** confirms them and gives them the newest key; else the owner removes them. On a server
+  without `member-proof`, everyone who joined through a link is shown like this until then; they read the space with the
+  keys from the link.
+- **A member takes new keys only from the owner.** The sealed part of a link holds the owner's public key, and each copy
+  of a key proves that its owner made it. The owner's own devices take only keys wrapped with their vault key.
+- The formats, and what remains to be trusted to the server, are in `docs/sync-format.md`.
 
 ## Links
 
@@ -48,8 +69,8 @@ The part after `#` is never sent to a server by a browser or the app. With HKDF-
 UTF-8 bytes of `id`, 32 bytes):
 
 - `proof`: info `brainspace-link-proof`, sent as base64url. The server keeps only its SHA-256.
-- `key`: info `brainspace-link-key`. AES-256-GCM with it seals `{ "name": …, "keys": [{ "id": …, "key": base64 }] }`, a
-  12 byte nonce before the ciphertext, with the additional data `brainspace-link\n<doc>\n<id>`.
+- `key`: info `brainspace-link-key`. AES-256-GCM with it seals `{ "name": …, "keys": [{ "id": …, "key": base64 }],
+  "owner": base64 }`, the newest key first and `owner` the owner's public key, a 12 byte nonce before the ciphertext, with the additional data `brainspace-link\n<doc>\n<id>`.
 
 Server API, under `/api/v1`, all with a signed-in account:
 
@@ -59,7 +80,9 @@ Server API, under `/api/v1`, all with a signed-in account:
 | `GET /docs/{doc}/links` | owner | `[{ id, role, createdAt, expiresAt, usesLeft }]` |
 | `DELETE /docs/{doc}/links/{id}` | owner | 204 |
 | `GET /links/{id}` with the header `X-Link-Proof` | anyone signed in | `{ doc, owner, role, expiresAt, data, member: boolean }` |
-| `POST /links/{id}/join` | anyone signed in | `{ proof, keys: [{ id, wrapped: base64 }] }`, the keys wrapped by the app for its own account → 200 `{ doc, owner, role }` |
+| `POST /links/{id}/join` | anyone signed in | `{ proof, keys: [{ id, wrapped: base64 }], memberProof }`, the keys wrapped by the app for its own account → 200 `{ doc, owner, role }` |
+| `PUT /docs/{doc}/members/{name}/proof` | owner | `{ proof }` → 204; `GET /docs/{doc}/members` returns it to the owner |
+| `DELETE /docs/{doc}` | owner of an `s-` document | 204; updates, files, keys, links and members are gone |
 
 - An unknown, expired, used up or revoked link and a wrong proof all answer 404 with the same body, and count against a limit.
 - Joining is one transaction: the membership, the keys and the count of uses. It answers 409 when the newest key of the
@@ -91,6 +114,8 @@ presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a m
 - [ ] Roles, removing, leaving, a rekey after removing and an unreachable server follow the rules above.
 - [ ] `docs/help/shared-spaces.md` says step by step what to enter where, for whoever runs the server, whoever shares and
       whoever joins. The server's `docs/self-hosting.md` says what to set.
+- [ ] A member or a key that the server made up gets nothing: no key goes to that member, nothing is written with that key.
+- [ ] Ending a space frees the owner's storage on the server.
 - [ ] Tests with two and three devices, with random changes, and against the real server.
 - [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 

@@ -764,7 +764,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const before = await keyIds()
 
     // a key check that fails for eve stops the removal of bob before anything changed
-    await expect(unshare(ada.client, ada.codec, 'ada', doc, 'bob', (name) => (name === 'eve' ? Promise.reject(new Error('not eve')) : Promise.resolve()))).rejects.toThrow('not eve')
+    await expect(unshare(ada.client, ada.codec, 'ada', doc, 'bob', { mayHave: ({ name }) => (name === 'eve' ? Promise.reject(new Error('not eve')) : Promise.resolve(true)), storing: () => {} })).rejects.toThrow('not eve')
     expect((await members(ada.client, doc)).map((m) => m.name)).toEqual(['ada', 'bob', 'eve'])
     expect(await keyIds()).toEqual(before)
 

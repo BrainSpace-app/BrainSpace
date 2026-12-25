@@ -1,5 +1,5 @@
 import { serverUrl } from './address'
-import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
+import { EncryptedCodec, fingerprint, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
 import { fromBase64 as decodeBase64, isSharedDoc, LINK_DATA_LIMIT, toBase64 } from './spaceLinks'
 import type { Pulled, SyncTransport } from './transport'
@@ -38,6 +38,8 @@ export const REQUIRED_FEATURES = [
 ]
 
 export const SHARED_SPACES_FEATURES = ['shared-spaces', 'share-links']
+export const MEMBER_PROOF_FEATURE = 'member-proof'
+export const DELETE_SPACE_FEATURE = 'doc-delete'
 
 /** The required abilities the server does not list. */
 export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
@@ -430,6 +432,7 @@ export class ServerTransport implements SyncTransport {
   /** Updates of the last sync that could not be opened; they are tried again the next time. */
   readonly problems: string[] = []
   private readonly roles = new Map<string, string>()
+  private readonly owners = new Map<string, string>()
   /** Per document: how far it was read in this session, and how many updates the server holds. */
   private readonly read = new Map<string, { seq: number; count: number }>()
 
@@ -465,6 +468,7 @@ export class ServerTransport implements SyncTransport {
     const docs = (await this.client.json<{ id: string; role: string; owner?: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
     for (const doc of docs) {
+      if (doc.owner) this.owners.set(doc.id, doc.owner)
       if (this.isImpostor(doc.id, doc.owner)) this.ended.add(doc.id)
       else {
         this.ended.delete(doc.id)
@@ -518,6 +522,10 @@ export class ServerTransport implements SyncTransport {
   /** The documents other users shared with this one, as of the last sync. */
   othersDocs(): string[] {
     return [...this.roles].filter(([, role]) => role !== 'owner').map(([doc]) => doc)
+  }
+
+  ownerOf(doc: string): string | null {
+    return this.owners.get(doc) ?? null
   }
 
   /** The user's role in the document as of the last sync, or null when the server does not have it for them. */
@@ -778,6 +786,7 @@ export interface Member {
   role: 'owner' | 'write' | 'read'
   /** With `collab`: `invited` until they answer the invitation. */
   state?: 'member' | 'invited'
+  proof?: string
 }
 
 export const members = async (client: ServerClient, doc: string): Promise<Member[]> => (await client.json<Member[]>('GET', `/docs/${doc}/members`, undefined, [404])) ?? []
@@ -799,15 +808,20 @@ export async function lookUp(client: ServerClient, name: string): Promise<{ name
 /** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
 export type KeyCheck = (name: string, publicKey: string) => Promise<void>
 
+export interface Rekeying {
+  mayHave(member: Member, publicKey: string): Promise<boolean>
+  storing(keyId: string): void
+}
+
 /**
  * Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. With
  * `invite`, they are invited first and get nothing until they accept; the invitation carries the deck's `deckName`,
  * wrapped for their public key so the server cannot read it.
  */
-export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<void> {
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<{ name: string; publicKey: string }> {
   const user = await lookUp(client, name)
   await check?.(user.name, user.publicKey)
-  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
+  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await codec.wrapFor(user.publicKey, doc, id, raw)) })))
   const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, {
     body: JSON.stringify({ role, keys, ...(invite && deckName ? { deckName: base64(await wrapNameForUser(user.publicKey, doc, deckName)) } : {}) }),
     headers: { 'Content-Type': 'application/json' }
@@ -816,6 +830,7 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
   if (response.status === 404) throw noSyncUser(user.name)
   if (response.status === 409) throw new Error(isSharedDoc(doc) ? `${user.name} already has this space as their own, so it cannot be shared with them.` : `${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
+  return user
 }
 
 /** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`), which carries the deck's `deckName` wrapped for their public key. */
@@ -837,22 +852,24 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
  * document gets a new key, which the remaining members receive. Every copy of the new key is made before the member
  * is removed: a key that cannot be checked stops the removal before anything changed.
  */
-export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
+export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, rekeying?: Rekeying): Promise<void> {
   const key = await codec.newKey(doc)
   const copies: Record<string, string> = { [me]: base64(key.wrapped) }
   const wrapForMembers = async (): Promise<void> => {
     for (const member of await members(client, doc)) {
       if (member.name === name || Object.hasOwn(copies, member.name)) continue
       const { publicKey } = await lookUp(client, member.name)
-      await check?.(member.name, publicKey)
-      copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+      if (rekeying && !(await rekeying.mayHave(member, publicKey))) continue
+      copies[member.name] = base64(await codec.wrapFor(publicKey, doc, key.id, key.raw))
     }
   }
   await wrapForMembers()
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)
   await wrapForMembers()
+  rekeying?.storing(key.id)
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
+  codec.startWith(doc, [key.id])
   codec.forget(doc)
 }
 
@@ -860,15 +877,14 @@ export async function joinedDocs(client: ServerClient): Promise<Set<string>> {
   return new Set(((await client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((doc) => doc.id))
 }
 
-export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, names: readonly string[], check: KeyCheck): Promise<void> {
+export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, member: { name: string; publicKey: string }): Promise<string> {
   const [newest] = await codec.rawKeys(doc)
-  const copies: Record<string, string> = {}
-  for (const name of names) {
-    const { publicKey } = await lookUp(client, name)
-    await check(name, publicKey)
-    copies[name] = base64(await wrapForUser(publicKey, doc, newest.id, newest.raw))
-  }
-  if (names.length) await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, copies)
+  await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, { [member.name]: base64(await codec.wrapFor(member.publicKey, doc, newest.id, newest.raw)) })
+  return newest.id
+}
+
+export async function storeMemberProof(client: ServerClient, doc: string, name: string, proof: string): Promise<void> {
+  await client.json('PUT', `/docs/${doc}/members/${encodeURIComponent(name)}/proof`, { proof })
 }
 
 export async function changeRole(client: ServerClient, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
@@ -877,6 +893,10 @@ export async function changeRole(client: ServerClient, doc: string, name: string
 
 export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
   await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+}
+
+export async function deleteSpace(client: ServerClient, doc: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}`, undefined, [403, 404])
 }
 
 export interface LinkRecord {
@@ -968,9 +988,9 @@ export async function readLink(client: ServerClient, id: string, proof: string):
   return { doc: answer.doc, owner: answer.owner, role: answer.role, data, member: answer.member === true }
 }
 
-export async function joinLink(client: ServerClient, id: string, proof: string, keys: { id: string; wrapped: Uint8Array }[]): Promise<void> {
+export async function joinLink(client: ServerClient, id: string, proof: string, keys: { id: string; wrapped: Uint8Array }[], memberProof?: string): Promise<void> {
   const response = await client.call('POST', `/links/${id}/join`, {
-    body: JSON.stringify({ proof, keys: keys.map((key) => ({ id: key.id, wrapped: base64(key.wrapped) })) }),
+    body: JSON.stringify({ proof, keys: keys.map((key) => ({ id: key.id, wrapped: base64(key.wrapped) })), ...(memberProof ? { memberProof } : {}) }),
     headers: { 'Content-Type': 'application/json' }
   })
   if (response.status === 409) throw new LinkOutdated()

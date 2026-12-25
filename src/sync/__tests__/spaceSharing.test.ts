@@ -12,8 +12,8 @@ import { Store } from '../../main/db'
 import { HERE_FOR_MS, readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceSummary } from '../../shared/sharedSpaces'
 import { isWithin } from '../../shared/notes'
 import { SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
-import { createVault } from '../crypto'
-import { ServerClient, serverVault } from '../server'
+import { createVault, type EncryptedCodec, wrapForUser } from '../crypto'
+import { MEMBER_PROOF_FEATURE, ServerClient, type ServerTransport, serverVault } from '../server'
 import { FakeSpaceServer } from './fakeSpaceServer'
 
 const COST = { memory: 64, iterations: 1, parallelism: 1 }
@@ -31,6 +31,7 @@ interface Device {
   told: SharedSpaceSummary[][]
   secrets: Map<string, string>
   notes: string
+  vault: string
   mounts(): Record<string, string>
 }
 
@@ -40,18 +41,20 @@ const keychain = (kept: Map<string, string>): SecretStore => ({
   delete: (name) => Promise.resolve(void kept.delete(name))
 })
 
-async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string } = {}): Promise<Device> {
+async function device(user: string, options: { connected?: boolean; url?: string; secrets?: Map<string, string>; name?: string; vault?: string } = {}): Promise<Device> {
   const name = options.name ?? user
   const store = new Store(join(dir, `${name}.db`))
   const service = new Service(store)
   const notes = new Notes(join(dir, `${name}-notes`))
   mkdirSync(notes.root, { recursive: true })
   const saved = service.settings()
+  let vault = options.vault ?? ''
   if (!(SYNC_FILES_SETTING in saved)) service.setSetting(SYNC_FILES_SETTING, true)
   if (options.connected !== false && !saved[SYNC_SETTING]) {
     const tokens = { access: user, refresh: `renew ${user}` }
-    const vault = await createVault(serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch })), 'a sync password', COST, { keyPair: true })
-    service.setSetting(SYNC_SETTING, { device: name, cloud: null, server: { target: { kind: 'server', url: options.url ?? server.url, user }, vault: Buffer.from(vault).toString('base64'), tokens, lastSync: null, encrypted: true } })
+    const where = serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch }))
+    vault ||= Buffer.from(await createVault(where, 'a sync password', COST, { keyPair: true })).toString('base64')
+    service.setSetting(SYNC_SETTING, { device: name, cloud: null, server: { target: { kind: 'server', url: options.url ?? server.url, user }, vault, tokens, lastSync: null, encrypted: true } })
   }
   const mounts = (): Record<string, string> => (service.settings()[SHARED_SPACES_SETTING] ?? {}) as Record<string, string>
   const setMounts = (next: Record<string, string>): void => service.setSetting(SHARED_SPACES_SETTING, next)
@@ -98,7 +101,7 @@ async function device(user: string, options: { connected?: boolean; url?: string
       isSent: () => true
     }
   })
-  const made = { service, sync, store, told, secrets, notes: notes.root, mounts }
+  const made = { service, sync, store, told, secrets, notes: notes.root, vault, mounts }
   devices.push(made)
   return made
 }
@@ -115,6 +118,25 @@ async function shared(d: Device, path = 'Algebra'): Promise<string> {
 }
 
 const linkOf = async (d: Device, path = 'Algebra'): Promise<string> => (await d.sync.sharedSpaceCreateLink(path, ANY_LINK)).links.at(-1)!.url!
+
+const newestFirst = (doc: string): string[] => server.docs.get(doc)!.keys.map((key) => key.id).reverse()
+
+const sealedWith = (doc: string): string => Buffer.from(server.docs.get(doc)!.updates.at(-1)!.data.subarray(4, 12)).toString('hex')
+
+async function inject(doc: string, user: string): Promise<string> {
+  const id = 'f'.repeat(16)
+  const { publicKey } = JSON.parse(server.vaults.get(user)!) as { publicKey: string }
+  const copy = await wrapForUser(publicKey, doc.replace(/\/.*/, ''), id, new Uint8Array(32).fill(7))
+  server.docs.get(doc)!.keys.push({ id, wrapped: new Map([[user, Buffer.from(copy).toString('base64')]]) })
+  return id
+}
+
+function sideOf(d: Device): { transport: ServerTransport; codec: EncryptedCodec } {
+  const { server: live } = (d.sync as unknown as { live: { server: { transport: ServerTransport; server: { codec: EncryptedCodec } } } }).live
+  return { transport: live.transport, codec: live.server.codec }
+}
+
+const docOf = (d: Device, deckId: number): string => (d.sync as unknown as { engine: { deckDoc(id: number): string } }).engine.deckDoc(deckId)
 
 const kinds = async (d: Device, path = 'Algebra'): Promise<string | undefined> => (await d.sync.sharedSpaceInfo(path)).reason?.kind
 
@@ -325,11 +347,14 @@ describe('sharing a space', () => {
     const eve = await device('eve')
     await eve.sync.sharedSpaceJoin(url)
     const zoe = await device('zoe')
+    await zoe.sync.sharedSpaceJoin(url)
+    const zoes = server.docs.get(doc)!.members.get('zoe')!
+    server.docs.get(doc)!.members.delete('zoe')
     let joined = false
     server.fail = (line) => {
       if (line === `DELETE /docs/${doc}/members/bob` && !joined) {
         joined = true
-        server.docs.get(doc)!.members.set('zoe', { role: 'read', state: 'member', deckName: '' })
+        server.docs.get(doc)!.members.set('zoe', zoes)
       }
       return null
     }
@@ -420,16 +445,161 @@ describe('sharing a space', () => {
     expect(bob.mounts()).toEqual({})
   })
 
-  it('gives a member who joined around a new key that key', async () => {
+  it('gives no key to a member the server made up, and shows them as unconfirmed until the words were compared', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(url)
+    await (await device('eve')).sync.sharedSpaceJoin(url)
+    await device('mallory')
+    const bobs = server.docs.get(doc)!.members.get('bob')!.proof
+    server.docs.get(doc)!.members.set('mallory', { role: 'write', state: 'member', deckName: '', proof: bobs })
+    const holders = (): string[] => server.docs.get(doc)!.keys.flatMap((key) => [...key.wrapped.keys()]).filter((name) => name === 'mallory')
+    await ada.sync.now()
+    expect((await ada.sync.sharedSpaceInfo('Algebra')).members.map(({ name, unconfirmed }) => [name, unconfirmed ?? false])).toEqual([['ada', false], ['bob', false], ['eve', false], ['mallory', true]])
+    expect(holders()).toEqual([])
+
+    await ada.sync.sharedSpaceRemove('Algebra', 'bob')
+    const { keys } = server.docs.get(doc)!
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve'])
+    server.docs.get(doc)!.members.set('bob', { role: 'write', state: 'member', deckName: '', proof: bobs })
+    await ada.sync.now()
+    const { members } = await ada.sync.sharedSpaceInfo('Algebra')
+    expect(members.filter((member) => member.unconfirmed).map(({ name }) => name).sort()).toEqual(['bob', 'mallory'])
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve'])
+
+    const mallory = members.find(({ name }) => name === 'mallory')!
+    const { members: after } = await ada.sync.sharedSpaceVerify('Algebra', 'mallory', true, mallory.fingerprint)
+    expect(after.find(({ name }) => name === 'mallory')).toMatchObject({ verified: true })
+    expect(after.filter((member) => member.unconfirmed).map(({ name }) => name)).toEqual(['bob'])
+    expect([...keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'eve', 'mallory'])
+  })
+
+  it('knows on every device of the owner who came through a link or was added, also after a new key', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(await linkOf(ada))
+    await device('eve')
+    await device('zoe')
+    for (const name of ['eve', 'zoe']) await ada.sync.sharedSpaceAdd('Algebra', name, 'read', (await ada.sync.sharePerson(name)).fingerprint)
+    await ada.sync.sharedSpaceRemove('Algebra', 'zoe')
+    const second = await device('ada', { name: 'second', vault: ada.vault })
+    second.service.setSetting(SHARED_SPACES_SETTING, { [doc]: 'Algebra' })
+    expect((await second.sync.sharedSpaceInfo('Algebra')).members.map(({ name, unconfirmed }) => [name, unconfirmed ?? false])).toEqual([['ada', false], ['bob', false], ['eve', false]])
+  })
+
+  it('shows who joined on a server without proofs as unconfirmed, and keeps the ones it added', async () => {
+    server.features = server.features.filter((feature) => feature !== MEMBER_PROOF_FEATURE)
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    await (await device('bob')).sync.sharedSpaceJoin(await linkOf(ada))
+    await device('eve')
+    await device('zoe')
+    for (const name of ['eve', 'zoe']) await ada.sync.sharedSpaceAdd('Algebra', name, 'read', (await ada.sync.sharePerson(name)).fingerprint)
+    const info = await ada.sync.sharedSpaceInfo('Algebra')
+    expect(info.members.filter((member) => member.unconfirmed).map(({ name }) => name)).toEqual(['bob'])
+    await ada.sync.sharedSpaceVerify('Algebra', 'bob', true, info.members[1].fingerprint)
+    await ada.sync.sharedSpaceRemove('Algebra', 'zoe')
+    expect([...server.docs.get(doc)!.keys.at(-1)!.wrapped.keys()].sort()).toEqual(['ada', 'bob', 'eve'])
+    expect(server.requests.some(({ line }) => line.endsWith('/proof'))).toBe(false)
+  })
+
+  it('writes with no key the server put in, neither for itself nor in a space', async () => {
     const ada = await device('ada')
     const doc = await shared(ada)
     const bob = await device('bob')
     await bob.sync.sharedSpaceJoin(await linkOf(ada))
-    const [key] = server.docs.get(doc)!.keys
-    key.wrapped.delete('bob')
+    const deck = ada.service.createDeck('Rings', null)
     await ada.sync.now()
-    await ada.sync.sharedSpaceInfo('Algebra')
-    expect([...key.wrapped.keys()].sort()).toEqual(['ada', 'bob'])
+    const deckDoc = docOf(ada, deck.id)
+    const own = ['user/ada', deckDoc].map((id) => [id, newestFirst(id)[0]])
+    for (const [id] of own) await inject(id, 'ada')
+    ada.service.addCard({ deckId: deck.id, front: 'secret', back: 'x', tags: '' })
+    ada.service.setSetting('deckFolders', { [deck.id]: 'Mine' })
+    const before = own.map(([id]) => server.docs.get(id)!.updates.length)
+    expect((await ada.sync.now()).server.error).toBeNull()
+    expect(own.map(([id]) => server.docs.get(id)!.updates.length > before.shift()!)).toEqual([true, true])
+    expect(own.map(([id]) => [id, sealedWith(id)])).toEqual(own)
+
+    const [spaceKey] = newestFirst(doc)
+    await inject(doc, 'bob')
+    const { transport, codec } = sideOf(bob)
+    await transport.push(doc, new Uint8Array([1]))
+    expect(sealedWith(doc)).toBe(spaceKey)
+    expect((await codec.rawKeys(doc)).map(({ id }) => id)).toEqual([spaceKey])
+  })
+
+  it('writes into a shared deck with the owner’s new key, and not with one the server put in', async () => {
+    const ada = await device('ada')
+    const deck = ada.service.createDeck('Rings', null)
+    ada.service.addCard({ deckId: deck.id, front: 'a ring', back: 'x', tags: '' })
+    const bob = await device('bob')
+    await device('eve')
+    for (const name of ['bob', 'eve']) await ada.sync.share(deck.id, name, 'write', (await ada.sync.sharePerson(name)).fingerprint)
+    const doc = docOf(ada, deck.id)
+    const add = async (front: string): Promise<void> => {
+      bob.service.addCard({ deckId: bob.store.listDecks().find((one) => one.name === 'Rings')!.id, front, back: 'x', tags: '' })
+      expect((await bob.sync.now()).server.error).toBeNull()
+    }
+    await bob.sync.now()
+    const [first] = newestFirst(doc)
+    await add('one')
+    expect(sealedWith(doc)).toBe(first)
+    await ada.sync.unshare(deck.id, 'eve')
+    const [second] = newestFirst(doc)
+    expect(second).not.toBe(first)
+    await add('two')
+    expect(sealedWith(doc)).toBe(second)
+    await inject(doc, 'bob')
+    await add('three')
+    expect(sealedWith(doc)).toBe(second)
+    await ada.sync.now()
+    expect(ada.service.searchCards('', null, 100).map((card) => card.front).sort()).toEqual(['a ring', 'one', 'three', 'two'])
+  })
+
+  it('goes on with a deck that was taken over before BrainSpace asked who made its keys', async () => {
+    const ada = await device('ada')
+    const deck = ada.service.createDeck('Rings', null)
+    await ada.sync.now()
+    const doc = docOf(ada, deck.id)
+    const [{ id, raw }] = await sideOf(ada).codec.rawKeys(doc)
+    const { publicKey } = JSON.parse(server.vaults.get('ada')!) as { publicKey: string }
+    const { wrapped } = server.docs.get(doc)!.keys[0]
+    wrapped.set('ada', Buffer.from(await wrapForUser(publicKey, doc, id, raw)).toString('base64'))
+    await ada.sync.stop()
+    const stored = ada.service.settings()[SYNC_SETTING] as { server: object }
+    ada.service.setSetting(SYNC_SETTING, { ...stored, server: { ...stored.server, keys: undefined, adopting: undefined } })
+
+    const updated = await device('ada', { secrets: ada.secrets })
+    updated.service.addCard({ deckId: deck.id, front: 'a ring', back: 'x', tags: '' })
+    const before = server.docs.get(doc)!.updates.length
+    expect((await updated.sync.now()).server.error).toBeNull()
+    expect(server.docs.get(doc)!.updates.length).toBeGreaterThan(before)
+    expect(sealedWith(doc)).toBe(id)
+    expect(Buffer.from(wrapped.get('ada')!, 'base64').subarray(0, 4).toString()).toBe('BSK1')
+  })
+
+  it('takes the new key from the owner on every device of a member, also of one who was invited', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const bob = await device('bob')
+    await bob.sync.sharedSpaceJoin(await linkOf(ada))
+    const eve = await device('eve')
+    await device('zoe')
+    for (const name of ['eve', 'zoe']) await ada.sync.sharedSpaceAdd('Algebra', name, 'write', (await ada.sync.sharePerson(name)).fingerprint)
+    await eve.sync.acceptServerInvitation('ada', doc)
+    const second = await device('bob', { name: 'second', vault: bob.vault })
+    second.service.setSetting(SHARED_SPACES_SETTING, { [doc]: 'Algebra' })
+    await second.sync.now()
+    await ada.sync.sharedSpaceRemove('Algebra', 'zoe')
+    const [newest] = newestFirst(doc)
+    expect(newestFirst(doc)).toHaveLength(2)
+    for (const member of [ada, bob, eve, second]) {
+      expect((await member.sync.now()).server.error).toBeNull()
+      const { codec } = sideOf(member)
+      await codec.reload(doc)
+      expect((await codec.rawKeys(doc))[0].id).toBe(newest)
+    }
   })
 
   it('changes what a member may do', async () => {

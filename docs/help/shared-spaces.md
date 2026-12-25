@@ -169,13 +169,18 @@ you the right key. Read them to each other by phone or in person. If they differ
 
 For members, choose **Compare words…** in the menu next to their name and click **They match**.
 
+BrainSpace may say that it is not certain that you let someone in. That happens when the server lists a member who did
+not come through your link, on an older server, or when someone changed their user name. Compare the words with them, or
+remove them. Until then they get no new keys.
+
 ## Leaving and stopping
 
 - **Leaving:** click **Leave space…** in the **Share** window. The space stays on your device as your own. You get
   nothing new.
 - **Removing someone:** choose **Remove…** next to their name. They keep what they have and get nothing new. All links
   stop working, so make a new one for the others.
-- **Stopping:** as the owner, click **Stop sharing…**. Everyone keeps a copy.
+- **Stopping:** as the owner, click **Stop sharing…**. Everyone keeps a copy. BrainSpace then deletes the space on the
+  server, so it no longer counts for your storage. Your own copy syncs as before.
 
 To delete a shared space, leave it or stop sharing it first.
 
@@ -191,5 +196,8 @@ To delete a shared space, leave it or stop sharing it first.
 - **The server cannot be reached.** Check that the address starts with `https://` and opens in your browser.
 - **Notes do not arrive.** Look in **Settings › Sync** for files that are not synced. Files over 50 MB and notes over
   2 MB stay on their device.
+- **“The sync server does not list a key for this document that BrainSpace can trust.”** Your changes stay on this
+  device. Open BrainSpace on the device you used before, so that it syncs, or ask whoever runs the server whether they
+  restored an old backup.
 - **“Removing … is not finished.”** Click **Finish now** while you are online. Until then, that person could still read
   new changes.

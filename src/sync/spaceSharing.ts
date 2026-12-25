@@ -18,6 +18,8 @@ import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import {
   changeRole,
   createLink,
+  DELETE_SPACE_FEATURE,
+  deleteSpace,
   docLinks,
   endMembership,
   joinedDocs,
@@ -29,11 +31,15 @@ import {
   revokeLink,
   SHARED_SPACES_FEATURES,
   SignedOutError,
+  lookUp,
+  MEMBER_PROOF_FEATURE,
+  storeMemberProof,
   type Member,
+  type Rekeying,
   type ServerClient,
   type ServerTransport
 } from './server'
-import { LINK_DATA_LIMIT, linkKeys, linkUrl, newLinkId, newLinkSecret, openLink, parseLink, sealLink, spaceName, type LinkContent, type LinkKeys, type ParsedLink } from './spaceLinks'
+import { LINK_DATA_LIMIT, linkKeys, linkUrl, newLinkId, newLinkSecret, memberProof, openLink, parseLink, sealLink, spaceName, type LinkContent, type LinkKeys, type ParsedLink } from './spaceLinks'
 
 export interface DeckInSpace {
   doc: string
@@ -45,7 +51,12 @@ export interface KnownSpace {
   role: SyncRole
   owner: string
   members: { name: string; role: SyncRole; state: 'member' | 'invited' }[]
-  keyed?: { id: string; names: string[] }
+  confirmed?: ConfirmedMembers
+}
+
+export interface ConfirmedMembers {
+  keys: string[]
+  people: Record<string, string>
 }
 
 export interface SpacesState {
@@ -53,6 +64,7 @@ export interface SpacesState {
   sharing: string[]
   joining: Record<string, string>
   fromBefore: string[]
+  ending?: Record<string, string[]>
 }
 
 export interface LinkAddress {
@@ -66,6 +78,11 @@ export interface SpaceServer {
   user: string
   features: string[]
   transport: ServerTransport
+}
+
+export interface Person {
+  name: string
+  publicKey: string
 }
 
 export type MemberKeys = Pick<SharedSpaceMember, 'fingerprintWords' | 'fingerprint' | 'verified' | 'keyChanged'>
@@ -89,12 +106,18 @@ export interface SpaceSharingHost {
   saveAddresses(addresses: Record<string, LinkAddress>): void
   keepOutOfOpenStorage(doc: string): void
   describeKeys(server: SpaceServer, list: Member[]): Promise<Record<string, MemberKeys>>
-  invite(server: SpaceServer, doc: string, name: string, role: MemberRole, confirmed: string, title: string): Promise<void>
-  verify(server: SpaceServer, name: string, verified: boolean, shown: string | null): Promise<void>
+  invite(server: SpaceServer, doc: string, name: string, role: MemberRole, confirmed: string, title: string): Promise<Person>
+  verify(server: SpaceServer, name: string, verified: boolean, shown: string | null): Promise<Person | null>
   removeMember(doc: string, name: string): Promise<void>
-  giveNewestKey(server: SpaceServer, doc: string, names: string[]): Promise<void>
+  giveNewestKey(server: SpaceServer, doc: string, member: Person): Promise<string>
+  pinIfNew(name: string, publicKey: string): void
+  ownerKey(owner: string): Promise<string>
+  rememberOwner(doc: string, publicKey: string | null): void
+  keepOwners(): Promise<void>
   pendingRemovals(doc: string): string[]
   forgetRemoval(doc: string): void
+  filesOfWholeSpace(doc: string): string[] | null
+  isKept(server: SpaceServer, files: string[]): Promise<boolean>
   emit(spaces: SharedSpaceSummary[]): void
 }
 
@@ -199,7 +222,8 @@ export class SpaceSharing {
     if (name.trim().toLowerCase() === server.user) throw new Error('That is you.')
     if (role !== 'read' && role !== 'write') throw new Error('Choose whether they may read or edit.')
     await this.host.syncServer()
-    await this.host.invite(server, mount.doc, name, role, confirmed, titleOf(mount.path))
+    const [newest] = await server.codec.rawKeys(mount.doc)
+    this.confirm(mount.doc, newest.id, await this.host.invite(server, mount.doc, name, role, confirmed, titleOf(mount.path)))
     return this.changedInfo(mount)
   }
 
@@ -214,7 +238,8 @@ export class SpaceSharing {
 
   async verify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
     const { mount, server } = await this.owned(path, 'mark a member as verified')
-    await this.host.verify(server, name, verified, shown)
+    const person = await this.host.verify(server, name, verified, shown)
+    if (person) this.confirm(mount.doc, await this.host.giveNewestKey(server, mount.doc, person), person)
     return this.mountInfo(mount)
   }
 
@@ -231,7 +256,8 @@ export class SpaceSharing {
     const { mount, server } = await this.owned(path, 'make links')
     if (this.host.pendingRemovals(mount.doc).length) throw new Error('Removing a member is not finished yet. Make the link when it is, so that it has the new key.')
     const keys = (await server.codec.rawKeys(mount.doc)).slice(0, LINK_KEYS)
-    const content: LinkContent = { name: titleOf(mount.path), keys }
+    const { publicKey } = server.codec
+    const content: LinkContent = { name: titleOf(mount.path), keys, ...(publicKey ? { owner: publicKey } : {}) }
     const expiresAt = input.expiresInDays === null ? null : new Date(this.host.clock() + input.expiresInDays * DAY_MS).toISOString()
     const link: ParsedLink = { serverUrl: server.client.url, id: newLinkId(), secret: newLinkSecret() }
     const { key, proofHash } = await linkKeys(link)
@@ -288,7 +314,8 @@ export class SpaceSharing {
   async accepting(doc: string, from: { owner: string; role: SyncRole }, name: string | null, accept: () => Promise<void>): Promise<SharedSpaceMount> {
     this.requireMounts()
     if (!this.host.filesOn()) throw new Error(FILES_OFF)
-    return this.taking(doc, from, spaceName(name), accept)
+    const ownerKey = await this.host.ownerKey(from.owner)
+    return this.taking(doc, { ...from, ownerKey }, spaceName(name), accept)
   }
 
   async leave(path: string): Promise<void> {
@@ -300,9 +327,13 @@ export class SpaceSharing {
     const role = list.find((member) => member.name === server.user)?.role
     if (role === 'owner') await this.endForEveryone(server, mount.doc, list)
     else if (role) await endMembership(server.client, mount.doc, server.user)
+    const isWhole = role === 'owner' && (await this.host.syncServer()) === null
     this.host.forgetRemoval(mount.doc)
     await this.host.betweenSyncs(async () => {
-      if (this.mountOf(mount.doc)) await mounts.unmount(mount.doc)
+      if (!this.mountOf(mount.doc)) return
+      const files = isWhole ? this.host.filesOfWholeSpace(mount.doc) : null
+      const kept = await mounts.unmount(mount.doc)
+      if (files && kept.path !== null && !kept.notDownloaded.length) this.change((state) => ({ ...state, ending: { ...state.ending, [mount.doc]: files } }))
     })
     this.forget(mount.doc)
     await this.host.syncServer()
@@ -361,6 +392,8 @@ export class SpaceSharing {
 
   async afterSync(): Promise<void> {
     await this.releaseEnded()
+    await this.host.keepOwners()
+    await this.deleteEnded()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
@@ -392,6 +425,24 @@ export class SpaceSharing {
     try {
       const { transport } = await this.host.open()
       for (const doc of transport.endedSpaces(this.mounted().map((mount) => mount.doc))) if (!this.joiningNow.has(doc)) await mounts.unmount(doc)
+    } catch {
+      return
+    }
+  }
+
+  private async deleteEnded(): Promise<void> {
+    const ending = Object.entries(this.host.state().ending ?? {})
+    if (!ending.length || !this.host.account() || this.host.locked()) return
+    try {
+      const server = await this.host.open()
+      if (!server.features.includes(DELETE_SPACE_FEATURE)) return
+      for (const [doc, files] of ending) {
+        if (!this.mountOf(doc)) {
+          if (!(await this.host.isKept(server, files))) continue
+          await deleteSpace(server.client, doc)
+        }
+        this.change((state) => ({ ...state, ending: without(state.ending ?? {}, doc) }))
+      }
     } catch {
       return
     }
@@ -462,19 +513,26 @@ export class SpaceSharing {
   private async joinOnce(link: ParsedLink): Promise<SharedSpaceMount> {
     const { server, keys, opened, content } = await this.look(link)
     const mount = this.mountOf(opened.doc)
-    if (mount) return mount
-    return this.taking(opened.doc, opened, content.name, async () => {
-      if (!opened.member) await joinLink(server.client, link.id, keys.proof, await server.codec.wrapKeys(opened.doc, content.keys))
+    if (mount) {
+      if (opened.owner === this.ownerOf(opened.doc) && opened.owner !== this.me && content.owner) this.host.rememberOwner(opened.doc, content.owner)
+      return mount
+    }
+    return this.taking(opened.doc, { ...opened, ownerKey: content.owner ?? null }, content.name, async () => {
+      const { publicKey } = server.codec
+      const proof = publicKey ? await memberProof(content.keys[0].raw, opened.doc, { name: server.user, publicKey }) : undefined
+      if (!opened.member) await joinLink(server.client, link.id, keys.proof, await server.codec.wrapKeys(opened.doc, content.keys), proof)
+      server.codec.startWith(opened.doc, content.keys.map((key) => key.id))
       server.codec.forget(opened.doc)
     })
   }
 
-  private async taking(doc: string, { owner, role }: { owner: string; role: SyncRole }, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
+  private async taking(doc: string, { owner, role, ownerKey }: { owner: string; role: SyncRole; ownerKey: string | null }, name: string, become: () => Promise<void>): Promise<SharedSpaceMount> {
     const mounts = this.requireMounts()
     this.joiningNow.add(doc)
     try {
       this.host.keepOutOfOpenStorage(doc)
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: { role: owner === this.me ? 'owner' : role, owner, members: [] } }, joining: { ...state.joining, [doc]: name } }))
+      if (ownerKey && owner !== this.me) this.host.rememberOwner(doc, ownerKey)
       await become()
       await this.host.betweenSyncs(async () => {
         if (!this.mountOf(doc)) await mounts.mount(doc, name)
@@ -502,6 +560,7 @@ export class SpaceSharing {
 
   private forget(doc: string): void {
     this.change((state) => ({ ...state, known: without(state.known, doc), sharing: state.sharing.filter((other) => other !== doc) }))
+    this.host.rememberOwner(doc, null)
     this.seen.delete(doc)
     this.fresh.delete(doc)
     const addresses = this.host.addresses()
@@ -531,28 +590,62 @@ export class SpaceSharing {
     }
     this.fresh.add(doc)
     const { known, sharing } = this.host.state()
-    space.keyed = mine.role === 'owner' ? await this.keyMembers(server, doc, list, known[doc]?.keyed) : undefined
+    const confirmed = mine.role === 'owner' ? known[doc]?.confirmed : undefined
+    if (confirmed) space.confirmed = { ...confirmed, people: Object.fromEntries(Object.entries(confirmed.people).filter(([name]) => list.some((member) => member.name === name))) }
     if (sharing.includes(doc) || JSON.stringify(known[doc]) !== JSON.stringify(space)) {
       this.change((state) => ({ ...state, known: { ...state.known, [doc]: space }, sharing: state.sharing.filter((other) => other !== doc) }))
     }
+    if (mine.role === 'owner') await this.confirmMembers(server, doc, list)
     return list
   }
 
-  private async keyMembers(server: SpaceServer, doc: string, list: Member[], keyed: KnownSpace['keyed']): Promise<KnownSpace['keyed']> {
-    if (this.host.pendingRemovals(doc).length) return keyed
-    const others = list.filter((member) => member.name !== server.user).map((member) => member.name)
-    if (!others.length) return undefined
+  private confirmedPerson(doc: string, keyId: string, name: string): string | null {
+    const confirmed = this.host.state().known[doc]?.confirmed
+    return confirmed?.keys.includes(keyId) && Object.hasOwn(confirmed.people, name) ? confirmed.people[name] : null
+  }
+
+  private confirm(doc: string, keyId: string, person: Person): void {
+    this.change((state) => {
+      const space = state.known[doc] ?? { ...this.knownSpace(doc), members: [] }
+      const before = space.confirmed?.keys.includes(keyId) ? space.confirmed : { keys: [keyId], people: {} }
+      return { ...state, known: { ...state.known, [doc]: { ...space, confirmed: { ...before, people: { ...before.people, [person.name]: person.publicKey } } } } }
+    })
+  }
+
+  private async confirmMembers(server: SpaceServer, doc: string, list: Member[]): Promise<void> {
+    if (this.host.pendingRemovals(doc).length) return
+    const others = list.filter((member) => member.name !== server.user)
+    if (!others.length) return
+    const storesProofs = server.features.includes(MEMBER_PROOF_FEATURE)
     try {
       const [newest] = await server.codec.rawKeys(doc)
-      const have = keyed?.id === newest.id ? keyed.names : []
-      const names = have.filter((name) => others.includes(name))
-      for (const name of others.filter((other) => !have.includes(other))) {
-        await this.host.giveNewestKey(server, doc, [name]).then(() => names.push(name), () => this.fresh.delete(doc))
+      for (const { name, proof } of others) {
+        const known = this.confirmedPerson(doc, newest.id, name)
+        if (known === null && !proof) continue
+        const publicKey = known ?? (await lookUp(server.client, name)).publicKey
+        const wanted = await memberProof(newest.raw, doc, { name, publicKey })
+        if (known === null && proof === wanted) {
+          this.host.pinIfNew(name, publicKey)
+          this.confirm(doc, newest.id, { name, publicKey })
+        } else if (known !== null && proof !== wanted && storesProofs) await storeMemberProof(server.client, doc, name, wanted)
       }
-      return { id: newest.id, names: names.sort() }
     } catch {
       this.fresh.delete(doc)
-      return keyed
+    }
+  }
+
+  async rekeying(codec: EncryptedCodec, doc: string): Promise<Rekeying> {
+    const [current] = await codec.rawKeys(doc)
+    const people: Record<string, string> = {}
+    return {
+      mayHave: async ({ name, proof }, publicKey) => {
+        const isConfirmed = this.confirmedPerson(doc, current.id, name) === publicKey || proof === (await memberProof(current.raw, doc, { name, publicKey }))
+        if (isConfirmed) people[name] = publicKey
+        return isConfirmed
+      },
+      storing: (keyId) => {
+        this.change((state) => ({ ...state, known: { ...state.known, [doc]: { ...(state.known[doc] ?? { ...this.knownSpace(doc), members: [] }), confirmed: { keys: [keyId, current.id], people } } } }))
+      }
     }
   }
 
@@ -566,7 +659,16 @@ export class SpaceSharing {
 
   private describe(doc: string, keys: Record<string, MemberKeys>): SharedSpaceMember[] {
     const list = this.host.state().known[doc]?.members ?? []
-    return list.map((member) => ({ ...NO_KEYS, ...keys[member.name], ...member, me: member.name === this.me, here: this.isHere(doc, member.name) }))
+    const { role } = this.knownSpace(doc)
+    const people = this.host.state().known[doc]?.confirmed?.people ?? {}
+    return list.map((member) => ({
+      ...NO_KEYS,
+      ...keys[member.name],
+      ...member,
+      me: member.name === this.me,
+      here: this.isHere(doc, member.name),
+      ...(role === 'owner' && member.role !== 'owner' && !Object.hasOwn(people, member.name) ? { unconfirmed: true } : {})
+    }))
   }
 
   private async changedInfo(mount: SharedSpaceMount): Promise<SharedSpaceInfo> {

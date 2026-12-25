@@ -7,14 +7,15 @@ import { layoutImages, renameLayoutImages } from '../main/deckFile'
 import { pluginFiles, type PluginSyncHost } from '../main/pluginSync'
 import type { SecretStore } from '../main/secrets'
 import type { Service } from '../main/service'
-import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from './crypto'
+import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, KeysNotTrusted, openWithVault, readKeyPair, readOwners, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeOwners, writeVerified, type KeyTrust, type KnownKeys, type VerifiedUser } from './crypto'
 import { SyncEngine, type KeepDeck, type SyncResult } from './engine'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Tokens } from './server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Rekeying, type Tokens } from './server'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
+import { contentOf } from './spaceContent'
 import { emptySpacesState, SpaceSharing, type LinkAddress, type DeckInSpace, type MemberKeys, type SpaceServer, type SpaceSharingHost, type SpacesState } from './spaceSharing'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
@@ -44,6 +45,11 @@ const RELEASE_MS = 2 * 60_000
 /** How long a sign-in may take before the app stops waiting for it. */
 const SIGN_IN_MS = 10 * 60_000
 
+interface OwnerKey {
+  publicKey: string | null
+  kept: boolean
+}
+
 /** One of the two places as it is set up. */
 interface StoredPlace {
   target: SyncTarget
@@ -63,6 +69,9 @@ interface StoredPlace {
    */
   rekeyPending?: Record<string, string>
   spaces?: SpacesState
+  keys?: Record<string, KnownKeys>
+  owners?: Record<string, OwnerKey>
+  adopting?: string[]
   links?: Record<string, LinkAddress>
   /** From before `Stored.othersDocs`: taken over from there. */
   othersDocs?: string[]
@@ -824,7 +833,7 @@ export class SyncCore {
       const client = this.client(target.url, tokens)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
-      const codec = new EncryptedCodec(serverKeys(client, target.user, (doc) => !isSharedDoc(doc) || this.spaces.mayCreate(doc)), key, pair)
+      const codec = new EncryptedCodec(serverKeys(client, target.user, (doc) => !isSharedDoc(doc) || this.spaces.mayCreate(doc)), key, pair, this.keyTrust(client, target.user, key))
       const { features } = await serverInfo(target.url, this.deps.fetch)
       const old = tooOld(features)
       if (old) throw old
@@ -832,7 +841,13 @@ export class SyncCore {
       const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) })
       // a document whose rekey after a removal is not finished is not written to until the rekey is done
       const roles = transport.canWrite.bind(transport)
-      transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc]
+      transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc] && !codec.lacksTrustedKey(doc)
+      const list = transport.listDocs.bind(transport)
+      transport.listDocs = async () => {
+        const docs = await list()
+        this.startAdopting(transport)
+        return docs
+      }
       live.transport = transport
     } else {
       const files = this.files(target)
@@ -852,6 +867,95 @@ export class SyncCore {
       if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport
+  }
+
+  private keyTrust(client: ServerClient, user: string, vault: Uint8Array): KeyTrust {
+    const transport = (): ServerTransport | null => (this.live.server.transport instanceof ServerTransport ? this.live.server.transport : null)
+    const isMine = (doc: string): boolean => (isSharedDoc(doc) ? this.spaces.mayCreate(doc) : (transport()?.role(doc) ?? 'owner') === 'owner')
+    let kept: Promise<Record<string, string>> | null = null
+    return {
+      unproven: (doc) => {
+        if (doc.startsWith('s-')) return isMine(doc) ? 'refuse' : 'refuse-and-wait'
+        if (!doc.startsWith('d-')) return 'refuse'
+        if (this.config.server?.adopting?.includes(doc)) return 'adopt'
+        return isMine(doc) ? 'known' : 'read'
+      },
+      senders: async (doc) => {
+        if (isMine(doc)) return []
+        const here = this.config.server?.owners?.[doc]?.publicKey
+        if (here) return [here]
+        if (isSharedDoc(doc)) {
+          kept ??= readOwners(serverVault(client), vault)
+          const elsewhere = await kept.catch((): Record<string, string> => ({}))
+          if (Object.hasOwn(elsewhere, doc)) return [elsewhere[doc]]
+          kept = null
+        }
+        const owner = isSharedDoc(doc) ? this.spaces.ownerOf(doc) : (transport()?.ownerOf(doc) ?? null)
+        if (!owner || owner === user) return []
+        const pinned = this.config.server?.pins?.[owner]
+        if (pinned || isSharedDoc(doc)) return pinned ? [pinned] : []
+        const first = await lookUp(client, owner).then((person) => person.publicKey, () => null)
+        if (first) this.rememberOwner(doc, first)
+        return first ? [first] : []
+      },
+      known: (doc) => this.config.server?.keys?.[doc] ?? null,
+      remember: (doc, keys) => this.changeServer((server) => ({ ...server, keys: { ...server.keys, [doc]: keys }, adopting: server.adopting?.filter((other) => other !== doc) }))
+    }
+  }
+
+  private changeServer(change: (server: StoredPlace) => StoredPlace): void {
+    const { server } = this.config
+    if (!server) return
+    this.config = { ...this.config, server: change(server) }
+    this.writeSettings()
+  }
+
+  private rememberOwner(doc: string, publicKey: string | null): void {
+    const before = this.config.server?.owners?.[doc]
+    if (before ? before.publicKey === publicKey : publicKey === null) return
+    this.changeServer((server) => ({ ...server, owners: { ...server.owners, [doc]: { publicKey, kept: false } } }))
+  }
+
+  private async keepOwners(): Promise<void> {
+    const { server } = this.config
+    const waiting = Object.entries(server?.owners ?? {}).filter(([doc, owner]) => isSharedDoc(doc) && !owner.kept)
+    if (!server?.vault || !waiting.length) return
+    try {
+      await writeOwners(serverVault((await this.serverSide()).client), fromBase64(server.vault), (owners) => {
+        const next = { ...owners }
+        for (const [doc, { publicKey }] of waiting) {
+          if (publicKey) next[doc] = publicKey
+          else delete next[doc]
+        }
+        return next
+      })
+    } catch {
+      return
+    }
+    this.changeServer((now) => {
+      const owners = { ...now.owners }
+      for (const [doc, { publicKey }] of waiting) {
+        if (owners[doc]?.publicKey !== publicKey) continue
+        if (publicKey) owners[doc] = { publicKey, kept: true }
+        else delete owners[doc]
+      }
+      return { ...now, owners }
+    })
+  }
+
+  private startAdopting(transport: ServerTransport): void {
+    const { server } = this.config
+    if (!server || server.adopting) return
+    const adopting = server.lastSync ? transport.ownDocs().filter((doc) => doc.startsWith('d-')) : []
+    this.changeServer((now) => ({ ...now, adopting }))
+  }
+
+  private async keepOwnCopies(): Promise<void> {
+    const { transport, server: side } = this.live.server
+    if (!side || !(transport instanceof ServerTransport)) return
+    for (const doc of transport.ownDocs()) {
+      if (doc.startsWith('d-') && side.codec.lacksOwnCopies(doc)) await side.codec.keepOwnCopies(doc).catch(() => {})
+    }
   }
 
   private close(place: SyncPlace): void {
@@ -893,7 +997,11 @@ export class SyncCore {
     for (const place of places) {
       if (this.config[place] && !this.live[place].error && this.engine.hasWork([this.target(place)])) changed = (await this.syncWith(place)) || changed
     }
-    if (places.includes('server') && this.config.server) await this.spaces.afterSync()
+    if (places.includes('server') && this.config.server) {
+      await this.keepOwnCopies()
+      await this.spaces.afterSync()
+      if (!this.live.server.error && this.live.server.server?.codec.withoutTrustedKey().length) this.live.server.error = new KeysNotTrusted().message
+    }
     if (changed) this.deps.changed()
   }
 
@@ -1096,7 +1204,7 @@ export class SyncCore {
     return this.shareInfo(deckId)
   }
 
-  private async markVerified(side: ServerSide, name: string, verified: boolean, shown: string | null): Promise<void> {
+  private async markVerified(side: ServerSide, name: string, verified: boolean, shown: string | null): Promise<{ name: string; publicKey: string } | null> {
     const vault = this.config.server?.vault
     if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
     const where = serverVault(side.client)
@@ -1108,12 +1216,14 @@ export class SyncCore {
       const keyVersion = person.keyVersion ?? 0
       const record: VerifiedUser = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
       await writeVerified(where, key, (records) => ({ ...records, [person.name]: record }))
+      return { name: person.name, publicKey: person.publicKey }
     } else {
       await writeVerified(where, key, (records) => {
         const next = { ...records }
         delete next[name]
         return next
       })
+      return null
     }
   }
 
@@ -1235,7 +1345,9 @@ export class SyncCore {
       if (invitation) await this.spaces.accepting(doc, invitation, invitation.deckName, () => acceptInvitation(side.client, owner, doc))
       return this.openInvitations(side)
     }
+    const offered = (await invitations(side.client)).find((one) => one.doc === doc && one.owner === owner)
     await acceptInvitation(side.client, owner, doc)
+    if (offered?.role === 'owner' && !this.config.server?.keys?.[doc]) this.changeServer((server) => ({ ...server, adopting: server.adopting && [...server.adopting, doc] }))
     await this.now(['server'])
     return this.openInvitations(side)
   }
@@ -1279,6 +1391,14 @@ export class SyncCore {
     }
     if (!pinned) this.pin(name, publicKey)
     return Promise.resolve()
+  }
+
+  private readonly deckRekeying: Rekeying = {
+    mayHave: async (member, publicKey) => {
+      await this.samePin(member.name, publicKey)
+      return true
+    },
+    storing: () => {}
   }
 
   /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. With `invite`, they are invited first and get nothing until they accept. */
@@ -1329,7 +1449,7 @@ export class SyncCore {
     this.rekeying.add(doc)
     try {
       const side = await this.serverSide()
-      await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
+      await unshare(side.client, side.codec, side.user, doc, name, isSharedDoc(doc) ? await this.spaces.rekeying(side.codec, doc) : this.deckRekeying)
       this.sharedAlone.delete(doc)
       // everything again under the new key, in place of what the removed user could read
       if (pushFirst) await this.now(['server'])
@@ -1520,6 +1640,26 @@ export class SyncCore {
     this.writeSettings()
   }
 
+  private filesOfWholeSpace(doc: string): string[] | null {
+    const { transport } = this.live.server
+    const state = this.engine.state(doc)
+    if (!state || this.engine.hasUnread(doc) || !(transport instanceof ServerTransport) || transport.problems.some((problem) => problem.startsWith(`${doc} `))) return null
+    const { files, images } = contentOf(state)
+    const { media } = this.deps.platform
+    return images.every((name) => media.has(name)) ? files : null
+  }
+
+  private async isKept(server: SpaceServer, files: string[]): Promise<boolean> {
+    if (this.live.server.error || this.engine.hasWork([this.target('server')])) return false
+    const decks = this.deps.store.listDecks().flatMap((deck) => this.engine.deckDoc(deck.id) ?? [])
+    if (!['user', ...decks].every((doc) => this.engine.sharedSpaces.isSent(doc, 'server'))) return false
+    const user = this.engine.state('user')
+    if (!user) return false
+    const mine = new Set(contentOf(user).files)
+    const wanted = files.filter((hash) => mine.has(hash))
+    return !wanted.length || (await server.transport.hasMedia('user', wanted)).every(Boolean)
+  }
+
   private spaceHost(): SpaceSharingHost {
     return {
       mounts: () => this.deps.platform.spaceFolders ?? (this.deps.platform.library ? this.engine.sharedSpaces : null),
@@ -1553,9 +1693,23 @@ export class SyncCore {
       invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
       verify: async (_server, name, verified, shown) => this.markVerified(await this.serverSide(), name, verified, shown),
       removeMember: (doc, name) => this.removeMember(doc, name),
-      giveNewestKey: (server, doc, names) => giveNewestKey(server.client, server.codec, doc, names, this.samePin),
+      giveNewestKey: (server, doc, member) => giveNewestKey(server.client, server.codec, doc, member),
+      rememberOwner: (doc, publicKey) => this.rememberOwner(doc, publicKey),
+      keepOwners: () => this.keepOwners(),
+      ownerKey: async (owner) => {
+        const { name, publicKey } = await lookUp((await this.serverSide()).client, owner)
+        const pinned = this.config.server?.pins?.[name]
+        if (pinned && pinned !== publicKey) throw new Error(`The sync server now gives another key for ${name} than the one you know. Ask them for a link to the space instead.`)
+        this.pin(name, publicKey)
+        return publicKey
+      },
+      pinIfNew: (name, publicKey) => {
+        if (!this.config.server?.pins?.[name]) this.pin(name, publicKey)
+      },
       pendingRemovals: (doc) => Object.entries(this.pendingRekeys()).filter(([pending]) => pending === doc).map(([, name]) => name),
       forgetRemoval: (doc) => this.setRekeyPending(doc, null),
+      filesOfWholeSpace: (doc) => this.filesOfWholeSpace(doc),
+      isKept: (server, files) => this.isKept(server, files),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
     }
   }
