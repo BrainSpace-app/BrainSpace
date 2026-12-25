@@ -14,8 +14,16 @@ export interface Node {
   name: string
   parent: string
   hash: string
+  size: number | null
   text: Y.Text | null
   edits: Map<string, Edit>
+}
+
+interface Content {
+  text?: string | null
+  hash?: string | null
+  size?: number | null
+  item?: { size: number }
 }
 
 interface Edit {
@@ -52,6 +60,7 @@ function editsOf(entry: Entry): Map<string, Edit> {
   return edits
 }
 
+export const readSize = (size: unknown): number | null => (typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : null)
 const isHash = (hash: unknown): hash is string => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
 export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 export const joined = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
@@ -143,7 +152,7 @@ export class Tree {
       if (!(entry instanceof Y.Map) || !isUid(uid)) return
       const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
       if (!isKind(kind) || !isPlainName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
-      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
+      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', size: readSize(entry.get('size')), text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
     })
     for (const node of this.nodes.values()) if (!this.fits(node)) this.unfit.add(node.uid)
     for (const uid of this.unfit) this.nodes.delete(uid)
@@ -171,22 +180,24 @@ export class Tree {
     }
   }
 
-  set(uid: string, fields: Partial<Record<'name' | 'parent' | 'hash', string>>): void {
+  set(uid: string, fields: Partial<Pick<Node, 'name' | 'parent' | 'hash' | 'size'>>): void {
     const entry = this.entries.get(uid)!
     for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
     Object.assign(this.nodes.get(uid)!, fields)
   }
 
-  add(uid: string, kind: ItemKind, parent: string, name: string, content: { text?: string | null; hash?: string | null } = {}): void {
+  add(uid: string, kind: ItemKind, parent: string, name: string, content: Content = {}): void {
     const entry = new Y.Map<unknown>()
     entry.set('kind', kind)
     entry.set('name', name)
     entry.set('parent', parent)
     const text = kind === 'note' ? new Y.Text(content.text ?? '') : null
     if (text) entry.set('text', text)
+    const size = kind === 'file' ? readSize(content.size ?? content.item?.size) : null
     if (kind === 'file') entry.set('hash', content.hash)
+    if (size !== null) entry.set('size', size)
     this.entries.set(uid, entry)
-    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text, edits: new Map() })
+    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', size, text, edits: new Map() })
   }
 
   standFor(gone: string, uid: string): void {
@@ -241,8 +252,8 @@ export class Tree {
     return false
   }
 
-  copy(node: Node, parent: string, content: { hash?: string } = {}): void {
-    this.add(node.uid, node.kind, parent, node.name, { text: node.text?.toJSON(), hash: node.hash, ...content })
+  copy(node: Node, parent: string, content: Pick<Content, 'hash'> = {}): void {
+    this.add(node.uid, node.kind, parent, node.name, { text: node.text?.toJSON(), hash: node.hash, size: node.size, ...content })
     for (const [key, edit] of node.edits) {
       this.nodes.get(node.uid)!.edits.set(key, edit)
       this.entries.get(node.uid)!.set(EDIT + key, edit)

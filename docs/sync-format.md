@@ -115,7 +115,8 @@ Yjs updates.
 
   - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
     (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
-    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document, and may have
+    `size`, their number, which is only used to tell how long a sync takes.
     `v/text/<device>` and `v/place/<device>` are `{ n, seen }`: how often that device changed the content, or the name
     or folder, of the entry, and the counts of all devices (`text/<device>` or `place/<device>` → `n`) it knew then.
     A device writes only its own. Entries without these fields were not changed since they were made.
