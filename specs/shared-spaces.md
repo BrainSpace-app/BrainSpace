@@ -105,6 +105,28 @@ link without it.
 `GET /docs/{doc}/members` lists the members. While a shared space is open and the window is visible, the app sends
 presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a member seen in the last 60 seconds counts as here.
 
+## Activity
+
+Members see who worked on what and when. The types and the calls are in `src/shared/spaceActivity.ts`.
+
+- The app of whoever changes something writes the entry into the map `activity` of the shared document, in the same
+  transaction as the change. So it is encrypted like the rest, reaches everyone, and new members see what was before.
+- An entry has the time, the user name, the action, the kind and the uid of the item, its name at that time, and a count.
+  Entries of one person on one item within 30 minutes become one. Many cards added to a deck are one entry with a count.
+- At most 500 entries per space stay; the oldest go first. Entries another member broke are skipped, not shown.
+- **Never in it:** anything in **Only for me**, learning progress, reviews, bookmarks, limits, or what a card or note says.
+- `by` is what the writing member's app claims, as with "Edited by" today. The help says so.
+- A reader writes nothing, so has no entries. Joining and leaving comes from the member list as each device sees it.
+- What is new since the last visit is kept per person, in the `user` document, so all devices of a person agree.
+- **Working on:** presence says which item of the space someone has open, as its uid. It is forgotten after 60 seconds.
+  An item in **Only for me** or outside the space is never named. An older app ignores it.
+
+## Progress of a sync
+
+`SyncStatus.server.progress` and `SyncStatus.cloud.progress` (`SyncProgress`, or null) tell how far a running sync is, in
+bytes. It is set only once a sync has run for more than 2 seconds. `remainingMs` is null until there is enough to tell.
+The sidebar shows it next to the state of the sync.
+
 ## Acceptance criteria
 
 - [ ] **Share space…** in a space's menu shares it. The dialog shows the link, the members and their roles.
@@ -119,6 +141,8 @@ presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a m
       whoever joins. The server's `docs/self-hosting.md` says what to set.
 - [ ] A member or a key that the server made up gets nothing: no key goes to that member, nothing is written with that key.
 - [ ] Ending a space frees the owner's storage on the server.
+- [ ] A space shows who changed what and when, what is new since the last visit, and who is working on what now.
+- [ ] A sync that takes longer shows how far it is and about how long it still takes.
 - [ ] Tests with two and three devices, with random changes, and against the real server.
 - [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
