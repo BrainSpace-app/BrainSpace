@@ -34,7 +34,10 @@ export function SyncDetails({ progress }: { progress: SyncProgress }) {
   return (
     <span className={styles.details}>
       <SyncRing progress={progress} />
-      <span>{[remainingMs === null ? 'Syncing…' : `Syncing · ${timeLeft(remainingMs)}`, movement(progress)].join(' · ')}</span>
+      <span className={styles.lines}>
+        <span>{remainingMs === null ? 'Syncing…' : `Syncing · ${timeLeft(remainingMs)}`}</span>
+        <span className={styles.amount}>{movement(progress)}</span>
+      </span>
     </span>
   )
 }

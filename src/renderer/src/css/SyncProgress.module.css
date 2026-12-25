@@ -12,6 +12,8 @@
 .long { font-variant-numeric: tabular-nums; }
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .details { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.lines { display: grid; }
+.amount { color: var(--muted); font-weight: 400; }
 @container sync (max-width: 14rem) {
   .short { display: inline; }
   .long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -67,7 +67,7 @@ export class TransferPace {
   private solve(): void {
     const { nn, nx, xx, nt, xt, n, x, t } = this.sums
     const evenly = t / Math.max(n * TYPICAL_SMALL + x, 1)
-    const [transferPrior, bytePrior] = [evenly * TYPICAL_SMALL + this.roundTrip(), evenly]
+    const [transferPrior, bytePrior] = [Math.max(evenly * TYPICAL_SMALL, this.roundTrip()), evenly]
     const a = nn + ASSUMED_SMALL_TRANSFERS
     const c = xx * (1 + PRIOR) + Number.EPSILON
     const p = nt + ASSUMED_SMALL_TRANSFERS * transferPrior
