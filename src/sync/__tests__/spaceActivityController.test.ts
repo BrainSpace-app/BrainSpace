@@ -43,6 +43,7 @@ let now: number
 let server: FakeSpaceServer
 let devices: Device[]
 let payloads: string[]
+let sending = 0
 
 const wait = (ms: number): void => void (now += ms)
 
@@ -62,10 +63,15 @@ async function device(user: string, connected = true): Promise<Device> {
   service.setSetting(SYNC_FILES_SETTING, true)
   const changed: string[] = []
   const fetched = (async (input: string, init?: RequestInit) => {
-    const response = await server.fetch(input, init)
-    const [, doc] = /\/docs\/([^/]+)\/presence$/.exec(new URL(input).pathname) ?? []
-    if (doc && response.ok) await deliver(user, doc, new Uint8Array(init!.body as unknown as ArrayBuffer))
-    return response
+    sending++
+    try {
+      const response = await server.fetch(input, init)
+      const [, doc] = /\/docs\/([^/]+)\/presence$/.exec(new URL(input).pathname) ?? []
+      if (doc && response.ok) await deliver(user, doc, new Uint8Array(init!.body as unknown as ArrayBuffer))
+      return response
+    } finally {
+      sending--
+    }
   }) as typeof fetch
   if (connected) {
     const tokens = { access: user, refresh: `renew ${user}` }
@@ -119,7 +125,12 @@ async function twoPeople(): Promise<{ ada: Device; bob: Device; url: string }> {
 }
 
 const told = async (d: Device, space: string): Promise<string[]> => (await d.sync.spaceActivity(space, {})).entries.map(({ by, action, name }) => `${by} ${action} ${name}`)
-const flushed = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+
+async function flushed(): Promise<void> {
+  await import('../spaceWorkers')
+  for (let calm = 0; calm < 3; calm = sending ? 0 : calm + 1) await pause()
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-activity-'))
@@ -209,6 +220,7 @@ describe('who works on what', () => {
     await settle()
     await bob.sync.spaceWorkingOn('Algebra', { path: 'Algebra/Groups.md' })
     await bob.sync.spaceWorkingOn('Algebra', { path: 'Algebra/Rings.md' })
+    await flushed()
     bob.inner.tick()
     await flushed()
     expect(payloads).toHaveLength(1)
