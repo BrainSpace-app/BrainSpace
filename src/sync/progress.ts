@@ -16,7 +16,7 @@ const CLOSE_ENOUGH = 0.12
 type Way = 'in' | 'out'
 type Kind = 'documents' | 'files' | 'images'
 
-const GUESSED_SIZE: Record<Kind, number | null> = { documents: 32 * 1024, images: 128 * 1024, files: null }
+const GUESSED_SIZE: Record<Kind, number | null> = { documents: 32 * 1024, images: 64 * 1024, files: null }
 
 interface Waiting {
   count: number

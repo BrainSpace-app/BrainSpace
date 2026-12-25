@@ -3,6 +3,7 @@ const TYPICAL_SMALL = 64 * 1024
 const ENOUGH_TRANSFERS = 4
 const ENOUGH_MS = 1_500
 const PRIOR = 0.02
+const ASSUMED_SMALL_TRANSFERS = 3 / TYPICAL_SMALL
 
 interface Sums {
   nn: number
@@ -66,17 +67,17 @@ export class TransferPace {
   private solve(): void {
     const { nn, nx, xx, nt, xt, n, x, t } = this.sums
     const evenly = t / Math.max(n * TYPICAL_SMALL + x, 1)
-    const [transferPrior, bytePrior] = [Math.max(evenly * TYPICAL_SMALL, this.roundTrip()), evenly]
-    const a = nn * (1 + PRIOR) + Number.EPSILON
+    const [transferPrior, bytePrior] = [evenly * TYPICAL_SMALL + this.roundTrip(), evenly]
+    const a = nn + ASSUMED_SMALL_TRANSFERS
     const c = xx * (1 + PRIOR) + Number.EPSILON
-    const p = nt + nn * PRIOR * transferPrior
+    const p = nt + ASSUMED_SMALL_TRANSFERS * transferPrior
     const q = xt + xx * PRIOR * bytePrior
     const determinant = a * c - nx * nx
     const perTransfer = determinant > 0 ? (p * c - q * nx) / determinant : 0
     const perByte = determinant > 0 ? (q * a - p * nx) / determinant : 0
     if (perByte <= 0) {
       this.msPerByte = xx > 0 ? Math.max(0, (xt - nx * transferPrior) / xx) : 0
-      this.msPerTransfer = a > 0 ? Math.max(0, (nt - nx * this.msPerByte) / a) : 0
+      this.msPerTransfer = a > 0 ? Math.max(0, (p - nx * this.msPerByte) / a) : 0
     } else if (perTransfer <= 0) {
       this.msPerTransfer = 0
       this.msPerByte = x > 0 ? t / x : 0

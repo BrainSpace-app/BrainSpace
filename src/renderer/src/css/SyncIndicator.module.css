@@ -1,4 +1,4 @@
-.place { flex: 0 1 auto; min-width: 0; }
+.place { display: flex; align-items: center; align-self: center; flex: 0 1 auto; min-width: 0; }
 .steady { flex: 1 1 6.6rem; container: sync / inline-size; }
 .indicator {
   display: inline-flex;
