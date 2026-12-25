@@ -8,6 +8,8 @@ import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { Button } from './shadcn/button'
+import { useSharedSpaces } from '../sharedSpaces'
+import { WorkerMark } from './SpaceActivityEntry'
 import { DeckIcon } from './ui'
 
 interface Line {
@@ -68,6 +70,7 @@ export function FolderContents({
   /** The cards of a deck, shown below its line. */
   renderCards: (deck: DeckInfo) => ReactNode
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const openDecks = useOpenDecks()
   const [folded, setFolded] = useState<{ all: boolean | null; changed: Readonly<Record<string, boolean>> }>({ all: null, changed: {} })
   const lines = toLines(nodes, (key, depth) => folded.changed[key] ?? folded.all ?? depth === 0)
@@ -139,6 +142,7 @@ export function FolderContents({
                 <span className={`${styles.name} ${node.kind === 'folder' ? styles.folder : ''}`} title={label}>
                   {label}
                 </span>
+                {sharedSpaces.length > 0 && node.kind !== 'folder' && <WorkerMark {...(node.kind === 'deck' ? { deckId: node.deck.id } : { path: node.entry.path })} />}
                 {node.kind === 'folder' && (
                   <span className={styles.summary}>{countLabels(countContent(node.children)).join(' · ') || 'Empty'}</span>
                 )}

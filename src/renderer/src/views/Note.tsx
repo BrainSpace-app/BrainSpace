@@ -1,6 +1,7 @@
 import type { EditorView } from '@codemirror/view'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { LastEdit } from '../components/SpaceActivityEntry'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, plainLine, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
@@ -285,7 +286,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       {dates && (
         <p className={`muted small ${styles.dates}`}>
           {dates.created !== null && <>Created {noteDate(dates.created, Date.now())} · </>}
-          Last changed {noteDate(dates.modified, Date.now())}
+          <LastEdit folder={path} item={{ path, name }}>Last changed {noteDate(dates.modified, Date.now())}</LastEdit>
         </p>
       )}
 

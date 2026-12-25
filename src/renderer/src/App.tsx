@@ -32,6 +32,7 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ShareDialog } from './components/ShareDialog'
 import { SharedPlace } from './components/SharedSpaceEntry'
+import { SpaceActivity } from './components/SpaceActivityEntry'
 import { placeName, placeTitle, SharedSpacesContext, useSharedSpacesState } from './sharedSpaces'
 import { sharedWith } from '../../shared/sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
@@ -50,11 +51,11 @@ import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import type { SettingsSectionId } from './views/Settings'
 import { FolderPage } from './views/FolderPage'
-import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { isWithin, movedPath, NOTE_EXTENSION, noteName } from '../../shared/notes'
 import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
 import { usePlugins } from './plugins/info'
-import { pdfName } from '../../shared/pdfs'
+import { isPdfPath, pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
@@ -636,6 +637,22 @@ export function App() {
 
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
+  const shownPlace = 'path' in route ? route.path : 'id' in route ? folderOf(deckOf(route.id)) : null
+  const shownDeck = route.page === 'deck' ? deckOf(route.id) : undefined
+  const openItems = [
+    ...(route.page === 'note' || route.page === 'pdf' ? [{ path: route.path }] : []),
+    ...(shownDeck ? [{ deckId: shownDeck.id, folder: folderOf(shownDeck) }] : []),
+    ...(split ? [{ path: split.path }] : [])
+  ]
+  const openActivityItem = ({ path, deckId, folder }: { path: string | null; deckId: number | null; folder?: boolean }): void => {
+    if (deckId !== null) return open(deckId)
+    if (path === null) return
+    if (folder) openFolder(path)
+    else if (path.toLowerCase().endsWith(NOTE_EXTENSION)) openNote(path)
+    else if (isPdfPath(path)) openPdf(path)
+    else void run(() => window.api.openNoteFile(path))
+  }
+
   const openPluginPanel = (pluginId: string, panelId: string, request?: unknown): void =>
     setPanel({ pluginId, panelId, request: request ?? null, requestId: ++panelRequests.current })
   const leavePluginPage = (): void => (history.at > 0 ? step(-1) : open(null))
@@ -987,7 +1004,7 @@ export function App() {
               }
             />
             <UpdateNotice />
-            <SharedPlace path={'path' in route ? route.path : 'id' in route ? folderOf(deckOf(route.id)) : null} />
+            <SharedPlace path={shownPlace} />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}
@@ -1060,6 +1077,7 @@ export function App() {
             }}
           />
         )}
+        <SpaceActivity place={shownPlace} open={openItems} decks={decks} onOpen={openActivityItem} />
         {(shared.dialog !== null || shared.leaving !== null) && (
           <Suspense fallback={null}>
             <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} onShowDeck={showSharedDeck} />

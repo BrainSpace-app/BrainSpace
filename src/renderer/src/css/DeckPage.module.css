@@ -4,3 +4,4 @@
 }
 .cardsHead:global(.section-head) { padding-inline: var(--pad); }
 .cardsHead h2 { margin: 0; }
+.summary:has(button) { display: flex; gap: 0.3em; min-width: 0; white-space: nowrap; }
