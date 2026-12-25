@@ -1,0 +1,37 @@
+name: Tag release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/tag-release.yml]
+
+concurrency:
+  group: tag-release
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  tag:
+    name: Tag release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag a new version and start its release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(jq -er .version package.json)"
+          if git rev-parse --verify --quiet "refs/tags/$tag"; then
+            echo "$tag exists already"
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          gh workflow run ci.yml --ref "$tag"
