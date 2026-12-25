@@ -410,6 +410,10 @@ describe('vectors', () => {
   })
 })
 
+it('accepts space.setup among the parts a plug-in extends', () => {
+  expect(parseManifest({ id: 'extra', name: 'x', version: '1', ui: 'ui.js', extends: ['space.setup'] }).extends).toEqual(['space.setup'])
+})
+
 describe('statsBlocks', () => {
   const base = { id: 'extra', name: 'x', version: '1', ui: 'ui.js' }
   const block = { id: 'streaks', title: 'Streaks' }
