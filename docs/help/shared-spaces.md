@@ -131,6 +131,9 @@ on this device.
 Changes reach the others at the next sync, usually within seconds. When two people change the same place of a note, you
 find a second version next to it. What someone deletes goes to the Trash of the others.
 
+An exam countdown shows everyone the same date. If you linked it to an exam in your [calendar](help:calendar) that
+belongs to this space, that exam moves when someone changes the date. The rest of your calendar stays yours.
+
 The server passes everything on encrypted. Whoever runs it cannot read it.
 
 In the space, the pictures next to its name show the members. A green dot means that someone is there now. Click them to

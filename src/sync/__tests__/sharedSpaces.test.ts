@@ -57,6 +57,59 @@ async function joined(role: 'write' | 'read' = 'write'): Promise<string> {
   return doc
 }
 
+describe('an exam in a shared space that is linked to the own calendar', () => {
+  const event = (id: string, date: string, space: string): object => ({ id, kind: 'exam', title: 'Algebra exam', date, time: '09:00', room: 'H1', space })
+  const linked = (eventId: string): object => ({ kind: 'exam', title: 'Exam', date: null, eventId, id: 'x', w: 2, collapsed: false })
+  const calendarOf = (d: PersonDevice): unknown => d.service.settings().calendar
+  const dates = (d: PersonDevice, path: string): unknown => modulesOf(d, path).map(({ title, date, eventId }) => ({ title, date, eventId }))
+
+  beforeEach(async () => {
+    await joined()
+    ada.service.setSetting('calendar', [event('ada-1', '2027-02-01', 'Uni/Algebra')])
+    setPage(ada, 'Uni/Algebra', [linked('ada-1')])
+    await people.settle(ada, bob)
+  })
+
+  it('shows the others its date, but neither the link nor the event', () => {
+    expect(dates(bob, 'Algebra')).toEqual([{ title: 'Algebra exam', date: '2027-02-01', eventId: undefined }])
+    expect(calendarOf(bob) ?? []).toEqual([])
+    expect(dates(ada, 'Uni/Algebra')).toEqual([{ title: 'Exam', date: null, eventId: 'ada-1' }])
+  })
+
+  it('moves the events of everyone who linked it when one of them moves theirs', async () => {
+    bob.service.setSetting('calendar', [event('bob-1', '2027-02-01', 'Algebra')])
+    setPage(bob, 'Algebra', [linked('bob-1')])
+    await people.settle(bob, ada)
+    expect(calendarOf(ada)).toMatchObject([{ id: 'ada-1', date: '2027-02-01' }])
+    bob.service.setSetting('calendar', [event('bob-1', '2027-02-09', 'Algebra')])
+    await people.settle(bob, ada)
+    expect(calendarOf(ada)).toMatchObject([{ id: 'ada-1', date: '2027-02-09', time: '09:00', room: 'H1' }])
+    expect(dates(ada, 'Uni/Algebra')).toEqual([{ title: 'Exam', date: null, eventId: 'ada-1' }])
+    const laptop = people.person('ada', 'laptop')
+    for (let round = 0; round < 5; round++) {
+      await people.sync(ada, bob, laptop)
+      expect(calendarOf(ada)).toMatchObject([{ date: '2027-02-09' }])
+      expect(calendarOf(bob)).toMatchObject([{ id: 'bob-1', date: '2027-02-09' }])
+    }
+    expect(calendarOf(laptop)).toMatchObject([{ id: 'ada-1', date: '2027-02-09' }])
+  })
+
+  it('leaves an event of another place alone', async () => {
+    ada.service.setSetting('calendar', [event('ada-1', '2027-02-01', 'Uni')])
+    await people.settle(ada, bob)
+    setPage(bob, 'Algebra', [{ kind: 'exam', title: 'Algebra exam', date: '2027-02-09', id: 'x', w: 2, collapsed: false }])
+    await people.settle(bob, ada)
+    expect(calendarOf(ada)).toMatchObject([{ id: 'ada-1', date: '2027-02-01' }])
+    expect(dates(ada, 'Uni/Algebra')).toEqual([{ title: 'Algebra exam', date: '2027-02-09', eventId: undefined }])
+  })
+
+  it('keeps the date for everyone when one deletes the event from their calendar', async () => {
+    ada.service.setSetting('calendar', [])
+    await people.settle(ada, bob)
+    for (const [d, path] of [[ada, 'Uni/Algebra'], [bob, 'Algebra']] as const) expect(dates(d, path)).toEqual([{ title: 'Algebra exam', date: '2027-02-01', eventId: undefined }])
+  })
+})
+
 describe('a member who writes nonsense', () => {
   const push = (doc: string, fill: (space: Y.Doc) => void): void => {
     const space = new Y.Doc()

@@ -3,9 +3,10 @@ import { conflictName, mergeText } from '../shared/mergeText'
 import { separate } from '../shared/separateText'
 import { isWithin, movedPath, parentPath } from '../shared/notes'
 import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
+import { isExam, type ExamEvent } from '../shared/exam'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
-import { BLOCK, decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
+import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, isPath, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
 import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
@@ -567,22 +568,31 @@ export class Library {
           return space && at !== null ? under(space.path, at) : null
         }
       })
-      const within = (space: (typeof spaces)[number], settled: boolean): Places => ({
-        shared: true,
-        deckUid: (id) => {
-          const uid = rows.deckById(id)?.uid
-          return uid !== undefined && holder(uid) === space.mount.doc ? uid : null
-        },
-        deckId: (uid) => (holder(uid) === space.mount.doc ? (rows.deck(uid)?.id ?? null) : null),
-        ref: (path) => {
-          const at = inside(space, path)
-          return at === null ? null : space.places.ref(at, settled)
-        },
-        path: (ref) => {
-          const at = space.places.path(ref)
-          return at === null || isPrivateIn(at) || !at.split('/').every((name) => name === '' ? at === '' : isName(name)) ? null : under(space.path, at)
+      const within = (space: (typeof spaces)[number], settled: boolean): Places => {
+        let exams: ExamEvent[] | undefined
+        const values = this.deps.doc(space.mount.doc).getMap<unknown>(VALUES)
+        return {
+          shared: true,
+          exams: () => (exams ??= readCalendarEvents(this.deps.host.settings()[CALENDAR_SETTING]).filter(isExam)),
+          known: (key) => {
+            const json = values.get(key)
+            return typeof json === 'string' ? json : undefined
+          },
+          deckUid: (id) => {
+            const uid = rows.deckById(id)?.uid
+            return uid !== undefined && holder(uid) === space.mount.doc ? uid : null
+          },
+          deckId: (uid) => (holder(uid) === space.mount.doc ? (rows.deck(uid)?.id ?? null) : null),
+          ref: (path) => {
+            const at = inside(space, path)
+            return at === null ? null : space.places.ref(at, settled)
+          },
+          path: (ref) => {
+            const at = space.places.path(ref)
+            return at === null || isPrivateIn(at) || !at.split('/').every((name) => name === '' ? at === '' : isName(name)) ? null : under(space.path, at)
+          }
         }
-      })
+      }
       const ownPlaces = own.places()
       const parts = [
         { scope: USER_SCOPE, fresh: false, live: true, places: (settled: boolean) => everywhere(ownPlaces, settled), path: '' },
@@ -615,9 +625,13 @@ export class Library {
       changed = this.applySettings(before, after)
       if (own.withFiles) changed = this.applyAnnotations(before, after, parts[0].places(false)) || changed
       const settled = split(this.local())
+      const unsent = results.flatMap((result) => (result.movedExams ?? []).map((exam) => EVENT + exam.id))
       for (const part of parts) {
         if (!part.live) continue
-        rows.scoped(part.scope).setValues(renameValueImages(encodeValues(settled.get(part.scope)!, part.places(true)), this.deps.images.there(part.scope)), values.get(part.scope)!)
+        const remote = values.get(part.scope)!
+        const here = renameValueImages(encodeValues(settled.get(part.scope)!, part.places(true)), this.deps.images.there(part.scope))
+        if (part.scope === USER_SCOPE) for (const key of unsent) here.set(key, remote.get(key) ?? '')
+        rows.scoped(part.scope).setValues(here, remote)
         this.edited.delete(part.scope)
       }
       for (const { mount } of spaces) if (mount.fresh && running.has(mount.doc)) rows.setMount({ ...rows.mounts().find((row) => row.doc === mount.doc)!, fresh: false })
@@ -650,9 +664,12 @@ export class Library {
   private combine(before: LocalValues, parts: LocalValues[]): LocalValues {
     const merged = (key: 'deckFolders' | 'spaces'): Record<string, unknown> => Object.assign({}, ...parts.map((part) => part.settings[key])) as Record<string, unknown>
     const spaces = merged('spaces')
+    const moved = new Map(parts.flatMap((part) => part.movedExams ?? []).map((exam) => [exam.id, exam]))
+    const calendar = parts[0].settings[CALENDAR_SETTING]
+    const events = moved.size ? readCalendarEvents(calendar).map((event) => moved.get(event.id) ?? event) : calendar
     const order = [...Object.keys((before.settings.spaces ?? {})), ...Object.keys(spaces).sort()]
     return {
-      settings: { ...parts[0].settings, deckFolders: merged('deckFolders'), spaces: Object.fromEntries(order.filter((path) => Object.hasOwn(spaces, path)).map((path) => [path, spaces[path]])) },
+      settings: { ...parts[0].settings, [CALENDAR_SETTING]: events, deckFolders: merged('deckFolders'), spaces: Object.fromEntries(order.filter((path) => Object.hasOwn(spaces, path)).map((path) => [path, spaces[path]])) },
       annotations: new Map(parts.flatMap((part) => [...part.annotations]))
     }
   }
