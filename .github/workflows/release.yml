@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+    steps:
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::start a release from main, not from $GITHUB_REF_NAME"
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(jq -er .version package.json)"
+          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+          if [ "$tagged" = true ]; then
+            echo "::error::$tag exists already, raise the version in package.json first"
+            exit 1
+          fi
+          lookup_error=$(mktemp)
+          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> "$lookup_error"); then
+            if [ "$is_draft" != true ]; then
+              echo "::error::the release $tag is published already, raise the version in package.json first"
+              exit 1
+            fi
+            gh release edit "$tag" --draft --target "$GITHUB_SHA"
+          elif grep -q "release not found" "$lookup_error"; then
+            prerelease=()
+            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BrainSpace ${tag#v}" --generate-notes "${prerelease[@]}"
+          else
+            echo "::error::cannot look up the release $tag: $(cat "$lookup_error")"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: draft
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      tag: ${{ needs.draft.outputs.tag }}
+    secrets:
+      SERVER_REPO_TOKEN: ${{ secrets.SERVER_REPO_TOKEN }}
+
+  publish:
+    name: Publish
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')
+          if [ "$state" != "true $GITHUB_SHA" ]; then
+            echo "::error::$TAG is not a draft for $GITHUB_SHA any more, start a new release"
+            exit 1
+          fi
+          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "any(.[]; .ref == \"refs/tags/$TAG\")")
+          if [ "$tagged" = true ]; then
+            echo "::error::$TAG was tagged during the build, publishing would keep that tag's commit"
+            exit 1
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+          gh release edit "$TAG" --draft=false
