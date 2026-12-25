@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sanitizeBackgroundGroups } from '../../shared/pluginBackgrounds'
 import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
@@ -521,6 +522,42 @@ describe('themes', () => {
     expect(events.some((e) => e.name === 'plugins:changed')).toBe(true)
     await manager.setEnabled('themes-only', true)
     expect(manager.themes()).toHaveLength(1)
+  })
+})
+
+describe('space backgrounds', () => {
+  it('lists them in the info and offers them over the channel while the plug-in is on', async () => {
+    install('backgrounds-only')
+    await start()
+    expect(info('backgrounds-only')).toMatchObject({
+      status: 'ok',
+      extends: ['space.background'],
+      spaceBackgrounds: [{ id: 'hills', label: 'Hills' }, { id: 'evening', label: 'Evening' }]
+    })
+    const groups = manager.spaceBackgrounds()
+    expect(groups).toMatchObject([{ pluginId: 'backgrounds-only', pluginName: 'Backgrounds only' }])
+    expect(groups[0].backgrounds[0]).toMatchObject({ id: 'hills', color: 'mint', pattern: 'waves', tile: { size: 48, line: 2 } })
+    expect(groups[0].backgrounds[1]).toMatchObject({ id: 'evening', color: 'plain', pattern: 'none' })
+    expect(sanitizeBackgroundGroups(JSON.parse(JSON.stringify(groups)))).toEqual(groups)
+  })
+
+  it('takes them back when the plug-in is turned off and tells the window', async () => {
+    install('backgrounds-only')
+    await start()
+    events.length = 0
+    await manager.setEnabled('backgrounds-only', false)
+    expect(manager.spaceBackgrounds()).toEqual([])
+    expect(events.some((e) => e.name === 'plugins:changed')).toBe(true)
+    await manager.setEnabled('backgrounds-only', true)
+    expect(manager.spaceBackgrounds()).toHaveLength(1)
+  })
+
+  it('offers none of a plug-in whose manifest is refused', async () => {
+    const file = join(install('backgrounds-only'), 'plugin.json')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('#e8f3ea', 'url(x)'))
+    await start()
+    expect(info('backgrounds-only').status).not.toBe('ok')
+    expect(manager.spaceBackgrounds()).toEqual([])
   })
 })
 

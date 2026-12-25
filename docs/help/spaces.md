@@ -5,10 +5,28 @@ of widgets, with to-do lists, texts, pictures and statistics next to them.
 
 ## Making a space
 
-Open a folder from the sidebar and choose **Make it a space**, or choose **New space** in **All spaces** to make a
-new folder and choose its **Location**. The current folder filter sets the initial location. A space starts with an **Overview** group for its statistics and a group
-each for its decks, its folders, its notes and its PDFs. A space with nothing in it yet offers **New deck**,
-**New note** and **Add files** right on its page, and the templates to start from.
+Choose **New space** in **All spaces** or in the **New** menu above the sidebar's contents. A few short steps ask for
+its design, and the preview beside them shows the space as you choose:
+
+1. **Name:** what the space is called and its **Location**. In **All spaces** the current folder filter sets the
+   location. A name that is taken there or not allowed is reported here.
+2. **Icon:** one of about 2,000 icons, or the one every space has.
+3. **Background:** a color with a pattern, or a [background from a plug-in](help:spaces#the-look-of-a-space). It starts
+   as set in **Settings › Spaces**.
+4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
+5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
+   a limit. These are the [daily limits](help:studying#deck-options) of the space.
+
+**Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
+yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
+[[Esc]] cancels. The folder and the space are only made when you create the space.
+
+To turn a folder you have into a space, open it from the sidebar and choose **Make it a space**. The same steps follow,
+without the name. Its **Overview** has a group each for its decks, its folders, its notes and its PDFs; a template sorts
+them into its own groups. Everything can be changed later in **Space settings**.
+
+A space with nothing in it yet offers **New deck**, **New note** and **Add files** right on its page, and the templates
+to start from.
 
 **All spaces** in the sidebar ([[⇧⌘J]]) shows every space as a tile, with what is in it and how many cards are due.
 Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
@@ -25,7 +43,7 @@ A template gives a space its groups and widgets at once:
 - **Exam prep:** an exam countdown, progress, to-dos, decks and bookmarked cards.
 - **Empty:** one blank group to fill yourself.
 
-Pick one on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
+Pick one while you make a space or on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
 use. There it adds only the groups the space does not have yet, by their names, and removes nothing. Decks, notes and
 files that are in the folder but in no group yet go into the matching groups; folders stay under **New in this space**.
 **Undo** takes the whole template back.
@@ -133,5 +151,12 @@ or something of that name is there again; on Windows, put it back from the Recyc
 ## The look of a space
 
 **Space settings › Look** (or a click on the icon beside the space's name) gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
-such as *flask* or *globe*), and its background color and pattern. New spaces start with the background set in
-**Settings › Spaces**.
+such as *flask* or *globe*), and its background:
+
+- **Color:** Plain, Sky, Aqua, Mint, Sun, Sand, Peach, Rose, Lilac or Slate.
+- **Pattern:** None, Dots, Grid, Lines, Stripes, Diamonds, Checks, Rings or Waves, each shown on the chosen color.
+- **From a plug-in:** the backgrounds of the plug-ins that are on, under the name of each plug-in. Choosing a color or a
+  pattern leaves it again. While the plug-in is off, the space shows a similar color and pattern, and its background
+  comes back with the plug-in.
+
+New spaces start with the background set in **Settings › Spaces**. **Use the defaults** gives a space that one.

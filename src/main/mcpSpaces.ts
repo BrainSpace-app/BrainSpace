@@ -16,6 +16,7 @@ import {
   decksOfGroup,
   SPACE_PATTERNS,
   generateSpace,
+  lookOf,
   moveModule,
   newGroup,
   newId,
@@ -24,10 +25,14 @@ import {
   readSpaces,
   relocateSpaces,
   unsorted,
+  withLook,
   type Space,
+  type SpaceColor,
   type SpaceGroup,
+  type SpaceLook,
   type SpaceModule,
-  type SpaceModuleKind
+  type SpaceModuleKind,
+  type SpacePattern
 } from '../shared/spaces'
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
@@ -50,6 +55,9 @@ export interface NotesAccess {
 
 const SPACES = 'spaces'
 const FAVORITES = 'favoriteSpaces'
+
+const changedLook = (now: SpaceLook, color?: SpaceColor, pattern?: SpacePattern): SpaceLook =>
+  color === undefined && pattern === undefined ? lookOf(now) : { color: color ?? now.color, pattern: pattern ?? now.pattern }
 const DEFAULTS = 'spaceDefaults'
 
 const text = (value: unknown) => ({
@@ -193,6 +201,7 @@ export function registerSpaceTools(
     path,
     color: space.color,
     pattern: space.pattern,
+    background: space.background ?? null,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
     groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
@@ -248,13 +257,14 @@ export function registerSpaceTools(
 
   server.registerTool(
     'list_spaces',
-    { description: 'The spaces (folders made into pages) with their color, pattern, favorite mark and how many groups and modules they hold.', annotations: read.annotations },
+    { description: 'The spaces (folders made into pages) with their color, pattern, background from a plug-in (it covers color and pattern; null for none), favorite mark and how many groups and modules they hold.', annotations: read.annotations },
     () =>
       text(
         Object.entries(spaces()).map(([p, s]) => ({
           path: p,
           color: s.color,
           pattern: s.pattern,
+          background: s.background ?? null,
           icon: s.icon ?? null,
           favorite: favorites().includes(p),
           groups: s.groups.length,
@@ -265,7 +275,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space',
-    { description: 'A space in full: color, pattern and its groups with every module (decks, folders, notes, files, texts, images, to-do lists, statistics, plug-in blocks) and its id.', inputSchema: { path }, annotations: read.annotations },
+    { description: 'A space in full: color, pattern, background from a plug-in (it covers color and pattern; null for none) and its groups with every module (decks, folders, notes, files, texts, images, to-do lists, statistics, plug-in blocks) and its id.', inputSchema: { path }, annotations: read.annotations },
     ({ path: p }) => {
       const space = spaceAt(p)
       const children = findFolderNode(tree(), p)?.children ?? []
@@ -278,15 +288,15 @@ export function registerSpaceTools(
     'create_space',
     {
       description:
-        'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings.',
+        'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings; giving either leaves out a plug-in background set there.',
       inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() }
     },
     ({ path: p, color: c, pattern: pt, icon: ic, favorite, empty }) => {
       if (!folderExists(p)) throw new Error(`There is no folder "${p}"; create_folder makes one`)
       if (spaces()[p]) throw new Error(`"${p}" is a space already`)
       const defaults = readSpaceDefaults(service.settings()[DEFAULTS])
-      const made = empty ? { color: defaults.color, pattern: defaults.pattern, groups: [] } : generateSpace(findFolderNode(tree(), p)?.children ?? [], defaults)
-      const space: Space = { ...made, color: c ?? made.color, pattern: pt ?? made.pattern, ...(ic && { icon: ic }) }
+      const made = empty ? { ...lookOf(defaults), groups: [] } : generateSpace(findFolderNode(tree(), p)?.children ?? [], defaults)
+      const space: Space = { ...withLook(made, changedLook(made, c, pt)), ...(ic && { icon: ic }) }
       const undoToken = undoPoint()
       saveSpaces({ ...spaces(), [p]: space })
       if (favorite) service.setSetting(FAVORITES, [...favorites().filter((f) => f !== p), p])
@@ -298,7 +308,7 @@ export function registerSpaceTools(
   server.registerTool(
     'update_space',
     {
-      description: "Change a space's color, pattern, icon or favorite mark; only what you give changes. icon: null gives it the icon of every space again.",
+      description: "Change a space's color, pattern, icon or favorite mark; only what you give changes, but a color or pattern also removes a plug-in background, which would hide it. icon: null gives it the icon of every space again.",
       inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.nullable().optional(), favorite: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
@@ -315,7 +325,7 @@ export function registerSpaceTools(
           (s) => {
             const { icon: _icon, ...rest } = s
             const nextIcon = ic === undefined ? s.icon : (ic ?? undefined)
-            return { ...rest, color: c ?? s.color, pattern: pt ?? s.pattern, ...(nextIcon && { icon: nextIcon }) }
+            return { ...withLook(rest, changedLook(s, c, pt)), ...(nextIcon && { icon: nextIcon }) }
           },
           undoToken
         )
@@ -721,20 +731,20 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space_defaults',
-    { description: 'What every new space starts with: color, pattern, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
+    { description: 'What every new space starts with: color, pattern, background from a plug-in if one is set, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
     () => text(readSpaceDefaults(service.settings()[DEFAULTS]))
   )
 
   server.registerTool(
     'update_space_defaults',
     {
-      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes.',
+      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes, but a color or pattern also removes a plug-in background.',
       inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional(), autoSort: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
     ({ color: c, pattern: pt, playful, autoSort }) => {
       const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
-      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
+      const next = { ...changedLook(now, c, pt), playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
       service.setSetting(DEFAULTS, next)
       changed({ summary: 'Changed what new spaces start with' })
       return text(next)

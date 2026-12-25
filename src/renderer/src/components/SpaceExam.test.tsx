@@ -9,7 +9,7 @@ import { loadSettings, storedSetting, useSetting } from '../settings'
 import { useCalendar } from '../calendarStore'
 import { runUndo } from '../undo'
 import { SpaceExam } from './SpaceExam'
-import type { SpaceLook } from './SpaceExamScene'
+import type { ExamLook } from './SpaceExamScene'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -34,18 +34,19 @@ const deck = (fresh: number, more: Partial<DeckInfo> = {}): DeckInfo => ({
 let root: Root
 let host: HTMLElement
 let folderNew: number | null
+let limited: string
 let calendar: CalendarEvent[]
-let look: SpaceLook
+let look: ExamLook
 const onChange = vi.fn()
 const onLimitsChanged = vi.fn()
 const setFolderOptions = vi.fn(() => Promise.resolve())
 
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
-async function render(date: string | null, decks: DeckInfo[] = [deck(100)], title = 'Analysis', more: { eventId?: string } = {}): Promise<void> {
+async function render(date: string | null, decks: DeckInfo[] = [deck(100)], title = 'Analysis', more: { eventId?: string } = {}, elsewhere: DeckInfo[] = []): Promise<void> {
   const module = { id: 'm', kind: 'exam', title, date, w: 2, collapsed: false, ...more } as Extract<SpaceModule, { kind: 'exam' }>
   act(() =>
     root.render(
-      <SpaceExam module={module} space="Uni/Math" look={look} decks={decks} allDecks={decks} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
+      <SpaceExam module={module} space="Uni/Math" look={look} decks={decks} allDecks={[...decks, ...elsewhere]} version={0} notify={() => {}} onChange={onChange} onLimitsChanged={onLimitsChanged} onDeleteDeck={() => {}} />
     )
   )
   await settle()
@@ -61,6 +62,7 @@ beforeEach(async () => {
   vi.setSystemTime(new Date(2026, 11, 24, 10))
   vi.clearAllMocks()
   folderNew = null
+  limited = 'Uni/Math'
   calendar = []
   look = { color: 'sky', playful: true }
   window.api = {
@@ -70,7 +72,7 @@ beforeEach(async () => {
       return Promise.resolve()
     }),
     getDeckOptions: () => Promise.resolve({ newPerDay: 20, reviewsPerDay: 200, learnSteps: [], relearnSteps: [] }),
-    getFolderOptions: (path: string) => Promise.resolve({ newPerDay: path === 'Uni/Math' ? folderNew : null, reviewsPerDay: null }),
+    getFolderOptions: (path: string) => Promise.resolve({ newPerDay: path === limited ? folderNew : null, reviewsPerDay: null }),
     setFolderOptions
   } as unknown as typeof window.api
   await loadSettings()
@@ -131,6 +133,14 @@ it('says that the limit of the folder is too low, and changes it only in its dia
   await click('Save')
   expect(setFolderOptions).toHaveBeenCalledWith('Uni/Math', { newPerDay: 5, reviewsPerDay: null })
   expect(onLimitsChanged).toHaveBeenCalledOnce()
+})
+
+it('counts the new cards of every deck the limit of a folder above is for', async () => {
+  folderNew = 5
+  limited = 'Uni'
+  await render('2027-01-03', [deck(100)], undefined, {}, [deck(60, { id: 2, folderPath: 'Uni/Stats' }), deck(30, { id: 3, folderPath: 'University' }), deck(9, { id: 4, folderPath: null, parentId: 1 })])
+  await click('Daily limits of Uni')
+  expect(document.querySelector('.modal')?.textContent).toContain('All 160 new cards are started in 32 days')
 })
 
 it('points at the options of the deck when its own limit is too low', async () => {

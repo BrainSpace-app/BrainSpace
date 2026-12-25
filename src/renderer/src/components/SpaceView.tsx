@@ -74,17 +74,13 @@ import {
   onlyStarterGroup,
   newId,
   newModule,
-  SPACE_COLORS,
-  SPACE_PATTERNS,
   decksOfGroup,
   unsorted,
   type Space,
-  type SpaceColor,
   type SpaceDefaults,
   type SpaceGroup,
   type SpaceModule,
-  type SpaceModuleKind,
-  type SpacePattern
+  type SpaceModuleKind
 } from '../../../shared/spaces'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
@@ -123,10 +119,6 @@ import { Input } from './shadcn/input'
 import { Switch } from './shadcn/switch'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
-import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-
-const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
-const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
 
 const hasNote = (list: readonly ContentNode[], path: string): boolean =>
   list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
@@ -151,42 +143,6 @@ const looseKey = (kind: SpaceModuleKind): string => (kind.kind === 'deck' ? `dec
 const TYPING_MS = 1500
 
 const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
-
-/** The class names that give the page behind a space its color and pattern. */
-export const spaceBackdrop = (space: Pick<Space, 'color' | 'pattern'>): string =>
-  [styles.backdrop, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`]].join(' ')
-
-/** The background swatches and patterns, as a toggle group each; also used in the settings for every space. */
-export function SpaceLookFields({
-  color,
-  pattern,
-  onColor,
-  onPattern
-}: {
-  color: SpaceColor
-  pattern: SpacePattern
-  onColor: (color: SpaceColor) => void
-  onPattern: (pattern: SpacePattern) => void
-}) {
-  return (
-    <>
-      <ToggleGroup type="single" value={color} onValueChange={(v) => v && onColor(v as SpaceColor)} aria-label="Background color">
-        {SPACE_COLORS.map((c) => (
-          <ToggleGroupItem key={c} value={c} aria-label={COLOR_NAMES[c]} title={COLOR_NAMES[c]}>
-            <span className={`${styles.swatch} ${styles[`color-${c}`]}`} />
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <ToggleGroup type="single" value={pattern} onValueChange={(v) => v && onPattern(v as SpacePattern)} aria-label="Pattern">
-        {SPACE_PATTERNS.map((p) => (
-          <ToggleGroupItem key={p} value={p}>
-            {PATTERN_NAMES[p]}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </>
-  )
-}
 
 const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string; excerpt: boolean }) {
   const [text, setText] = useState<string | null>(null)

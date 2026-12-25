@@ -13,10 +13,14 @@
 }
 
 .color-sky { --hue: var(--tag-0); }
+.color-aqua { --hue: var(--tag-2); }
 .color-mint { --hue: var(--tag-5); }
 .color-sun { --hue: var(--hard); }
+.color-sand { --hue: color-mix(in srgb, var(--hard) 50%, var(--muted)); }
 .color-peach { --hue: var(--tag-3); }
+.color-rose { --hue: var(--tag-4); }
 .color-lilac { --hue: var(--tag-1); }
+.color-slate { --hue: var(--muted); }
 
 .leaf {
   position: relative;

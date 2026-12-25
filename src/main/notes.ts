@@ -10,6 +10,7 @@ import {
   linkedNote,
   linkTargets,
   movedPath,
+  nameProblem,
   NOTE_EXTENSION,
   NOTE_IMAGE_BYTES,
   NOTE_IMAGE_TYPES,
@@ -33,14 +34,9 @@ export function safeName(name: string, fallback = 'Untitled'): string {
 
 /** `extension`: a note's name, which gets ".md" after it, so that a dot at its end is fine. */
 function checkName(name: string, extension = false): string {
-  const trimmed = name.trim()
-  if (!trimmed) throw new Error('Enter a name')
-  if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
-  if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
-  // such names would not open on Windows, where the folder may be synced to
-  if (!extension && trimmed.endsWith('.')) throw new Error('A name cannot end with a dot')
-  if (isReservedName(trimmed)) throw new Error(`“${trimmed}” is a name Windows keeps for itself`)
-  return trimmed
+  const problem = nameProblem(name, extension)
+  if (problem) throw new Error(problem)
+  return name.trim()
 }
 
 /** A file in the notes folder that is not a note. */

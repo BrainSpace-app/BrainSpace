@@ -1,10 +1,10 @@
 import { Folder, GraduationCap, Network, Palette, RotateCcw, SquareDashedMousePointer, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
-import type { Space, SpaceDefaults } from '../../../shared/spaces'
+import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { SettingRow as Row, SettingsSection, SettingsSwitch } from './SettingsFields'
-import { SpaceLookFields } from './SpaceView'
+import { SpaceLookFields } from './SpaceLookFields'
 import { SpaceIconPicker } from './SpaceIconPicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
@@ -116,18 +116,11 @@ export function SpaceSettingsDialog({
             )}
             {section === 'look' && (
               <SettingsSection title="Background">
-                <Row label="Color and pattern" description="New spaces start with what is set in Settings › Spaces.">
-                  <div className={styles.spaceLook}>
-                    <SpaceLookFields
-                      color={space.color}
-                      pattern={space.pattern}
-                      onColor={(color) => onChange({ ...space, color })}
-                      onPattern={(pattern) => onChange({ ...space, pattern })}
-                    />
-                  </div>
+                <Row wide label="Color, pattern or a plug-in’s background" description="New spaces start with what is set in Settings › Spaces.">
+                  <SpaceLookFields look={space} onChange={(look) => onChange(withLook(space, look))} />
                 </Row>
                 <div className={fieldStyles.actions}>
-                  <Button variant="outline" size="sm" onClick={() => onChange({ ...space, color: defaults.color, pattern: defaults.pattern })}>
+                  <Button variant="outline" size="sm" onClick={() => onChange(withLook(space, defaults))}>
                     Use the defaults
                   </Button>
                 </div>

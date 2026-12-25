@@ -210,10 +210,6 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
@@ -245,13 +241,11 @@ it('marks a space as taking dropped items itself, which the split view leaves to
   expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
 })
 
-it('makes the folder a space with its decks, folders and notes in groups', async () => {
-  const space = await withSpace(null)
+it('asks for the design when the folder is made a space', async () => {
+  const onMakeSpace = vi.fn()
+  await withSpace(null, decks, { onMakeSpace })
   act(() => button('Make it a space').click())
-  await settle()
-  expect(space.get()?.groups.map((g) => g.title)).toEqual(['Overview', 'Decks', 'Folders', 'Notes'])
-  expect(host.querySelector('[aria-label="Space of Spanish"]')).not.toBeNull()
-  expect(host.textContent).toContain('Grammar')
+  expect(onMakeSpace).toHaveBeenCalledOnce()
 })
 
 it('opens the search of the space from its header', async () => {
@@ -1424,10 +1418,10 @@ describe('importing and exporting a folder or a space', () => {
     const saveNoteFile = vi.fn((_f: string, name: string) => Promise.resolve(`Spanish/${name}`))
     Object.assign((window as unknown as { api: object }).api, { importFileInto, saveNoteFile })
     const onImported = vi.fn()
-    let space: Space | null = twoTextsSpace()
+    const space = twoTextsSpace()
     act(() =>
       root.render(
-        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSpace={(next) => (space = next)} onImported={onImported} />
+        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onImported={onImported} />
       )
     )
     await settle()
@@ -1553,7 +1547,7 @@ describe('daily limits of a folder', () => {
     await show('Spanish')
     act(() => button('Daily limits').click())
     await settle()
-    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    const [fresh, reviews] = ['New cards per day', 'Max reviews per day'].map((label) => document.querySelector<HTMLInputElement>(`.modal input[aria-label="${label}"]`)!)
     expect([fresh.value, reviews.value]).toEqual(['5', ''])
 
     const type = (input: HTMLInputElement, value: string): void => {
@@ -1569,6 +1563,27 @@ describe('daily limits of a folder', () => {
       await Promise.resolve()
     })
     expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
+
+  it('sets both limits with a preset, and saves nothing before Save', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const preset = (name: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.modal [aria-pressed]')].find((b) => b.querySelector('strong')?.textContent === name)!
+    expect(preset('No limit').getAttribute('aria-pressed')).toBe('true')
+    act(() => preset('Focused').click())
+    expect(preset('Focused').getAttribute('aria-pressed')).toBe('true')
+    expect(setFolderOptions).not.toHaveBeenCalled()
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: 20, reviewsPerDay: 200 })
   })
 })
 
@@ -1713,10 +1728,6 @@ it('does not bring back a space that became a folder while a new deck was being 
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
