@@ -68,18 +68,30 @@ export class Notes {
     return this.list('')
   }
 
-  private list(folder: string): NoteEntry[] {
+  treeWithoutImageFolders(foldersInUse: readonly string[]): NoteEntry[] {
+    mkdirSync(this.root, { recursive: true })
+    return this.list('', (folder) => this.holdsOnlyNoteImages(folder) && !foldersInUse.some((used) => isWithin(used, folder)))
+  }
+
+  private list(folder: string, hidden: (folder: string) => boolean = () => false): NoteEntry[] {
     const folders: NoteEntry[] = []
     const notes: NoteEntry[] = []
     for (const item of readdirSync(this.absolute(folder), { withFileTypes: true })) {
       if (item.name.startsWith('.')) continue
       const path = folder ? `${folder}/${item.name}` : item.name
-      if (item.isDirectory()) folders.push({ kind: 'folder', path, name: item.name, children: this.list(path) })
-      else if (item.isFile() && item.name.toLowerCase().endsWith(NOTE_EXTENSION))
+      if (item.isDirectory()) {
+        if (item.name === ATTACHMENTS && hidden(path)) continue
+        folders.push({ kind: 'folder', path, name: item.name, children: this.list(path, hidden) })
+      } else if (item.isFile() && item.name.toLowerCase().endsWith(NOTE_EXTENSION))
         notes.push({ kind: 'note', path, name: noteName(item.name) })
     }
     const byName = (a: NoteEntry, b: NoteEntry): number => collator.compare(a.name, b.name)
     return [...folders.sort(byName), ...notes.sort(byName)]
+  }
+
+  private holdsOnlyNoteImages(folder: string): boolean {
+    const items = readdirSync(this.absolute(folder), { withFileTypes: true }).filter((item) => !item.name.startsWith('.'))
+    return items.length > 0 && items.every((item) => item.isFile() && NOTE_IMAGE_EXTENSIONS.has(extname(item.name).toLowerCase()))
   }
 
   /** The files in a folder and the folders inside it that are not notes, like slides or PDFs, by name. */
@@ -267,6 +279,7 @@ export class Notes {
 }
 
 const ATTACHMENTS = 'attachments'
+const NOTE_IMAGE_EXTENSIONS = new Set(Object.values(NOTE_IMAGE_TYPES))
 
 function firstLineWith(text: string, needle: string): { line: number; snippet: string } | null {
   const lines = text.split('\n')

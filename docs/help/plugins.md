@@ -55,7 +55,7 @@ If you are unsure about a plug-in, do not install it.
 
 Each plug-in is listed with its name, version, author and description, and with:
 
-- **Hooks into**: the parts of the app it extends, for example a page, a block on the start page or an import
+- **Hooks into**: the parts of the app it extends, for example a page, a widget on the start page or an import
   format.
 - **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
   BrainSpace checks or enforces.
@@ -145,11 +145,11 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
   Views receive visible notes with `kind: 'note'`, `path`, and `name`. Cards have `id` and `deckId`. Treat a missing
   `kind` as `'card'` for older graphs. Match each edge's `source` and `target` to node keys such as `card:12` and
   `note:Bio/Cells.md`. The built-in comparison method is `tfidf`.
-- **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** section of the start page, in the
-  **Statistics** widget of a space and below the statistics of a folder. In a space they show the numbers of its decks.
+- **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** widget of the start page and
+  of a space, and below the statistics of a folder. In a space they show the numbers of its decks.
 - **Pages:** a plug-in can add pages with an entry in the sidebar, in the **Plug-ins** section or below **Card graph**.
   When the plug-in is off or removed, its entries go away.
-- **Blocks in a space:** a plug-in can also offer a block that you add to a group of a space with **Add widget**, under
+- **Widgets in a space:** a plug-in can also offer a widget that you add to a group of a space with **Add widget**, under
   **Plug-ins**.
   It knows which decks are in the space and in its group, so it can show something about them, such as the time spent on them.
 - **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and

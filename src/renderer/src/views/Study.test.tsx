@@ -26,6 +26,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     study: () => Promise.resolve(session),
+    sameFront: () => Promise.resolve(null),
     getCard: () => Promise.resolve(session.item!.card),
     settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
@@ -244,7 +245,9 @@ it('shows the summary when a session with answers is ended with End, and leaves 
   await answerOneCard(onDone)
 
   act(() => buttonLabelled('End')!.click())
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
+  expect(host.textContent).toContain('1 card left to study in “Verbs”')
+  expect(host.textContent).not.toContain('Session complete')
   expect(host.querySelector('.flashcard')).toBeNull()
   expect(onDone).not.toHaveBeenCalled()
 
@@ -261,7 +264,7 @@ it('shows the summary on Esc after an answer, and leaves on a second Esc', async
     })
 
   escape()
-  expect(host.textContent).toContain('Session complete')
+  expect(host.textContent).toContain('Session ended')
   expect(onDone).not.toHaveBeenCalled()
   escape()
   expect(onDone).toHaveBeenCalledTimes(1)
@@ -515,6 +518,60 @@ describe('Enter on a choice card', () => {
     await settle()
     expect(host.textContent).not.toContain('to be')
   })
+})
+
+describe('Don’t know', () => {
+  const pairs = [{ left: 'libro', right: 'book' }, { left: 'casa', right: 'house' }]
+  const options = [{ text: 'Rome', correct: true }, ...['Milan', 'Turin', 'Genoa'].map((text) => ({ text, correct: false }))]
+
+  it.each([
+    { type: 'choice', question: 'Capital of Italy?', options },
+    { type: 'matching', prompt: 'Match', pairs },
+    { type: 'ordering', prompt: 'Order', steps: ['one', 'two', 'three'] }
+  ])('shows the answer of a $type card and counts as not right', async (presentation) => {
+    const asked = { ...session, item: { ...session.item!, presentation } } as unknown as StudySession
+    Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(asked) })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    await vi.waitFor(() => expect(buttonLabelled('Don’t know')).toBeTruthy(), { timeout: 10_000 })
+    act(() => buttonLabelled('Don’t know')!.click())
+    await settle()
+    expect(host.textContent).toContain('Not right')
+    expect(host.textContent).toContain('to be')
+    expect(host.textContent).toContain('Rate Again')
+    if (presentation.type === 'ordering') expect([...host.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['1.one', '2.two', '3.three'])
+  })
+})
+
+it('goes to the next empty gap of a cloze on Enter, and checks once every gap is filled in', async () => {
+  const cloze = { ...session, item: { ...session.item!, presentation: { type: 'cloze', text: '{{Rome}} is in {{Italy}}, {{Paris}} in France' } } } as unknown as StudySession
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(cloze) })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const gap = (n: number): HTMLInputElement => host.querySelector<HTMLInputElement>(`input[aria-label="Gap ${n}"]`)!
+  await vi.waitFor(() => expect(gap(1)).toBeTruthy(), { timeout: 10_000 })
+  const fill = (n: number, text: string): void =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(gap(n), text)
+      gap(n).dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const enter = (target: EventTarget): void => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+
+  fill(2, 'Italy')
+  enter(gap(2))
+  expect(document.activeElement).toBe(gap(3))
+  fill(3, 'Paris')
+  enter(gap(3))
+  expect(document.activeElement).toBe(gap(1))
+  gap(1).blur()
+  enter(window)
+  expect(document.activeElement).toBe(gap(1))
+  expect(host.textContent).not.toContain('Right')
+
+  fill(1, 'Rome')
+  enter(gap(1))
+  await settle()
+  expect(host.textContent).toContain('Right')
 })
 
 it('reports the card, whether its answer is shown, and that the session is over', async () => {

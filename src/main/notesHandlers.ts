@@ -57,7 +57,7 @@ export function notesHandlers(
       service.setSetting(FOLDER_SETTING, folder)
       return folder
     },
-    'notes:tree': () => notes().tree(),
+    'notes:tree': () => notes().treeWithoutImageFolders(service.foldersInUse()),
     // a folder or a space with its decks, notes, files and page, as a .bsspace file the user names
     'notes:exportFolder': async (path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null> => {
       const name = path.split('/').at(-1) ?? 'space'
