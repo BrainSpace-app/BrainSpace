@@ -580,6 +580,9 @@
   -webkit-line-clamp: 2;
 }
 
+.space .module[data-kind='file'] { --mark-top: 0.2rem; --mark-right: calc(50% - 2.8rem); }
+.space .list .module { --mark-top: 1.2rem; --mark-right: 0; }
+
 .list .file {
   display: flex;
   text-align: left;

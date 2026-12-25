@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { isPrivatePath, sharedSpaceOf, type SharedSpaceSummary } from '../../../shared/sharedSpaces'
 import styles from '../css/SharedSpaceMarks.module.css'
 import { isMobile } from '../platform'
-import { membersLabel, ONLY_FOR_ME, sharedLabel, spaceName, useSharedSpaces } from '../sharedSpaces'
+import { membersLabel, othersIn, ONLY_FOR_ME, sharedLabel, spaceName, useSharedSpaces } from '../sharedSpaces'
 import { openActivity, useActivity } from '../spaceActivityStore'
 import { workingLabel } from '../spaceActivityText'
 import { HelpLink } from './HelpLink'
@@ -44,7 +44,7 @@ export function SharedBadge({ path }: { path: string }) {
       <Users aria-hidden /> {sharedLabel(space)}
       {unseen > 0 && (
         <>
-          <span aria-hidden>·</span> <NewDot /> New
+          <NewDot /> New
         </>
       )}
     </Badge>
@@ -66,27 +66,28 @@ function MembersButton({ space }: { space: SharedSpaceSummary }) {
   const { share } = useSharedSpaces()
   const workers = useActivity((state) => state.workers)
   const decks = useActivity((state) => state.decks)
-  const working = workers.flatMap((one) => {
-    const name = workingLabel(one, (id) => decks.find((deck) => deck.id === id)?.name)
-    return name ? [`${one.name} · ${name}`] : []
+  const itemOf = (name: string): string | null => {
+    const one = workers.find((worker) => worker.name === name)
+    return one ? workingLabel(one, (id) => decks.find((deck) => deck.id === id)?.name) : null
+  }
+  const lines = [...new Set([...othersIn(space).filter((member) => member.here).map((member) => member.name), ...workers.map((one) => one.name)])].map((name) => {
+    const item = itemOf(name)
+    return item ? `${name} · ${item}` : name
   })
-  const hint = working.length ? (
-    <>
-      {membersLabel(space)}
-      {working.map((line) => (
-        <span key={line} className={styles.working}>
-          {line}
-        </span>
+  const count = membersLabel({ members: space.members.map((member) => ({ ...member, here: false })) })
+  const hint = (
+    <span className={styles.hint}>
+      <span>{count}</span>
+      {lines.map((line) => (
+        <span key={line}>{line}</span>
       ))}
-    </>
-  ) : (
-    membersLabel(space)
+    </span>
   )
   return (
     <HintButton
       variant="ghost"
       size="xs"
-      label={[`Members: ${membersLabel(space)}`, ...working].join(', ')}
+      label={`Members: ${count}${lines.length ? `, here now: ${lines.join(', ')}` : ''}`}
       hint={hint}
       className={styles.members}
       onClick={() => share(space.path)}

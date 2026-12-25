@@ -7,7 +7,7 @@ import { spaceName } from '../sharedSpaces'
 import { closeActivity, markSeen, useActivity, type OpenActivity } from '../spaceActivityStore'
 import { byDay, itemName, plainSentence, sentence, timeOfDay, workingLabel } from '../spaceActivityText'
 import { errorMessage } from '../util'
-import { MemberAvatar, type AvatarMember } from './MemberAvatars'
+import { MemberAvatar } from './MemberAvatars'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
@@ -87,12 +87,12 @@ function useFeed(space: string, { by, path, deckId }: ActivityQuery): Feed {
   return { entries, hasMore, isLoadingMore, error, retry, more }
 }
 
-function Entry({ entry, author, onOpen }: { entry: ActivityEntry; author: AvatarMember; onOpen: ((target: ActivityTarget) => void) | null }) {
+function Entry({ entry, onOpen }: { entry: ActivityEntry; onOpen: (target: ActivityTarget) => void }) {
   const words = sentence(entry)
   const time = timeOfDay(entry.at)
   const content = (
     <>
-      <MemberAvatar member={author} />
+      <MemberAvatar member={{ name: entry.by, me: entry.me, here: false, state: 'member' }} />
       <span className={styles.sentence}>
         <strong>{words.who}</strong> {words.what}
         {words.was && (
@@ -115,7 +115,7 @@ function Entry({ entry, author, onOpen }: { entry: ActivityEntry; author: Avatar
     </>
   )
   const isGone = entry.path === null && entry.deckId === null
-  if (isGone || !onOpen)
+  if (isGone)
     return (
       <div className={styles.entry} data-new={entry.isNew || undefined}>
         {content}
@@ -162,10 +162,12 @@ function More({ isLoading, count, onMore }: { isLoading: boolean; count: number;
 function Problem({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <Alert variant="destructive" className={styles.problem}>
-      <AlertDescription>{message}</AlertDescription>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
+      <AlertDescription>
+        {message}
+        <Button variant="outline" size="sm" className={styles.retry} onClick={onRetry}>
+          Try again
+        </Button>
+      </AlertDescription>
     </Alert>
   )
 }
@@ -196,8 +198,6 @@ function Entries({
       </div>
     )
   if (entries.length === 0) return <p className={styles.empty}>{empty}</p>
-  const authorOf = (entry: ActivityEntry): AvatarMember =>
-    space.members.find((member) => member.name === entry.by) ?? { name: entry.by, me: entry.me, here: false, state: 'member' }
   return (
     <>
       {byDay(entries, Date.now()).map((day) => (
@@ -206,7 +206,7 @@ function Entries({
           <ul className={styles.entries}>
             {day.entries.map((entry) => (
               <li key={entry.id}>
-                <Entry entry={entry} author={authorOf(entry)} onOpen={onOpen} />
+                <Entry entry={entry} onOpen={onOpen} />
               </li>
             ))}
           </ul>
@@ -226,15 +226,24 @@ function WorkingNow({ onOpen }: { onOpen: (target: ActivityTarget) => void }) {
   })
   if (shown.length === 0) return null
   return (
-    <section className={styles.now} aria-label="Working on now">
-      {shown.map(({ one, item }) => (
-        <button key={one.name} type="button" className={styles.worker} title={`${one.name} · ${item}`} onClick={() => onOpen({ path: one.path, deckId: one.deckId })}>
-          <MemberAvatar member={{ name: one.name, here: true, state: 'member', me: false }} small />
-          <span>
-            {one.name} · {item}
-          </span>
-        </button>
-      ))}
+    <section aria-label="Working on now">
+      <h3 className={styles.day}>Now</h3>
+      <div className={styles.now}>
+        {shown.map(({ one, item }) => (
+          <button
+            key={one.name}
+            type="button"
+            className={styles.worker}
+            aria-label={`${one.name} has ${item} open`}
+            title={`${one.name} · ${item}`}
+            onClick={() => onOpen({ path: one.path, deckId: one.deckId })}
+          >
+            <MemberAvatar member={{ name: one.name, here: true, state: 'member', me: false }} small />
+            <span className={styles.name}>{one.name}</span>
+            <span className={styles.item}>· {item}</span>
+          </button>
+        ))}
+      </div>
     </section>
   )
 }
@@ -295,7 +304,7 @@ export function SpaceActivityPanel({ space, opened, onOpen }: { space: SharedSpa
             <SelectTrigger size="sm" aria-label="Show activity of" className={styles.people}>
               <SelectValue />
             </SelectTrigger>
-            <SelectContent position="popper">
+            <SelectContent position="popper" align="start">
               <SelectItem value={EVERYONE}>Everyone</SelectItem>
               {people.map((name) => (
                 <SelectItem key={name} value={person(name)}>
@@ -310,8 +319,8 @@ export function SpaceActivityPanel({ space, opened, onOpen }: { space: SharedSpa
             </Button>
           )}
         </div>
-        <WorkingNow onOpen={openItem} />
         <div className={styles.list} data-activity-list tabIndex={0} role="region" aria-label="Changes">
+          <WorkingNow onOpen={openItem} />
           <Entries
             key={`${by}\n${item ? 'item' : ''}`}
             space={space}
