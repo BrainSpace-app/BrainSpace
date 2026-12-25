@@ -44,7 +44,7 @@ import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
-import { CARRY_TYPE, setActiveCarried } from '../dragItem'
+import { CARRY_TYPE, carriedTogether, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
@@ -107,7 +107,7 @@ import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { ShareSpaceItem, SpaceMembers } from './SharedSpaceEntry'
-import { isPrivateFolder, placeItems, placeName, placeOf, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { isPrivateFolder, leavingTogether, placeItems, placeName, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -652,12 +652,21 @@ export function SpaceView({
   }
   const carriedName = (item: Carried): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
-  const mayDrop = async (items: Carried[], into: string): Promise<boolean> => {
-    for (const item of items) if (!(await mayLeave({ name: carriedName(item), from: placeOf(decks, item), to: into }))) return false
-    return true
+  const mayDrop = (items: readonly Carried[], into: string): Promise<boolean> => {
+    return mayLeave(leavingTogether(sharedSpaces, decks, items, into, carriedName))
   }
   const dropInto = async (item: Carried, into: string): Promise<void> => {
-    if (await mayDrop([item], into)) await moveInto(item, into)
+    const items = carriedTogether(item)
+    if (!(await mayDrop(items, into))) return
+    if (items.length === 1) return void (await moveInto(item, into))
+    await asOneStep(
+      (moved) => (moved ? `Moved ${plural(moved, 'item')} into “${nameOf(into)}”` : null),
+      async () => {
+        let moved = 0
+        for (const one of items) if (await moveInto(one, into)) moved++
+        return moved
+      }
+    )
   }
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = (item: Carried, into: string): Promise<Carried | null> =>

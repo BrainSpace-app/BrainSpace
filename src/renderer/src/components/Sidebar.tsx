@@ -14,6 +14,7 @@ import {
   hasExternalFiles,
   hasFavoriteDrag,
   isDragOutside,
+  carriedTogether,
   readCarried,
   setActiveCarried,
   type CarriedItem
@@ -32,7 +33,9 @@ import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import { SharedMark } from './SharedSpaceEntry'
-import { isPrivateFolder, placeOf, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
+import { moveTogether } from '../moveTogether'
+import type { Chosen } from '../treeSelection'
+import { isPrivateFolder, leavingTogether, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/Sidebar.module.css'
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
@@ -198,10 +201,14 @@ export function Sidebar({
     return !(item.kind === 'folder' && isWithin(targetFolder, item.path))
   }
 
+  const nameOfItem = (item: Chosen): string => (item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : placeTitle(sharedSpaces, item.path))
+
   const dropItemOnFavorite = async (item: CarriedItem, targetFolder: string): Promise<void> => {
     if (!canMoveIntoFavorite(item, targetFolder)) return
-    const name = item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : 'path' in item ? placeTitle(sharedSpaces, item.path) : 'image'
-    if (await mayLeave({ name, from: placeOf(decks, item), to: targetFolder })) moveItemIntoFavorite(item, targetFolder)
+    const items = carriedTogether(item).filter((one): one is Chosen => one.kind !== 'image' && canMoveIntoFavorite(one, targetFolder))
+    if (!items.length || !(await mayLeave(leavingTogether(sharedSpaces, decks, items, targetFolder, nameOfItem)))) return
+    if (items.length === 1) moveItemIntoFavorite(items[0], targetFolder)
+    else await moveTogether({ items, folder: targetFolder, title: placeTitle(sharedSpaces, targetFolder), decks, reload, onNoteMoved, notify })
   }
 
   const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {

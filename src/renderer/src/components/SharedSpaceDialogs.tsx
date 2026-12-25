@@ -7,17 +7,18 @@ import { Button } from './shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { ShareSpaceDialog } from './ShareSpaceDialog'
 
-function LeavingDialog({ question: { name, space, answer } }: { question: LeavingQuestion }) {
+function LeavingDialog({ question: { name, count, space, answer } }: { question: LeavingQuestion }) {
   const title = spaceName(space.path)
+  const them = count === 1 ? 'it' : 'them'
   return (
     <Dialog open onOpenChange={(open) => !open && answer(false)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Move “{name}” out of “{ONLY_FOR_ME}”?
+            Move {count === 1 ? `“${name}”` : `${count} items`} out of “{ONLY_FOR_ME}”?
           </DialogTitle>
           <DialogDescription>
-            {space.role === 'read' ? `The others get it if you can edit “${title}” later.` : `Everyone in “${title}” gets it.`}
+            {space.role === 'read' ? `The others get ${them} if you can edit “${title}” later.` : `Everyone in “${title}” gets ${them}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
