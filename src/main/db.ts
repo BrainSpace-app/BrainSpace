@@ -813,8 +813,9 @@ export class Store {
         `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT 'card', uid FROM cards
          WHERE uid IS NOT NULL AND deck_id IN (SELECT value FROM json_each(?)) AND (SELECT tracking FROM sync_state)`
       )
-      for (const { id } of unsendableRoots) {
-        renew.run(crypto.randomUUID(), id)
+      const changedDecks = this.db.prepare(`SELECT id FROM decks WHERE uid IN (SELECT uid FROM sync_dirty WHERE kind = 'deck')`).all() as { id: number }[]
+      for (const { id } of unsendableRoots) renew.run(crypto.randomUUID(), id)
+      for (const { id } of [...unsendableRoots, ...changedDecks]) {
         const subtree = this.scope(id)
         noteDecks.run(subtree)
         noteCards.run(subtree)

@@ -749,6 +749,54 @@ describe('the database', () => {
     expect([...user.getMap('docs').keys()].filter((id) => id.includes('/'))).toEqual([])
   })
 
+  it.each([
+    ['a subdeck moved out of such a deck', 'Imported::Chapter', null],
+    ['such a deck moved below another one', 'Imported', 'Biology']
+  ])('sends the cards of %s when the move was not in the documents yet', async (_, moved, parent) => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    a.service.createDeck('Biology')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    const chapter = a.service.createDeck('Chapter', imported.id)
+    const section = a.service.createDeck('Section', chapter.id)
+    a.service.addCard({ deckId: section.id, front: 'q', back: 'a', tags: '' })
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    await expect(a.sync()).rejects.toThrow(/not a valid sync path/)
+    a.service.moveDeck(deckId(a, moved), parent === null ? null : deckId(a, parent))
+    a.store.close()
+
+    const again = device('a again', a.file)
+    const b = device('b')
+    await settle(again, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['q'])
+    expect(cards(again).map((c) => c.front)).toEqual(['q'])
+  })
+
+  it('renews such a deck once and keeps its answers', async () => {
+    const a = device('a')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    a.service.addCard({ deckId: imported.id, front: 'q', back: 'a', tags: '' })
+    now += MIN
+    a.service.answer(cardId(a, 'q'), 3)
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    a.store.close()
+
+    const uidOf = (d: Device): string => (d.store.connection().prepare(`SELECT uid FROM decks WHERE id = ?`).get(imported.id) as { uid: string }).uid
+    const second = device('a second', a.file)
+    const renewed = uidOf(second)
+    await second.sync()
+    second.store.close()
+    const third = device('a third', a.file)
+    expect(uidOf(third)).toBe(renewed)
+    expect(third.engine.hasWork()).toBe(false)
+    const b = device('b')
+    await settle(third, b)
+    expect(cards(b, 'Imported').map((c) => [c.front, c.reps])).toEqual([['q', 1]])
+    expect(reviews(b)).toBe(1)
+  })
+
   it('drops such a document from a database made before each target had its own cursor', async () => {
     target = new PathCheckingTransport()
     const a = device('a')
