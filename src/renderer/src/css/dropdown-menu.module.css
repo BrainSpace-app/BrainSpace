@@ -41,6 +41,8 @@
   &[data-variant=destructive] svg { color: var(--again); }
 }
 
+.dropdownMenuIndicator { display: inline-flex; margin-left: auto; }
+
 .dropdownMenuLabel {
   padding-inline: 0.5rem;
   padding-block: 0.375rem;

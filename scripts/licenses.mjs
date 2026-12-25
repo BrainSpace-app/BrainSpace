@@ -44,11 +44,20 @@ const electrobun = () => {
 
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\.[a-z]+)?$/i
 
+const LICENSES_IN_FOLDERS = {
+  'pdfjs-dist': [
+    'cmaps/LICENSE',
+    'standard_fonts/LICENSE_FOXIT',
+    'standard_fonts/LICENSE_LIBERATION',
+    ...['JBIG2', 'OPENJPEG', 'QCMS', 'PDFJS_JBIG2', 'PDFJS_OPENJPEG', 'PDFJS_QCMS'].map((part) => `wasm/LICENSE_${part}`)
+  ]
+}
+
 /** The package's license and its text: the license files it ships, else its package.json's field only. */
 function details({ name, version, path }) {
   const pkg = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'))
   const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? pkg.licenses?.map((l) => l.type).join(' OR ') ?? 'see its files')
-  const files = readdirSync(path).filter((f) => LICENSE_FILE.test(f)).sort()
+  const files = [...readdirSync(path).filter((f) => LICENSE_FILE.test(f)).sort(), ...(LICENSES_IN_FOLDERS[name] ?? [])]
   const text = files.map((f) => readFileSync(join(path, f), 'utf8').replace(/\r\n/g, '\n').trim()).join('\n\n')
   const home = typeof pkg.homepage === 'string' ? pkg.homepage : typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url
   return { name, version, license, text, home: home?.replace(/^git\+/, '').replace(/\.git$/, '') }
