@@ -5,6 +5,8 @@ import {
   isPrivatePath,
   PRIVATE_FOLDER,
   privateFolderOf,
+  readSharedSpaces,
+  SHARED_SPACES_SETTING,
   sharedSpaceOf,
   sharedWith,
   type SharedSpaceMount,
@@ -14,12 +16,13 @@ import type { SyncRole } from '../../shared/sync'
 import type { MenuItem } from './components/RowMenu'
 import type { CarriedItem } from './dragItem'
 import { unlessSame } from './noteSession'
+import { useSetting } from './settings'
 import { plural, type Notify } from './util'
 
 export const ONLY_FOR_ME = 'Only for me'
 export const ROLE_LABELS: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
 
-type Dialog = { kind: 'share'; path: string } | { kind: 'join' }
+type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null }
 
 export interface Leaving {
   name: string
@@ -39,7 +42,7 @@ export interface SharedSpacesState {
   leaving: LeavingQuestion | null
   mayLeave: (move: Leaving) => Promise<boolean>
   share: (path: string) => void
-  join: () => void
+  join: (link?: string) => void
   close: () => void
   mayRemove: (path: string) => boolean
 }
@@ -61,11 +64,15 @@ export const useSharedSpaces = (): SharedSpacesState => useContext(SharedSpacesC
 
 export const spaceName = (path: string): string => noteName(path.split('/').at(-1) ?? path)
 
+const hasSharedSpaces = (stored: unknown): boolean => readSharedSpaces(stored).length > 0
+
 export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   const [spaces, setSpaces] = useState<SharedSpaceSummary[]>(NO_SPACES)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [hasMounts] = useSetting(SHARED_SPACES_SETTING, hasSharedSpaces)
+  const isUsed = hasMounts || spaces.length > 0 || dialog !== null
   useEffect(() => {
-    if (typeof window.api.sharedSpaces !== 'function') return
+    if (!isUsed || typeof window.api.sharedSpaces !== 'function') return
     let heard = false
     const stop = window.api.onSharedSpaces((next) => {
       heard = true
@@ -76,7 +83,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
       () => {}
     )
     return stop
-  }, [])
+  }, [isUsed])
   const [leaving, setLeaving] = useState<LeavingQuestion | null>(null)
   const pending = useRef<LeavingQuestion | null>(null)
   const mayLeave = useCallback(
@@ -98,7 +105,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     [spaces]
   )
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
-  const join = useCallback(() => setDialog({ kind: 'join' }), [])
+  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null }), [])
   const close = useCallback(() => setDialog(null), [])
   const mayRemove = useCallback(
     (path: string): boolean => {

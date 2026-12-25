@@ -31,7 +31,7 @@ import { useFolderRooms } from '../folderRooms'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
-import { SharedMark } from './SharedSpaceMarks'
+import { SharedMark } from './SharedSpaceEntry'
 import { isPrivateFolder, placeOf, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/Sidebar.module.css'
 

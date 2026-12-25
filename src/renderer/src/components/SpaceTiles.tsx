@@ -13,7 +13,7 @@ import { useFolderRooms } from '../folderRooms'
 import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
 import { SpaceIcon } from './SpaceIcon'
-import { SharedBadge } from './SharedSpaceMarks'
+import { SharedBadge } from './SharedSpaceEntry'
 
 function useSpaceContents(decks: DeckInfo[]): ContentNode[] | null {
   const contents = useNoteContents()

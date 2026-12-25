@@ -8,8 +8,7 @@ import { HelpLink } from './HelpLink'
 import { HintButton } from './HintButton'
 import { MemberAvatars } from './MemberAvatars'
 import { Badge } from './shadcn/badge'
-import { Button } from './shadcn/button'
-import { DropdownMenuItem } from './shadcn/dropdown-menu'
+import { ShareButton } from './SharedSpaceEntry'
 
 const HERE_EVERY_MS = 30_000
 
@@ -46,21 +45,8 @@ export function SpaceMembers({ path }: { path: string }) {
           <MemberAvatars members={space.members} />
         </HintButton>
       )}
-      {(!space || space.role === 'owner') && (
-        <Button size="xs" variant="outline" onClick={() => share(path)}>
-          <Users /> Share
-        </Button>
-      )}
+      {(!space || space.role === 'owner') && <ShareButton path={path} />}
     </>
-  )
-}
-
-export function ShareSpaceItem({ path }: { path: string }) {
-  const { share } = useSharedSpaces()
-  return isMobile ? null : (
-    <DropdownMenuItem onSelect={() => share(path)}>
-      <Users /> Share space…
-    </DropdownMenuItem>
   )
 }
 

@@ -36,7 +36,7 @@ import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
-import { SharedMark } from './SharedSpaceMarks'
+import { SharedMark } from './SharedSpaceEntry'
 import { isMobile } from '../platform'
 import { isPrivateFolder, placeItems, placeOf, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SharedSpaceInfo, SharedSpaceInvite, SharedSpaceMember, SharedSpaceSummary } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
+import { loadSettings, reloadSettings } from '../settings'
 import { SharedSpacesContext, useSharedSpacesState, type SharedSpacesState } from '../sharedSpaces'
 import { SharedSpaceDialogs } from './SharedSpaceDialogs'
 
@@ -116,6 +117,7 @@ beforeEach(async () => {
     sharedSpaceJoin: vi.fn(() => Promise.resolve({ doc: 's-00000000', path: 'Algebra' }))
   }
   ;(window as unknown as { api: unknown }).api = api
+  await loadSettings()
   const host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -292,6 +294,8 @@ describe('joining', () => {
 describe('dragging out of “Only for me”', () => {
   const summary = (role: SharedSpaceSummary['role']): SharedSpaceSummary => ({ doc: 's-00000000', path: 'Uni/Algebra', role, owner: 'ada', members: [] })
   const listen = async (role: SharedSpaceSummary['role']): Promise<void> => {
+    api.settings.mockResolvedValue({ sharedSpaces: { 's-00000000': 'Uni/Algebra' } })
+    await act(() => reloadSettings())
     const [handler] = api.onSharedSpaces.mock.calls[0] as [(spaces: SharedSpaceSummary[]) => void]
     act(() => handler([summary(role)]))
     await flush()
