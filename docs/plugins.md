@@ -483,7 +483,7 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
 | `api` | yes | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
-| `minAppVersion` | no | the oldest BrainSpace the plug-in works with, as `x.y.z`; an older app refuses to install or load it. Not checked in `pnpm dev` |
+| `minAppVersion` | no | the oldest BrainSpace the plug-in works with, as `x.y.z`; an older app refuses to install or load it. A suffix such as `-beta` is ignored. Not checked in `pnpm dev` |
 | `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
 | `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |

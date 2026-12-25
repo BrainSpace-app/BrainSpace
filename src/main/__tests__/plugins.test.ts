@@ -70,13 +70,16 @@ describe('api and minAppVersion', () => {
   it('reads minAppVersion when it is x.y.z, and leaves it out otherwise', () => {
     expect(parseManifest({ ...base, minAppVersion: '1.4.0' })).toMatchObject({ minAppVersion: '1.4.0' })
     expect(parseManifest(base)).not.toHaveProperty('minAppVersion')
-    for (const bad of ['1.4', 'v1.4.0', 2, '1.4.0-beta']) expect(() => parseManifest({ ...base, minAppVersion: bad })).toThrow('minAppVersion')
+    expect(parseManifest({ ...base, minAppVersion: '1.4.0-beta.1+build' })).toMatchObject({ minAppVersion: '1.4.0-beta.1+build' })
+    for (const bad of ['1.4', 'v1.4.0', 2, '1.4.0 beta']) expect(() => parseManifest({ ...base, minAppVersion: bad })).toThrow('minAppVersion')
   })
 
   it('finds the app older than the version a plug-in needs, and skips the check when either version is unknown', () => {
     expect(appTooOld('1.4.0', '1.3.9')).toBe(true)
     expect(appTooOld('1.10.0', '1.9.0')).toBe(true)
     expect(appTooOld('1.4.0', '1.4.0')).toBe(false)
+    expect(appTooOld('1.4.0-beta', '1.4.0')).toBe(false)
+    expect(appTooOld('1.4.0-beta', '1.3.0')).toBe(true)
     expect(appTooOld('1.4.0', '2.0.0')).toBe(false)
     expect(appTooOld('1.4.0', null)).toBe(false)
     expect(appTooOld('1.4.0', '')).toBe(false)

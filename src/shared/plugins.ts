@@ -215,7 +215,7 @@ const fileExtension = (value: string, format: string): string => {
   return extension
 }
 
-const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.+-]+)?$/
 const isVersion = (value: unknown): value is string => typeof value === 'string' && VERSION.test(value)
 
 export function appTooOld(minAppVersion: string | undefined, appVersion: string | null): boolean {
