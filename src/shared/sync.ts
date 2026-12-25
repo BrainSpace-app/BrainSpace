@@ -94,6 +94,8 @@ export interface SyncLibraryStatus {
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }
 
+export const progressOf = (status: SyncStatus): SyncProgress | null => status.cloud.progress ?? status.server.progress ?? null
+
 export interface SyncConnected {
   status: SyncStatus
   /** Shown once, when a new target was encrypted: it opens the target when the password is lost. */

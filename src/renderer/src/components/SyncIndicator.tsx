@@ -1,7 +1,12 @@
 import { CloudAlert, CloudCheck, CloudUpload, Lock, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { progressOf, type SyncPlaceStatus, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncIndicator.module.css'
+import { Hint } from './HintButton'
+
+const SyncRing = lazy(() => import('./SyncProgress').then((m) => ({ default: m.SyncRing })))
+const SyncTimeLeft = lazy(() => import('./SyncProgress').then((m) => ({ default: m.SyncTimeLeft })))
+const SyncMovement = lazy(() => import('./SyncProgress').then((m) => ({ default: m.SyncMovement })))
 
 type State = 'syncing' | 'failed' | 'locked' | 'waiting' | 'partial' | 'synced'
 
@@ -17,7 +22,7 @@ export function syncState(status: SyncStatus): State | null {
 }
 
 const LOOK: Record<State, { text: string; Icon: typeof RefreshCw }> = {
-  syncing: { text: 'Syncing…', Icon: RefreshCw },
+  syncing: { text: 'Syncing', Icon: RefreshCw },
   failed: { text: 'Sync failed', Icon: CloudAlert },
   locked: { text: 'Sync locked', Icon: Lock },
   waiting: { text: 'Waiting to sync', Icon: CloudUpload },
@@ -37,10 +42,20 @@ export function SyncIndicator({ onOpen }: { onOpen: () => void }) {
   const state = status && syncState(status)
   if (!state) return null
   const { text, Icon } = LOOK[state]
+  const progress = state === 'syncing' ? progressOf(status) : null
+  const icon = <Icon size={15} aria-hidden="true" />
+  const open = 'Open the sync settings'
   return (
-    <button type="button" className={`${styles.indicator} ${styles[state]}`} onClick={onOpen} title="Open the sync settings">
-      <Icon size={15} aria-hidden="true" />
-      <span role="status">{text}</span>
-    </button>
+    <div className={`${styles.place} ${state === 'syncing' || state === 'synced' ? styles.steady : ''}`}>
+      <Hint hint={progress ? <Suspense fallback={open}><SyncMovement progress={progress} /></Suspense> : open}>
+        <button type="button" className={`${styles.indicator} ${styles[state]}`} onClick={onOpen}>
+          {progress ? <Suspense fallback={icon}><SyncRing progress={progress} /></Suspense> : icon}
+          <span className={styles.text}>
+            <span role="status" className={progress && progress.remainingMs !== null ? styles.beforeTime : undefined}>{text}</span>
+            {state === 'syncing' && (progress ? <Suspense fallback={<span aria-hidden="true">…</span>}><SyncTimeLeft progress={progress} /></Suspense> : <span aria-hidden="true">…</span>)}
+          </span>
+        </button>
+      </Hint>
+    </div>
   )
 }

@@ -1,7 +1,7 @@
 import { Check, Copy, Ellipsis, Link2, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MemberRole, SharedSpaceInfo, SharedSpaceLink, SharedSpaceMember, SharedSpaceObstacle } from '../../../shared/sharedSpaces'
-import type { SyncPerson } from '../../../shared/sync'
+import { progressOf, type SyncPerson } from '../../../shared/sync'
 import styles from '../css/ShareSpaceDialog.module.css'
 import { useRun } from '../hooks'
 import { ONLY_FOR_ME, ROLE_LABELS, spaceName, useSharedSpaces } from '../sharedSpaces'
@@ -351,7 +351,9 @@ export function ShareSpaceDialog({ path, notify, onSettings, onClose }: { path: 
   }, [path])
   const signature = JSON.stringify(spaces.find((space) => space.path === path)?.members ?? null)
   useEffect(load, [load, signature])
-  useEffect(() => window.api.onSyncStatus(load), [load])
+  useEffect(() => window.api.onSyncStatus((status) => {
+    if (!progressOf(status)) load()
+  }), [load])
 
   const work: Work = (action) => {
     setBusy(true)
