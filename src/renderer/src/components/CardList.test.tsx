@@ -116,3 +116,15 @@ it('lists tags, card types and the due date without columns of their own', async
   expect(tagged[2].querySelector('[title^="Also studied as"]')).not.toBeNull()
   expect(tagged[4].textContent).toBe('Reviewdue now')
 })
+
+it('lists the cards on one line each when it is compact', async () => {
+  vi.useFakeTimers()
+  act(() =>
+    root.render(<CardList compact decks={[]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />)
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  vi.useRealTimers()
+  expect(host.querySelector('table.cards')!.className).toContain('compact')
+})

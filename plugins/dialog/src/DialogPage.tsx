@@ -368,7 +368,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
         </div>
         <div className="row-actions">
           <Select value={deckLanguage ?? DEFAULT_LANGUAGE} onValueChange={changeLanguage}>
-            <SelectTrigger className={styles.language} title="The language this deck is asked in (its subdecks too)">
+            <SelectTrigger className={styles.language} title="The language this deck is asked in">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

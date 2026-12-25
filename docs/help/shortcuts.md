@@ -18,6 +18,7 @@ Most things in BrainSpace can be done from the keyboard; here are the shortcuts 
 | [[E]] | Edit the current card |
 | [[M]] | Bookmark the current card, or take the bookmark off |
 | [[Esc]] | End the session and go back to the deck |
+| [[Enter]] | Leave the summary at the end of the session |
 
 ### In the dialog mode plug-in
 
@@ -52,7 +53,7 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 
 | Shortcut | What it does |
 | -------- | ------------ |
-| [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a module added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
+| [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a widget added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
 
 ### In the search
 
@@ -61,6 +62,7 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | [[⌘K]] | Open the search, or close it again |
 | [[↑]] and [[↓]] | Move through the results |
 | [[Enter]] | Open the selected result |
+| [[Backspace]] | In the empty field: search everything instead of only the space |
 | [[Esc]] | Close the search |
 
 ### In the sidebar
@@ -68,8 +70,8 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | Shortcut | What it does |
 | -------- | ------------ |
 | [[Enter]] | On a deck: open it |
-| [[→]] | On a deck with subdecks: fold it open |
-| [[←]] | On a deck with subdecks: fold it closed |
+| [[→]] | On a folder: fold it open |
+| [[←]] | On a folder: fold it closed |
 | [[Delete]] or [[Backspace]] | On a deck: delete it (BrainSpace asks first) |
 
 ### In a deck's card list

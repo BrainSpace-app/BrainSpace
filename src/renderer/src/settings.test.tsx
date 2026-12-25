@@ -2,7 +2,7 @@
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSetting } from './settings'
+import { updateSetting, useSetting } from './settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -52,5 +52,21 @@ describe('useSetting', () => {
     }
     act(() => root.render(<KeepsValue />))
     expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('keeps showing its own value when another setting changes', () => {
+    const readList = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
+    let shown: string[] = []
+    let open: (update: string[]) => void = () => {}
+    function OpenFolders() {
+      const [list, setList] = useSetting('test.open', readList)
+      shown = list
+      open = setList
+      return null
+    }
+    act(() => root.render(<OpenFolders />))
+    act(() => open(['Semester']))
+    act(() => updateSetting('test.other', readList, () => ['x']))
+    expect(shown).toEqual(['Semester'])
   })
 })

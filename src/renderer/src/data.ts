@@ -1,4 +1,5 @@
 import type { ImportResult } from '../../shared/api'
+import type { Variant, VariantType } from '../../shared/cardTypes'
 import type { ExportFormat, ImportFormat } from '../../shared/plugins'
 import { plural, type Notify } from './util'
 
@@ -69,4 +70,9 @@ export async function changeCards(
     await refresh()
     if (relocated) notify(`${plural(relocated, 'card')} could not go back to a deck that was deleted, and stay in another one`, 'error')
   })
+}
+
+export async function addAiTypes(card: { id: number; front: string; back: string }, types: VariantType[]): Promise<{ made: Variant[]; all: Variant[] | null }> {
+  const made = await window.api.suggestVariants(card.front, card.back, types)
+  return { made, all: await window.api.addCardVariants(card.id, made) }
 }

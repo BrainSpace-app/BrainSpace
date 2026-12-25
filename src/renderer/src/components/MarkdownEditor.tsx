@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
 import { pdfSnippetMarkdown } from '../../../shared/pdfs'
-import { highlightSyntax, livePreview, mathSyntax, wikiLinks } from './livePreview'
+import { highlightSyntax, livePreview, mathSyntax, notesListed, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
 // classHighlighter has no class for strikethrough
@@ -170,8 +170,9 @@ const noteLinks = (names: () => string[], pdfs: () => string[]) => (cx: Completi
 }
 
 const MAX_PENDING = 50
+const anyNote = (): boolean => true
 
-export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line, onEditor }: {
+export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, noteExists = anyNote, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
   onChange: (text: string) => void
   onBlur: () => void
@@ -180,6 +181,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   noteNames?: string[]
   pdfPaths?: string[]
   onOpenNote?: (name: string) => void
+  noteExists?: (link: string) => boolean
   /** Where an image's address in the note loads from; '' when it may not load. */
   imageSrc?: (address: string) => string
   /** Keeps a pasted or dropped image and gives its address for the note; null when it could not be kept. */
@@ -191,8 +193,8 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor })
-  latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor }
+  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, noteExists, imageSrc, onImage, onEditor })
+  latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, noteExists, imageSrc, onImage, onEditor }
   // the texts sent but not yet back as `text`: a render can bring an older one of them while typing goes on (#207)
   const pending = useRef<string[]>([])
 
@@ -237,7 +239,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           highlightSelectionMatches(),
           placeholder('Start writing…'),
           EditorView.contentAttributes.of({ 'aria-label': 'Note content', spellcheck: 'true', autocorrect: 'on' }),
-          livePreview((name) => latest.current.onOpenNote(name), (address) => latest.current.imageSrc(address)),
+          livePreview((name) => latest.current.onOpenNote(name), (address) => latest.current.imageSrc(address), (link) => latest.current.noteExists(link)),
           EditorView.inputHandler.of((v, _from, _to, typed) =>
             WRAPPING.has(typed) && v.state.selection.ranges.some((r) => !r.empty) ? wrap(typed, false)(v) : false),
           EditorView.domEventHandlers({
@@ -336,6 +338,8 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
     const anchor = Math.min(editor.state.selection.main.anchor, text.length)
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, selection: { anchor }, annotations: Transaction.addToHistory.of(false) })
   }, [text])
+
+  useEffect(() => view.current?.dispatch({ effects: notesListed.of(null) }), [noteExists])
 
   useEffect(() => {
     const editor = view.current

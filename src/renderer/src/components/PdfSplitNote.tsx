@@ -36,7 +36,9 @@ export const PdfSplitNote = forwardRef<
     notify: Notify
   }
 >(function PdfSplitNote({ pdfPath, notePath, onSelectNote, onOpenFullNote, onClose, notify }, ref) {
-  const [notes, setNotes] = useState<NoteFile[]>([])
+  const [listed, setListed] = useState<NoteFile[] | null>(null)
+  const notes = listed ?? []
+  const noteExists = useCallback((link: string): boolean => !listed || !!linkedNote(listed, link), [listed])
   const [pdfPaths, setPdfPaths] = useState<string[]>([])
   const [text, setText] = useState<string | null>(null)
   const [saving, setSaving] = useState<'saved' | 'saving' | 'failed'>('saved')
@@ -56,7 +58,7 @@ export const PdfSplitNote = forwardRef<
         const bNear = pdfFolder && isWithin(b.path, pdfFolder) ? 0 : 1
         return aNear - bNear
       })
-      setNotes(list)
+      setListed(list)
     }, () => {})
     void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
   }, [pdfFolder])
@@ -268,6 +270,7 @@ export const PdfSplitNote = forwardRef<
               noteNames={notes.filter((n) => n.path !== notePath).map((n) => n.name)}
               pdfPaths={pdfPaths}
               onOpenNote={openNoteLink}
+              noteExists={noteExists}
               imageSrc={imageSrc}
               onImage={keepImage}
             />

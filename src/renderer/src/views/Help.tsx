@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { SearchIcon, X } from 'lucide-react'
+import { PlayIcon, SearchIcon, X } from 'lucide-react'
+import { dialogOpen } from '../dialogLayers'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
 import { Button } from '../components/shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/shadcn/dialog'
@@ -17,8 +18,19 @@ const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
  * The help in a dialog over the app, at `to` (a page, or a section of it: "studying#deck-options"). Whatever is open
  * underneath, a study session or a card being edited, stays as it was.
  */
-export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string) => void; onClose: () => void }) {
+export function Help({
+  to,
+  onOpen,
+  onClose,
+  onIntroduction
+}: {
+  to: string
+  onOpen: (to: string) => void
+  onClose: () => void
+  onIntroduction: () => void
+}) {
   const [query, setQuery] = useState('')
+  const [openedOverDialog] = useState(dialogOpen)
   // opened again at another place, by a "?" or the menu: that place, not the search results
   const [shown, setShown] = useState(to)
   if (shown !== to) {
@@ -65,11 +77,18 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
             <DialogTitle className={styles.title}>Help</DialogTitle>
             <DialogDescription className={styles.subtitle}>How BrainSpace works, with a search across all topics</DialogDescription>
           </div>
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Close help">
-              <X size={18} />
-            </Button>
-          </DialogClose>
+          <div className={styles.headerActions}>
+            {!openedOverDialog && (
+              <Button variant="ghost" size="sm" onClick={onIntroduction}>
+                <PlayIcon /> Watch the introduction
+              </Button>
+            )}
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Close help">
+                <X size={18} />
+              </Button>
+            </DialogClose>
+          </div>
         </header>
         <div className={styles.layout}>
           <nav className={styles.sidebar} aria-label="Help topics">
@@ -102,7 +121,7 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
                 {hits.map((hit) => (
                   <button key={hit.topic.id + (hit.section?.id ?? '')} className={styles.hit} onClick={() => open(hit.section ? `${hit.topic.id}#${hit.section.id}` : hit.topic.id)}>
                     <b>{hit.title}</b>
-                    {hit.section && <span className="muted small"> · {hit.topic.title}</span>}
+                    {hit.section && <span className="muted small">{hit.topic.title}</span>}
                     <span className={`muted small ${styles.snippet}`}>{hit.snippet}</span>
                   </button>
                 ))}

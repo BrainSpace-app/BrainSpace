@@ -6,6 +6,7 @@ import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, Pd
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
@@ -22,6 +23,13 @@ export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURICompo
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 /** A PDF in the notes / spaces folder, by its path there. */
 export const pdfFileUrl = (path: string): string => `${mediaBase}/pdfs/${path.split('/').map(encodeURIComponent).join('/')}`
+
+/**
+ * The player page is loaded from the host name `localhost`, not from 127.0.0.1: YouTube sends the page's origin on as the
+ * embedder, and for some videos it refuses an IP address ("This video is unavailable") while it accepts `localhost`.
+ * It is the same server (bound to 127.0.0.1), the same port and the same token path.
+ */
+export const youTubePlayerUrl = (video: YouTubeVideo): string => `${mediaBase.replace('//127.0.0.1:', '//localhost:')}/${youTubePlayerPath(video)}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -472,8 +480,9 @@ export interface BrainSpaceApi {
   undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit?: number): Promise<CardRecord[]>
+  sameFront(front: string, deckId: number, exceptId: number | null): Promise<CardRecord | null>
   /** Every card of the deck and its subdecks, oldest first. */
-  printCards(deckId: number): Promise<CardRecord[]>
+  printCards(deckIds: number | readonly number[]): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
@@ -685,7 +694,7 @@ export interface BrainSpaceApi {
   /** The notes that link to this one. */
   noteBacklinks(path: string): Promise<NoteBacklink[]>
   /** Notes by name and by their text. */
-  searchNotes(query: string): Promise<NoteMatch[]>
+  searchNotes(query: string, folder?: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /**
@@ -705,7 +714,7 @@ export interface BrainSpaceApi {
   addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
   updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
   deletePdfAnnotation(path: string, id: string): Promise<void>
-  searchPdfs(query: string): Promise<PdfMatch[]>
+  searchPdfs(query: string, folder?: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */

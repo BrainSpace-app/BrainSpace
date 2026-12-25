@@ -3,6 +3,7 @@ import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { PluginCardRenderer } from '../../../shared/pluginUi'
 import { CompanionPanel } from '../components/CompanionPanel'
 import type { MenuItem } from '../components/RowMenu'
+import { Button } from '../components/shadcn/button'
 import styles from '../css/PluginSlots.module.css'
 import { useLoad } from '../hooks'
 import { errorMessage, type Notify } from '../util'
@@ -60,15 +61,15 @@ export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; not
       {actions
         .filter(({ item }) => ask(() => item.visible?.(deck), true))
         .map(({ pluginId, item }) => (
-          <button
+          <Button
             key={`${pluginId}/${item.id}`}
-            className="with-icon"
+            variant="outline"
             title={item.title}
             disabled={ask(() => item.disabled?.(deck), false)}
             onClick={() => attempt(pluginId, notify, () => item.onClick(deck, hostFor(pluginId)))}
           >
             <PluginNode pluginId={pluginId} node={item.icon} /> {item.label}
-          </button>
+          </Button>
         ))}
     </>
   )
@@ -164,40 +165,54 @@ export function PluginPageView({ pluginId, pageId, params, onLeave }: { pluginId
   return <PluginView pluginId={pluginId} render={page.item.render} props={{ host: hostFor(pluginId), params }} />
 }
 
-/** The title of a plug-in's page, for the top bar. */
-export function usePluginPageTitle(pluginId: string, pageId: string): { title: string; icon: ReactNode } | null {
+export function usePluginPageInfo(pluginId: string, pageId: string): { title: string; icon: ReactNode; hidesPanel?: string } | null {
   const page = useContributions('page').find((p) => p.pluginId === pluginId && p.item.id === pageId)
-  return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} /> } : null
+  return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} />, hidesPanel: page.item.hidesPanel } : null
 }
 
-/** The plug-ins' entries in the sidebar, in a section of their own. */
-export function PluginNavSection({ active, onOpen }: { active: { pluginId: string; pageId: string } | null; onOpen: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void }) {
-  const navs = useContributions('nav')
+interface PluginNavProps {
+  active: { pluginId: string; pageId: string } | null
+  onOpen: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void
+}
+
+function PluginNavEntry({ entry: { pluginId, item }, active, onOpen }: PluginNavProps & { entry: Contribution<'nav'> }) {
+  return (
+    <button
+      className={`tree-row ${active?.pluginId === pluginId && active.pageId === item.pageId ? 'active' : ''}`}
+      onClick={() => onOpen(pluginId, item.pageId, item.params)}
+    >
+      <span className="tree-icon">
+        <PluginNode pluginId={pluginId} node={item.icon} />
+      </span>
+      <span className="tree-name">{item.label}</span>
+    </button>
+  )
+}
+
+export function PluginMainNav(props: PluginNavProps) {
+  const navs = useContributions('nav').filter(({ item }) => item.placement === 'main')
+  return navs.map((entry) => <PluginNavEntry key={`${entry.pluginId}/${entry.item.id}`} entry={entry} {...props} />)
+}
+
+export function PluginNavSection(props: PluginNavProps) {
+  const navs = useContributions('nav').filter(({ item }) => item.placement !== 'main')
   if (navs.length === 0) return null
   return (
     <div role="group" aria-label="Plug-ins">
       <div className="tree-label">Plug-ins</div>
       <div className={styles.nav}>
-        {navs.map(({ pluginId, item }) => (
-          <button
-            key={`${pluginId}/${item.id}`}
-            className={`tree-row ${active?.pluginId === pluginId && active.pageId === item.pageId ? 'active' : ''}`}
-            onClick={() => onOpen(pluginId, item.pageId, item.params)}
-          >
-            <span className="tree-icon">
-              <PluginNode pluginId={pluginId} node={item.icon} />
-            </span>
-            <span className="tree-name">{item.label}</span>
-          </button>
+        {navs.map((entry) => (
+          <PluginNavEntry key={`${entry.pluginId}/${entry.item.id}`} entry={entry} {...props} />
         ))}
       </div>
     </div>
   )
 }
 
-/** One button per registered panel among the top bar's actions. */
-export function PluginPanelToggles({ open, onToggle, className }: { open: { pluginId: string; panelId: string } | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
-  const panels = useContributions('panel')
+type PanelRef = Pick<OpenPanel, 'pluginId' | 'panelId'>
+
+export function PluginPanelToggles({ open, hidden, onToggle, className }: { open: PanelRef | null; hidden: PanelRef | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
+  const panels = useContributions('panel').filter(({ pluginId, item }) => hidden?.pluginId !== pluginId || hidden.panelId !== item.id)
   return (
     <>
       {panels.map(({ pluginId, item }) => {

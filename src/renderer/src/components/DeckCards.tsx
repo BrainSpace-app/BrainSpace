@@ -1,8 +1,10 @@
-import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight, Search } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
+import { searchHidesNewCard, type CardFaces } from '../../../shared/quickCard'
 import { updateSetting, useSetting } from '../settings'
 import { plural, type Notify } from '../util'
+import { AddCardRow } from './AddCardRow'
 import { BookmarkFilter } from './Bookmark'
 import { CardList } from './Cards'
 import { Button } from './shadcn/button'
@@ -42,14 +44,28 @@ export function DeckToggle({ deck, open, onToggle }: { deck: DeckInfo; open: boo
 export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
   const [query, setQuery] = useState('')
   const [count, setCount] = useState({ count: deck.total, more: false })
+  const panelRef = useRef<HTMLDivElement>(null)
+  const latestQuery = useRef(query)
+  latestQuery.current = query
+
+  const onAdded = (card: CardFaces): void => {
+    if (searchHidesNewCard(latestQuery.current, card)) notify('Card added. The filter hides it in this list.')
+    else panelRef.current?.querySelector('.table-scroll')?.scrollTo({ top: 0 })
+    onChanged()
+  }
+
   return (
-    <div className={styles.panel}>
+    <div ref={panelRef} className={styles.panel}>
       <div className={styles.head}>
-        <BookmarkFilter query={query} onChange={setQuery} />
-        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        <label className={styles.search}>
+          <Search aria-hidden="true" />
+          <Input type="search" value={query} placeholder="Filter cards" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <BookmarkFilter query={query} onChange={setQuery} compact />
         <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>
-      <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      <CardList compact decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      <AddCardRow deck={deck} notify={notify} onAdded={onAdded} onChanged={onChanged} />
     </div>
   )
 }

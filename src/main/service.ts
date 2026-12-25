@@ -26,6 +26,7 @@ import type {
 import { CALENDAR_SETTING } from '../shared/calendar'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
+import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
@@ -266,6 +267,12 @@ export class Service {
     this.setSetting('deckFolders', folders)
   }
 
+  foldersInUse(): string[] {
+    const placed = this.deckFolders()
+    const deckFolders = this.store.listDecks().flatMap((deck) => placed[deck.id] ?? [])
+    return [...deckFolders, ...Object.keys(readSpaces(this.settings().spaces))]
+  }
+
   /** Put a deck and its subdecks in a shared notes folder, or back at the top level. */
   moveDeckToFolder(id: number, folder: string | null, notes: readonly NoteEntry[]): void {
     const deck = this.decks().find((d) => d.id === id)
@@ -395,7 +402,7 @@ export class Service {
   setFolderOptions(path: string, options: FolderOptions): void {
     if (!path) throw new Error('Choose a folder')
     for (const [label, value] of [['New cards/day', options.newPerDay], ['Reviews/day', options.reviewsPerDay]] as const) {
-      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be 0 or more, or empty for no limit`)
+      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be a whole number, 0 or more, or empty for no limit`)
     }
     const limits = this.folderLimits()
     if (options.newPerDay === null && options.reviewsPerDay === null) delete limits[path]
@@ -451,9 +458,9 @@ export class Service {
   }
 
   setDeckOptions(id: number, o: DeckOptions): void {
-    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be 0 or more')
+    if (!Number.isInteger(o.newPerDay) || o.newPerDay < 0) throw new Error('New cards/day must be a whole number, 0 or more')
     if (!Number.isInteger(o.reviewsPerDay) || o.reviewsPerDay < 0)
-      throw new Error('Reviews/day must be 0 or more')
+      throw new Error('Reviews/day must be a whole number, 0 or more')
     if (!(o.desiredRetention >= 0.7 && o.desiredRetention <= 0.99))
       throw new Error('Desired retention must be between 70% and 99%')
     this.store.setDeckConfig(id, {
@@ -723,15 +730,21 @@ export class Service {
     return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
   }
 
-  /** Every card of a deck and its subdecks, in creation order, for printing. */
-  printCards(deckId: number): CardRecord[] {
-    return this.store.cardsForExport(deckId).map(record)
+  /** Every card of the decks and their subdecks, in creation order, for printing. */
+  printCards(deckIds: number | readonly number[]): CardRecord[] {
+    return this.store.cardsForExport(deckIds).map(record)
   }
 
   /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
+  }
+
+  sameFront(front: string, deckId: number, exceptId: number | null): CardRecord | null {
+    const key = frontKey(front)
+    const same = key && this.store.cardsForExport(deckId).find((card) => card.id !== exceptId && frontKey(card.front) === key)
+    return same ? record(same) : null
   }
 
   // --- studying ---
