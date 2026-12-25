@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { appTooOld } from '../../shared/plugins'
 import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
@@ -52,15 +53,42 @@ describe('findPlugins', () => {
   })
 
   it('checks manifests', () => {
-    expect(() => parseManifest({ id: 'Bad Id', name: 'x', version: '1', main: 'm.js', methods: [] })).toThrow('id')
-    expect(() => parseManifest({ id: 'ok', name: 'x', version: '1', main: 'm.js', methods: [{ id: 'm', label: 'M', input: 'image', download: 0 }] })).toThrow(
+    expect(() => parseManifest({ id: 'Bad Id', name: 'x', version: '1', api: 1, main: 'm.js', methods: [] })).toThrow('id')
+    expect(() => parseManifest({ id: 'ok', name: 'x', version: '1', api: 1, main: 'm.js', methods: [{ id: 'm', label: 'M', input: 'image', download: 0 }] })).toThrow(
       'input'
     )
   })
 })
 
+describe('api and minAppVersion', () => {
+  const base = { id: 'ok', name: 'x', version: '1', main: 'm.js', api: 1 }
+
+  it('needs an api, the plug-in interface it is written for', () => {
+    expect(() => parseManifest({ id: 'ok', name: 'x', version: '1', main: 'm.js' })).toThrow('needs an api')
+  })
+
+  it('reads minAppVersion when it is x.y.z, and leaves it out otherwise', () => {
+    expect(parseManifest({ ...base, minAppVersion: '1.4.0' })).toMatchObject({ minAppVersion: '1.4.0' })
+    expect(parseManifest(base)).not.toHaveProperty('minAppVersion')
+    expect(parseManifest({ ...base, minAppVersion: '1.4.0-beta.1+build' })).toMatchObject({ minAppVersion: '1.4.0-beta.1+build' })
+    for (const bad of ['1.4', 'v1.4.0', 2, '1.4.0 beta']) expect(() => parseManifest({ ...base, minAppVersion: bad })).toThrow('minAppVersion')
+  })
+
+  it('finds the app older than the version a plug-in needs, and skips the check when either version is unknown', () => {
+    expect(appTooOld('1.4.0', '1.3.9')).toBe(true)
+    expect(appTooOld('1.10.0', '1.9.0')).toBe(true)
+    expect(appTooOld('1.4.0', '1.4.0')).toBe(false)
+    expect(appTooOld('1.4.0-beta', '1.4.0')).toBe(false)
+    expect(appTooOld('1.4.0-beta', '1.3.0')).toBe(true)
+    expect(appTooOld('1.4.0', '2.0.0')).toBe(false)
+    expect(appTooOld('1.4.0', null)).toBe(false)
+    expect(appTooOld('1.4.0', '')).toBe(false)
+    expect(appTooOld(undefined, '1.0.0')).toBe(false)
+  })
+})
+
 describe('import and export formats', () => {
-  const base = { id: 'files', name: 'x', version: '1', main: 'm.js' }
+  const base = { id: 'files', name: 'x', version: '1', api: 1, main: 'm.js' }
   const exporting = (extension: string) => parseManifest({ ...base, exportFormats: [{ id: 'f', label: 'F', extension }] })
   const importing = (extension: string) => parseManifest({ ...base, importFormats: [{ id: 'f', label: 'F', extensions: ['csv', extension] }] })
 
@@ -87,7 +115,7 @@ describe('import and export formats', () => {
 })
 
 describe('requires and exports', () => {
-  const base = { id: 'adapter', name: 'x', version: '1', main: 'm.js' }
+  const base = { id: 'adapter', name: 'x', version: '1', api: 1, main: 'm.js' }
 
   it('reads them, and defaults to none', () => {
     expect(parseManifest(base)).toMatchObject({ requires: [], exports: [] })
@@ -125,7 +153,7 @@ describe('requires and exports', () => {
 })
 
 describe('space backgrounds', () => {
-  const only = { id: 'looks', name: 'x', version: '1' }
+  const only = { id: 'looks', name: 'x', version: '1', api: 1 }
   const background = { id: 'mist', label: 'Mist', light: { background: '#eef2f5', ink: '#1b1f2a1f' }, dark: { background: '#161b20', ink: '#ffffff1a' } }
 
   it('reads them, defaults to none, and implies space.background', () => {
@@ -151,7 +179,7 @@ describe('space backgrounds', () => {
 })
 
 describe('themes', () => {
-  const base = { id: 'looks', name: 'x', version: '1', ui: 'ui.js' }
+  const base = { id: 'looks', name: 'x', version: '1', api: 1, ui: 'ui.js' }
   const theme = { id: 'night', label: 'Night', dark: { '--bg-base': '#101820' } }
 
   it('reads them, defaults to none, and implies theme', () => {
@@ -160,8 +188,8 @@ describe('themes', () => {
   })
 
   it('lets a plug-in be nothing but themes', () => {
-    expect(parseManifest({ id: 'looks', name: 'x', version: '1', themes: [theme] }).themes).toHaveLength(1)
-    expect(() => parseManifest({ id: 'looks', name: 'x', version: '1' })).toThrow('needs a main script')
+    expect(parseManifest({ id: 'looks', name: 'x', version: '1', api: 1, themes: [theme] }).themes).toHaveLength(1)
+    expect(() => parseManifest({ id: 'looks', name: 'x', version: '1', api: 1 })).toThrow('needs a main script')
   })
 
   it('says what is wrong with a theme', () => {
@@ -172,7 +200,7 @@ describe('themes', () => {
 })
 
 describe('cardTypes', () => {
-  const base = { id: 'quiz', name: 'x', version: '1', ui: 'ui.js' }
+  const base = { id: 'quiz', name: 'x', version: '1', api: 1, ui: 'ui.js' }
   const type = { id: 'spell', label: 'Spelling' }
 
   it('reads them, defaults to none, and implies card.type', () => {
@@ -201,12 +229,12 @@ describe('cardTypes', () => {
     const many = Array.from({ length: 11 }, (_, i) => ({ id: `t${i}`, label: `Type ${i}` }))
     expect(() => parseManifest({ ...base, cardTypes: many })).toThrow('at most 10')
     expect(parseManifest({ ...base, cardTypes: many.slice(0, 10) }).cardTypes).toHaveLength(10)
-    expect(() => parseManifest({ id: 'quiz', name: 'x', version: '1', main: 'main.js', cardTypes: [type] })).toThrow('need a ui module')
+    expect(() => parseManifest({ id: 'quiz', name: 'x', version: '1', api: 1, main: 'main.js', cardTypes: [type] })).toThrow('need a ui module')
   })
 })
 
 describe('menuItems', () => {
-  const base = { id: 'talker', name: 'x', version: '1', ui: 'ui.js' }
+  const base = { id: 'talker', name: 'x', version: '1', api: 1, ui: 'ui.js' }
   const item = { id: 'talk', label: 'Talk', shortcut: 'CommandOrControl+Shift+T' }
 
   it('reads them, defaults to none, and implies menu.item', () => {
@@ -292,6 +320,42 @@ describe('PluginProcess', () => {
     const status = p.ready('fake')
     await prepared
     expect(await status).toBe(true)
+  })
+
+  it('fails a request that times out alone while the plug-in still answers the others', async () => {
+    const p = run()
+    const slow = p.call('nap', [1000], { timeoutMs: 300 })
+    const other = p.call('nap', [600], { timeoutMs: 2000 })
+    await expect(slow).rejects.toThrow('did not answer in time')
+    expect(await other).toBe('napped')
+  })
+
+  it('ignores the late answer to a request that timed out', async () => {
+    const p = run()
+    await expect(p.call('nap', [600], { timeoutMs: 200 })).rejects.toThrow('did not answer in time')
+    await new Promise((r) => setTimeout(r, 700))
+    expect(await p.call('nap', [0])).toBe('napped')
+  })
+
+  it('stops a plug-in that no longer answers at all, and starts it again for the next request', async () => {
+    const p = run()
+    await expect(p.call('busy', [5000], { timeoutMs: 300 })).rejects.toThrow('did not answer in time')
+    await new Promise((r) => setTimeout(r, 1200))
+    expect(await p.call('nap', [0])).toBe('napped')
+  })
+
+  it('does not send a new request to a plug-in that is about to be stopped as stuck', async () => {
+    const p = run()
+    await expect(p.call('busy', [5000], { timeoutMs: 300 })).rejects.toThrow('did not answer in time')
+    expect(await p.call('nap', [0], { timeoutMs: 2000 })).toBe('napped')
+  })
+
+  it('does not start a plug-in again for a request that waited while it was stopped', async () => {
+    const p = run()
+    await expect(p.call('busy', [5000], { timeoutMs: 300 })).rejects.toThrow('did not answer in time')
+    const waiting = expect(p.call('nap', [0])).rejects.toThrow('was stopped')
+    p.stop()
+    await waiting
   })
 
   it('reports a crash with what the plug-in wrote, and starts it again on the next request', async () => {
@@ -382,7 +446,7 @@ describe('the environment of a running plug-in', () => {
   it("has the manager's variables and no tokens of the app", async () => {
     const folder = join(dir, 'env-printer')
     mkdirSync(folder)
-    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'env-printer', name: 'Env', version: '1.0.0', main: 'main.mjs' }))
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'env-printer', name: 'Env', version: '1.0.0', api: 1, main: 'main.mjs' }))
     writeFileSync(
       join(folder, 'main.mjs'),
       `import { createInterface } from 'node:readline'
@@ -411,7 +475,7 @@ describe('vectors', () => {
 })
 
 describe('statsBlocks', () => {
-  const base = { id: 'extra', name: 'x', version: '1', ui: 'ui.js' }
+  const base = { id: 'extra', name: 'x', version: '1', api: 1, ui: 'ui.js' }
   const block = { id: 'streaks', title: 'Streaks' }
 
   it('reads them, defaults to none, and implies stats.block', () => {
@@ -433,12 +497,12 @@ describe('statsBlocks', () => {
     const many = Array.from({ length: 11 }, (_, i) => ({ id: `b${i}`, title: `Block ${i}` }))
     expect(() => parseManifest({ ...base, statsBlocks: many })).toThrow('at most 10')
     expect(parseManifest({ ...base, statsBlocks: many.slice(0, 10) }).statsBlocks).toHaveLength(10)
-    expect(() => parseManifest({ id: 'extra', name: 'x', version: '1', main: 'main.js', statsBlocks: [block] })).toThrow('need a ui module')
+    expect(() => parseManifest({ id: 'extra', name: 'x', version: '1', api: 1, main: 'main.js', statsBlocks: [block] })).toThrow('need a ui module')
   })
 })
 
 describe('graphViews', () => {
-  const base = { id: 'maps', name: 'x', version: '1', ui: 'ui.js' }
+  const base = { id: 'maps', name: 'x', version: '1', api: 1, ui: 'ui.js' }
   const view = { id: 'radial', label: 'Radial' }
 
   it('reads them, defaults to none, and implies graph.view', () => {
@@ -459,12 +523,12 @@ describe('graphViews', () => {
     const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `v${i}`, label: 'V' }))
     expect(() => parseManifest({ ...base, graphViews: eleven })).toThrow('at most 10')
     expect(parseManifest({ ...base, graphViews: eleven.slice(0, 10) }).graphViews).toHaveLength(10)
-    expect(() => parseManifest({ id: 'maps', name: 'x', version: '1', main: 'main.js', graphViews: [view] })).toThrow('need a ui module')
+    expect(() => parseManifest({ id: 'maps', name: 'x', version: '1', api: 1, main: 'main.js', graphViews: [view] })).toThrow('need a ui module')
   })
 })
 
 describe('syncTargets', () => {
-  const base = { id: 'store', name: 'x', version: '1', main: 'main.js' }
+  const base = { id: 'store', name: 'x', version: '1', api: 1, main: 'main.js' }
   const target = { id: 'disk', label: 'Disk' }
 
   it('reads them, defaults to none, and implies sync.target', () => {
@@ -486,6 +550,6 @@ describe('syncTargets', () => {
     const many = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, label: `T${i}` }))
     expect(() => parseManifest({ ...base, syncTargets: many })).toThrow('at most 5')
     expect(parseManifest({ ...base, syncTargets: many.slice(0, 5) }).syncTargets).toHaveLength(5)
-    expect(() => parseManifest({ id: 'store', name: 'x', version: '1', ui: 'ui.js', syncTargets: [target] })).toThrow('need a main script')
+    expect(() => parseManifest({ id: 'store', name: 'x', version: '1', api: 1, ui: 'ui.js', syncTargets: [target] })).toThrow('need a main script')
   })
 })

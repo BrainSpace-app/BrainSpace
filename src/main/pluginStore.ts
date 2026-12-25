@@ -10,6 +10,7 @@ import type { SecretStore } from './secrets'
 export interface StoredPlugin {
   enabled: boolean
   check: PluginCheck | null
+  switchedOff?: boolean
 }
 
 export interface StoredPluginState {

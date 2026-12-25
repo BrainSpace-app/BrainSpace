@@ -70,6 +70,24 @@
   flex-shrink: 0;
 }
 
+.sectionLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pluginSection {
+  padding-block: 0.5rem;
+  padding-left: 1.8rem;
+}
+
+.pluginIcon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
 button.activeSection,
 button.activeSection:hover:not(:disabled) {
   background: var(--accent-soft);
@@ -133,6 +151,10 @@ button.activeSection:hover:not(:disabled) {
     width: auto;
     flex-shrink: 0;
     white-space: nowrap;
+  }
+
+  .pluginSection {
+    padding: 0.7rem 0.8rem;
   }
 
 

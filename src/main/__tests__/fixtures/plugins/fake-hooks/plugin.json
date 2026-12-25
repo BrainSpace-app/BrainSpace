@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "fake-hooks",
   "name": "Fake hooks",
   "version": "1.0.0",

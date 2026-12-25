@@ -434,3 +434,103 @@ describe('plug-ins that need each other', () => {
     expect(env.scripts.filter((code) => code === 'text of plain/ui.js')).toHaveLength(2)
   })
 })
+
+describe('a plug-in instance that is no longer live', () => {
+  it('ignores what an activate registers after it timed out, and removes nothing a new instance added', async () => {
+    vi.useFakeTimers()
+    let late!: Parameters<PluginModule['activate']>[0]
+    modules.demo = {
+      activate: (api) => {
+        late = api
+        return new Promise(() => {})
+      }
+    }
+    const done = loader.sync([source()], [info()])
+    await vi.advanceTimersByTimeAsync(10_001)
+    await done
+    late.register.page({ id: 'late', title: 'Late', render: () => null })
+    expect(registry.get('page')).toEqual([])
+  })
+
+  it('ignores register calls of an unloaded instance, while a new instance of the same id registers', async () => {
+    let old!: Parameters<PluginModule['activate']>[0]
+    modules.demo = { activate: (api) => void (old = api) }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    old.register.page({ id: 'stale', title: 'Stale', render: () => null })
+    expect(registry.get('page')).toEqual([])
+
+    modules.demo = { activate: (api) => api.register.page({ id: 'fresh', title: 'Fresh', render: () => null }) }
+    await loader.sync([source()], [info()])
+    expect(registry.get('page').map((c) => c.item.id)).toEqual(['fresh'])
+  })
+})
+
+describe('the optional deactivate of a plug-in', () => {
+  it('ignores api.on of an unloaded instance', async () => {
+    const subscribe = vi.fn(() => () => {})
+    window.api.onPluginMessage = subscribe
+    let late!: Parameters<PluginModule['activate']>[0]
+    modules.demo = { activate: (api) => void (late = api) }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    const handler = vi.fn()
+    late.on('tick', handler)
+    expect(subscribe).toHaveBeenCalledTimes(0)
+  })
+
+  it('calls deactivate once when the plug-in is unloaded', async () => {
+    const deactivate = vi.fn()
+    modules.demo = { activate: () => {}, deactivate }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(deactivate).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls deactivate after a failed activate, and not again when the failed plug-in is unloaded', async () => {
+    const deactivate = vi.fn()
+    modules.demo = { activate: () => { throw new Error('boom') }, deactivate }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(deactivate).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call deactivate when activate never started', async () => {
+    const deactivate = vi.fn()
+    modules.demo = { activate: () => {}, deactivate }
+    env.loadScript = vi.fn(() => Promise.reject(new Error('could not load')))
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(deactivate).not.toHaveBeenCalled()
+  })
+
+  it('still unloads when deactivate throws or never finishes', async () => {
+    modules.demo = {
+      activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }),
+      deactivate: () => {
+        throw new Error('deactivate broke')
+      }
+    }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(registry.get('page')).toEqual([])
+    expect(remove).toHaveBeenCalledWith('demo')
+
+    modules.demo = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }), deactivate: () => new Promise(() => {}) }
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(registry.get('page')).toEqual([])
+    expect(loader.loaded()).toEqual([])
+  })
+})
+
+describe('a plug-in whose required plug-in failed', () => {
+  it('logs why it is not loaded', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    modules.base = { activate: () => { throw new Error('base broke') } }
+    modules.adapter = { activate: () => {} }
+    await loader.sync([source({ id: 'base' }), source({ id: 'adapter', requires: ['base'] })], [info({ id: 'base' }), info({ id: 'adapter', requires: ['base'] })])
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/adapter[^]*base/))
+    error.mockRestore()
+  })
+})

@@ -17,6 +17,7 @@ import {
   type PluginNotice,
   type PluginStatus,
   type PluginUiSource,
+  appTooOld,
   parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
@@ -29,7 +30,7 @@ import { runPluginChecks, type CheckOptions } from './pluginChecks'
 import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
 import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
-import { PluginSettings, PluginStateFile } from './pluginStore'
+import { PluginSettings, PluginStateFile, type StoredPlugin } from './pluginStore'
 import type { SecretStore } from './secrets'
 import type { PluginTool, PluginTools } from './pluginTools'
 import { PluginProcess, type InstalledPlugin } from './plugins'
@@ -54,6 +55,8 @@ export interface PluginTiming {
   stagedMs: number
 }
 
+const switchedOffByUser = (state: StoredPlugin | null): boolean => state?.switchedOff ?? (state?.enabled === false && state.check?.ok === true)
+
 export interface PluginManagerOptions {
   pluginsDir: string
   /** The app's data folder: plugins.json is in it, the plug-ins' own data in plugin-data/. */
@@ -68,6 +71,7 @@ export interface PluginManagerOptions {
   runtime?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
+  appVersion?: () => Promise<string | null>
   timing?: Partial<PluginTiming>
 }
 
@@ -195,6 +199,7 @@ export class PluginManager implements Hooks {
   private busy = 0
   private readonly arriving = new Map<string, string>()
   private readonly staged = new Map<string, Staged>()
+  private appVersion: string | null = null
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
@@ -405,6 +410,7 @@ export class PluginManager implements Hooks {
   /** Finds the plug-ins and checks the ones that are on, one after the other. Never throws and is not waited for. */
   async start(): Promise<void> {
     try {
+      this.appVersion = await this.readAppVersion()
       this.clearStagingDir()
       this.scan()
       this.turnOffInterrupted()
@@ -433,13 +439,13 @@ export class PluginManager implements Hooks {
       const entry = this.installed(id)
       if (!on) {
         this.deactivate(entry)
-        this.state.set(id, { enabled: false })
+        this.state.set(id, { enabled: false, switchedOff: true })
         this.state.doneLoading(id)
         return this.changed()
       }
       this.dismissNotice(id)
       const fresh = this.adopt(id, entry.dir)
-      this.state.set(id, { enabled: true })
+      this.state.set(id, { enabled: true, switchedOff: false })
       await this.load(fresh, 'enable')
     })
   }
@@ -454,11 +460,7 @@ export class PluginManager implements Hooks {
       const fresh = this.adopt(id, entry.dir)
       if (this.isOn(id)) return void (await this.load(fresh, 'reload'))
       if (!fresh.plugin) return this.changed()
-      const check = await this.verify(fresh)
-      fresh.check = check
-      this.state.set(id, { check })
-      this.state.doneLoading(id)
-      this.changed()
+      this.keepOff(fresh, await this.verify(fresh))
     })
   }
 
@@ -725,6 +727,13 @@ export class PluginManager implements Hooks {
     }
   }
 
+  private keepOff(entry: Entry, check: PluginCheck): void {
+    entry.check = check
+    this.state.set(entry.id, { check })
+    this.state.doneLoading(entry.id)
+    this.changed()
+  }
+
   private turnOff(entry: Entry, check: PluginCheck, announce = true): void {
     this.deactivate(entry)
     entry.checking = false
@@ -779,6 +788,8 @@ export class PluginManager implements Hooks {
     try {
       const manifest = readManifest(dir)
       if (manifest.id !== id) throw new Error(`The folder is named ${id}, but the plug-in’s id is ${manifest.id}`)
+      const tooOld = this.tooOld(manifest)
+      if (tooOld) throw new Error(tooOld)
       entry.plugin = { manifest, dir }
     } catch (e) {
       entry.problem = reason(e)
@@ -954,9 +965,28 @@ export class PluginManager implements Hooks {
     }
   }
 
+  private async readAppVersion(): Promise<string | null> {
+    try {
+      return (await this.o.appVersion?.()) ?? null
+    } catch {
+      return null
+    }
+  }
+
+  private tooOld(manifest: PluginManifest): string | null {
+    if (!appTooOld(manifest.minAppVersion, this.appVersion)) return null
+    return `${manifest.name} needs BrainSpace ${manifest.minAppVersion} or newer, and this is ${this.appVersion}. Update BrainSpace to use it.`
+  }
+
   private async put(staged: StagedPlugin): Promise<InstallResult> {
     const { manifest } = staged
     const id = manifest.id
+    this.appVersion = await this.readAppVersion()
+    const tooOld = this.tooOld(manifest)
+    if (tooOld) {
+      rmSync(staged.dir, { recursive: true, force: true })
+      throw new Error(tooOld)
+    }
     const target = join(this.o.pluginsDir, id)
     const result = (ok: boolean, previous: string | null, error?: string): InstallResult => ({
       id,
@@ -990,12 +1020,14 @@ export class PluginManager implements Hooks {
 
     const entry = this.adopt(id, target)
     entry.runtimeErrors = []
-    this.state.set(id, { enabled: true, check: null })
+    const userOff = switchedOffByUser(previousState)
+    this.state.set(id, { enabled: !userOff, check: null, switchedOff: userOff })
     const cycle = this.cycleOf(entry)
     const check = cycle ? this.cycleCheck(cycle) : await this.verify(entry)
     if (check.ok) {
       this.dismissNotice(id)
-      if (this.unmet(entry).length) this.wait(entry, 'install', check)
+      if (userOff) this.keepOff(entry, check)
+      else if (this.unmet(entry).length) this.wait(entry, 'install', check)
       else {
         this.activate(entry, check, 'install')
         await this.resume()

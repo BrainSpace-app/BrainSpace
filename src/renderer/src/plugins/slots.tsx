@@ -130,14 +130,13 @@ function frozenIds(ids: readonly number[] | null): readonly number[] | null {
   return ids && Object.freeze([...ids])
 }
 
-/** The plug-ins' settings sections, one panel each. */
-export function PluginSettingsSections() {
-  const sections = useContributions('settings')
+export function PluginSettingsSections({ pluginId }: { pluginId: string }) {
+  const sections = useContributions('settings').filter((section) => section.pluginId === pluginId)
   const hostFor = useHostFor()
   return (
     <>
-      {sections.map(({ pluginId, item }) => (
-        <section key={`${pluginId}/${item.id}`} className="panel settings">
+      {sections.map(({ item }) => (
+        <section key={item.id} className="panel settings">
           <h2>{item.title}</h2>
           <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId) }} />
         </section>

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseManifest, type PluginManifest } from '../shared/plugins'
+import { HELLO } from '../shared/pluginBackend'
 
 export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
 export { parseManifest }
@@ -77,6 +78,7 @@ interface Pending {
   onProgress?: (progress: Progress) => void
   timer: ReturnType<typeof setTimeout>
   timeoutMs: number
+  probe?: boolean
 }
 
 export interface PluginProcessOptions {
@@ -104,6 +106,7 @@ export interface CallOptions {
 // a plug-in that holds a model takes much memory (the Sentence-BERT one about 800 MB): it stops after a minute
 // without requests, and starts again in a few seconds when needed
 const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000 }
+const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
 
@@ -112,6 +115,8 @@ export class PluginProcess {
   private child: ChildProcess | null = null
   private pending = new Map<number, Pending>()
   private lastId = 0
+  private probing: Promise<void> | null = null
+  private stops = 0
   private stderr: string[] = []
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
@@ -162,6 +167,7 @@ export class PluginProcess {
   }
 
   stop(): void {
+    this.stops++
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
     const child = this.child
@@ -171,6 +177,13 @@ export class PluginProcess {
   }
 
   private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void, timeoutMs?: number): Promise<unknown> {
+    if (this.probing) {
+      const stops = this.stops
+      return this.probing.then(() => {
+        if (stops !== this.stops) throw new Error(`${this.plugin.manifest.name} was stopped`)
+        return this.request(message, onProgress, timeoutMs)
+      })
+    }
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
@@ -193,11 +206,26 @@ export class PluginProcess {
     return setTimeout(() => {
       const p = this.pending.get(id)
       if (!p) return
+      if (p.probe) return this.restartLater()
       this.pending.delete(id)
       p.reject(new Error(`${this.plugin.manifest.name} did not answer in time`))
-      // it may be stuck: the next request starts it afresh
-      this.restartLater()
+      this.probe()
     }, ms)
+  }
+
+  private probe(): void {
+    const child = this.child
+    if (!child) return
+    const id = ++this.lastId
+    const timer = this.timeout(id, PING_MS)
+    this.probing = new Promise((done) => {
+      const settle = (): void => {
+        this.probing = null
+        done()
+      }
+      this.pending.set(id, { resolve: settle, reject: settle, timer, timeoutMs: PING_MS, probe: true })
+    })
+    child.stdin!.write(JSON.stringify({ id, op: 'call', name: HELLO, args: [] }) + '\n')
   }
 
   private start(): ChildProcess {
