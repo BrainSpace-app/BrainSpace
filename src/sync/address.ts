@@ -2,7 +2,6 @@ export function refuseCredentials(url: URL): void {
   if (url.username || url.password) throw new Error('Leave the user name and password out of the address and enter them separately.')
 }
 
-/** The server's address as it is used, or an error: tokens and data must not travel unencrypted. */
 export function serverUrl(value: string): string {
   let url: URL
   try {

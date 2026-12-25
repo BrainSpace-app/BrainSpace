@@ -348,8 +348,6 @@ export class SyncRows {
     for (const table of ['sync_files', 'sync_values', 'sync_roots']) this.db.prepare(`DELETE FROM ${table} WHERE scope = ?`).run(scope)
   }
 
-  // --- the shared spaces ---
-
   mounts(): MountRow[] {
     const rows = this.db.prepare(`SELECT doc_id AS doc, uid, file_id AS fileId, read_only AS readOnly, joined, fresh FROM sync_mounts ORDER BY doc_id`).all() as (Pick<MountRow, 'doc' | 'uid' | 'fileId'> & Record<'joined' | 'fresh', number> & { readOnly: number | null })[]
     return rows.map((row) => ({ ...row, readOnly: row.readOnly === null ? null : row.readOnly === 1, joined: row.joined === 1, fresh: row.fresh === 1 }))

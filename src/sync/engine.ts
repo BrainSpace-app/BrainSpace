@@ -1610,8 +1610,6 @@ export class SyncEngine {
     }
   }
 
-  // --- shared spaces ---
-
   private mounts(): SharedSpaceMount[] {
     const known = new Set(this.rows.mounts().map((mount) => mount.doc))
     return this.library ? readSharedSpaces(this.options.library?.settings()[SHARED_SPACES_SETTING]).filter((mount) => known.has(mount.doc)) : []
