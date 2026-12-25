@@ -1,4 +1,5 @@
 .mark {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -6,6 +7,26 @@
 }
 
 .mark svg { width: 0.8667rem; height: 0.8667rem; }
+
+.dot {
+  flex: none;
+  width: 0.4667rem;
+  height: 0.4667rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.mark .dot, .activity .dot {
+  position: absolute;
+  top: -0.1333rem;
+  right: -0.2rem;
+}
+
+.activity { position: relative; color: var(--muted); }
+.activity:hover { color: var(--text); }
+.activity .dot { top: 0.0667rem; right: 0.0667rem; }
+
+.working { display: block; overflow-wrap: anywhere; }
 
 .badge { color: var(--muted); }
 

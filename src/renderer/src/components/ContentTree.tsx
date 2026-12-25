@@ -37,6 +37,7 @@ import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 import { SharedMark } from './SharedSpaceMarks'
+import { WorkerMark } from './SpaceActivityEntry'
 import { isMobile } from '../platform'
 import { isPrivateFolder, placeItems, placeOf, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 
@@ -1004,6 +1005,7 @@ const TreeRow = memo(function TreeRow({
           <span className={styles.name}>{name}</span>
         )}
         {space && node.kind === 'folder' && <SharedMark path={node.entry.path} />}
+        {sharedSpaces.length > 0 && node.kind !== 'folder' && <WorkerMark {...(node.kind === 'deck' ? { deckId: node.deck.id } : { path: node.entry.path })} />}
         {node.kind === 'folder' && !renaming && (
           <MenuButton
             align="end"

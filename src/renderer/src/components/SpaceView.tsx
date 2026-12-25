@@ -106,6 +106,7 @@ import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { ShareSpaceItem, SpaceMembers } from './SharedSpaceMarks'
+import { WorkerMark } from './SpaceActivityEntry'
 import { isPrivateFolder, placeItems, placeName, placeOf, placePath, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -1266,6 +1267,7 @@ export function SpaceView({
                       <Button variant="ghost" size="sm" className={styles.folderDeck} title={placePath(sharedSpaces, n.entry.path)} onClick={() => onOpenNote(n.entry.path)}>
                         <FileText /> <span>{n.entry.name}</span>
                       </Button>
+                      {sharedSpaces.length > 0 && <WorkerMark path={n.entry.path} />}
                     </div>
                   </li>
                 ) : (
@@ -1316,6 +1318,7 @@ export function SpaceView({
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
+                    {sharedSpaces.length > 0 && n.kind === 'deck' && <WorkerMark deckId={n.deck.id} />}
                     {studyButton(n)}
                     </div>
                     {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
@@ -1350,6 +1353,7 @@ export function SpaceView({
                         {isLinkFile(path) ? <Link2 className={styles.rowFileIcon} /> : <FileIcon path={path} className={styles.rowFileIcon} />}{' '}
                         <span>{isLinkFile(path) ? nameOf(path).replace(/\.url$/i, '') : path.split('/').at(-1)}</span>
                       </Button>
+                      {sharedSpaces.length > 0 && <WorkerMark path={path} />}
                     </div>
                   </li>
                 ))}
@@ -1976,6 +1980,8 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
+                      {sharedSpaces.length > 0 && m.kind === 'deck' && <WorkerMark corner deckId={m.deckId} />}
+                      {sharedSpaces.length > 0 && (m.kind === 'note' || m.kind === 'file') && <WorkerMark corner path={m.path} />}
                       {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )
