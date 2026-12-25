@@ -279,8 +279,8 @@ export function JoinSpaceDialog({
                 }}
                 onChange={(e) => enter(e.target.value)}
               />
+              {isFromClipboard && !invite && <span className={styles.hint}>From your clipboard</span>}
             </label>
-            {isFromClipboard && !invite && <p className={styles.hint}>From your clipboard</p>}
             <div aria-live="polite" className={styles.step}>
               {joinStep()}
             </div>
