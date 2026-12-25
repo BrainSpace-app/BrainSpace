@@ -54,6 +54,9 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   selectedCardId, onSelectCard, onEditCard }) })` a view declared in `graphViews` (`graph` is a deep-frozen copy of `{ nodes, edges,
   topics, groups, method }` of the page's decks, `deckIds` those decks, null for all; also on the graph of a folder or a space), and `register.statsBlock({ id, title, render({ host, deck, deckIds, stats, heatmap }) })` a block declared in
   `statsBlocks` (`deck` null; `deckIds` the decks of the numbers, null for all: the start page, or a space's Statistics module or a folder's statistics with their decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load.
+  `register.spaceSetup({ id, title, render({ host, name, value, onChange }), onCreated({ path, value }, host) })` (`space.setup`)
+  takes part in making a space: a last, optional step shows the parts, and `onCreated` runs once the space is stored, not for
+  a value that is `undefined`. An error in it becomes a notice and leaves the space.
 
 ## Card types, themes, sync targets
 
