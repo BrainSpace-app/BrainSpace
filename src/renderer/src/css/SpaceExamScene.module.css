@@ -74,12 +74,13 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
 }
 
-.about { min-width: 0; }
+.about { flex: 1 1 9rem; min-width: 0; }
 
 .mood {
   font-size: 1.05rem;
