@@ -114,7 +114,7 @@ export function registerSpaceTools(
   service: Service,
   access: NotesAccess,
   changed: (change: ExternalChange) => void,
-  { readFiles = true }: { readFiles?: boolean } = {}
+  { readFiles = true, hasImage = () => true }: { readFiles?: boolean; hasImage?: (name: string) => boolean } = {}
 ): void {
   const spaces = (): Record<string, Space> => readSpaces(service.settings()[SPACES])
   const saveSpaces = (next: Record<string, Space>): void => service.setSetting(SPACES, next)
@@ -213,6 +213,11 @@ export function registerSpaceTools(
     return address.href
   }
 
+  const knownImage = (name: string | null): string | null => {
+    if (name !== null && !hasImage(name)) throw new Error(`There is no image "${name}"; add_image stores one`)
+    return name
+  }
+
   const toKind = (input: ModuleInput): SpaceModuleKind => {
     switch (input.kind) {
       case 'deck':
@@ -230,7 +235,7 @@ export function registerSpaceTools(
       case 'text':
         return { kind: 'text', html: input.html }
       case 'image':
-        return { kind: 'image', image: input.image ?? null, size: input.size ?? 'medium' }
+        return { kind: 'image', image: knownImage(input.image ?? null), size: input.size ?? 'medium' }
       case 'link':
         return { kind: 'link', url: linkUrl(input.url), title: input.title ?? '', embed: input.embed !== false }
       case 'todo':
@@ -242,6 +247,8 @@ export function registerSpaceTools(
       case 'exam':
         return { kind: 'exam', title: input.title ?? '', date: input.date ?? null }
       case 'plugin':
+        if (!(access.pluginBlocks?.() ?? []).some((b) => b.pluginId === input.plugin_id && b.id === input.block_id))
+          throw new Error(`No plug-in that is on offers the widget "${input.block_id}" of "${input.plugin_id}"; list_plugin_blocks shows them`)
         return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id }
       default:
         return { kind: input.kind }
@@ -480,7 +487,7 @@ export function registerSpaceTools(
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
-            : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : image, size: size ?? found.size }
+            : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : knownImage(image), size: size ?? found.size }
             : found.kind === 'link' ? { ...found, ...base, title: title ?? found.title, url: url === undefined ? found.url : linkUrl(url), embed: embed ?? found.embed }
             : found.kind === 'todo'
               ? {

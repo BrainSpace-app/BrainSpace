@@ -500,3 +500,19 @@ it('stops only after the tool calls still running have finished', async () => {
   await Promise.all([stopping, again])
   expect(stopped).toBe(true)
 })
+
+it('refuses cards, decks and images that do not exist instead of reporting success', async () => {
+  const client = await connect((await mcp.configure({ enabled: true, port })).token)
+  const deck = service.createDeck('D')
+  const card = service.addCard({ deckId: deck.id, front: 'a', back: 'b', tags: '' })
+  reported = []
+  for (const name of ['delete_cards', 'suspend_cards', 'bookmark_cards', 'move_cards'])
+    await expect(call(client, name, { ids: [card.id, 999], deck_id: deck.id }), name).rejects.toThrow('There is no card 999')
+  for (const name of ['list_cards', 'search_cards', 'get_stats', 'find_duplicates', 'problem_cards', 'similar_cards'])
+    await expect(call(client, name, { deck_id: 999, text: 'a' }), name).rejects.toThrow('There is no deck 999')
+  await expect(call(client, 'create_deck', { name: 'E', parent_id: 999 })).rejects.toThrow('There is no deck 999')
+  await expect(call(client, 'update_deck', { deck_id: deck.id, name: 'E', background_image: 'gone.png' })).rejects.toThrow('no image')
+  expect(reported).toEqual([])
+  expect(service.getCard(card.id)).toMatchObject({ suspended: false, bookmarked: false, deckName: 'D' })
+  expect(await call(client, 'delete_cards', { ids: [card.id, card.id] })).toMatchObject({ deleted: 1 })
+})

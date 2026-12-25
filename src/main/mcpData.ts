@@ -67,7 +67,7 @@ export function registerDataTools(
       annotations: files ? writesFile : read
     },
     ({ deck_id, path, overwrite }) => {
-      const { text: csv, count } = service.exportText(deck_id ?? null)
+      const { text: csv, count } = service.exportText(service.knownDeck(deck_id))
       if (path) {
         if (!files) throw new Error('Writing a file is not available here')
         writeFileSync(outFile(path, 'csv', overwrite), '﻿' + csv, 'utf8')
@@ -115,7 +115,7 @@ export function registerDataTools(
       },
       async ({ path, parent_deck_id }) => {
         const { file } = readDeckFile(readFileSync(inFile(path, [EXTENSION])))
-        const result = await service.importDeckFile(media, file, { progress: true, deleteRemoved: [], takeTheirs: [], parentId: parent_deck_id ?? null })
+        const result = await service.importDeckFile(media, file, { progress: true, deleteRemoved: [], takeTheirs: [], parentId: service.knownDeck(parent_deck_id) })
         changed({ summary: `Imported the deck file "${path.split('/').at(-1)}"`, undoToken: result.undoToken })
         return text(result)
       }
@@ -189,7 +189,7 @@ export function registerDataTools(
       inputSchema: { deck_id: deckId.optional() },
       annotations: read
     },
-    ({ deck_id }) => text(service.tagCounts(deck_id ?? null).map(([tag, cards]) => ({ tag, cards })))
+    ({ deck_id }) => text(service.tagCounts(service.knownDeck(deck_id)).map(([tag, cards]) => ({ tag, cards })))
   )
 
   // the card graph's topics
@@ -202,7 +202,7 @@ export function registerDataTools(
       annotations: read
     },
     ({ deck_id, samples }) => {
-      const graph = service.cardGraph(deck_id ?? null)
+      const graph = service.cardGraph(service.knownDeck(deck_id))
       const per = samples ?? 3
       return text({
         cards: graph.nodes.length,

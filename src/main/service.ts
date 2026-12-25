@@ -1073,6 +1073,7 @@ export class Service {
 
   /** Adds cards read from a file of another format, e.g. by a plug-in. */
   importRows(rows: readonly ImportRow[], deckId: number): ImportResult {
+    this.knownDeck(deckId)
     return { ...this.store.importCards(rows, deckId, this.clock()), skipped: 0 }
   }
 
@@ -1182,6 +1183,19 @@ export class Service {
 
   // --- settings ---
 
+  knownDeck(deckId: number | null | undefined): number | null {
+    if (deckId === null || deckId === undefined) return null
+    if (!this.store.deckExists(deckId)) throw new Error(`There is no deck ${deckId}`)
+    return deckId
+  }
+
+  knownCards(ids: readonly number[]): number[] {
+    const wanted = [...new Set(ids)]
+    const missing = wanted.filter((id) => !this.store.getCard(id))
+    if (missing.length) throw new Error(`There ${missing.length === 1 ? 'is no card' : 'are no cards'} ${missing.join(', ')}; nothing was changed`)
+    return wanted
+  }
+
   settings(): Record<string, unknown> {
     return this.store.settings()
   }
@@ -1195,6 +1209,7 @@ export class Service {
   // --- import / export ---
 
   importText(text: string, deckId: number): ImportResult {
+    this.knownDeck(deckId)
     const { cards, skipped } = cardsFromRows(parseCsv(text))
     return { ...this.store.importCards(cards, deckId, this.clock()), skipped }
   }

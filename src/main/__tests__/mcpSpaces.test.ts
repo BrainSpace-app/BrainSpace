@@ -503,3 +503,25 @@ describe('a background of a plug-in', () => {
     expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
   })
 })
+
+it('puts only plug-in widgets on offer and stored images in a space', () => {
+  notes.createFolder('', 'Math')
+  const seen: Record<string, Handler> = {}
+  registerSpaceTools(
+    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
+    service,
+    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }] },
+    () => {},
+    { hasImage: (name) => name === 'there.png' }
+  )
+  seen.create_space({ path: 'Math', empty: true })
+  const add = (module: Record<string, unknown>) => seen.add_space_module({ path: 'Math', module }).structuredContent!
+  expect(() => add({ kind: 'plugin', plugin_id: 'clock', block_id: 'gone' })).toThrow('list_plugin_blocks')
+  expect(() => add({ kind: 'image', image: 'gone.png' })).toThrow('no image')
+  expect(groupsOf('Math')).toEqual([])
+  add({ kind: 'plugin', plugin_id: 'clock', block_id: 'time' })
+  add({ kind: 'image' })
+  const { module_id } = add({ kind: 'image', image: 'there.png' })
+  expect(() => seen.update_space_module({ path: 'Math', module_id, image: 'gone.png' })).toThrow('no image')
+  expect(groupsOf('Math')[0].modules).toHaveLength(3)
+})
