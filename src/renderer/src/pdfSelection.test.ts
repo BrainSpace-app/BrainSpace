@@ -50,6 +50,18 @@ describe('readTextSelection', () => {
     expect(readTextSelection(selection, host)?.parts[0].quote).toBe('first 1 second')
   })
 
+  it('keeps the lines of sideways text apart', () => {
+    vi.spyOn(Range.prototype, 'getClientRects')
+      .mockReturnValueOnce([new DOMRect(20, 60, 1, 100)] as unknown as DOMRectList)
+      .mockReturnValueOnce([new DOMRect(22, 20, 1, 140)] as unknown as DOMRectList)
+    const selection = window.getSelection()!
+    selection.setBaseAndExtent(textOf(1, 0), 2, textOf(1, 1), 6)
+    expect(readTextSelection(selection, host)?.parts[0].rects).toEqual([
+      { x: 0.2, y: 0.3, w: 0.01, h: 0.5 },
+      { x: 0.22, y: 0.1, w: 0.01, h: 0.7 }
+    ])
+  })
+
   it('tells a scanned page from one with text and one still loading', () => {
     const [text, scan] = host.querySelectorAll('.page')
     expect(isImageOnly(text)).toBe(false)

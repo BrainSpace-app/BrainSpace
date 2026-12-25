@@ -60,12 +60,15 @@ function selectedPart(range: Range, page: Element): SelectedPart | null {
   const textLayer = page.querySelector('.textLayer')
   const box = page.querySelector('[data-pdf-overlay]')?.getBoundingClientRect()
   if (!textLayer || !box?.width || !box.height) return null
-  const rects: PdfRect[] = []
+  const lines: PdfRect[][] = [[]]
   let quote = ''
   const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!range.intersectsNode(node)) continue
-    if (node.nodeName === 'BR') quote += '\n'
+    if (node.nodeName === 'BR') {
+      quote += '\n'
+      lines.push([])
+    }
     if (node.nodeType !== Node.TEXT_NODE) continue
     const part = document.createRange()
     part.selectNodeContents(node)
@@ -73,11 +76,12 @@ function selectedPart(range: Range, page: Element): SelectedPart | null {
     if (node === range.endContainer) part.setEnd(node, range.endOffset)
     quote += part.toString()
     for (const r of part.getClientRects()) {
-      if (r.width >= 1 && r.height >= 1) rects.push(relativeRect(r, box))
+      if (r.width >= 1 && r.height >= 1) lines.at(-1)?.push(relativeRect(r, box))
     }
   }
   const text = flowingText(quote)
-  return rects.length > 0 && text ? { page: Number(page.getAttribute('data-page-number')), quote: text, rects: mergeLineRects(rects) } : null
+  const rects = lines.flatMap(mergeLineRects)
+  return rects.length > 0 && text ? { page: Number(page.getAttribute('data-page-number')), quote: text, rects } : null
 }
 
 export const isImageOnly = (page: Element): boolean => page.querySelector('.textLayer')?.textContent?.trim() === ''
