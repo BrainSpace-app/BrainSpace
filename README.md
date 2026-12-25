@@ -30,7 +30,8 @@ pnpm install
 pnpm dev
 ```
 
-See [Contributing](CONTRIBUTING.md), the [development reference](docs/development.md) and [writing plug-ins](docs/plugins.md).
+See [Contributing](CONTRIBUTING.md), the [development reference](docs/development.md), [writing plug-ins](docs/plugins.md)
+and the [mobile app](docs/mobile.md) for Android and iOS, which you build and install yourself.
 
 ## License
 
