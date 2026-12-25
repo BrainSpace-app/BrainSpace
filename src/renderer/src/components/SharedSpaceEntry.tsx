@@ -2,13 +2,14 @@ import { Users } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { sharedSpaceOf } from '../../../shared/sharedSpaces'
 import { isMobile } from '../platform'
-import { useSharedSpaces } from '../sharedSpaces'
+import { isArriving, useSharedSpaces } from '../sharedSpaces'
 import { Button } from './shadcn/button'
 import { DropdownMenuItem } from './shadcn/dropdown-menu'
 
 const Mark = lazy(() => import('./SharedSpaceMarks').then((m) => ({ default: m.SharedMark })))
 const Badge = lazy(() => import('./SharedSpaceMarks').then((m) => ({ default: m.SharedBadge })))
 const Members = lazy(() => import('./SharedSpaceMarks').then((m) => ({ default: m.SpaceMembers })))
+const Arriving = lazy(() => import('./SpaceArriving').then((m) => ({ default: m.SpaceArriving })))
 const Place = lazy(() => import('./SharedSpaceMarks').then((m) => ({ default: m.SharedPlace })))
 
 const useIsShared = (path: string): boolean => useSharedSpaces().spaces.some((space) => space.path === path)
@@ -60,9 +61,12 @@ export function ShareSpaceItem({ path }: { path: string }) {
 
 export function SharedPlace({ path }: { path: string | null }) {
   const { spaces } = useSharedSpaces()
-  if (path === null || !sharedSpaceOf(spaces, path)) return null
+  const mount = path === null ? null : sharedSpaceOf(spaces, path)
+  const space = mount && spaces.find((one) => one.doc === mount.doc)
+  if (!space) return null
   return (
     <Suspense fallback={null}>
+      {isArriving(space) && <Arriving space={space} />}
       <Place path={path} />
     </Suspense>
   )

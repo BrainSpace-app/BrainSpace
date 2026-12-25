@@ -120,6 +120,8 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   return useMemo(() => ({ spaces, dialog, leaving, mayLeave, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, share, join, close, mayRemove])
 }
 
+export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0
+
 export const isPrivateFolder = (mounts: readonly SharedSpaceMount[], path: string): boolean =>
   mounts.some((mount) => privateFolderOf(mount.path) === path)
 

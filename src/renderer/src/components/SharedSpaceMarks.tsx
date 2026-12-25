@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { isPrivatePath, sharedSpaceOf } from '../../../shared/sharedSpaces'
 import styles from '../css/SharedSpaceMarks.module.css'
 import { isMobile } from '../platform'
-import { membersLabel, ONLY_FOR_ME, sharedLabel, spaceName, useSharedSpaces } from '../sharedSpaces'
+import { isArriving, membersLabel, ONLY_FOR_ME, sharedLabel, spaceName, useSharedSpaces } from '../sharedSpaces'
 import { HelpLink } from './HelpLink'
 import { HintButton } from './HintButton'
 import { MemberAvatars } from './MemberAvatars'
@@ -72,7 +72,7 @@ export function SharedPlace({ path }: { path: string | null }) {
   const space = mount && spaces.find((candidate) => candidate.path === mount.path)
   const alone = path !== null && isPrivatePath(spaces, path)
   useTellHere(space && !alone ? space.path : null)
-  if (!space || (!alone && space.role !== 'read')) return null
+  if (!space || isArriving(space) || (!alone && space.role !== 'read')) return null
   return (
     <p role="note" className={styles.place}>
       {alone ? <Lock aria-hidden /> : <Eye aria-hidden />}
