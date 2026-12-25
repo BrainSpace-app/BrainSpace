@@ -15,6 +15,9 @@ reached; changes wait and are sent later.
 
 You can use both at once. A device with both passes on what one brings to the other.
 
+The bottom of the sidebar shows the state of the sync. When a sync takes longer, a ring there shows how far it is, and next
+to it about how long it still takes. Point at it to see how much is done.
+
 ## Notes and files
 
 Notes and files are synced from your notes folder, also when you change, rename or move them in Finder or another
