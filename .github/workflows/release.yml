@@ -83,5 +83,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.draft.outputs.tag }}
         run: |
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')
+          if [ "$state" != "true $GITHUB_SHA" ]; then
+            echo "::error::$TAG is not a draft for $GITHUB_SHA any more, start a new release"
+            exit 1
+          fi
+          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "any(.[]; .ref == \"refs/tags/$TAG\")")
+          if [ "$tagged" = true ]; then
+            echo "::error::$TAG was tagged during the build, publishing would keep that tag's commit"
+            exit 1
+          fi
           gh release view "$TAG" --json assets --jq '.assets[].name'
           gh release edit "$TAG" --draft=false

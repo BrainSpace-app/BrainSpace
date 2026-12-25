@@ -207,6 +207,11 @@ jobs:
             sudo=$(command -v sudo || true)
             $sudo apt-get install -y --no-install-recommends gh
           fi
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')
+          if [ "$state" != "true $GITHUB_SHA" ]; then
+            echo "::error::$TAG is not a draft for $GITHUB_SHA any more, start a new release"
+            exit 1
+          fi
           gh release upload "$TAG" dist/release/* --clobber
 
   # the app against the real sync server, downloaded from the release server-version.json pins (version + sha256,
