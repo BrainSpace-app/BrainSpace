@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import type { SyncPresence, SyncStatus } from '../shared/sync'
-import { SYNC_SETTING, SyncCore, type SignInListener, type SyncPlatform } from '../sync/controller'
+import { SYNC_SETTING, SyncCore, type SignInListener, type SyncLibrary, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import type { SyncMedia } from '../sync/transport'
@@ -45,7 +45,7 @@ export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
     db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; UPDATE sync_state SET tracking = 0, applying = 0, files_root = NULL`)
   } finally {
     db.close()
   }
@@ -100,6 +100,7 @@ export interface SyncDeps {
   /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
+  library?: SyncLibrary
   /** The sync targets of plug-ins. */
   pluginTargets?: PluginSyncHost
   /** For tests. */
@@ -122,6 +123,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
     media: mediaFiles(deps.media),
     secrets: deps.secrets,
     pluginTargets: deps.pluginTargets,
+    library: deps.library,
     backUp: async () => {
       mkdirSync(deps.backupDir, { recursive: true })
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)

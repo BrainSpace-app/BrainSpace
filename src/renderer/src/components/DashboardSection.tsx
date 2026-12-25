@@ -76,7 +76,7 @@ export function readLayout(stored: unknown): Block[] {
   const saved = Array.isArray(stored) ? (stored as (Partial<Block> & { half?: boolean })[]) : []
   const blocks: Block[] = []
   for (const s of saved) {
-    if (!s || typeof s.id !== 'string') continue
+    if (!s || typeof s.id !== 'string' || typeof (s.html ?? '') !== 'string' || typeof (s.image ?? '') !== 'string') continue
     const kind = (s.kind ?? s.id) as BlockKind
     if (!isSection(kind) && kind !== 'text' && kind !== 'image') continue
     if (blocks.some((b) => b.id === s.id)) continue

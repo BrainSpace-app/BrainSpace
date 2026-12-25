@@ -37,7 +37,7 @@ export function notesHandlers(
   service: Service,
   defaultFolder: string,
   /** What exporting and importing a folder or a space need besides the notes. */
-  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult> }
+  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void }
 ): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
@@ -75,7 +75,11 @@ export function notesHandlers(
     },
     'notes:read': (path: string) => notes().read(path),
     'notes:dates': (path: string) => notes().dates(path),
-    'notes:write': (path: string, text: string) => notes().write(path, text),
+    'notes:write': (path: string, text: string, base?: string): string => {
+      if (typeof base === 'string') return notes().save(path, text, base, data.changed)
+      notes().write(path, text)
+      return text
+    },
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),

@@ -87,7 +87,10 @@ beforeEach(async () => {
     },
     readNote: (path) => Promise.resolve(files.get(path)!),
     noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
-    writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
+    writeNote: (path, text) => {
+      files.set(path, text)
+      return Promise.resolve(text)
+    },
     createNote: (folder, name) => {
       const path = join(folder, name + NOTE_EXTENSION)
       files.set(path, '')
