@@ -7,7 +7,7 @@ import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces
 import styles from '../css/SpaceOnboarding.module.css'
 import { useNoteContents } from '../noteContents'
 import { loadSpaceIcons } from '../spaceIcons'
-import { designedSpace, namesIn, spaceNameProblem, startingDesign, stepsFor, type SpacePlace, type SpaceTarget } from '../spaceOnboarding'
+import { designedSpace, namesIn, plannedSpace, spaceNameProblem, startingDesign, stepsFor, type SpacePlace, type SpaceTarget } from '../spaceOnboarding'
 import { errorMessage } from '../util'
 import { SpaceIconPicker } from './SpaceIconPicker'
 import { SpaceLookFields } from './SpaceLookFields'
@@ -90,7 +90,8 @@ export function SpaceOnboarding({
     return findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), target.path)?.children ?? []
   }, [target, contents, decks])
 
-  const space = useMemo(() => designedSpace(design, children, defaults), [design, children, defaults])
+  const planned = useMemo(() => plannedSpace(design.template, children, defaults), [design.template, children, defaults])
+  const space = useMemo(() => designedSpace(planned, design), [planned, design])
 
   const focusStep = (): void => (input.current ?? heading.current)?.focus()
 

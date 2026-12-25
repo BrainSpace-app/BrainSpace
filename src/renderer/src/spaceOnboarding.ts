@@ -51,11 +51,12 @@ export function spaceNameProblem(name: string, taken: readonly string[]): string
   return taken.some((other) => comparable(other) === comparable(name)) ? `“${name.trim()}” already exists here. Choose another name or location.` : null
 }
 
-export function designedSpace(design: SpaceDesign, children: readonly ContentNode[], defaults: SpaceDefaults): Space {
-  const { icon, template } = design
-  const standard: Space = { ...generateSpace(children, withLook(defaults, design)), ...(icon && { icon }) }
+export function plannedSpace(template: SpaceTemplate | null, children: readonly ContentNode[], defaults: SpaceDefaults): Space {
+  const standard = generateSpace(children, defaults)
   if (!template) return standard
   const blank: Space = { ...standard, groups: [] }
   const files = children.flatMap((node) => (node.kind === 'pdf' || node.kind === 'file' ? [node.entry.path] : []))
   return applyTemplate(blank, template, unsorted(blank, children, files))
 }
+
+export const designedSpace = (planned: Space, design: SpaceDesign): Space => ({ ...withLook(planned, design), ...(design.icon && { icon: design.icon }) })
