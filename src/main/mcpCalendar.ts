@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { ExternalChange } from '../shared/api'
 import { CALENDAR_SETTING, DEADLINE_TIME, EVENT_KINDS, occurrences, readCalendarEvents, repeats, withoutDay, type CalendarEvent } from '../shared/calendar'
 import { newId, readSpaces } from '../shared/spaces'
+import { keepExamLinks } from './examLinks'
 import type { Service } from './service'
 
 const text = (value: unknown) => ({
@@ -67,6 +68,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
   /** Saves a change of the calendar; returns the token that undoes it. */
   const save = (summary: string, change: (now: CalendarEvent[]) => CalendarEvent[]): number => {
     const undoToken = service.rememberSettings([CALENDAR_SETTING])
+    keepExamLinks(service)
     service.setSetting(CALENDAR_SETTING, change(events()))
     changed({ summary, undoToken })
     return undoToken

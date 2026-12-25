@@ -276,7 +276,7 @@ describe('uninstall', () => {
 })
 
 describe('archive limits', () => {
-  const manifest = new TextEncoder().encode(JSON.stringify({ id: 'x', name: 'X', version: '1.0.0', ui: 'ui.js' }))
+  const manifest = new TextEncoder().encode(JSON.stringify({ id: 'x', name: 'X', version: '1.0.0', api: 1, ui: 'ui.js' }))
   const staging = (): string => join(root, 'staging')
 
   it('refuses a zip bomb from the sizes in its directory, without inflating anything', () => {
@@ -299,6 +299,13 @@ describe('archive limits', () => {
   it('refuses a real archive that expands past the limit before unpacking it', () => {
     const zip = zipSync({ 'plugin.json': manifest, 'big.bin': new Uint8Array(3_000_000) })
     expect(zip.length).toBeLessThan(20_000)
+    expect(() => stageArchive(zip, staging(), { maxBytes: 1_000_000, maxFiles: 10 })).toThrow('The plug-in is too large')
+  })
+
+  it('refuses a stored file that is larger than its header says, from the size it really has', () => {
+    const zip = zipSync({ 'plugin.json': manifest, 'big.bin': new Uint8Array(3_000_000) }, { level: 0 })
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+    for (let i = 0; i + 46 <= zip.length; i++) if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 0, true)
     expect(() => stageArchive(zip, staging(), { maxBytes: 1_000_000, maxFiles: 10 })).toThrow('The plug-in is too large')
   })
 

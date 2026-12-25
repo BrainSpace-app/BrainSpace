@@ -87,7 +87,10 @@ beforeEach(async () => {
     },
     readNote: (path) => Promise.resolve(files.get(path)!),
     noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
-    writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
+    writeNote: (path, text) => {
+      files.set(path, text)
+      return Promise.resolve(text)
+    },
     createNote: (folder, name) => {
       const path = join(folder, name + NOTE_EXTENSION)
       files.set(path, '')
@@ -206,8 +209,6 @@ async function showTree(
     newFolderRequest?: number
     onOpenFolder?: (path: string) => void
     spaceFolders?: ReadonlySet<string>
-    newSpaceRequest?: number
-    onCreateSpace?: (path: string) => void
     onGraphFolder?: (path: string, ids: number[]) => void
     onImported?: (result: unknown) => void
     onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
@@ -241,8 +242,6 @@ async function showTree(
           newFolderRequest={opts.newFolderRequest ?? 0}
           onOpenFolder={opts.onOpenFolder}
           spaceFolders={opts.spaceFolders}
-          newSpaceRequest={opts.newSpaceRequest ?? 0}
-          onCreateSpace={opts.onCreateSpace}
           onGraphFolder={opts.onGraphFolder}
           onImported={opts.onImported}
           onPrintFolder={opts.onPrintFolder}
@@ -296,18 +295,6 @@ describe('ContentTree', () => {
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Neuroscience"]')!.click())
     act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === ' Card graph' || b.textContent?.trim() === 'Card graph')!.click())
     expect(onGraphFolder).toHaveBeenCalledWith('Neuroscience', [1])
-  })
-
-  it('makes a new folder a space when it comes from the New space button', async () => {
-    const onCreateSpace = vi.fn()
-    const opts: { newSpaceRequest: number; onCreateSpace: (path: string) => void } = { newSpaceRequest: 0, onCreateSpace }
-    const { rerender } = await showTree(opts)
-    opts.newSpaceRequest = 1
-    rerender()
-    await settle()
-    expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
-    await submitName('Chemistry')
-    expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
   })
 
   it('prints the decks of a folder or a space, and has no print for a folder without decks', async () => {
@@ -421,6 +408,25 @@ describe('ContentTree', () => {
     await showTree({ activeDeckId: 2 })
     expect(row('Mitosis').getAttribute('aria-level')).toBe('4')
     expect(row('Mitosis').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('scrolls to the open note once and again only when another note opens', async () => {
+    const scrolled: (string | null)[] = []
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-key'))
+    })
+    const opts = { activeNote: 'Neuroscience/Lectures/Week 1.md' }
+    const { rerender } = await showTree(opts)
+    expect(row('Week 1').getAttribute('aria-selected')).toBe('true')
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures/Week 1.md'])
+    rerender()
+    await settle()
+    expect(scrolled).toHaveLength(1)
+    opts.activeNote = 'Spanish/Verbs.md'
+    rerender()
+    await settle()
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures/Week 1.md', 'note:Spanish/Verbs.md'])
+    scroll.mockRestore()
   })
 
   it('drops a deck into a shared folder alongside notes and moves it back out', async () => {

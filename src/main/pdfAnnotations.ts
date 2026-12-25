@@ -109,6 +109,10 @@ export class PdfAnnotations {
     })
   }
 
+  all(): Map<string, PdfAnnotation[]> {
+    return new Map(this.stored().map((path) => [path, this.list(path)]))
+  }
+
   add(pdfPath: string, input: PdfAnnotationInput, now = Date.now()): PdfAnnotation {
     if (!existsSync(this.notes.absolute(pdfPath))) throw new Error('This PDF was moved or deleted')
     const annotation: PdfAnnotation = {
@@ -142,6 +146,12 @@ export class PdfAnnotations {
     const list = this.list(pdfPath)
     const next = list.filter((a) => a.id !== id)
     if (next.length !== list.length) this.save(pdfPath, next)
+  }
+
+  restoreAnnotation(pdfPath: string, annotation: PdfAnnotation): void {
+    if (!existsSync(this.notes.absolute(pdfPath))) throw new Error('This PDF was moved or deleted')
+    const list = this.list(pdfPath)
+    if (!list.some((a) => a.id === annotation.id)) this.save(pdfPath, [...list, annotation])
   }
 
   /** Moves annotation metadata and updates `[[pdf:...]]` links in notes after a PDF or folder moves/renames. */

@@ -9,7 +9,7 @@ import { Group, Page, Pushed, Row } from './parts'
 
 /** What the sync row says: whether it is set up, and when it last synced. */
 function syncDetail(status: SyncStatus | null): string {
-  const places = status ? Object.values(status).filter((p) => p.target) : []
+  const places = status ? [status.cloud, status.server].filter((p) => p.target) : []
   if (places.length === 0) return 'Off'
   if (places.some((p) => p.state === 'error')) return 'Needs attention'
   if (places.some((p) => p.state === 'syncing')) return 'Syncing…'

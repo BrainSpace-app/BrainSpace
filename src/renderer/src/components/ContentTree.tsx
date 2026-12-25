@@ -49,8 +49,7 @@ function useOpenSet<T>(key: string, read: (stored: unknown) => T[]): [ReadonlySe
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
-  /** `space`: the new folder becomes a space right away. */
-  | { kind: 'note' | 'folder'; folder: string; space?: boolean }
+  | { kind: 'note' | 'folder'; folder: string }
   | { kind: 'rename'; path: string }
   | null
 
@@ -109,8 +108,6 @@ export function ContentTree({
   newDeckRequest,
   newNoteRequest = 0,
   newFolderRequest = 0,
-  newSpaceRequest = 0,
-  onCreateSpace,
   createButton
 }: {
   decks: DeckInfo[]
@@ -156,9 +153,6 @@ export function ContentTree({
   newDeckRequest: number
   newNoteRequest?: number
   newFolderRequest?: number
-  newSpaceRequest?: number
-  /** Makes a new folder a space. */
-  onCreateSpace?: (path: string) => void
   createButton?: ReactNode
 }) {
   const contents = useNoteContents()
@@ -187,8 +181,6 @@ export function ContentTree({
   useRequest(newNoteRequest, openTopNoteForm)
   const openTopFolderForm = useCallback(() => setEditing({ kind: 'folder', folder: '' }), [])
   useRequest(newFolderRequest, openTopFolderForm)
-  const openTopSpaceForm = useCallback(() => setEditing({ kind: 'folder', folder: '', space: true }), [])
-  useRequest(newSpaceRequest, openTopSpaceForm)
 
   const toggleDecks = useCallback(
     (ids: number[], open: boolean): void =>
@@ -296,13 +288,12 @@ export function ContentTree({
       onOpenDeck(deck.id)
     })
 
-  const createNote = (kind: 'note' | 'folder', folder: string, name: string, space = false): void =>
+  const createNote = (kind: 'note' | 'folder', folder: string, name: string): void =>
     void run(async () => {
       const path = kind === 'note' ? await window.api.createNote(folder, name) : await window.api.createNoteFolder(folder, name)
       setEditing(null)
       await reloadNotes()
       if (kind === 'note') onOpenNote(path)
-      else if (space && onCreateSpace) onCreateSpace(path)
       else toggleFolders([path], true)
     })
 
@@ -680,9 +671,7 @@ export function ContentTree({
         ? 'Deck name, Enter to add'
         : current.kind === 'note'
           ? 'Note name, Enter to add'
-          : current.space
-            ? 'Space name, Enter to add'
-            : 'Folder name, Enter to add'
+          : 'Folder name, Enter to add'
     return (
       <NameForm
         key={`new-${current.kind}`}
@@ -690,7 +679,7 @@ export function ContentTree({
         style={{ paddingLeft: indent(depth) + 20 }}
         placeholder={placeholder}
         onSubmit={(name) =>
-          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name, current.space)
+          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name)
         }
         onCancel={() => setEditing(null)}
       />

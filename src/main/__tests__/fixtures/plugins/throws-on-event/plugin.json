@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "throws-on-event",
   "name": "Throws on an event",
   "version": "1.0.0",

@@ -5,10 +5,28 @@ of widgets, with to-do lists, texts, pictures and statistics next to them.
 
 ## Making a space
 
-Open a folder from the sidebar and choose **Make it a space**, or choose **New space** in **All spaces** to make a
-new folder and choose its **Location**. The current folder filter sets the initial location. A space starts with an **Overview** group for its statistics and a group
-each for its decks, its folders, its notes and its PDFs. A space with nothing in it yet offers **New deck**,
-**New note** and **Add files** right on its page, and the templates to start from.
+Choose **New space** in **All spaces** or in the **New** menu above the sidebar's contents. A few short steps ask for
+its design, and the preview beside them shows the space as you choose:
+
+1. **Name:** what the space is called and its **Location**. In **All spaces** the current folder filter sets the
+   location. A name that is taken there or not allowed is reported here.
+2. **Icon:** one of about 2,000 icons, or the one every space has.
+3. **Background:** a color with a pattern, or a [background from a plug-in](help:spaces#the-look-of-a-space). It starts
+   as set in **Settings › Spaces**.
+4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
+5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
+   a limit. These are the [daily limits](help:studying#deck-options) of the space.
+
+**Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
+yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
+[[Esc]] cancels. The folder and the space are only made when you create the space.
+
+To turn a folder you have into a space, open it from the sidebar and choose **Make it a space**. The same steps follow,
+without the name. Its **Overview** has a group each for its decks, its folders, its notes and its PDFs; a template sorts
+them into its own groups. Everything can be changed later in **Space settings**.
+
+A space with nothing in it yet offers **New deck**, **New note** and **Add files** right on its page, and the templates
+to start from.
 
 **All spaces** in the sidebar ([[⇧⌘J]]) shows every space as a tile, with what is in it and how many cards are due.
 Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
@@ -25,7 +43,7 @@ A template gives a space its groups and widgets at once:
 - **Exam prep:** an exam countdown, progress, to-dos, decks and bookmarked cards.
 - **Empty:** one blank group to fill yourself.
 
-Pick one on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
+Pick one while you make a space or on the page of an empty space, or choose **Apply a template…** in the **⋯** menu of a space that is already in
 use. There it adds only the groups the space does not have yet, by their names, and removes nothing. Decks, notes and
 files that are in the folder but in no group yet go into the matching groups; folders stay under **New in this space**.
 **Undo** takes the whole template back.
@@ -40,7 +58,7 @@ space. Each device remembers its own place.
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
+  widgets such as texts, pictures, links and videos, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -58,12 +76,27 @@ space. Each device remembers its own place.
   the preview: the card then leaves the widget.
 - **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
   deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
+- **Links and videos:** add a **Link or video** and paste a web address. A YouTube or Vimeo video plays inside the
+  space, starting at the time in its link (`?t=90`); any other page shows inside the space too. Turn off **Show it in
+  the space** to keep it as a link that opens in your browser, for sites that do not allow showing them elsewhere.
+  An address that starts with `http://` is always such a link, as only encrypted (`https`) pages show in the space.
+  A link inside a page or video that asks for a new window opens in your browser.
+  **Edit link** in the widget's **⋯** menu changes the address or the title.
+- **Pasting:** copy a web address or files and press **⌘V** (Ctrl+V on Windows and Linux) while the pointer is over the
+  space. BrainSpace asks first, with a name for a link, and then adds it where the pointer was: into the folder under
+  it, or into the group at that spot. A link in a folder is saved as an internet shortcut (`.url`) file, which travels
+  with the folder and opens in the browser from Finder or Explorer too. A link file in the space shows as a link, and a
+  video in it plays there.
 - **Exam countdown:** add an **Exam countdown** and enter the exam's name and date. It shows the days left and how many
   new cards a day you need to have started every card of the space before the exam. Today counts as a study day, the
   exam day does not, and suspended cards are left out. The reviews due today are listed next to it; later reviews come on
   top and are not predicted. If your daily limits allow too few new cards, it says so and opens the limits of the folder or
-  deck that holds you back; it never changes them itself. The pencil changes the name and date. **Add to calendar** puts the exam into the
-  [calendar](help:calendar); if you change the date later, choose **Update calendar**.
+  deck that holds you back; it never changes them itself. The exam is one and the same in the
+  [calendar](help:calendar): the date you enter goes there, and what you change in one place shows in the other. If the
+  space already has an exam in the calendar, the widget shows the next one by itself. The pencil changes its name, date, time
+  and room, and the button beside it picks another exam of the space or adds a new one. Removing the widget keeps the exam in the calendar.
+- **A space in a space:** a folder that is a space itself shows as one button that opens it, with its decks and due cards.
+  You can still drop decks, notes and files onto it.
 - **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
   another place or group: it lands where the pointer is. Drag its right edge to change its width in steps of a quarter; [[Esc]]
   cancels, and with the edge focused [[←]] and [[→]] do the same. The **⋯** menu sets the width too (25 % to 100 %). Below
@@ -117,6 +150,13 @@ or something of that name is there again; on Windows, put it back from the Recyc
 
 ## The look of a space
 
-**Space settings › Look** gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
-such as *flask* or *globe*), and its background color and pattern. New spaces start with the background set in
-**Settings › Spaces**.
+**Space settings › Look** (or a click on the icon beside the space's name) gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
+such as *flask* or *globe*), and its background:
+
+- **Color:** Plain, Sky, Aqua, Mint, Sun, Sand, Peach, Rose, Lilac or Slate.
+- **Pattern:** None, Dots, Grid, Lines, Stripes, Diamonds, Checks, Rings or Waves, each shown on the chosen color.
+- **From a plug-in:** the backgrounds of the plug-ins that are on, under the name of each plug-in. Choosing a color or a
+  pattern leaves it again. While the plug-in is off, the space shows a similar color and pattern, and its background
+  comes back with the plug-in.
+
+New spaces start with the background set in **Settings › Spaces**. **Use the defaults** gives a space that one.

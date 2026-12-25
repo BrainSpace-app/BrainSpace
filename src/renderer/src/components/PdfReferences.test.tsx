@@ -126,7 +126,8 @@ describe('PDFs in Folder Spaces', () => {
     await flush()
     expect(apiMock.writeNote).toHaveBeenCalledWith(
       'Biology/Lecture Notes.md',
-      '# Notes\n\n> Mitochondria generate ATP.\n\nCore concept\n\n[[pdf:Biology/Week 1.pdf#page=3&ann=ann-1|Week 1 · p. 3]]\n'
+      '# Notes\n\n> Mitochondria generate ATP.\n\nCore concept\n\n[[pdf:Biology/Week 1.pdf#page=3&ann=ann-1|Week 1 · p. 3]]\n',
+      '# Notes\n'
     )
     expect(onClose).toHaveBeenCalled()
   })

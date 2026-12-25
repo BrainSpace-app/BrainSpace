@@ -210,10 +210,6 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
@@ -245,13 +241,11 @@ it('marks a space as taking dropped items itself, which the split view leaves to
   expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
 })
 
-it('makes the folder a space with its decks, folders and notes in groups', async () => {
-  const space = await withSpace(null)
+it('asks for the design when the folder is made a space', async () => {
+  const onMakeSpace = vi.fn()
+  await withSpace(null, decks, { onMakeSpace })
   act(() => button('Make it a space').click())
-  await settle()
-  expect(space.get()?.groups.map((g) => g.title)).toEqual(['Overview', 'Decks', 'Folders', 'Notes'])
-  expect(host.querySelector('[aria-label="Space of Spanish"]')).not.toBeNull()
-  expect(host.textContent).toContain('Grammar')
+  expect(onMakeSpace).toHaveBeenCalledOnce()
 })
 
 it('opens the search of the space from its header', async () => {
@@ -923,6 +917,21 @@ it('changes the look of a space in its settings overlay', async () => {
   expect(space.get()?.color).toBe('mint')
 })
 
+it('opens the look of the space from the icon in its header, whatever section was open before', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
+  const icon = (): HTMLButtonElement => document.querySelector('[aria-label="Change the icon and look"]')!
+  const tab = (name: string): HTMLElement => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!
+  act(() => icon().click())
+  await settle()
+  expect(tab('Look').getAttribute('aria-selected')).toBe('true')
+  act(() => tab('Studying').click())
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close space settings"]')!.click())
+  await settle()
+  act(() => icon().click())
+  await settle()
+  expect(tab('Look').getAttribute('aria-selected')).toBe('true')
+})
+
 it('gives a space an icon from Lucide in its settings, found by a word, and takes it back to the default', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
   await spaceAction('Space settings')
@@ -1409,10 +1418,10 @@ describe('importing and exporting a folder or a space', () => {
     const saveNoteFile = vi.fn((_f: string, name: string) => Promise.resolve(`Spanish/${name}`))
     Object.assign((window as unknown as { api: object }).api, { importFileInto, saveNoteFile })
     const onImported = vi.fn()
-    let space: Space | null = twoTextsSpace()
+    const space = twoTextsSpace()
     act(() =>
       root.render(
-        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSpace={(next) => (space = next)} onImported={onImported} />
+        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onImported={onImported} />
       )
     )
     await settle()
@@ -1538,7 +1547,7 @@ describe('daily limits of a folder', () => {
     await show('Spanish')
     act(() => button('Daily limits').click())
     await settle()
-    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    const [fresh, reviews] = ['New cards per day', 'Max reviews per day'].map((label) => document.querySelector<HTMLInputElement>(`.modal input[aria-label="${label}"]`)!)
     expect([fresh.value, reviews.value]).toEqual(['5', ''])
 
     const type = (input: HTMLInputElement, value: string): void => {
@@ -1554,6 +1563,27 @@ describe('daily limits of a folder', () => {
       await Promise.resolve()
     })
     expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
+
+  it('sets both limits with a preset, and saves nothing before Save', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const preset = (name: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.modal [aria-pressed]')].find((b) => b.querySelector('strong')?.textContent === name)!
+    expect(preset('No limit').getAttribute('aria-pressed')).toBe('true')
+    act(() => preset('Focused').click())
+    expect(preset('Focused').getAttribute('aria-pressed')).toBe('true')
+    expect(setFolderOptions).not.toHaveBeenCalled()
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: 20, reviewsPerDay: 200 })
   })
 })
 
@@ -1698,10 +1728,6 @@ it('does not bring back a space that became a folder while a new deck was being 
           onOpenFolder={vi.fn()}
           space={space}
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
-          onSpace={(next) => {
-            space = next
-            render()
-          }}
           onReviseSpace={(update) => {
             if (!space) return
             space = update(space)
@@ -1764,6 +1790,98 @@ it('shows a statistics group named Overview that the learner made, also after th
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })
 
+function pasteText(text: string, target: EventTarget = document): void {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  act(() => void target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })))
+}
+
+it('asks before a pasted link goes into the space where the pointer is, and adds it only then', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  act(() => button('Cancel').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toEqual([])
+
+  pasteText('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await settle()
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'youtube.com – Video', embed: true }])
+})
+
+it('offers a "Show it in the space" switch for a pasted link, on by default, and adds the link with what it says', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+
+  pasteText(url)
+  await settle()
+  const toggle = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]')!
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Show it in the space')
+  expect(toggle().getAttribute('aria-checked')).toBe('true')
+  act(() => toggle().click())
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  act(() => button('Add').click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'link', url, embed: false }])
+})
+
+it('shows no "Show it in the space" switch when a pasted link goes into a folder as a link file', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(week)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add this link?')
+  expect(document.querySelector('[role="dialog"] [role="switch"]')).toBeNull()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('puts a pasted link into the folder when the pointer is on an icon of the folder', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  const week = document.createElement('div')
+  week.dataset.folder = 'Spanish/Week 1'
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  week.appendChild(icon)
+  host.appendChild(week)
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  const under = vi.spyOn(document, 'elementFromPoint').mockReturnValue(icon)
+
+  pasteText('https://example.org/page')
+  await settle()
+  under.mockRestore()
+  act(() => button('Add').click())
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', expect.stringMatching(/\.url$/), expect.any(Blob)))
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('leaves pasting alone outside the space and for text that is not a link', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Videos', collapsed: false, modules: [] }] })
+  pasteText('https://example.org')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  act(() => void host.querySelector('[data-takes-drops]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })))
+  pasteText('just some words')
+  await settle()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
 describe('a space without cards', () => {
   const deckSpace = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false }] }] } as Space
 
@@ -1780,4 +1898,17 @@ describe('a space without cards', () => {
     await withSpace(deckSpace, started)
     expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Add cards')).toBe(false)
   })
+})
+
+it('shows a space in a space as one button that opens it', async () => {
+  const onOpenFolder = vi.fn()
+  const groups = [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder' as const, path: 'Spanish/Week 1', w: 4, collapsed: false }] }]
+  await withSpace({ color: 'sky', pattern: 'dots', groups }, decks, { onOpenFolder, spaceFolders: new Set(['Spanish', 'Spanish/Week 1']) })
+  const widget = host.querySelector<HTMLElement>('[data-module="f"]')!
+  expect(widget.textContent).not.toContain('Verbs')
+  const link = widget.querySelector<HTMLButtonElement>('[title="Open the space Week 1"]')!
+  expect(link.getAttribute('aria-label')).toBeNull()
+  expect(link.textContent).toMatch(/Week 1.*deck.* · nothing due/)
+  act(() => link.click())
+  expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Week 1')
 })

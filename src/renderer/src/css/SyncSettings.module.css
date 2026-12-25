@@ -26,3 +26,7 @@
 .current { font-size: 0.75rem; font-weight: 600; color: var(--accent); }
 .warning { margin: 0; line-height: 1.5; padding: 0.6rem 0.8rem; border-radius: 0.5rem; border: 1px solid color-mix(in srgb, var(--hard) 50%, var(--border)); background: color-mix(in srgb, var(--hard) 12%, var(--surface)); }
 .locked { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+
+.left {
+  padding-block: 12px;
+}

@@ -9,7 +9,7 @@ import { systemIcons } from './fileIcons'
 import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
-import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
+import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
 import { appVersion, chooseFile, chooseSavePath, safeFileName, type Handlers } from './handlers'
 import { importIntoFolder } from './importInto'
 import type { MediaStore } from './media'
@@ -37,7 +37,7 @@ export function notesHandlers(
   service: Service,
   defaultFolder: string,
   /** What exporting and importing a folder or a space need besides the notes. */
-  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult> }
+  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void }
 ): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
@@ -75,7 +75,11 @@ export function notesHandlers(
     },
     'notes:read': (path: string) => notes().read(path),
     'notes:dates': (path: string) => notes().dates(path),
-    'notes:write': (path: string, text: string) => notes().write(path, text),
+    'notes:write': (path: string, text: string, base?: string): string => {
+      if (typeof base === 'string') return notes().save(path, text, base, data.changed)
+      notes().write(path, text)
+      return text
+    },
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
@@ -174,6 +178,7 @@ export function notesHandlers(
     'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
     'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
     'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
+    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => pdfs().restoreAnnotation(path, annotation),
     'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }

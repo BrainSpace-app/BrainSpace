@@ -1,7 +1,8 @@
-import { SquareDashedMousePointer } from 'lucide-react'
+import { RotateCcw, Search } from 'lucide-react'
 import { useState } from 'react'
-import { findIcons, useSpaceIconSet } from '../spaceIcons'
+import { findIcons, spokenIcon, useSpaceIconSet } from '../spaceIcons'
 import styles from '../css/SpaceIconPicker.module.css'
+import { NamedIcon } from './SpaceIcon'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import { Spinner } from './shadcn/spinner'
@@ -15,23 +16,29 @@ export function SpaceIconPicker({ value, onChange }: { value: string | undefined
   return (
     <div className={styles.picker}>
       <div className={styles.bar}>
-        <Input type="search" value={query} placeholder="Search 2,000 icons: flask, atom, globe…" aria-label="Search the icons" onChange={(e) => setQuery(e.target.value)} />
-        <Button variant="outline" size="sm" disabled={value === undefined} onClick={() => onChange(undefined)} title="The icon every space has">
-          <SquareDashedMousePointer /> Default
+        <span className={styles.preview} title={value ? spokenIcon(value) : 'The icon every space has'}>
+          <NamedIcon name={value} aria-hidden="true" />
+        </span>
+        <div className={styles.search}>
+          <Search aria-hidden="true" />
+          <Input type="search" value={query} placeholder="Search 2,000 icons: flask, atom, globe…" aria-label="Search the icons" onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <Button variant="outline" className={styles.reset} disabled={value === undefined} onClick={() => onChange(undefined)} title="Back to the icon every space has">
+          <RotateCcw /> Default
         </Button>
       </div>
       {!set ? (
-        <p className="muted small">
+        <p className={styles.note}>
           <Spinner /> Loading the icons…
         </p>
       ) : names.length === 0 ? (
-        <p className="muted small">No icon is called that. Try another word.</p>
+        <p className={styles.note}>No icon is called that. Try another word.</p>
       ) : (
         <ToggleGroup type="single" value={value ?? ''} onValueChange={(name) => name && onChange(name)} aria-label="Icon" className={styles.grid}>
           {names.map((name) => {
             const Icon = set.icons[name]
             return (
-              <ToggleGroupItem key={name} value={name} aria-label={name} title={name} className={styles.item}>
+              <ToggleGroupItem key={name} value={name} aria-label={name} title={spokenIcon(name)} className={styles.item}>
                 <Icon />
               </ToggleGroupItem>
             )

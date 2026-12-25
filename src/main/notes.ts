@@ -10,6 +10,7 @@ import {
   linkedNote,
   linkTargets,
   movedPath,
+  nameProblem,
   NOTE_EXTENSION,
   NOTE_IMAGE_BYTES,
   NOTE_IMAGE_TYPES,
@@ -21,6 +22,7 @@ import {
   type NoteEntry,
   type NoteMatch
 } from '../shared/notes'
+import { conflictName, mergeText } from '../shared/mergeText'
 import { writeFileSafely } from './safeWrite'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -33,14 +35,9 @@ export function safeName(name: string, fallback = 'Untitled'): string {
 
 /** `extension`: a note's name, which gets ".md" after it, so that a dot at its end is fine. */
 function checkName(name: string, extension = false): string {
-  const trimmed = name.trim()
-  if (!trimmed) throw new Error('Enter a name')
-  if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
-  if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
-  // such names would not open on Windows, where the folder may be synced to
-  if (!extension && trimmed.endsWith('.')) throw new Error('A name cannot end with a dot')
-  if (isReservedName(trimmed)) throw new Error(`“${trimmed}” is a name Windows keeps for itself`)
-  return trimmed
+  const problem = nameProblem(name, extension)
+  if (problem) throw new Error(problem)
+  return name.trim()
 }
 
 /** A file in the notes folder that is not a note. */
@@ -161,6 +158,21 @@ export class Notes {
     const file = this.absolute(path)
     if (!existsSync(file)) throw new Error('This note was moved or deleted')
     writeFileSafely(file, text)
+  }
+
+  save(path: string, text: string, base: string, onConflict: () => void = () => {}): string {
+    if (!existsSync(this.absolute(path))) throw new Error('This note was moved or deleted')
+    const theirs = this.read(path)
+    const merged = mergeText(base, text, theirs)
+    if (merged === null) {
+      const folder = parentPath(path)
+      const other = conflictName(path.split('/').at(-1)!, Date.now(), (name) => existsSync(this.absolute(folder ? `${folder}/${name}` : name)))
+      writeFileSync(this.absolute(folder ? `${folder}/${other}` : other), theirs, { encoding: 'utf8', flag: 'wx' })
+      onConflict()
+    }
+    const next = merged ?? text
+    if (next !== theirs) this.write(path, next)
+    return next
   }
 
   createNote(folder: string, name: string): string {

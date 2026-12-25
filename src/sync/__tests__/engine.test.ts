@@ -177,6 +177,38 @@ class Conflicting extends MemoryTransport {
   }
 }
 
+describe('the documents\' format', () => {
+  it('stops syncing with a target before changing anything when a document needs a newer format', async () => {
+    const a = device('a')
+    const b = device('b')
+    a.service.addCard({ deckId: 1, front: 'shared', back: 'x', tags: '' })
+    await settle(a, b)
+    const doc = a.engine.deckDoc(1)!
+
+    b.service.updateCard(cardId(b, 'shared'), { deckId: b.service.decks()[0].id, front: 'changed by a newer app', back: 'x', tags: '' })
+    await b.sync()
+    const base = new Y.Doc()
+    Y.applyUpdate(base, b.engine.state(doc)!)
+    const newer = new Y.Doc()
+    Y.applyUpdate(newer, b.engine.state(doc)!)
+    newer.getMap('meta').set('compatible', 2)
+    await target.push(doc, Y.encodeStateAsUpdate(newer, Y.encodeStateVector(base)))
+
+    a.service.addCard({ deckId: 1, front: 'local', back: 'x', tags: '' })
+    const stored = target.docs.get(doc)!.length
+    await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
+    expect(cards(a).map((c) => c.front)).toEqual(['local', 'shared'])
+    expect(target.docs.get(doc)!.length).toBe(stored)
+    await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
+
+    const other = new MemoryTransport()
+    await a.engine.sync(other, 'other')
+    const there = device('there')
+    await there.engine.sync(other)
+    expect(cards(there).map((c) => c.front)).toEqual(['local', 'shared'])
+  })
+})
+
 describe('cards', () => {
   it('sends new, changed and deleted cards', async () => {
     const [a, b] = await pair()
@@ -1048,6 +1080,36 @@ describe('entries from other devices', () => {
 })
 
 describe('what cannot be used', () => {
+  const deckOf = async (fields: Record<string, unknown>): Promise<Device> => {
+    const [, b] = await pair()
+    const doc = new Y.Doc()
+    const deck = new Y.Map<unknown>()
+    for (const [key, value] of Object.entries({ name: 'Broken', parent: null, ...fields })) deck.set(key, value)
+    doc.getMap('decks').set('broken-deck', deck)
+    await target.push('d-broken-deck', Y.encodeStateAsUpdate(doc))
+    await settle(b)
+    return b
+  }
+
+  it('keeps the deck list when the options or the dashboard of a deck are broken', async () => {
+    for (const fields of [{ config: '{' }, { config: 'null' }, { config: '[1]' }, { dashboard: '{' }, { config: '{"learnSteps":7,"desiredRetention":"high","newPerDay":3}' }]) {
+      target = new MemoryTransport()
+      dir = mkdtempSync(join(dir, 'x'))
+      const b = await deckOf(fields)
+      const deck = b.service.decks().find((d) => d.path === 'Broken')!
+      expect(deck.dashboard).toBeNull()
+      expect(b.service.getDeckOptions(deck.id)).toMatchObject({ desiredRetention: 0.9, learnSteps: [1, 10], newPerDay: fields.config?.includes('newPerDay') ? 3 : 20 })
+    }
+  })
+
+  it('reads a deck whose stored options are broken already', () => {
+    const a = device('a')
+    const { id } = a.service.createDeck('Broken')
+    a.store.connection().prepare(`UPDATE decks SET config = '{', dashboard = '[' WHERE id = ?`).run(id)
+    expect(a.service.decks().map((d) => d.path)).toContain('Broken')
+    expect(a.service.getDeckOptions(id).newPerDay).toBe(20)
+  })
+
   it('sets aside an update that cannot be read and keeps syncing', async () => {
     const [a, b] = await pair()
     await target.push('user', new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
@@ -1188,6 +1250,18 @@ describe('what cannot be used', () => {
     await settle(a, b)
     expect(a.engine.conflictOf(uid)).toBeNull()
     expect(b.engine.conflictOf(uid)).toBeNull()
+  })
+
+  it('takes the cards a new device received for no changes of its own', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('First')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a)
+    const b = device('b')
+    await settle(b)
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'First'), front: 'q', back: 'by a alone', tags: '' })
+    await settle(a, b)
+    expect(b.engine.conflictOf(a.store.cardUid(cardId(a, 'q'))!)).toBeNull()
   })
 
   it('still notices a conflict when the device restarted before it sent its offline change', async () => {

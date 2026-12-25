@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { changesLayout, describeChange, revert, typingKey } from './spaceUndo'
-import { moveModule, type Space, type SpaceGroup, type SpaceModule } from './spaces'
+import { moveModule, withLook, type Space, type SpaceGroup, type SpaceModule } from './spaces'
 
 const text = (id: string, html = id): SpaceModule => ({ id, kind: 'text', html, w: 2, collapsed: false })
 const group = (id: string, modules: SpaceModule[], title = id): SpaceGroup => ({ id, title, collapsed: false, modules })
@@ -105,4 +105,32 @@ it('describes a change in a few words', () => {
   expect(describeChange(before, space(group('h', [])), title)).toBe('Deleted the group “Week 1”')
   expect(describeChange(before, space(group('g', [{ ...text('a'), w: 4 }, text('b')], 'Week 1'), group('h', [])), title)).toBe('Resized “a”')
   expect(describeChange(before, { ...before, pattern: 'grid' }, title)).toBe('Changed the look of the space')
+})
+
+describe('a background of a plug-in', () => {
+  const plain = space(group('g', [text('a')]))
+  const own: Space = { ...plain, background: 'plugin:nature/hills' }
+
+  it('comes and goes with undo', () => {
+    expect(revert(own, plain, own)).not.toHaveProperty('background')
+    const recolored: Space = { ...plain, color: 'mint' }
+    expect(revert(recolored, own, recolored)).toMatchObject({ color: 'sky', background: 'plugin:nature/hills' })
+    const other: Space = { ...own, background: 'plugin:nature/evening' }
+    expect(revert(other, own, other).background).toBe('plugin:nature/hills')
+  })
+
+  it('stays when another change is taken back', () => {
+    const renamed: Space = { ...plain, groups: [group('g', [text('a')], 'Week 1')] }
+    expect(revert({ ...renamed, background: 'plugin:nature/hills' }, plain, renamed)).toMatchObject({ background: 'plugin:nature/hills', groups: [{ title: 'g' }] })
+  })
+
+  it('is a change of the look, not of typing', () => {
+    expect(changesLayout(plain, own)).toBe(true)
+    expect(describeChange(plain, own, title)).toBe('Changed the look of the space')
+    expect(typingKey(plain, { ...own, groups: [group('g', [text('a', 'typed')])] })).toBeNull()
+  })
+
+  it('is no change when only the order of the fields differs', () => {
+    expect(changesLayout(own, withLook(own, own))).toBe(false)
+  })
 })

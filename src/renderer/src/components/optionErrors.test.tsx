@@ -116,24 +116,22 @@ it('shows a name the deck cannot have at the name', async () => {
   expect(notify).not.toHaveBeenCalled()
 })
 
-it('shows a wrong daily limit of a folder at its field, and allows an empty one', async () => {
-  await show(<FolderLimitsDialog path="School" name="School" notify={notify} onClose={() => {}} onSaved={() => {}} />)
-  fill('Max reviews per day', '-1')
-  await save()
-  expect(errorOf('Max reviews per day')).toBe('Enter a whole number, 0 or more, or leave it empty')
-  expect(errorOf('New cards per day')).toBeNull()
-  expect(setFolderOptions).not.toHaveBeenCalled()
+const fillLimit = (label: string, value: string): void =>
+  act(() => {
+    const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 
-  fill('Max reviews per day', '')
+it('keeps the daily limit of a folder when text that is no whole number is typed, and allows an empty one', async () => {
+  await show(<FolderLimitsDialog path="School" name="School" notify={notify} onClose={() => {}} onSaved={() => {}} />)
+  fillLimit('Max reviews per day', '50')
+  for (const wrong of ['-1', '1e', '5.5']) fillLimit('Max reviews per day', wrong)
   await save()
-  expect(setFolderOptions).toHaveBeenCalledExactlyOnceWith('School', { newPerDay: null, reviewsPerDay: null })
+  expect(setFolderOptions).toHaveBeenLastCalledWith('School', { newPerDay: null, reviewsPerDay: 50 })
+
+  fillLimit('Max reviews per day', '')
+  await save()
+  expect(setFolderOptions).toHaveBeenLastCalledWith('School', { newPerDay: null, reviewsPerDay: null })
   expect(notify).not.toHaveBeenCalled()
-})
-
-it('does not take text that is no number for an empty limit', async () => {
-  await show(<FolderLimitsDialog path="School" name="School" notify={notify} onClose={() => {}} onSaved={() => {}} />)
-  Object.defineProperty(field('New cards per day'), 'validity', { value: { badInput: true } })
-  await save()
-  expect(errorOf('New cards per day')).toBe('Enter a whole number, 0 or more, or leave it empty')
-  expect(setFolderOptions).not.toHaveBeenCalled()
 })

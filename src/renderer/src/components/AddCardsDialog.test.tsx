@@ -90,7 +90,7 @@ describe('ReviewTypes', () => {
 describe('AddCardsDialog', () => {
   it('empties the fields and puts the cursor in Front after a card was added', async () => {
     const addCard = vi.fn(() => Promise.resolve({ id: 1 }))
-    window.api = { addCard } as unknown as typeof window.api
+    window.api = { addCard, sameFront: () => Promise.resolve(null) } as unknown as typeof window.api
     const decks = [{ id: 1, name: 'Deck', path: 'Deck', parentId: null, depth: 0 }] as DeckInfo[]
     act(() => root.render(<AddCardsDialog decks={decks} deckId={1} onAdded={() => {}} onClose={() => {}} notify={() => {}} />))
     await act(() => vi.dynamicImportSettled())

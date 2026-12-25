@@ -1,6 +1,7 @@
 // Plug-ins: what a plug-in's manifest (plugin.json) says, which parts of the app it may extend, and what the app tells
 // the user about it. Shared by the main process (which runs and checks plug-ins) and the window (which shows them).
 import { normalizeAccelerator } from './pluginShortcuts'
+import { parseBackgrounds, type PluginBackground } from './pluginBackgrounds'
 import { parseThemes, type PluginTheme } from './pluginThemes'
 
 /** The version of the plug-in interface a plug-in is written for. */
@@ -24,6 +25,7 @@ export const EXTENSION_POINTS = {
   settings: 'A settings section of its own',
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
   theme: 'A color theme to choose in Settings',
+  'space.background': 'A background to choose for a space',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -133,6 +135,7 @@ export interface PluginManifest {
   description: string
   /** The plug-in interface the plug-in is written for. */
   api: number
+  minAppVersion?: string
   /** The script run in its own process, relative to the plug-in's folder. */
   main?: string
   /** The module the window loads, and its styles. */
@@ -153,6 +156,7 @@ export interface PluginManifest {
   statsBlocks: StatsBlockSpec[]
   /** Color themes for Settings; data only (shared/pluginThemes.ts). */
   themes: PluginTheme[]
+  spaceBackgrounds: PluginBackground[]
   /** Storages the sync can use; the script answers `sync.target`. */
   syncTargets: SyncTargetSpec[]
   /** Stays running when idle; else it is stopped after a minute without requests. */
@@ -214,15 +218,31 @@ const fileExtension = (value: string, format: string): string => {
   return extension
 }
 
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.+-]+)?$/
+const isVersion = (value: unknown): value is string => typeof value === 'string' && VERSION.test(value)
+
+export function appTooOld(minAppVersion: string | undefined, appVersion: string | null): boolean {
+  const need = minAppVersion && VERSION.exec(minAppVersion)
+  const have = appVersion && VERSION.exec(appVersion)
+  if (!need || !have) return false
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(have[i]) - Number(need[i])
+    if (diff !== 0) return diff < 0
+  }
+  return false
+}
+
 /** The manifest, or an error saying what is wrong with it. */
 export function parseManifest(json: unknown): PluginManifest {
   if (!isObject(json)) throw new Error('plugin.json is not an object')
   const m = json
   if (!isText(m.id) || !PLUGIN_ID.test(m.id)) throw new Error('plugin.json needs an id of a-z, 0-9 and - (at most 40 characters)')
   if (!isText(m.name) || !isText(m.version)) throw new Error('plugin.json needs a name and a version')
-  const api = m.api === undefined ? PLUGIN_API : m.api
+  if (m.api === undefined) throw new Error(`plugin.json needs an api: the plug-in interface it is written for (${PLUGIN_API} for now)`)
+  const api = m.api
   if (typeof api !== 'number' || !Number.isInteger(api) || api < 1) throw new Error('plugin.json: api must be a whole number')
   if (api > PLUGIN_API) throw new Error(`This plug-in needs a newer BrainSpace (plug-in interface ${api}, this one has ${PLUGIN_API})`)
+  if (m.minAppVersion !== undefined && !isVersion(m.minAppVersion)) throw new Error('plugin.json: minAppVersion must be a version like 1.4.0')
 
   const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
   const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
@@ -287,7 +307,8 @@ export function parseManifest(json: unknown): PluginManifest {
   if (new Set(menuItems.map((item) => item.id)).size !== menuItems.length) throw new Error('plugin.json: menuItems lists an id twice')
 
   const themes = parseThemes(m.themes)
-  if (!main && !ui && !themes.length) throw new Error('plugin.json needs a main script, a ui module, themes, or a mix')
+  const spaceBackgrounds = parseBackgrounds(m.spaceBackgrounds)
+  if (!main && !ui && !themes.length && !spaceBackgrounds.length) throw new Error('plugin.json needs a main script, a ui module, themes, spaceBackgrounds, or a mix')
 
   const cardTypeList = list(m.cardTypes, 'cardTypes')
   if (cardTypeList.length > MAX_CARD_TYPES) throw new Error(`plugin.json: cardTypes may list at most ${MAX_CARD_TYPES} card types`)
@@ -361,6 +382,7 @@ export function parseManifest(json: unknown): PluginManifest {
     ...(graphViews.length ? (['graph.view'] as const) : []),
     ...(statsBlocks.length ? (['stats.block'] as const) : []),
     ...(themes.length ? (['theme'] as const) : []),
+    ...(spaceBackgrounds.length ? (['space.background'] as const) : []),
     ...(syncTargets.length ? (['sync.target'] as const) : [])
   ]
   if (methods.length && !main) throw new Error('plugin.json: methods need a main script')
@@ -373,6 +395,7 @@ export function parseManifest(json: unknown): PluginManifest {
     author: typeof m.author === 'string' ? m.author : '',
     description: typeof m.description === 'string' ? m.description : '',
     api,
+    ...(m.minAppVersion !== undefined && { minAppVersion: m.minAppVersion }),
     main,
     ui,
     styles,
@@ -388,6 +411,7 @@ export function parseManifest(json: unknown): PluginManifest {
     graphViews,
     statsBlocks,
     themes,
+    spaceBackgrounds,
     syncTargets,
     keepAlive: m.keepAlive === true,
     requires: requires as string[],
@@ -453,6 +477,7 @@ export interface PluginInfo {
   statsBlocks: StatsBlockSpec[]
   /** The themes it offers. */
   themes: { id: string; label: string }[]
+  spaceBackgrounds?: { id: string; label: string }[]
   /** The storages it offers the sync. */
   syncTargets: SyncTargetSpec[]
   hasUi: boolean

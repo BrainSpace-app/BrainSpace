@@ -1,8 +1,8 @@
 # Plug-ins
 
 Plug-ins add features to BrainSpace: a new way to study, buttons on a deck, tools in the card editor or the notes
-editor, items in a **Plug-ins** menu, import and export formats, color themes, other places to sync to, other views of the card
-graph, extra blocks among the statistics, card types of their own, settings of their own, or tools for AI assistants
+editor, items in a **Plug-ins** menu, import and export formats, color themes, backgrounds for spaces, other places to sync to,
+other views of the card graph, extra blocks among the statistics, card types of their own, settings of their own, or tools for AI assistants
 connected through MCP. Features that need an
 account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
 without them, nothing of them shows in the app.
@@ -15,6 +15,7 @@ without them, nothing of them shows in the app.
 ## Installing, updating and removing
 
 Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
+A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
@@ -68,6 +69,10 @@ Each plug-in is listed with its name, version, author and description, and with:
 - **Last check**: each step of its latest check with its result and time, and the error if a step failed.
 - **Errors while it ran**: problems it caused after it was turned on.
 - **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+
+Updating a plug-in you switched off leaves it off. A plug-in that BrainSpace turned off because it failed is turned on
+again when its update passes the check. A plug-in can name the oldest version of BrainSpace it works with; an older
+BrainSpace refuses to install it and says so.
 
 ## Plug-ins that need other plug-ins
 
@@ -131,12 +136,15 @@ the update, or click **Reload** and turn it back on.
 
 If BrainSpace was closed while a plug-in was still loading, that plug-in is turned off at the next start.
 
-## Themes, sync targets, graph views, statistics and card types
+## Themes, space backgrounds, sync targets, graph views, statistics and card types
 
 - **Icon:** a plug-in can bring a picture of its own, which the plug-in manager shows beside its name. Without one it shows a puzzle piece.
 - **Themes:** a plug-in can offer color themes. Choose one with **Plug-in theme** in **Settings › Appearance**. A theme may
   style only the light or only the dark mode; the other mode stays as it is. When the plug-in is off or removed,
   BrainSpace looks as usual again.
+- **Space backgrounds:** a plug-in can offer backgrounds for spaces, next to the built-in colors and patterns. When the
+  plug-in is off or removed, the space shows a built-in color and pattern instead; it gets the background back when the
+  plug-in is on again.
 - **Sync targets:** a plug-in can offer a place to sync to, next to **A folder** and **WebDAV** in the sync settings.
   Set it up in the plug-in's own settings, then check it in the sync settings. When the plug-in is off or removed, syncing
   pauses with a message and the data stays; it goes on when the plug-in is on again.

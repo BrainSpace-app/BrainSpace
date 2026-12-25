@@ -55,9 +55,10 @@ export function stageArchive(archive: Uint8Array, stagingRoot: string, limits: A
       filter: (f) => {
         if (f.name.endsWith('/')) return false
         count += 1
-        declared += f.originalSize
+        const bytes = f.compression ? f.originalSize : f.size
+        declared += bytes
         if (count > limits.maxFiles) throw new TooBig('The plug-in has too many files')
-        if (f.originalSize > limits.maxBytes || declared > limits.maxBytes) throw new TooBig('The plug-in is too large')
+        if (bytes > limits.maxBytes || declared > limits.maxBytes) throw new TooBig('The plug-in is too large')
         return true
       }
     })

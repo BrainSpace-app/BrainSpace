@@ -7,8 +7,9 @@ import type { SecretStore } from '../main/secrets'
 import type { Service } from '../main/service'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from './crypto'
 import { SyncEngine, type SyncResult } from './engine'
+import type { LibraryHost } from './library'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from './server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from './server'
 import type { SyncMedia } from './transport'
 import { webdavUrl } from './webdav'
 
@@ -21,6 +22,7 @@ import { webdavUrl } from './webdav'
 
 /** The setting that holds the sync's configuration; private, like the dialog mode's API key. */
 export const SYNC_SETTING = 'sync'
+export const SYNC_FILES_SETTING = 'syncFiles'
 
 /** The folder made inside a chosen folder that holds other things. */
 const FOLDER_NAME = 'BrainSpace'
@@ -154,8 +156,13 @@ export interface SignInListener {
   close(): void
 }
 
+export interface SyncLibrary extends LibraryHost {
+  cloudApp(): string | null
+}
+
 /** What the sync needs from the system it runs on. */
 export interface SyncPlatform {
+  library?: SyncLibrary
   /** The files of a folder or WebDAV target. */
   files(target: OwnTarget): Files
   /** Folder targets: `child` is the path of a folder inside one. */
@@ -228,9 +235,10 @@ interface Live {
   lastAttempt: number
   /** The target said it may have something new. */
   poked: boolean
+  signedOut: boolean
 }
 
-const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false })
+const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false, signedOut: false })
 
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
@@ -290,7 +298,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library })
   }
 
   /**
@@ -508,12 +516,24 @@ export class SyncCore {
       fingerprint: live.server?.fingerprint ?? null,
       skipped: this.engine.skipped(),
       locked: this.locked(place),
-      asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.platform.secrets)
+      asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.platform.secrets),
+      signedOut: live.signedOut
     }
   }
 
   status(): SyncStatus {
-    return { cloud: this.placeStatus('cloud'), server: this.placeStatus('server') }
+    const { missing, left } = this.engine.libraryStatus()
+    const { library } = this.deps.platform
+    return {
+      cloud: this.placeStatus('cloud'),
+      server: this.placeStatus('server'),
+      library: { files: library?.withFiles() ?? false, cloudApp: library?.cloudApp() ?? null, folderMissing: missing, left }
+    }
+  }
+
+  async setFiles(on: boolean): Promise<SyncStatus> {
+    this.deps.service.setSetting(SYNC_FILES_SETTING, on)
+    return this.now()
   }
 
   private publicTarget(target: SyncTarget): NonNullable<SyncPlaceStatus['target']> {
@@ -538,7 +558,7 @@ export class SyncCore {
   private async openVault(stored: StoredPlace, target: SyncTarget, password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
     const onTarget = target.kind === 'server' ? stored.tokens && serverVault(this.client(target.url, stored.tokens)) : this.files(target)
     if (!stored.local) {
-      if (!onTarget) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      if (!onTarget) throw new SignedOutError()
       return { key: await unlockVault(onTarget, password), fromTarget: true }
     }
     try {
@@ -597,7 +617,7 @@ export class SyncCore {
    * the server to send the window back to this computer with a code. Then tells whether the account has synced
    * data already, which `connect` opens with the sync password.
    */
-  async signIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect> {
+  async signIn(address: string, how: 'window' | 'browser', expected?: string): Promise<SyncInspect> {
     this.signInAttempt?.cancel()
     const attempt = { cancel: () => void (attempt.cancelled = true), cancelled: false }
     this.signInAttempt = attempt
@@ -640,6 +660,10 @@ export class SyncCore {
       given()
       const client = this.client(url, tokens)
       const me = await account(client)
+      if (expected !== undefined && me.name !== expected) {
+        await client.signOut()
+        throw new Error(`You signed in as ${me.name}, but this device syncs the data of ${expected}. Sign in as ${expected}, or disconnect to use another account.`)
+      }
       const exists = (await serverVault(client).read()) !== null
       given()
       // the account's email, to name it when signing in to this server again
@@ -654,6 +678,23 @@ export class SyncCore {
       close?.()
       listener?.close()
     }
+  }
+
+  async signInAgain(how: 'window' | 'browser'): Promise<SyncStatus> {
+    await this.secretsLoaded
+    const stored = this.config.server
+    if (stored?.target.kind !== 'server') throw new Error(NO_SERVER)
+    if (this.locked('server')) throw new Error('Unlock the sync server in Settings › Sync first.')
+    const { url, user } = stored.target
+    await this.signIn(url, how, user)
+    const { tokens } = this.signedIn!
+    this.signedIn = null
+    await this.running
+    if (!this.config.server) throw new Error('Signing in was cancelled.')
+    this.close('server')
+    this.live.server = { ...this.live.server, error: null, signedOut: false, failures: 0, nextAt: 0 }
+    this.save('server', { tokens })
+    return this.now(['server'])
   }
 
   /** Gives up a sign-in that is under way. */
@@ -752,7 +793,7 @@ export class SyncCore {
     const { target, vault, tokens } = stored
     if (this.locked(place)) throw new Error(`Unlock ${place === 'server' ? 'the sync server' : 'the sync'} in Settings › Sync first.`)
     if (target.kind === 'server') {
-      if (!tokens || !vault) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      if (!tokens || !vault) throw new SignedOutError()
       const client = this.client(target.url, tokens)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
@@ -779,7 +820,7 @@ export class SyncCore {
     }
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
-      if (kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
       if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport
@@ -840,6 +881,7 @@ export class SyncCore {
       }
       const result = await this.syncOnce(place)
       live.error = null
+      live.signedOut = false
       live.failures = 0
       live.nextAt = 0
       this.remember(place, { lastSync: this.clock() })
@@ -847,6 +889,7 @@ export class SyncCore {
       return result.changed
     } catch (e) {
       live.error = e instanceof Error ? e.message : String(e)
+      live.signedOut = e instanceof SignedOutError
       // wait longer after each failure, e.g. while offline
       live.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** live.failures++)
       return false
@@ -1039,7 +1082,14 @@ export class SyncCore {
   async endServerSession(id: string): Promise<SyncSession[]> {
     const side = await this.serverSide()
     await endSession(side.client, id)
-    return sessions(side.client)
+    try {
+      return await sessions(side.client)
+    } catch (e) {
+      if (!(e instanceof SignedOutError)) throw e
+      this.live.server = { ...this.live.server, error: e.message, signedOut: true }
+      this.tell()
+      return []
+    }
   }
 
   /**
@@ -1414,6 +1464,8 @@ export class SyncCore {
     // while no target can be reached, changes wait: the documents need not stay in memory for that
     const stuck = connected.every((place) => this.live[place].error !== null)
     if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
+    let changed: boolean | null = null
+    const libraryChanged = (): boolean => (changed ??= this.engine.libraryChanged())
     const due = connected.filter((place) => {
       const live = this.live[place]
       const { kind } = this.config[place]!.target
@@ -1421,7 +1473,7 @@ export class SyncCore {
       if (now < live.nextAt || now - live.lastAttempt < SERVER_GAP_MS[kind]) return false
       const interval = kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
       if (this.locked(place)) return false
-      return live.poked || now - live.lastAttempt >= interval || this.engine.hasWork([this.target(place)])
+      return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
     if (due.length) void this.now(due)
   }

@@ -2,7 +2,7 @@ import { Info } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
-import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncLibraryStatus, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
 import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -15,7 +15,7 @@ import { PasswordInput } from './PasswordInput'
 import { Spinner } from './shadcn/spinner'
 import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-import { SettingRow, SettingsSection } from './SettingsFields'
+import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { Modal } from './Modal'
 
 /** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
@@ -24,7 +24,7 @@ type Kind = string
 const pluginKind = (pluginId: string, targetId: string): Kind => `plugin:${pluginId}/${targetId}`
 
 const UNENCRYPTED =
-  'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
+  'Without a sync password your cards, notes, files and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
 const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated words are easy to remember and hard to guess.`
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -63,18 +63,63 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   if (!status) return null
   return (
     <>
-      <Alert role="note">
-        <Info aria-hidden />
-        <AlertDescription>
-          <p className={styles.note}>
-            <b>Not synced yet:</b> folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the top
-            level. Settings and assistant conversations are not synced either.
-          </p>
-        </AlertDescription>
-      </Alert>
+      {isMobile && (
+        <Alert role="note">
+          <Info aria-hidden />
+          <AlertDescription>
+            <p className={styles.note}>
+              <b>Not synced on this device yet:</b> folders, spaces, notes, PDFs and other files. Decks from your other devices appear here at the top level.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
       <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
       {!isMobile && <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />}
+      {!isMobile && (status.cloud.target || status.server.target) && <LibrarySettings library={status.library} onStatus={setStatus} notify={notify} />}
     </>
+  )
+}
+
+const filesNote = ({ files, cloudApp }: SyncLibraryStatus): string => {
+  if (!cloudApp) return 'Notes, PDFs with their highlights, and the other files in your notes folder. Folders and spaces are always synced.'
+  if (files) return `Your notes folder is also in ${cloudApp}. When both sync the same file, you can get a second copy of it.`
+  return `Your notes folder is in ${cloudApp}, which can bring it to your other computers. Turn this on to have your notes on devices without ${cloudApp} too. Folders and spaces are always synced.`
+}
+
+function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
+  const run = useRun(notify)
+  const { files, folderMissing, left } = library
+  return (
+    <SettingsSection title="Notes and files">
+      <SettingRow label="Sync notes and files" description={filesNote(library)}>
+        <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
+      </SettingRow>
+      {folderMissing && (
+        <Alert variant="destructive">
+          <Info aria-hidden />
+          <AlertDescription>
+            <p className={styles.note}>
+              Your notes folder cannot be found, so folders, spaces, notes and files are not synced. Nothing is deleted on your other devices. Connect the
+              disk it is on, or choose the folder again in the settings.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
+      {left.length > 0 && (
+        <details className={`muted small ${styles.left}`}>
+          <summary>
+            {left.length} {left.length === 1 ? 'item is' : 'items are'} not synced. The rest is.
+          </summary>
+          <ul className={`selectable ${styles.skipped}`}>
+            {left.map(({ path, reason }) => (
+              <li key={`${path} ${reason}`}>
+                {path}: {reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </SettingsSection>
   )
 }
 
@@ -124,6 +169,17 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   const work = (action: () => Promise<unknown>): void => {
     setBusy(true)
     void run(action).finally(() => setBusy(false))
+  }
+
+  const signInAgain = (how: 'window' | 'browser'): void => {
+    setSigningIn(true)
+    work(async () => {
+      try {
+        setStatus(await window.api.syncSignInAgain(how))
+      } finally {
+        setSigningIn(false)
+      }
+    })
   }
 
   const reset = (): void => {
@@ -232,6 +288,38 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </AlertDescription>
           </Alert>
         )}
+        {status.signedOut && (
+          <Alert className={styles.locked}>
+            <AlertDescription className={styles.recoveryBody}>
+              <p>This device is signed out of the sync server. Sign in again to keep syncing: your data and the sync password stay as they are.</p>
+              <div className={styles.actions}>
+                {signingIn ? (
+                  <>
+                    <span className={`${styles.state} ${styles.busy}`}>Waiting for you to sign in…</span>
+                    <Button variant="outline" size="sm" onClick={() => void window.api.syncStopSignIn()}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" disabled={busy} onClick={() => signInAgain('browser')}>
+                      Sign in again…
+                    </Button>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => signInAgain('window')}
+                      title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
+                    >
+                      or in a window of BrainSpace
+                    </Button>
+                  </>
+                )}
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         {status.target.kind === 'plugin' && status.target.problem && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.target.problem}</AlertDescription>
@@ -308,7 +396,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} unlocked={!status.locked} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} unlocked={!status.locked} notify={notify} />}
-        {status.error && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
+        {status.error && !status.signedOut && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
           </Alert>
@@ -428,10 +516,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     <SettingsSection title={title}>
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
-          ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
+          ? `A BrainSpace sync server keeps your decks, cards, learning progress, spaces and notes the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
               both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
             }`
-          : `Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …)${
+          : `Keeps your decks, cards, ${isMobile ? 'images and learning progress' : 'learning progress, spaces and notes'} the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …)${
               isMobile ? ' or a WebDAV server such as Nextcloud' : ', a WebDAV server such as Nextcloud, or a storage a plug-in provides'
             }. BrainSpace works as before without it.`}
       </p>
@@ -995,7 +1083,7 @@ function SignIns({ unlocked, notify }: { unlocked: boolean; notify: Notify }) {
                   onClick={() =>
                     void run(async () => {
                       setList(await window.api.syncEndSession(s.id))
-                      notify(s.current ? 'This device was signed out. Disconnect and sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
+                      notify(s.current ? 'This device was signed out. Sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
                     })
                   }
                 >
