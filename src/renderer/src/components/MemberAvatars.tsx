@@ -1,13 +1,11 @@
 import type { SharedSpaceMember } from '../../../shared/sharedSpaces'
+import { toneOf } from '../memberTone'
 import styles from '../css/MemberAvatars.module.css'
 
 const SHOWN = 4
 const SHOWN_SMALL = 2
-const TONES = 6
 
 export type AvatarMember = Pick<SharedSpaceMember, 'name' | 'here' | 'state' | 'me'>
-
-const toneOf = (name: string): number => [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 9973, 7) % TONES
 
 const initials = (name: string): string => {
   const [first = '', second = ''] = name.split(/[\s._@-]+/).filter(Boolean)
