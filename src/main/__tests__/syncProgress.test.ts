@@ -94,7 +94,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-syncprogress-'))
   open = []
   stored = new Map()
-  bytesPerSecond = 1500 * KB
+  bytesPerSecond = 1000 * KB
 })
 afterEach(async () => {
   for (const { sync, store } of open) {
