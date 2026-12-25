@@ -11,6 +11,7 @@ import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shar
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
 import { USER_SCOPE, type FileRow, type MountRow, type ScopedRows, type SyncRows } from './rows'
 import type { KeptSpace } from './sharedSpaceEngine'
+import type { ItemLog, SentValue } from './activityLog'
 import { isSharedDoc } from './spaceLinks'
 import { sha256 } from './transport'
 
@@ -107,6 +108,7 @@ export interface LibraryDeps {
   clock: () => number
   device: string
   images: SharedImages
+  log: (doc: string) => ItemLog | null
 }
 
 interface Area {
@@ -120,6 +122,7 @@ interface Area {
   transact: Transact
   clock: () => number
   device: string
+  log: () => ItemLog | null
 }
 
 export const SHARED = 'shared/'
@@ -255,9 +258,14 @@ export class Library {
     return { pinned: new Set(this.deps.rows.mounts().map((mount) => mount.uid)), reserved: null }
   }
 
+  private logOf(scope: string): ItemLog | null {
+    const mount = scope === USER_SCOPE ? undefined : this.deps.rows.mounts().find((row) => row.doc === scope)
+    return mount && !mount.fresh && mount.readOnly === false ? this.deps.log(scope) : null
+  }
+
   area(scope: string): Area {
     const { rows, host, doc, transact, clock, device } = this.deps
-    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device }
+    const common = { scope, rows: rows.scoped(scope), doc: () => doc(scope), transact, clock, device, log: () => this.logOf(scope) }
     if (scope !== USER_SCOPE) {
       const fileId = rows.mounts().find((mount) => mount.doc === scope)?.fileId ?? ''
       return { ...common, host: new SpaceFolder(host, scope, fileId, () => this.pathOf(scope)), rules: { pinned: new Set(), reserved: PRIVATE_FOLDER }, pins: new Map(), absent: new Set() }
@@ -598,7 +606,13 @@ export class Library {
         const places = part.places(false)
         const typed = encodeValues(mine, places)
         const here = renameValueImages(typed, this.deps.images.there(part.scope))
-        this.deps.transact(() => this.sendValues(part.scope, here, imagesIn(typed), part.fresh))
+        this.deps.transact(() => {
+          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh)
+          const log = sent.length ? this.logOf(part.scope) : null
+          if (!log) return
+          const known: Values = new Map([...rows.scoped(part.scope).values()].flatMap(([key, { local }]) => (local === null ? [] : [[key, local]])))
+          log.values(this.deps.doc(part.scope), new Tree(this.deps.doc(part.scope)), sent, known, here)
+        })
         const shared = this.deps.doc(part.scope).getMap<string>(VALUES)
         const usable: Values = new Map([...shared.entries()].filter(([key, json]) => typeof json === 'string' && (own.withFiles || !key.startsWith(MARK))))
         values.set(part.scope, usable)
@@ -657,12 +671,14 @@ export class Library {
     }
   }
 
-  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): void {
+  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): SentValue[] {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
     const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
     const imagesThere = imagesIn(there)
+    const sent: SentValue[] = []
     const send = (key: string, mine: string): void => {
+      sent.push({ key, before: there.get(key), after: mine })
       shared.set(key, mine)
       this.deps.images.noteOwn(scope, new Set([...imagesIn(new Map([[key, mine]]))].filter((name) => typed.has(name) && !imagesThere.has(name))))
     }
@@ -670,7 +686,7 @@ export class Library {
       const edited = this.edited.get(scope) ?? new Set<string>()
       const isEdited = (key: string): boolean => edited.has(key.startsWith(BLOCK) ? SPACE + key.slice(BLOCK.length, key.indexOf('/', BLOCK.length)) : key)
       for (const [key, mine] of here) if (isEdited(key) && there.get(key) !== mine) send(key, mine)
-      return
+      return sent
     }
     const base = this.deps.rows.scoped(scope).values()
     for (const key of [...new Set([...base.keys(), ...here.keys()])].sort((a, b) => Number(here.has(a)) - Number(here.has(b)))) {
@@ -681,11 +697,13 @@ export class Library {
       if (mine === (known?.local ?? undefined)) continue
       if (mine === undefined) {
         if (theirs === known?.remote && (scope === USER_SCOPE || key !== SPACE)) {
+          sent.push({ key, before: theirs, after: undefined })
           shared.delete(key)
           there.delete(key)
         }
       } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) send(key, mine)
     }
+    return sent
   }
 
   private applySettings(before: LocalValues, after: LocalValues): boolean {
@@ -964,6 +982,7 @@ class Exchange {
 
   private takeIn(matches: { row: FileRow | null; disk: OnDisk }[], index: Map<string, FileRow>): void {
     const tree = this.tree()
+    const log = this.deps.log()
     for (const [path, uid] of this.deps.pins) if (!tree.nodes.has(uid)) tree.add(uid, 'folder', '', nameOf(path))
     tree.repair()
     const claimed = new Set(matches.flatMap(({ row }) => row?.uid ?? []))
@@ -1001,12 +1020,14 @@ class Exchange {
         const wasIn = tree.alias(this.oldPaths.get(parentPath(row.path)) ?? '')
         const moved = movingUid(path) !== row.uid && (nameOf(row.path) !== name || (parentPath(path) !== parentPath(row.path) && folders.get(parentPath(path)) !== wasIn))
         const edited = kind === 'note' ? disk.text !== row.text : disk.hash !== row.hash
+        const before = log && node && (moved || edited) ? log.before(tree, node, edited) : null
         if (!node) {
           this.current.set(uid, path)
           if (row.kept) this.kept.add(uid)
           if (row.kept || (!moved && !edited && tree.unfit.has(row.uid)) || (!moved && !edited && !this.isUnsent(row) && !tree.deletedUnseen(row.uid, row.version))) continue
           if (kind !== 'folder') {
-            this.bringBack(tree, row, disk, holder(parentPath(path)))
+            const back = this.bringBack(tree, row, disk, holder(parentPath(path)))
+            if (edited) log?.edit(back)
             continue
           }
           tree.add(uid, kind, holder(parentPath(path)), name, disk)
@@ -1015,6 +1036,7 @@ class Exchange {
           tree.noteEdit(uid, 'place', this.deps.device)
         }
         this.place(tree, uid, disk, uid === row.uid || (!edited && this.isOutdated(tree, row)) ? row : null, !node || moved || edited ? [] : row.sentTo)
+        if (before && this.onDisk.has(uid)) log!.changedFrom(uid, before)
         continue
       }
       const parent = folders.get(parentPath(path))!
@@ -1026,11 +1048,15 @@ class Exchange {
       if (adopted) claimed.add(adopted)
       this.scanned.set(path, uid)
       if (kind === 'folder') folders.set(path, uid)
-      if (!adopted) tree.add(uid, kind, holder(parentPath(path)), name, disk)
+      if (!adopted) {
+        tree.add(uid, kind, holder(parentPath(path)), name, disk)
+        log?.add(uid)
+      }
       this.place(tree, uid, disk, known, adopted && this.holds(tree.nodes.get(uid)!, disk) ? null : [])
     }
-    this.takeOut(tree, claimed, index)
+    this.takeOut(tree, claimed, index, log)
     tree.repair()
+    log?.finish(tree)
   }
 
   private folderHolders(tree: Tree, matches: { row: FileRow | null; disk: OnDisk }[]): Map<string, LibraryItem> {
@@ -1059,7 +1085,7 @@ class Exchange {
     this.current.set(uid, disk.item.path)
   }
 
-  private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): void {
+  private bringBack(tree: Tree, row: FileRow, disk: OnDisk, parent: string): string {
     const uid = crypto.randomUUID()
     const { path, kind } = disk.item
     this.current.delete(row.uid)
@@ -1069,6 +1095,7 @@ class Exchange {
     tree.add(uid, kind, parent, nameOf(path), disk)
     tree.standFor(row.uid, uid)
     this.place(tree, uid, disk, null, [])
+    return uid
   }
 
   private isOutdated(tree: Tree, row: FileRow): boolean {
@@ -1144,13 +1171,14 @@ class Exchange {
     return version
   }
 
-  private takeOut(tree: Tree, claimed: Set<string>, index: Map<string, FileRow>): void {
+  private takeOut(tree: Tree, claimed: Set<string>, index: Map<string, FileRow>, log: ItemLog | null): void {
     const lost = [...index.values()].filter((row) => !claimed.has(row.uid) && !row.kept && !this.deps.rules.pinned.has(row.uid) && !this.isHeld(row, index)).sort((a, b) => depthOf(b.path) - depthOf(a.path))
     for (const row of lost) {
       const node = tree.nodes.get(row.uid)
       if (!node || this.hasUnlistedItem(row.path)) continue
       const unchanged = node.kind === 'folder' ? !tree.children(node.uid).length : node.kind === 'note' ? node.text!.toJSON() === row.text : node.hash === row.hash
       if (!unchanged || this.movedElsewhere(tree, node, row)) continue
+      log?.remove(node)
       tree.delete(node.uid, this.takenIn(node, row))
       this.lostHere.add(row.uid)
     }

@@ -414,6 +414,11 @@ export class SyncRows {
     else this.db.prepare(`INSERT OR REPLACE INTO sync_owners (kind, uid, doc_id) VALUES (?, ?, ?)`).run(kind, uid, doc)
   }
 
+  ownerOfDeck(uid: string): string | null {
+    const row = this.db.prepare(`SELECT doc_id FROM sync_owners WHERE kind = 'decks' AND uid = ?`).get(uid) as { doc_id: string } | undefined
+    return row?.doc_id ?? null
+  }
+
   setDeckUid(id: number, uid: string): void {
     this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`).run(uid, id)
   }
@@ -616,6 +621,11 @@ export class ScopedRows {
     type Stored = Omit<FileRow, 'kept' | 'sentTo' | 'version'> & { kept: number; sentTo: string | null; version: string }
     const rows = this.db.prepare(`SELECT uid, path, kind, file_id AS fileId, modified, size, text, hash, kept, sent_to AS sentTo, version, base FROM sync_files WHERE scope = ? ORDER BY path`).all(this.scope) as Stored[]
     return rows.map((row) => ({ ...row, kept: row.kept === 1, sentTo: row.sentTo === null ? null : (JSON.parse(row.sentTo) as string[]), version: readVersion(JSON.parse(row.version)) }))
+  }
+
+  filePaths(): Map<string, string> {
+    const rows = this.db.prepare(`SELECT uid, path FROM sync_files WHERE scope = ? AND kept = 0`).all(this.scope) as { uid: string; path: string }[]
+    return new Map(rows.map((row) => [row.uid, row.path]))
   }
 
   addFiles(rows: readonly FileRow[]): void {
