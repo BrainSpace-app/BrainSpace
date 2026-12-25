@@ -603,6 +603,17 @@ when the app changes; keep such use small and in one place.
 
 It is missing in BrainSpace 0.4.0 and older.
 
+`host` also opens what is in the notes folder, by its path there (`Uni/Physics/Slides.pdf`), in the app's own pages:
+
+| Function | Opens |
+| --- | --- |
+| `openNote(path)` | the note in the editor |
+| `openPdf(path, pageNumber?)` | the PDF in the app's viewer, at the page last read when `pageNumber` is left out |
+| `openFolder(path)` | the folder, or the space when the folder is one |
+
+They are missing in BrainSpace 0.4.1 and older, so check for them (`host.openPdf?.(path)`). To put a file there first, use
+`api.app.saveNoteFile(folder, name, blob)`, which resolves with its path.
+
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
 | Point | Called with | Should return |
