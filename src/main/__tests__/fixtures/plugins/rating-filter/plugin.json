@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "rating-filter",
   "name": "Rating filter",
   "version": "1.0.0",

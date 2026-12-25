@@ -17,6 +17,7 @@ let store: Store
 let service: Service
 let manager: PluginManager
 let events: { name: string; payload: unknown }[]
+let appVersion: string | null
 
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
@@ -32,6 +33,7 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
+    appVersion: () => Promise.resolve(appVersion),
     timing: { ...timing, ...change }
   })
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   store = new Store(join(root, 'test.db'))
   service = new Service(store)
   events = []
+  appVersion = '1.0.0'
   manager = create()
 })
 afterEach(() => {
@@ -93,9 +96,10 @@ describe('loading', () => {
     expect(manager.readUiFile('smoke-plugin', 'ui.css')).toContain('.smoke-plugin')
   })
 
-  it('does not wait for the plug-ins when the app starts', () => {
+  it('does not wait for the plug-ins when the app starts', async () => {
     install('fake-hooks')
     const started = manager.start()
+    await new Promise((r) => setTimeout(r, 0))
     expect(manager.list().map((p) => p.status)).toEqual(['checking'])
     return started
   })
@@ -725,6 +729,66 @@ describe('installing after a look', () => {
     expect(staged()).toEqual([])
   })
 
+  it('refuses to install a plug-in that needs a newer app, and installs nothing', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { minAppVersion: '1.1.0' })
+    const result = await manager.install(folder)
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('needs BrainSpace 1.1.0 or newer')
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
+  })
+
+  it('does not load a plug-in that needs a newer app from the folder, and says why', async () => {
+    install('fake-hooks')
+    withManifest(join(pluginsDir(), 'fake-hooks'), { minAppVersion: '1.1.0' })
+    await start()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(notice('fake-hooks')?.reason).toContain('needs BrainSpace 1.1.0 or newer')
+    expect(manager.uiSources()).toEqual([])
+  })
+
+  it('installs a plug-in that needs a newer app when the app version is unknown, as in a dev build', async () => {
+    appVersion = null
+    const folder = source('fake-hooks')
+    withManifest(folder, { minAppVersion: '9.0.0' })
+    expect(await manager.install(folder)).toMatchObject({ ok: true })
+  })
+
+  it('keeps a plug-in the user switched off off after an update: checked, not running', async () => {
+    await manager.install(source('fake-hooks'))
+    windowLoads()
+    await manager.setEnabled('fake-hooks', false)
+    const folder = source('fake-hooks', 'fake-hooks-v2')
+    withManifest(folder, { version: '2.0.0' })
+    expect(await manager.install(folder)).toMatchObject({ ok: true, updated: true, version: '2.0.0' })
+    expect(info('fake-hooks')).toMatchObject({ version: '2.0.0', enabled: false, status: 'disabled', check: { ok: true } })
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(manager.uiSources()).toEqual([])
+  })
+
+  it('keeps a plug-in off that was switched off before the switch was recorded', async () => {
+    await manager.install(source('fake-hooks'))
+    windowLoads()
+    await manager.setEnabled('fake-hooks', false)
+    ;(manager as unknown as { state: { set(id: string, patch: object): void } }).state.set('fake-hooks', { switchedOff: undefined })
+    const folder = source('fake-hooks', 'fake-hooks-v2')
+    withManifest(folder, { version: '2.0.0' })
+    expect(await manager.install(folder)).toMatchObject({ ok: true })
+    expect(info('fake-hooks')).toMatchObject({ version: '2.0.0', enabled: false, status: 'disabled' })
+  })
+
+  it('turns on again a plug-in the app turned off because it failed, after a successful update', async () => {
+    await manager.install(source('fake-hooks'))
+    windowLoads()
+    manager.reportUi('fake-hooks', false, 'it broke')
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'failed' })
+    const folder = source('fake-hooks', 'fake-hooks-v2')
+    withManifest(folder, { version: '2.0.0' })
+    expect(await manager.install(folder)).toMatchObject({ ok: true, updated: true })
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ version: '2.0.0', enabled: true, status: 'ok' })
+  })
+
   it('tells an update what it replaces and which permissions are new', async () => {
     const folder = source('fake-hooks')
     await manager.install(folder)
@@ -809,6 +873,7 @@ describe('plug-ins that need each other', () => {
     adapterOf('a-first', BASE)
     adapterOf('b-second', 'a-first')
     const started = manager.start()
+    await new Promise((r) => setTimeout(r, 0))
     expect(info('b-second').waitingReason).toBe('Needs A-FIRST, which is waiting for what it needs')
     expect(info('a-first').waitingReason).toBe('Needs Base provider, which is still loading')
     await started
@@ -989,7 +1054,7 @@ describe('plug-ins that need each other', () => {
       adapterOf('a', 'b')
       await start()
       const folder = copyFixture('adapter', join(root, 'incoming'), 'b')
-      writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'b', name: 'B', version: '1.0.0', main: 'main.mjs', requires: ['a'] }))
+      writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'b', name: 'B', version: '1.0.0', api: 1, main: 'main.mjs', requires: ['a'] }))
       const result = await manager.install(folder)
       expect(result).toMatchObject({ ok: false, error: 'These plug-ins need each other: A, B' })
       expect(info('b')).toMatchObject({ enabled: false, status: 'failed' })

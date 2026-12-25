@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "crashes-when-live",
   "name": "Crashes when live",
   "version": "1.0.0",

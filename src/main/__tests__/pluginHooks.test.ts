@@ -4,7 +4,7 @@ import { parseManifest } from '../../shared/plugins'
 import { ProcessHooks, type HookObserver, type HookTarget } from '../pluginHooks'
 
 const target = (id: string, extend: ExtensionPoint[], answer: (point: string, args: unknown[], ms: number) => unknown): HookTarget => {
-  const manifest: PluginManifest = parseManifest({ id, name: id.toUpperCase(), version: '1', main: 'main.js', extends: extend })
+  const manifest: PluginManifest = parseManifest({ id, name: id.toUpperCase(), version: '1', api: 1, main: 'main.js', extends: extend })
   return { id, name: manifest.name, manifest, call: (point, args, ms) => new Promise((resolve) => resolve(answer(point, args, ms))) }
 }
 

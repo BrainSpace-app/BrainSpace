@@ -482,7 +482,8 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `id` | yes | `a-z`, `0-9` and `-`, at most 40 characters, and **equal to the folder name** |
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
-| `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
+| `api` | yes | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
+| `minAppVersion` | no | the oldest BrainSpace the plug-in works with, as `x.y.z`; an older app refuses to install or load it. Not checked in `pnpm dev` |
 | `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
 | `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
@@ -764,7 +765,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 - **Time:** study hooks and events have about 2 seconds (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`,
   `study.outcome`, `cards.changed` and the rest of 1.8); `study.judgeTypedAnswer`,
   `cards.suggestVariants` and window requests have up to 120 seconds. A hook that fails or is too slow is skipped, adds
-  a "strike", and five strikes turn the plug-in off.
+  a "strike", and five strikes turn the plug-in off. A request that is too slow fails alone; the script is restarted
+  only when it then also does not answer a ping within one second.
 - **Runtime:** the app's own Bun. SQLite works through `bun:sqlite` (see `src/main/sqlite.ts`, which also runs under
   Node for tests). Uploads from the window arrive in your `upload(base64)` handler, and files you keep in
   `<data>/files/` are served at `{mediaBase}/plugin/<id>/files/<name>` (`api.fileUrl(name)`); declare the handlers
@@ -780,6 +782,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 - `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `app` (the app's API,
   `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
   `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+- A module may also export `deactivate()`. It is called when the plug-in is unloaded or reloaded, or fails to load,
+  so that it can stop timers and remove listeners it added itself. After that, `api.on` and `api.register` calls of
+  that instance are ignored.
 - `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
   `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so

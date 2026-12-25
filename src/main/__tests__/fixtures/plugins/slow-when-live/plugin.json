@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "slow-when-live",
   "name": "Slow when live",
   "version": "1.0.0",

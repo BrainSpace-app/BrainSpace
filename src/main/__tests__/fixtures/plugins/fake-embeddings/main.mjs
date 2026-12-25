@@ -25,8 +25,19 @@ function vector(text) {
 
 let preparing = Promise.resolve()
 
+function call(id, name, args) {
+  if (name === 'nap') return setTimeout(() => send({ id, result: 'napped' }), args[0])
+  if (name === 'busy') {
+    const end = Date.now() + args[0]
+    while (Date.now() < end);
+    return send({ id, result: 'busy' })
+  }
+  send({ id, error: `Unknown call ${name}` })
+}
+
 createInterface({ input: process.stdin }).on('line', async (line) => {
-  const { id, op, method, texts } = JSON.parse(line)
+  const { id, op, method, texts, name, args } = JSON.parse(line)
+  if (op === 'call') return call(id, name, args)
   if (method !== 'fake') return send({ id, error: `Unknown method ${method}` })
   if (op !== 'prepare') await preparing
   if (op === 'status') return send({ id, result: { ready: existsSync(MODEL) } })

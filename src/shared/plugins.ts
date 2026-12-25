@@ -133,6 +133,7 @@ export interface PluginManifest {
   description: string
   /** The plug-in interface the plug-in is written for. */
   api: number
+  minAppVersion?: string
   /** The script run in its own process, relative to the plug-in's folder. */
   main?: string
   /** The module the window loads, and its styles. */
@@ -214,15 +215,31 @@ const fileExtension = (value: string, format: string): string => {
   return extension
 }
 
+const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
+const isVersion = (value: unknown): value is string => typeof value === 'string' && VERSION.test(value)
+
+export function appTooOld(minAppVersion: string | undefined, appVersion: string | null): boolean {
+  const need = minAppVersion && VERSION.exec(minAppVersion)
+  const have = appVersion && VERSION.exec(appVersion)
+  if (!need || !have) return false
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(have[i]) - Number(need[i])
+    if (diff !== 0) return diff < 0
+  }
+  return false
+}
+
 /** The manifest, or an error saying what is wrong with it. */
 export function parseManifest(json: unknown): PluginManifest {
   if (!isObject(json)) throw new Error('plugin.json is not an object')
   const m = json
   if (!isText(m.id) || !PLUGIN_ID.test(m.id)) throw new Error('plugin.json needs an id of a-z, 0-9 and - (at most 40 characters)')
   if (!isText(m.name) || !isText(m.version)) throw new Error('plugin.json needs a name and a version')
-  const api = m.api === undefined ? PLUGIN_API : m.api
+  if (m.api === undefined) throw new Error(`plugin.json needs an api: the plug-in interface it is written for (${PLUGIN_API} for now)`)
+  const api = m.api
   if (typeof api !== 'number' || !Number.isInteger(api) || api < 1) throw new Error('plugin.json: api must be a whole number')
   if (api > PLUGIN_API) throw new Error(`This plug-in needs a newer BrainSpace (plug-in interface ${api}, this one has ${PLUGIN_API})`)
+  if (m.minAppVersion !== undefined && !isVersion(m.minAppVersion)) throw new Error('plugin.json: minAppVersion must be a version like 1.4.0')
 
   const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
   const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
@@ -373,6 +390,7 @@ export function parseManifest(json: unknown): PluginManifest {
     author: typeof m.author === 'string' ? m.author : '',
     description: typeof m.description === 'string' ? m.description : '',
     api,
+    ...(m.minAppVersion !== undefined && { minAppVersion: m.minAppVersion }),
     main,
     ui,
     styles,

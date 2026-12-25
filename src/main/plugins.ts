@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseManifest, type PluginManifest } from '../shared/plugins'
+import { HELLO } from '../shared/pluginBackend'
 
 export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
 export { parseManifest }
@@ -77,6 +78,7 @@ interface Pending {
   onProgress?: (progress: Progress) => void
   timer: ReturnType<typeof setTimeout>
   timeoutMs: number
+  probe?: boolean
 }
 
 export interface PluginProcessOptions {
@@ -104,6 +106,7 @@ export interface CallOptions {
 // a plug-in that holds a model takes much memory (the Sentence-BERT one about 800 MB): it stops after a minute
 // without requests, and starts again in a few seconds when needed
 const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000 }
+const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
 
@@ -193,11 +196,20 @@ export class PluginProcess {
     return setTimeout(() => {
       const p = this.pending.get(id)
       if (!p) return
+      if (p.probe) return this.restartLater()
       this.pending.delete(id)
       p.reject(new Error(`${this.plugin.manifest.name} did not answer in time`))
-      // it may be stuck: the next request starts it afresh
-      this.restartLater()
+      this.probe()
     }, ms)
+  }
+
+  private probe(): void {
+    const child = this.child
+    if (!child) return
+    const id = ++this.lastId
+    const timer = this.timeout(id, PING_MS)
+    this.pending.set(id, { resolve: () => {}, reject: () => {}, timer, timeoutMs: PING_MS, probe: true })
+    child.stdin!.write(JSON.stringify({ id, op: 'call', name: HELLO, args: [] }) + '\n')
   }
 
   private start(): ChildProcess {
