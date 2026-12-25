@@ -88,6 +88,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:connect': (input: SyncConnect) => sync.connect(input),
     'sync:now': () => sync.now(),
     'sync:setFiles': (on: boolean) => sync.setFiles(on),
+    'sync:sendHeldBack': () => sync.sendHeldBack(),
     'sync:changePassword': (place: SyncPlace, password: string) => sync.changePassword(place, password),
     'sync:unlock': (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input),
     'sync:disconnect': (place: SyncPlace) => sync.disconnect(place),
