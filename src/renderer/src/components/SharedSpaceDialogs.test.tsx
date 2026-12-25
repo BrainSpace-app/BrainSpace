@@ -2,6 +2,7 @@
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findJoinLink } from '../../../shared/sharedSpaces'
 import type { SharedSpaceInfo, SharedSpaceInvite, SharedSpaceMember, SharedSpaceSummary } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
 import { loadSettings, reloadSettings } from '../settings'
@@ -33,8 +34,10 @@ const INFO: SharedSpaceInfo = {
   pendingRemovals: []
 }
 const INVITE: SharedSpaceInvite = { serverUrl: 'https://sync.example.org', next: 'join', connectedTo: null, name: 'Algebra', owner: 'ada', role: 'write', path: null }
-const LINK = 'https://sync.example.org/join/1f#k3y'
-const status = (url: string | null): SyncStatus => ({ server: { target: url && { kind: 'server', url, user: 'bob' }, locked: null, signedOut: false } }) as unknown as SyncStatus
+const LINK = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3Y'.repeat(14)}A`
+const status = (url: string | null, server: Partial<SyncStatus['server']> = {}, files = true): SyncStatus =>
+  ({ server: { target: url && { kind: 'server', url, user: 'bob' }, state: 'idle', locked: null, signedOut: false, ...server }, library: { files } }) as unknown as SyncStatus
+const summary = (more: Partial<SharedSpaceSummary> = {}): SharedSpaceSummary => ({ doc: 's-00000000', path: 'Algebra', role: 'write', owner: 'ada', members: [], ...more })
 
 let root: Root
 let api: Record<string, ReturnType<typeof vi.fn>>
@@ -44,6 +47,7 @@ const notify = vi.fn()
 const onSettings = vi.fn()
 const onOpen = vi.fn()
 const onMoved = vi.fn()
+const onShowDeck = vi.fn()
 
 function Host() {
   const shared = useSharedSpacesState(notify)
@@ -52,7 +56,7 @@ function Host() {
   })
   return (
     <SharedSpacesContext.Provider value={shared}>
-      <SharedSpaceDialogs notify={notify} reload={() => Promise.resolve()} onSettings={onSettings} onOpen={onOpen} onMoved={onMoved} />
+      <SharedSpaceDialogs notify={notify} reload={() => Promise.resolve()} onSettings={onSettings} onOpen={onOpen} onMoved={onMoved} onShowDeck={onShowDeck} />
     </SharedSpacesContext.Provider>
   )
 }
@@ -99,7 +103,16 @@ beforeEach(async () => {
       onStatus.add(handler)
       return () => onStatus.delete(handler)
     }),
-    syncStatus: vi.fn(() => Promise.resolve(status(null))),
+    syncStatus: vi.fn(() => Promise.resolve(status('https://sync.example.org'))),
+    syncServerInfo: vi.fn(() => Promise.resolve({ url: 'https://sync.example.org', local: true, registration: false, registrationMode: 'invite', providers: [], features: [] })),
+    syncSignIn: vi.fn(() => Promise.resolve({ target: { kind: 'server', url: 'https://sync.example.org', user: 'bob' }, exists: false, encrypted: true })),
+    syncSignInAgain: vi.fn(() => Promise.resolve()),
+    syncStopSignIn: vi.fn(() => Promise.resolve()),
+    syncConnect: vi.fn(() => Promise.resolve({ status: status('https://sync.example.org'), recoveryKey: 'AAAA-BBBB' })),
+    syncDisconnect: vi.fn(() => Promise.resolve(status(null))),
+    syncUnlock: vi.fn(() => Promise.resolve(status('https://sync.example.org'))),
+    syncSetFiles: vi.fn(() => Promise.resolve(status('https://sync.example.org'))),
+    sharedSpaceClipboardLink: vi.fn(() => Promise.resolve(null)),
     settings: vi.fn(() => Promise.resolve({})),
     noteTree: vi.fn(() => Promise.resolve([{ kind: 'folder', path: 'Uni', name: 'Uni', children: [] }])),
     moveNote: vi.fn(() => Promise.resolve('Uni/Algebra')),
@@ -131,24 +144,73 @@ afterEach(() => {
 })
 
 describe('sharing', () => {
-  it('shares only after a click, and then offers a link', async () => {
+  const made = { ...INFO, links: [{ id: 'a', role: 'write' as const, createdAt: 1, expiresAt: null, usesLeft: null, url: LINK }] }
+
+  it('shares and copies a link with one click, and says before what the link allows', async () => {
     await share({ shared: false, role: null, members: [] })
     expect(api.shareSpace).not.toHaveBeenCalled()
-    await press('Share space')
+    expect(text()).toContain('Whoever has the link can edit, for 7 days.')
+    expect(document.querySelector('[aria-label="Role"]')).toBeNull()
+    await press('Share and copy link')
     expect(api.shareSpace).toHaveBeenCalledWith('Uni/Algebra')
-    expect(find('Create link')).toBeDefined()
+    expect(api.sharedSpaceCreateLink).toHaveBeenCalledWith('Uni/Algebra', { role: 'write', expiresInDays: 7, uses: null })
+    expect(api.copyText).toHaveBeenCalledExactlyOnceWith(LINK)
+    expect(notify).toHaveBeenCalledWith('Link copied')
+  })
+
+  it('makes no link when the space could not be shared', async () => {
+    await share({ shared: false, role: null, members: [] })
+    api.shareSpace.mockResolvedValue({ ...INFO, shared: false, canLink: false, reason: { kind: 'deck-shared', deck: 'Rings' } })
+    await press('Share and copy link')
+    expect(api.sharedSpaceCreateLink).not.toHaveBeenCalled()
+    await press('Show “Rings”')
+    expect(onShowDeck).toHaveBeenCalledWith('Uni/Algebra', 'Rings')
+  })
+
+  it('keeps role, expiry and number of people under the options', async () => {
+    await share()
+    await press('Options')
+    for (const label of ['Role', 'Expires', 'Works for']) expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull()
   })
 
   it('leads to the sync settings without a server', async () => {
+    api.syncStatus.mockResolvedValue(status(null))
     await share({ shared: false, role: null, members: [], reason: { kind: 'no-server' } })
-    expect(find('Share space')).toBeUndefined()
+    expect(find('Share and copy link')).toBeUndefined()
     await press('Open sync settings')
     expect(onSettings).toHaveBeenCalled()
   })
 
-  it('names the deck that is in the way', async () => {
-    await share({ shared: false, role: null, members: [], reason: { kind: 'deck-shared', deck: 'Rings' } })
-    expect(text()).toContain('The deck “Rings” is shared on its own')
+  it('unlocks the server on the spot, and then goes on', async () => {
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { locked: { syncPassword: true, webdavPassword: false } }))
+    await share({ shared: false, role: null, members: [], reason: { kind: 'error', message: 'Unlock the sync server first' } })
+    await type('Sync password', 'a sync password')
+    api.sharedSpaceInfo.mockResolvedValue({ ...INFO, shared: false, role: null, members: [] })
+    await submit()
+    expect(api.syncUnlock).toHaveBeenCalledWith('server', { password: 'a sync password', webdavPassword: null })
+    expect(find('Share and copy link')).toBeDefined()
+  })
+
+  it('signs in again on the spot', async () => {
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { signedOut: true }))
+    await share({ shared: false, role: null, members: [], reason: { kind: 'signed-out' } })
+    await press('Sign in again…')
+    expect(api.syncSignInAgain).toHaveBeenCalledWith('browser')
+  })
+
+  it('turns the sync of files on', async () => {
+    await share({ shared: false, role: null, members: [], reason: { kind: 'files-off' } })
+    await press('Turn on')
+    expect(api.syncSetFiles).toHaveBeenCalledWith(true)
+  })
+
+  it('does not blame an old server for links while the server cannot be reached', async () => {
+    await share({ canLink: false, reason: { kind: 'error', message: 'The sync server cannot be reached' } })
+    expect(text()).toContain('The sync server cannot be reached')
+    expect(text()).not.toContain('cannot make links yet')
+    api.sharedSpaceInfo.mockResolvedValue(INFO)
+    await press('Try again')
+    expect(find('Create link')).toBeDefined()
   })
 
   it('makes a link and copies it', async () => {
@@ -158,6 +220,17 @@ describe('sharing', () => {
     expect(api.copyText).toHaveBeenCalledWith(LINK)
     await press('Revoke link: Can edit · no end')
     expect(api.sharedSpaceRevokeLink).toHaveBeenCalledWith('Uni/Algebra', 'a')
+  })
+
+  it('copies an invitation with the link, the server and the steps, and shows the link nowhere', async () => {
+    await share(made)
+    expect(document.body.innerHTML).not.toContain(LINK.split('#')[1])
+    await press('Copy invitation: Can edit · no end')
+    const [copied] = api.copyText.mock.calls[0] as [string]
+    expect(copied).toContain('“Algebra”')
+    expect(copied.split('\n')).toContain(LINK)
+    expect(copied).toContain('Sign in to https://sync.example.org and click Join space')
+    expect(findJoinLink(copied)).toBe(LINK)
   })
 
   it('offers no copy of a link made on another device', async () => {
@@ -258,26 +331,139 @@ describe('joining', () => {
     expect(onOpen).toHaveBeenCalledWith('Algebra')
   })
 
-  it('says what to enter without a connection, and goes on once connected', async () => {
-    await open({ next: 'connect', name: null, owner: null, role: null })
-    expect(text()).toContain('https://sync.example.org')
-    await press('Open sync settings')
-    expect(onSettings).toHaveBeenCalled()
-    api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
-    act(() => onStatus.forEach((handler) => handler(status('https://sync.example.org'))))
+  it('offers the link in the clipboard, and opens it only after a click', async () => {
+    api.sharedSpaceClipboardLink.mockResolvedValue(LINK)
+    act(() => state.join())
     await flush()
+    expect(document.querySelector('input')!.value).toBe(LINK)
+    expect(text()).toContain('From your clipboard')
+    expect(api.sharedSpaceOpenLink).not.toHaveBeenCalled()
+    await press('Continue')
+    expect(api.sharedSpaceOpenLink).toHaveBeenCalledWith(LINK)
+  })
+
+  it('takes a pasted link at once, without reading the clipboard', async () => {
+    act(() => state.join(LINK))
+    await flush()
+    expect(api.sharedSpaceClipboardLink).not.toHaveBeenCalled()
     expect(find('Join space')).toBeDefined()
   })
 
-  it('names both servers when another one is connected', async () => {
-    await open({ next: 'other-server', connectedTo: 'https://home.example.net' })
-    expect(text()).toContain('https://home.example.net')
-    expect(text()).toContain('Stop syncing…')
+  it('finds the link in a pasted invitation', async () => {
+    act(() => state.join())
+    await flush()
+    const data = new DataTransfer()
+    data.setData('text/plain', `Join my space.\n\n${LINK}\n\n1. Install`)
+    act(() => void document.querySelector('input')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })))
+    await flush()
+    expect(api.sharedSpaceOpenLink).toHaveBeenCalledWith(LINK)
   })
 
-  it('asks to unlock a locked account', async () => {
+  it('connects to the server of the link, and keeps the window open until the recovery key is saved', async () => {
+    await open({ next: 'connect', name: null, owner: null, role: null })
+    expect(api.syncServerInfo).toHaveBeenCalledWith('https://sync.example.org')
+    expect(text()).toContain('This space is on sync.example.org')
+    expect(text()).toContain('Ask whoever sent you the link')
+    await press('Sign in…')
+    expect(api.syncSignIn).toHaveBeenCalledWith('https://sync.example.org', 'browser')
+    await type('Sync password', 'a sync password')
+    expect((find('Connect') as HTMLButtonElement).disabled).toBe(true)
+    await type('Repeat the sync password', 'a sync password')
+    await submit()
+    expect(api.syncConnect).toHaveBeenCalledWith({ target: { kind: 'server', url: 'https://sync.example.org', user: 'bob' }, password: 'a sync password' })
+    expect(text()).toContain('AAAA-BBBB')
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect((find('Cancel') as HTMLButtonElement).disabled).toBe(true)
+    expect(text()).toContain('AAAA-BBBB')
+    api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
+    await press('I have saved it')
+    expect(api.sharedSpaceOpenLink).toHaveBeenLastCalledWith(LINK)
+    expect(find('Join space')).toBeDefined()
+  })
+
+  it('stops a sign-in that is waiting when the window closes', async () => {
+    api.syncSignIn.mockReturnValue(new Promise(() => {}))
+    await open({ next: 'connect' })
+    await press('Sign in…')
+    expect(text()).toContain('Go on in your browser')
+    await press('Cancel')
+    expect(api.syncStopSignIn).toHaveBeenCalled()
+  })
+
+  it('says why the server does not answer, and tries again', async () => {
+    api.syncServerInfo.mockRejectedValueOnce(new Error('The sync server cannot be reached'))
+    await open({ next: 'connect' })
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('The sync server cannot be reached')
+    await press('Try again')
+    expect(find('Sign in…')).toBeDefined()
+  })
+
+  it('names both servers when another one is connected, and switches only after a click', async () => {
+    await open({ next: 'other-server', connectedTo: 'https://home.example.net' })
+    expect(text()).toContain('You sync with home.example.net')
+    expect(api.syncDisconnect).not.toHaveBeenCalled()
+    api.sharedSpaceOpenLink.mockResolvedValue({ ...INVITE, next: 'connect' })
+    await press('Switch server')
+    expect(api.syncDisconnect).toHaveBeenCalledWith('server')
+    expect(find('Sign in…')).toBeDefined()
+  })
+
+  it('unlocks a locked account and goes on', async () => {
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { locked: { syncPassword: true, webdavPassword: false } }))
     await open({ next: 'unlock' })
-    expect(text()).toContain('Sync is locked on this device')
+    await type('Sync password', 'a sync password')
+    api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
+    await submit()
+    expect(api.syncUnlock).toHaveBeenCalled()
+    expect(find('Join space')).toBeDefined()
+  })
+
+  it('leads someone who is signed out to signing in instead of an error', async () => {
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { signedOut: true }))
+    api.sharedSpaceOpenLink.mockRejectedValue(new Error('Signed out'))
+    act(() => state.join(LINK))
+    await flush()
+    api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
+    await press('Sign in again…')
+    expect(find('Join space')).toBeDefined()
+  })
+
+  it('turns the sync of files on with the join, and says so before', async () => {
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', {}, false))
+    await open()
+    expect(text()).toContain('This also turns on “Sync notes and files”')
+    expect(api.syncSetFiles).not.toHaveBeenCalled()
+    await submit()
+    expect(api.syncSetFiles).toHaveBeenCalledWith(true)
+    expect(api.sharedSpaceJoin).toHaveBeenCalledWith(LINK)
+  })
+
+  it('opens the space as soon as it is there, while the rest is still downloading', async () => {
+    let finish: (mount: object) => void = () => {}
+    api.sharedSpaceJoin.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await open()
+    await submit()
+    expect(onOpen).not.toHaveBeenCalled()
+    const [handler] = api.onSharedSpaces.mock.calls.at(-1) as [(spaces: SharedSpaceSummary[]) => void]
+    act(() => handler([summary()]))
+    await flush()
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('Algebra')
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    finish({ doc: 's-00000000', path: 'Algebra' })
+    await flush()
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves someone who closed the window while joining where they are', async () => {
+    let finish: (mount: object) => void = () => {}
+    api.sharedSpaceJoin.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await open()
+    await submit()
+    await press('Close')
+    finish({ doc: 's-00000000', path: 'Algebra' })
+    await flush()
+    expect(onOpen).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('You joined “Algebra”')
   })
 
   it('keeps the link and shows why it did not work', async () => {
@@ -292,12 +478,11 @@ describe('joining', () => {
 })
 
 describe('dragging out of “Only for me”', () => {
-  const summary = (role: SharedSpaceSummary['role']): SharedSpaceSummary => ({ doc: 's-00000000', path: 'Uni/Algebra', role, owner: 'ada', members: [] })
   const listen = async (role: SharedSpaceSummary['role']): Promise<void> => {
     api.settings.mockResolvedValue({ sharedSpaces: { 's-00000000': 'Uni/Algebra' } })
     await act(() => reloadSettings())
     const [handler] = api.onSharedSpaces.mock.calls[0] as [(spaces: SharedSpaceSummary[]) => void]
-    act(() => handler([summary(role)]))
+    act(() => handler([summary({ path: 'Uni/Algebra', role })]))
     await flush()
   }
   const ask = async (from: string | null, to: string): Promise<{ answer: boolean | null }> => {

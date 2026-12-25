@@ -100,6 +100,7 @@ import { isLinkFile, LINK_EXTENSION, linkFileText, suggestedLinkName, webAddress
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
+import { findJoinLink } from '../../../shared/sharedSpaces'
 import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
 import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
@@ -789,7 +790,7 @@ export function SpaceView({
     if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
     await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
-  const { spaces: sharedSpaces, mayLeave, mayRemove } = useSharedSpaces()
+  const { spaces: sharedSpaces, join, mayLeave, mayRemove } = useSharedSpaces()
   const placeItem = (item: Carried): MenuItem[] =>
     item.kind === 'image'
       ? []
@@ -1069,9 +1070,15 @@ export function SpaceView({
   const pasteAt = useRef<(e: ClipboardEvent) => void>(() => {})
   pasteAt.current = (e) => {
     const at = pointer.current
-    if (!at || (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
     const files = [...(e.clipboardData?.files ?? [])]
     const text = e.clipboardData?.getData('text/plain').trim() ?? ''
+    const joinLink = files.length ? null : findJoinLink(text)
+    if (joinLink) {
+      e.preventDefault()
+      return join(joinLink)
+    }
+    if (!at) return
     const url = !files.length && /^(https?:\/\/|www\.)\S+$/i.test(text) ? (webAddress(text)?.href ?? null) : null
     if (!files.length && !url) return
     e.preventDefault()

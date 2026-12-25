@@ -4,10 +4,7 @@
 .step { display: grid; gap: 1.0667rem; min-width: 0; }
 .step:empty { display: none; }
 .step p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.steps { display: grid; gap: 0.5333rem; margin: 0; padding-left: 1.3333rem; line-height: 1.5; }
-.address { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5333rem; max-width: 100%; }
-.address code { overflow-wrap: anywhere; }
 .found { display: grid; gap: 0.2667rem; padding: 0.8rem; border-radius: 0.6667rem; background: var(--surface-2); }
 .found h3 { margin: 0; font-size: 1.0667rem; overflow-wrap: anywhere; }
 .found p { color: var(--muted); font-size: 0.8667rem; }
-.error { margin: 0; color: var(--again); overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: 0.8667rem; }

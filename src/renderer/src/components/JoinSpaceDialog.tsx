@@ -1,126 +1,127 @@
-import { Copy } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { foldersIn } from '../../../shared/notes'
-import { sharedSpaceOf, type SharedSpaceInvite } from '../../../shared/sharedSpaces'
+import { findJoinLink, sharedSpaceOf, type SharedSpaceInvite } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
 import styles from '../css/JoinSpaceDialog.module.css'
 import { ROLE_LABELS, spaceName, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import { HelpLink } from './HelpLink'
 import { Modal } from './Modal'
+import { ConnectServer, Failure, hostOf, Step, UnlockServer, useWork } from './ServerAccess'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 import { Spinner } from './shadcn/spinner'
+import { SyncProgressText } from './SyncProgressText'
 
 const TOP = '/'
 
-const connection = ({ server }: SyncStatus): string => JSON.stringify([server.target, server.locked, server.signedOut])
+interface Found {
+  invite: SharedSpaceInvite
+  status: SyncStatus
+}
 
-function Steps({ invite, notify }: { invite: SharedSpaceInvite; notify: Notify }) {
-  const address = (
-    <span className={styles.address}>
-      <code className="selectable">{invite.serverUrl}</code>
-      <Button
-        size="xs"
-        variant="outline"
-        aria-label="Copy address"
-        onClick={() => void window.api.copyText(invite.serverUrl).then(() => notify('Address copied'), (e: unknown) => notify(errorMessage(e), 'error'))}
-      >
-        <Copy /> Copy
-      </Button>
-    </span>
-  )
-  if (invite.next === 'unlock')
-    return (
-      <>
-        <p>Sync is locked on this device.</p>
-        <ol className={styles.steps}>
-          <li>
-            Open the sync settings and go to <b>Sync server</b>.
-          </li>
-          <li>
-            Sign in again if it asks, or enter your sync password and click <b>Unlock</b>.
-          </li>
-        </ol>
-      </>
-    )
+async function lookAt(url: string): Promise<Found> {
+  try {
+    const invite = await window.api.sharedSpaceOpenLink(url)
+    return { invite, status: await window.api.syncStatus() }
+  } catch (e) {
+    const status = await window.api.syncStatus()
+    const { target, signedOut } = status.server
+    if (!signedOut || target?.kind !== 'server') throw e
+    return { status, invite: { serverUrl: target.url, connectedTo: target.url, next: 'unlock', name: null, owner: null, role: null, path: null } }
+  }
+}
+
+function OtherServer({ invite, onLeft }: { invite: SharedSpaceInvite; onLeft: () => void }) {
+  const { busy, error, work } = useWork()
+  const now = hostOf(invite.connectedTo ?? '')
   return (
     <>
-      <p>{invite.next === 'other-server' ? `This space is on another server than yours (${invite.connectedTo}).` : 'Connect to the server of this space first.'}</p>
-      <ol className={styles.steps}>
-        {invite.next === 'other-server' && (
-          <li>
-            Open the sync settings and click <b>Stop syncing…</b> under <b>Sync server</b>. Your data stays.
-          </li>
-        )}
-        <li>
-          Under <b>Sync server</b>, enter this address: {address}
-        </li>
-        <li>
-          Click <b>Check</b>, then <b>Sign in…</b>
-        </li>
-        <li>
-          Choose a sync password and click <b>Start syncing</b>.
-        </li>
-      </ol>
+      <Step
+        text={
+          <>
+            This space is on <b className="selectable">{hostOf(invite.serverUrl)}</b>. You sync with <b className="selectable">{now}</b>, and BrainSpace uses one server at a time.
+          </>
+        }
+      />
+      <Step text={`If you switch, your data stays on this device. Spaces and decks shared on ${now} get nothing new here.`}>
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            work(async () => {
+              await window.api.syncDisconnect('server')
+              onLeft()
+            })
+          }
+        >
+          {busy && <Spinner />} Switch server
+        </Button>
+      </Step>
+      <Failure>{error}</Failure>
     </>
   )
 }
 
 export function JoinSpaceDialog({
+  link,
   notify,
-  onSettings,
+  onArrived,
   onJoined,
-  onOpen,
   onClose
 }: {
+  link: string | null
   notify: Notify
-  onSettings: () => void
-  onJoined: (path: string, folder: string) => Promise<string>
-  onOpen: (path: string) => void
+  onArrived: (path: string) => Promise<void>
+  onJoined: (path: string, folder: string) => Promise<void>
   onClose: () => void
 }) {
   const { spaces } = useSharedSpaces()
-  const [url, setUrl] = useState('')
-  const [invite, setInvite] = useState<SharedSpaceInvite | null>(null)
+  const [url, setUrl] = useState(link ?? '')
+  const [isFromClipboard, setFromClipboard] = useState(false)
+  const [found, setFound] = useState<Found | null>(null)
   const [folders, setFolders] = useState<string[]>([])
   const [folder, setFolder] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const connected = useRef<string | null>(null)
+  const [joining, setJoining] = useState(false)
+  const [held, setHeld] = useState(false)
+  const { busy, error, work } = useWork()
+  const typed = useRef(link !== null)
 
-  const work = useCallback((action: () => Promise<unknown>): void => {
-    setBusy(true)
-    setError('')
-    action()
-      .catch((e: unknown) => setError(errorMessage(e)))
-      .finally(() => setBusy(false))
-  }, [])
-  const look = useCallback(() => work(async () => setInvite(await window.api.sharedSpaceOpenLink(url.trim()))), [work, url])
-
-  const waiting = invite !== null && ['connect', 'other-server', 'unlock'].includes(invite.next)
+  const look = useCallback(
+    (address: string): void =>
+      work(async () => {
+        setFound(null)
+        setFound(await lookAt(address.trim()))
+      }),
+    [work]
+  )
+  const enter = (value: string): void => {
+    typed.current = true
+    setUrl(value)
+    setFromClipboard(false)
+    setFound(null)
+  }
   useEffect(() => {
-    if (!waiting) return
+    if (link !== null) return look(link)
     let current = true
-    const see = (status: SyncStatus): void => {
-      const now = connection(status)
-      const before = connected.current
-      connected.current = now
-      if (current && before !== null && before !== now) look()
-    }
-    connected.current = null
-    window.api.syncStatus().then((status) => connected.current ?? see(status), () => {})
-    const stop = window.api.onSyncStatus(see)
+    window.api.sharedSpaceClipboardLink().then(
+      (copied) => {
+        if (!current || !copied || typed.current) return
+        setUrl(copied)
+        setFromClipboard(true)
+      },
+      () => {}
+    )
     return () => {
       current = false
-      stop()
     }
-  }, [waiting, look])
+  }, [link, look])
 
-  const joining = invite?.next === 'join'
+  const invite = found?.invite ?? null
+  const canJoin = invite?.next === 'join'
   useEffect(() => {
-    if (!joining) return
+    if (!canJoin) return
     let current = true
     window.api.noteTree().then(
       (tree) => {
@@ -132,30 +133,64 @@ export function JoinSpaceDialog({
     return () => {
       current = false
     }
-  }, [joining, spaces])
+  }, [canJoin, spaces])
+
+  const before = useRef<ReadonlySet<string> | null>(null)
+  const arrived = useRef(false)
+  const closed = useRef(false)
+  useEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
+  useEffect(() => {
+    const known = before.current
+    const space = known && spaces.find(({ doc }) => !known.has(doc))
+    if (!space || arrived.current) return
+    arrived.current = true
+    void onArrived(space.path)
+  }, [spaces, onArrived])
 
   const join = (): void =>
     work(async () => {
-      const { path } = await window.api.sharedSpaceJoin(url.trim())
-      const at = await onJoined(path, folder)
-      onClose()
-      onOpen(at)
+      before.current = new Set(spaces.map((space) => space.doc))
+      setJoining(true)
+      try {
+        if (!found?.status.library.files) await window.api.syncSetFiles(true)
+        const { path } = await window.api.sharedSpaceJoin(url.trim())
+        if (closed.current && !arrived.current) {
+          await onJoined(path, folder)
+          return notify(`You joined “${spaceName(path)}”`)
+        }
+        if (!arrived.current) {
+          arrived.current = true
+          await onArrived(path)
+        }
+        await onJoined(path, folder)
+      } catch (e) {
+        if (closed.current) notify(errorMessage(e), 'error')
+        else throw e
+      } finally {
+        before.current = null
+        setJoining(false)
+      }
     })
 
+  const isLinkStep = !invite || canJoin || invite.next === 'open'
+  const again = useCallback(() => look(url), [look, url])
   const submit = (): void => {
     if (busy || !url.trim()) return
-    if (!invite || waiting) look()
-    else if (invite.next === 'open' && invite.path) {
-      onClose()
-      onOpen(invite.path)
-    } else join()
+    if (!invite) look(url)
+    else if (invite.next === 'open' && invite.path) void onArrived(invite.path)
+    else if (canJoin) join()
   }
 
   const name = invite?.name ?? 'Shared space'
-  const step = (): ReactNode => {
-    if (!invite) return null
-    if (waiting) return <Steps invite={invite} notify={notify} />
+  const joinStep = (): ReactNode => {
+    if (!invite || !found) return null
     if (invite.next === 'open') return <p>You are already in “{invite.path ? spaceName(invite.path) : name}”.</p>
+    if (!canJoin) return null
     return (
       <>
         <div className={styles.found}>
@@ -178,62 +213,82 @@ export function JoinSpaceDialog({
             </SelectContent>
           </Select>
         </label>
+        {!found.status.library.files && <p className={styles.hint}>This also turns on “Sync notes and files”. Shared spaces need it.</p>}
+        {joining && (
+          <p role="status" className={styles.hint}>
+            <SyncProgressText fallback="Getting the space…" />
+          </p>
+        )}
       </>
     )
   }
-  const action = !invite ? 'Continue' : waiting ? 'Check again' : invite.next === 'open' ? 'Open space' : 'Join space'
+  const serverStep = (): ReactNode => {
+    if (!invite || !found) return null
+    if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} notify={notify} onHold={setHeld} onConnected={again} />
+    if (invite.next === 'other-server') return <OtherServer invite={invite} onLeft={again} />
+    return invite.next === 'unlock' ? <UnlockServer status={found.status} onUnlocked={again} /> : null
+  }
+  const close = (): void => {
+    if (!held) onClose()
+  }
   return (
     <Modal
       title="Join a shared space"
-      onClose={onClose}
-      keepOpen={busy}
+      onClose={close}
+      keepOpen={busy || held || !isLinkStep}
       actions={<HelpLink to="shared-spaces#joining-a-space" label="Help about joining" />}
       footer={
         <>
           <span className="spacer" />
-          <Button variant="outline" onClick={onClose}>
-            Cancel
+          <Button variant="outline" disabled={held} onClick={close}>
+            {joining ? 'Close' : 'Cancel'}
           </Button>
-          {waiting && <Button onClick={onSettings}>Open sync settings</Button>}
-          <Button type="submit" form="join-space" variant={waiting ? 'outline' : 'default'} disabled={busy || !url.trim()}>
-            {busy && <Spinner />} {action}
-          </Button>
+          {isLinkStep && (
+            <Button type="submit" form="join-space" disabled={busy || !url.trim()}>
+              {busy && <Spinner />} {canJoin ? 'Join space' : invite ? 'Open space' : 'Continue'}
+            </Button>
+          )}
         </>
       }
     >
-      <form
-        id="join-space"
-        className={styles.form}
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <label className={styles.field}>
-          Link
-          <Input
-            autoFocus
-            value={url}
-            placeholder="https://sync.example.org/join/…"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-            onChange={(e) => {
-              setUrl(e.target.value)
-              setInvite(null)
-              setError('')
+      <div className={styles.form}>
+        {isLinkStep && (
+          <form
+            id="join-space"
+            className={styles.form}
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
             }}
-          />
-        </label>
-        <div aria-live="polite" className={styles.step}>
-          {step()}
-        </div>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
+          >
+            <label className={styles.field}>
+              Link
+              <Input
+                autoFocus
+                value={url}
+                placeholder="https://sync.example.org/join/…"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                onPaste={(e) => {
+                  const pasted = findJoinLink(e.clipboardData.getData('text/plain'))
+                  if (!pasted) return
+                  e.preventDefault()
+                  enter(pasted)
+                  look(pasted)
+                }}
+                onChange={(e) => enter(e.target.value)}
+              />
+            </label>
+            {isFromClipboard && !invite && <p className={styles.hint}>From your clipboard</p>}
+            <div aria-live="polite" className={styles.step}>
+              {joinStep()}
+            </div>
+          </form>
         )}
-      </form>
+        {serverStep()}
+        <Failure>{error}</Failure>
+      </div>
     </Modal>
   )
 }

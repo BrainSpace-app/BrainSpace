@@ -286,6 +286,12 @@ export function App() {
     if (mount) shared.share(mount.path)
     else setSharing(deck)
   }
+  const showSharedDeck = (space: string, name: string): void => {
+    const deck = decks.find((one) => one.name === name && isWithin(folderOf(one) ?? '', space))
+    if (!deck) return
+    shared.close()
+    setSharing(deck)
+  }
   const askDeleteSpace = (path: string): void => {
     if (shared.mayRemove(path)) setDeletingSpace(path)
   }
@@ -1056,7 +1062,7 @@ export function App() {
         )}
         {(shared.dialog !== null || shared.leaving !== null) && (
           <Suspense fallback={null}>
-            <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} />
+            <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} onShowDeck={showSharedDeck} />
           </Suspense>
         )}
         {exporting && <ExportDeckFileDialog deck={exporting} notify={notify} onClose={() => setExporting(null)} />}
