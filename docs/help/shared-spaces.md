@@ -182,6 +182,9 @@ remove them. Until then they get no new keys.
 - **Stopping:** as the owner, click **Stop sharing…**. Everyone keeps a copy. BrainSpace then deletes the space on the
   server, so it no longer counts for your storage. Your own copy syncs as before.
 
+If you also sync to cloud storage without encryption, what you kept is not sent there until you click **Send without
+encryption** in **Settings › Sync**.
+
 To delete a shared space, leave it or stop sharing it first.
 
 ## When something does not work

@@ -97,7 +97,7 @@ function countsOf(files: number, decks: number, cards: number): string {
 
 function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
   const run = useRun(notify)
-  const { files, folderMissing, left, emptied } = library
+  const { files, folderMissing, left, emptied, heldBack } = library
   return (
     <SettingsSection title="Notes and files">
       <SettingRow label="Sync notes and files" description={filesNote(library)}>
@@ -114,13 +114,26 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
           </AlertDescription>
         </Alert>
       )}
+      {heldBack && heldBack.length > 0 && (
+        <Alert>
+          <Info aria-hidden />
+          <AlertDescription className={styles.held}>
+            <p className={styles.note}>
+              Your cloud storage is not encrypted, so what you kept from {heldBack.join(', ')} is not sent there. Until you decide, your learning progress is not sent there either.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void run(async () => onStatus(await window.api.syncSendHeldBack()))}>
+              Send without encryption
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {emptied?.map(({ path, files, decks = 0, cards = 0 }) => (
         <Alert key={path}>
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
-              {countsOf(files, decks, cards)} of the shared space {path} were deleted or moved out on another device or by another member. They are in the Trash of this computer.
-              To bring them back, take them out of the Trash and put them into the space again{decks + cards > 0 ? '; deleted decks are deck files there, which you can import' : ''}.
+              {countsOf(files, decks, cards)} disappeared from the shared space {path}. They are in the Trash of this computer.
+              {decks + cards > 0 ? ' Import the deck files there to bring decks back.' : ''}
             </p>
           </AlertDescription>
         </Alert>

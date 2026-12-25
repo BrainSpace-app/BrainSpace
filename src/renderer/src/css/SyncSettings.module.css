@@ -30,3 +30,9 @@
 .left {
   padding-block: 12px;
 }
+
+.held {
+  display: grid;
+  gap: 0.6667rem;
+  justify-items: start;
+}

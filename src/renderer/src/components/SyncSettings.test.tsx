@@ -80,6 +80,21 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('cannot be found')
   })
 
+  it('asks before what was kept from a shared space goes to storage without encryption', async () => {
+    const cloud = { ...NONE, target: FOLDER, state: 'idle' as const, lastSync: 1 }
+    const status = { ...OFF, cloud, library: { ...OFF.library, heldBack: ['Algebra'], emptied: [{ path: 'Physics', files: 6, decks: 1, cards: 0 }] } }
+    api.syncConnect.mockResolvedValueOnce({ status, recoveryKey: null })
+    api.syncSendHeldBack = vi.fn(() => Promise.resolve({ ...OFF, cloud }))
+    await click('Choose folder…')
+    await click('Start syncing without encryption')
+    expect(host.textContent).toContain('what you kept from Algebra is not sent there')
+    expect(host.textContent).toContain('6 notes and files and 1 deck disappeared from the shared space Physics')
+    expect(api.syncSendHeldBack).not.toHaveBeenCalled()
+    await click('Send without encryption')
+    expect(api.syncSendHeldBack).toHaveBeenCalledOnce()
+    expect(host.textContent).not.toContain('Algebra')
+  })
+
   it('starts an encrypted sync in a chosen folder and shows the recovery key once', async () => {
     expect(host.textContent).toContain('Keeps your decks')
     await click('Choose folder…')
