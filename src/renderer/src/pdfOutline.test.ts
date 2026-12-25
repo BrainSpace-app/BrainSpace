@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { expect, it } from 'vitest'
-import { currentSectionId, isInSection, loadSections } from './pdfOutline'
+import { currentSectionId, isInSection, loadSections, type PdfSection } from './pdfOutline'
 
 const item = (title: string, dest: unknown, items: unknown[] = [], count?: number) => ({ title, dest, items, count, url: null })
 
@@ -33,4 +33,12 @@ it('finds the section a page belongs to', async () => {
   expect(currentSectionId([], 9)).toBeNull()
   expect(isInSection('0.0', sections[0])).toBe(true)
   expect(isInSection('1.0', sections[0])).toBe(false)
+})
+
+it('marks the last of several sections that begin on one page once that page is passed', () => {
+  const section = (id: string, page: number, items: PdfSection[] = []): PdfSection => ({ id, title: id, page, dest: null, url: null, open: true, items })
+  const sections = [section('0', 5, [section('0.0', 5), section('0.1', 5)]), section('1', 50)]
+  expect(currentSectionId(sections, 5)).toBe('0')
+  expect(currentSectionId(sections, 6)).toBe('0.1')
+  expect(currentSectionId(sections, 50)).toBe('1')
 })

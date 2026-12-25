@@ -44,8 +44,9 @@ export async function loadSections(doc: PDFDocumentProxy): Promise<PdfSection[]>
 
 export function currentSectionId(sections: PdfSection[], page: number): string | null {
   let current: { id: string; page: number } | null = null
+  const beginsLater = (sectionPage: number): boolean => !current || sectionPage > current.page || (sectionPage === current.page && sectionPage < page)
   const visit = (section: PdfSection): void => {
-    if (section.page !== null && section.page <= page && (!current || section.page > current.page)) current = { id: section.id, page: section.page }
+    if (section.page !== null && section.page <= page && beginsLater(section.page)) current = { id: section.id, page: section.page }
     section.items.forEach(visit)
   }
   sections.forEach(visit)
