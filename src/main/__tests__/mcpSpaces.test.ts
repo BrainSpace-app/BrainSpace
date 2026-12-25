@@ -582,3 +582,22 @@ it('puts only plug-in widgets on offer and stored images in a space', () => {
   expect(() => seen.update_space_module({ path: 'Math', module_id, image: 'gone.png' })).toThrow('no image')
   expect(groupsOf('Math')[0].modules).toHaveLength(3)
 })
+
+it('makes no item when one of them cannot be made', () => {
+  notes.createFolder('', 'Uni')
+  call('create_space', { path: 'Uni', empty: true })
+  notes.createNote('', 'Taken')
+  const before = notes.tree()
+  const refused = (args: Record<string, unknown>, message: string): void => {
+    expect(() => call('create_items', args)).toThrow(message)
+    expect(notes.tree()).toEqual(before)
+  }
+  refused({ base: 'New', items: [{ path: 'ok' }, { path: 'ok' }] }, 'New/ok.md')
+  refused({ base: 'New', items: [{ path: 'ok' }, { path: 'a?b' }] }, 'cannot contain')
+  refused({ base: 'New', items: [{ path: 'W/1' }, { path: 'W', kind: 'folder' }] }, 'New/W')
+  refused({ base: '', items: [{ path: 'ok' }, { path: 'Taken.md/x' }] }, 'not a folder')
+  refused({ base: '', items: [{ path: 'ok' }, { path: '../x' }] }, 'Not a path')
+  refused({ base: 'New', items: [{ path: 'ok' }], space: 'Uni', group_id: 'gone' }, 'no group')
+  refused({ base: 'New', items: [{ path: 'ok' }], space: 'Gone' }, 'no space')
+  expect(call('create_items', { base: 'New', items: [{ path: 'ok' }, { path: 'ok' }], skip_existing: true })).toMatchObject({ created: ['New/ok.md'], skipped: ['New/ok.md'] })
+})

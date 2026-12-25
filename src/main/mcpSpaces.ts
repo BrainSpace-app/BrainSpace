@@ -37,6 +37,7 @@ import {
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
+import { checkNewItems } from './newItems'
 import { undoOnly } from './mcpUndo'
 import type { Notes } from './notes'
 import type { Service } from './service'
@@ -631,7 +632,7 @@ export function registerSpaceTools(
     'create_items',
     {
       description:
-        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). Items that exist are left as they are when skip_existing is set, else the call stops there. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
+        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). All items are checked first: if one exists already and skip_existing is not set, or a name is not allowed, nothing is made. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
       inputSchema: {
         base: z.string().describe('The folder the paths start in; "" is the top level of the notes folder. Made if it is not there'),
         items: z
@@ -655,6 +656,11 @@ export function registerSpaceTools(
       const made: string[] = []
       const skipped: string[] = []
       const topLevel = new Set<string>()
+      if (space) {
+        const { groups } = spaceAt(space)
+        if (group_id && !groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+      }
+      checkNewItems(notes, base, items, skip_existing === true)
       notes.ensureFolder(base)
       for (const item of items) {
         const parts = item.path.split('/').filter(Boolean)
