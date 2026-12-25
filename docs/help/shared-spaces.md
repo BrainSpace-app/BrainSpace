@@ -159,6 +159,17 @@ see everyone. The sidebar and **All spaces** mark shared spaces with an icon of 
 
 The mobile app shows the decks of shared spaces, but not their notes and files yet.
 
+## Writing a note together
+
+When someone else opens the same note, you write in it together. You see what they type about a second later, and their
+cursor with their name. There is nothing to turn on.
+
+- **Undo** takes back only what you typed.
+- With the role `Can read` you can follow, but not type, while someone else has the note open.
+- Your own second device shows the changes at the next sync, without a cursor.
+
+What the others see of it is encrypted like everything else.
+
 ## Who changed what
 
 In the space, click the clock next to the pictures of the members. **Activity** shows what everyone did, the newest first.
