@@ -318,6 +318,20 @@ describe('PluginProcess', () => {
     expect(await p.call('nap', [0])).toBe('napped')
   })
 
+  it('does not send a new request to a plug-in that is about to be stopped as stuck', async () => {
+    const p = run()
+    await expect(p.call('busy', [5000], { timeoutMs: 300 })).rejects.toThrow('did not answer in time')
+    expect(await p.call('nap', [0], { timeoutMs: 2000 })).toBe('napped')
+  })
+
+  it('does not start a plug-in again for a request that waited while it was stopped', async () => {
+    const p = run()
+    await expect(p.call('busy', [5000], { timeoutMs: 300 })).rejects.toThrow('did not answer in time')
+    const waiting = expect(p.call('nap', [0])).rejects.toThrow('was stopped')
+    p.stop()
+    await waiting
+  })
+
   it('reports a crash with what the plug-in wrote, and starts it again on the next request', async () => {
     const p = run()
     await p.prepare('fake')

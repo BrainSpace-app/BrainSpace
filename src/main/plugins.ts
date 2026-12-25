@@ -115,6 +115,8 @@ export class PluginProcess {
   private child: ChildProcess | null = null
   private pending = new Map<number, Pending>()
   private lastId = 0
+  private probing: Promise<void> | null = null
+  private stops = 0
   private stderr: string[] = []
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
@@ -165,6 +167,7 @@ export class PluginProcess {
   }
 
   stop(): void {
+    this.stops++
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
     const child = this.child
@@ -174,6 +177,13 @@ export class PluginProcess {
   }
 
   private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void, timeoutMs?: number): Promise<unknown> {
+    if (this.probing) {
+      const stops = this.stops
+      return this.probing.then(() => {
+        if (stops !== this.stops) throw new Error(`${this.plugin.manifest.name} was stopped`)
+        return this.request(message, onProgress, timeoutMs)
+      })
+    }
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
@@ -208,7 +218,13 @@ export class PluginProcess {
     if (!child) return
     const id = ++this.lastId
     const timer = this.timeout(id, PING_MS)
-    this.pending.set(id, { resolve: () => {}, reject: () => {}, timer, timeoutMs: PING_MS, probe: true })
+    this.probing = new Promise((done) => {
+      const settle = (): void => {
+        this.probing = null
+        done()
+      }
+      this.pending.set(id, { resolve: settle, reject: settle, timer, timeoutMs: PING_MS, probe: true })
+    })
     child.stdin!.write(JSON.stringify({ id, op: 'call', name: HELLO, args: [] }) + '\n')
   }
 
