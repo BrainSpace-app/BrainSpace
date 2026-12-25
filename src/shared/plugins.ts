@@ -1,6 +1,7 @@
 // Plug-ins: what a plug-in's manifest (plugin.json) says, which parts of the app it may extend, and what the app tells
 // the user about it. Shared by the main process (which runs and checks plug-ins) and the window (which shows them).
 import { normalizeAccelerator } from './pluginShortcuts'
+import { parseBackgrounds, type PluginBackground } from './pluginBackgrounds'
 import { parseThemes, type PluginTheme } from './pluginThemes'
 
 /** The version of the plug-in interface a plug-in is written for. */
@@ -24,6 +25,7 @@ export const EXTENSION_POINTS = {
   settings: 'A settings section of its own',
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
   theme: 'A color theme to choose in Settings',
+  'space.background': 'A background to choose for a space',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -154,6 +156,7 @@ export interface PluginManifest {
   statsBlocks: StatsBlockSpec[]
   /** Color themes for Settings; data only (shared/pluginThemes.ts). */
   themes: PluginTheme[]
+  spaceBackgrounds: PluginBackground[]
   /** Storages the sync can use; the script answers `sync.target`. */
   syncTargets: SyncTargetSpec[]
   /** Stays running when idle; else it is stopped after a minute without requests. */
@@ -304,7 +307,8 @@ export function parseManifest(json: unknown): PluginManifest {
   if (new Set(menuItems.map((item) => item.id)).size !== menuItems.length) throw new Error('plugin.json: menuItems lists an id twice')
 
   const themes = parseThemes(m.themes)
-  if (!main && !ui && !themes.length) throw new Error('plugin.json needs a main script, a ui module, themes, or a mix')
+  const spaceBackgrounds = parseBackgrounds(m.spaceBackgrounds)
+  if (!main && !ui && !themes.length && !spaceBackgrounds.length) throw new Error('plugin.json needs a main script, a ui module, themes, spaceBackgrounds, or a mix')
 
   const cardTypeList = list(m.cardTypes, 'cardTypes')
   if (cardTypeList.length > MAX_CARD_TYPES) throw new Error(`plugin.json: cardTypes may list at most ${MAX_CARD_TYPES} card types`)
@@ -378,6 +382,7 @@ export function parseManifest(json: unknown): PluginManifest {
     ...(graphViews.length ? (['graph.view'] as const) : []),
     ...(statsBlocks.length ? (['stats.block'] as const) : []),
     ...(themes.length ? (['theme'] as const) : []),
+    ...(spaceBackgrounds.length ? (['space.background'] as const) : []),
     ...(syncTargets.length ? (['sync.target'] as const) : [])
   ]
   if (methods.length && !main) throw new Error('plugin.json: methods need a main script')
@@ -406,6 +411,7 @@ export function parseManifest(json: unknown): PluginManifest {
     graphViews,
     statsBlocks,
     themes,
+    spaceBackgrounds,
     syncTargets,
     keepAlive: m.keepAlive === true,
     requires: requires as string[],
@@ -471,6 +477,7 @@ export interface PluginInfo {
   statsBlocks: StatsBlockSpec[]
   /** The themes it offers. */
   themes: { id: string; label: string }[]
+  spaceBackgrounds?: { id: string; label: string }[]
   /** The storages it offers the sync. */
   syncTargets: SyncTargetSpec[]
   hasUi: boolean

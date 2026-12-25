@@ -149,13 +149,18 @@ by their words, or by meaning with the optional Meaning plug-in ("Compare by").
 
 ## Sync across devices
 
-Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the images they use, your learning progress, your bookmarks
-and the review history the same on all your devices. Settings, appearance and assistant conversations are not synced.
+Sync is off until you set it up in Settings › Sync. It keeps decks, cards, your learning progress, bookmarks,
+the review history, folders, spaces, the calendar, notes, PDFs with their highlights and other files the same on all
+your devices. Appearance and other settings, assistant conversations and plug-ins are not synced.
 
-**Not synced yet: folders, spaces, notes and PDFs.** Which folder or space a deck is in stays on the device where you
-put it there: on your other devices the deck arrives at the top level, and you can file it there again. Notes, PDFs,
-other files of the notes folder and the pages of spaces are not synced either. Syncing them is planned
-([#244](https://github.com/BrainSpace-app/BrainSpace/issues/244), [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245)).
+**Notes and files** are synced from the notes folder, also when they are changed, renamed or moved outside the app. The
+switch **Sync notes and files** turns this off per device; folders and spaces are synced either way. It starts off when
+the notes folder is in iCloud Drive, Dropbox or a similar folder. Changes to different passages of a note on two devices
+are merged; when both changed the same passage, the other version becomes a note beside it, "… (conflict <date>)".
+Something deleted on one device goes to the Trash on the others. When the notes folder is missing or suddenly empty,
+nothing is deleted elsewhere. Files over 50 MB and notes over 2 MB stay on their device, and the settings list them.
+On a sync server, the old versions of changed files count towards the storage.
+
 BrainSpace works as before when the sync target cannot be reached; changes wait and are sent later.
 
 There are two places to sync with, each with its own section in Settings: **cloud storage** ("Sync": a folder or a
@@ -261,8 +266,7 @@ and sends everything again.
 page, its context menu in the sidebar, or File › Share Current Deck…), enter the other person's user name on the
 server and choose whether they can read or edit. They get the deck with its cards and images on their next sync,
 and every change after that. Folders and spaces cannot be shared: to share a course, share each of its decks. The
-other person gets each deck at the top level, and the space's page, notes and PDFs stay with you (see "Not synced
-yet" above). Everyone keeps their own learning progress: progress and reviews stay in each user's
+other person gets each deck at the top level, and the space's page, notes and PDFs stay with you. Everyone keeps their own learning progress: progress and reviews stay in each user's
 own document on the server and never enter the shared deck. To give someone a copy without a server,
 use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they import.
 

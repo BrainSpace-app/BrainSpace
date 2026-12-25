@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
-const OFF: SyncStatus = { cloud: NONE, server: NONE }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
+const OFF: SyncStatus = { cloud: NONE, server: NONE, library: { files: true, cloudApp: null, folderMissing: false, left: [] } }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
@@ -61,13 +61,23 @@ afterEach(() => {
 })
 
 describe('the Sync settings', () => {
-  it('says what is not synced, before the setup and after it', async () => {
-    const limit = 'Not synced yet: folders, spaces, notes, PDFs and the pages of spaces.'
-    expect(host.textContent).toContain(limit)
+  it('turns syncing notes and files off, and names what stays on this device', async () => {
+    expect(host.textContent).not.toContain('Sync notes and files')
+    const cloud = { ...NONE, target: FOLDER, state: 'idle' as const, lastSync: 1 }
+    api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, cloud, library: { ...OFF.library, left: [{ path: 'Film.mov', reason: 'larger than 50 MB' }] } }, recoveryKey: null })
+    api.syncSetFiles = vi.fn(() => Promise.resolve({ ...OFF, cloud, library: { files: false, cloudApp: 'iCloud Drive', folderMissing: true, left: [] } }))
     await click('Choose folder…')
     await click('Start syncing without encryption')
-    expect(host.textContent).toContain('Sync now')
-    expect(host.textContent).toContain(limit)
+    expect(host.textContent).toContain('1 item is not synced')
+    expect(host.textContent).toContain('Film.mov: larger than 50 MB')
+    const toggle = [...host.querySelectorAll<HTMLButtonElement>('button[role="switch"]')].at(-1)!
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    act(() => toggle.click())
+    await flush()
+    expect(api.syncSetFiles).toHaveBeenCalledWith(false)
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(host.textContent).toContain('Your notes folder is in iCloud Drive')
+    expect(host.textContent).toContain('cannot be found')
   })
 
   it('starts an encrypted sync in a chosen folder and shows the recovery key once', async () => {
@@ -126,6 +136,35 @@ describe('the Sync settings', () => {
     expect(api.syncUnlock).toHaveBeenCalledWith('cloud', { password: 'correct horse battery', webdavPassword: null })
     expect(host.textContent).not.toContain('BrainSpace keeps no passwords on this device')
     expect(host.textContent).toContain('after each start it asks for the sync password')
+  })
+
+  it('signs a signed-out device in again without disconnecting', async () => {
+    act(() => root.unmount())
+    const place = { ...NONE, target: SERVER, encrypted: true, state: 'error' as const, lastSync: 1, error: 'This device is signed out of the sync server. Sign in again to keep syncing.' }
+    api.syncStatus.mockResolvedValue({ ...OFF, server: { ...place, signedOut: true } })
+    let signedIn: (status: SyncStatus) => void = () => {}
+    api.syncSignInAgain = vi.fn(() => new Promise<SyncStatus>((resolve) => (signedIn = resolve)))
+    api.syncStopSignIn = vi.fn(() => Promise.resolve())
+    api.syncSessions = vi.fn(() => Promise.resolve([]))
+    api.syncInvitations = vi.fn(() => Promise.resolve([]))
+    api.syncBlocked = vi.fn(() => Promise.resolve([]))
+    api.syncIdentities = vi.fn(() => Promise.resolve({ password: true, identities: [] }))
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null, features: [] }))
+    api.syncStorage = vi.fn(() => Promise.resolve({ usedBytes: 0, quotaBytes: 0, decks: [] }))
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('This device is signed out of the sync server.')
+    expect(host.textContent).not.toContain('Sign in again to keep syncing.')
+    await click('Sign in again…')
+    expect(api.syncSignInAgain).toHaveBeenCalledWith('browser')
+    expect(host.textContent).toContain('Waiting for you to sign in…')
+    await click('Cancel')
+    expect(api.syncStopSignIn).toHaveBeenCalled()
+    act(() => signedIn({ ...OFF, server: { ...place, state: 'idle', error: null } }))
+    await flush()
+    expect(api.syncDisconnect).not.toHaveBeenCalled()
+    expect(host.textContent).not.toContain('This device is signed out of the sync server.')
   })
 
   it('signs in to a BrainSpace server and sets the sync password there', async () => {
@@ -192,6 +231,7 @@ describe('the Sync settings', () => {
 
   it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
     const BOTH: SyncStatus = {
+      ...OFF,
       cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },
       server: { ...NONE, target: SERVER, encrypted: true, state: 'error', lastSync: 1, error: 'The server cannot be reached.', fingerprint: '1A2B-3C4D-5E6F-7A8B' }
     }
@@ -201,7 +241,7 @@ describe('the Sync settings', () => {
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()
-    expect([...host.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Sync', 'Sync server'])
+    expect([...host.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Sync', 'Sync server', 'Notes and files'])
     expect(host.textContent).toContain('/cloud/BrainSpace')
     expect(host.textContent).toContain('Up to date')
     expect(host.textContent).toContain('https://sync.example.org (ada)')

@@ -152,11 +152,13 @@ describe('the slots', () => {
     expect(host.textContent).toContain('true')
   })
 
-  it('shows settings sections', () => {
+  it('shows the settings sections of one plug-in', () => {
     registrationsFor('a', ['settings'], registry).settings({ id: 's', title: 'Mine', render: () => <p>options</p> })
-    act(() => root.render(<PluginSettingsSections />))
+    registrationsFor('b', ['settings'], registry).settings({ id: 's', title: 'Other', render: () => <p>elsewhere</p> })
+    act(() => root.render(<PluginSettingsSections pluginId="a" />))
     expect(host.querySelector('h2')?.textContent).toBe('Mine')
     expect(host.textContent).toContain('options')
+    expect(host.textContent).not.toContain('elsewhere')
   })
 
   it('shows deck actions that are visible, and tells the plug-in what was clicked', () => {

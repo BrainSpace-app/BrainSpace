@@ -12,6 +12,8 @@
   border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: 0; }
+.wide { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.wide .controls { display: block; max-width: none; }
 .label { display: grid; gap: 0.35rem; font-size: 0.95rem; font-weight: 500; }
 .controls { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-width: 0; max-width: 23rem; }
 .description { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; font-weight: 400; }
@@ -48,3 +50,4 @@
 .detailsContent { display: grid; gap: 0.8rem; padding-top: 0.8rem; }
 
 .statusNote { margin: 0; padding: 1.1rem 0; color: var(--muted); font-size: 0.88rem; line-height: 1.6; }
+.block { padding: 1.3rem 0 1.1rem; }

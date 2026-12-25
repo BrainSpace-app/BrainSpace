@@ -77,9 +77,17 @@ export interface SyncPlaceStatus {
   locked: { syncPassword: boolean; webdavPassword: boolean } | null
   /** There is no keychain to use, so the place is unlocked after each start. */
   asksAfterStart: boolean
+  signedOut: boolean
 }
 
-export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>
+export interface SyncLibraryStatus {
+  files: boolean
+  cloudApp: string | null
+  folderMissing: boolean
+  left: { path: string; reason: string }[]
+}
+
+export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }
 
 export interface SyncConnected {
   status: SyncStatus

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -149,6 +149,32 @@ describe('requires and exports', () => {
 
   it('lists an export once', () => {
     expect(parseManifest({ ...base, exports: ['a', 'a'] }).exports).toEqual(['a'])
+  })
+})
+
+describe('space backgrounds', () => {
+  const only = { id: 'looks', name: 'x', version: '1', api: 1 }
+  const background = { id: 'mist', label: 'Mist', light: { background: '#eef2f5', ink: '#1b1f2a1f' }, dark: { background: '#161b20', ink: '#ffffff1a' } }
+
+  it('reads them, defaults to none, and implies space.background', () => {
+    expect(parseManifest({ ...only, ui: 'ui.js' })).toMatchObject({ spaceBackgrounds: [], extends: [] })
+    expect(parseManifest({ ...only, ui: 'ui.js', spaceBackgrounds: [background] })).toMatchObject({ spaceBackgrounds: [background], extends: ['space.background'] })
+  })
+
+  it('lets a plug-in be nothing but backgrounds', () => {
+    expect(parseManifest({ ...only, spaceBackgrounds: [background] }).spaceBackgrounds).toHaveLength(1)
+    expect(() => parseManifest({ ...only, spaceBackgrounds: [] })).toThrow('needs a main script')
+  })
+
+  it('says what is wrong with one', () => {
+    expect(() => parseManifest({ ...only, spaceBackgrounds: [{ ...background, tile: { size: 1, path: 'M0 0h1' } }] })).toThrow('plugin.json: the space background “mist” needs a tile size from 8 to 240')
+  })
+
+  it('accepts the example of the documentation', () => {
+    const section = readFileSync(join(import.meta.dirname, '../../../docs/plugins.md'), 'utf8').split('### 1.16 Space backgrounds')[1]
+    const manifest = parseManifest(JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]))
+    expect(manifest.extends).toEqual(['space.background'])
+    expect(manifest.spaceBackgrounds.length).toBeGreaterThan(1)
   })
 })
 

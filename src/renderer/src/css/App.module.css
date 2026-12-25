@@ -10,3 +10,8 @@
 
 /* Settings actions can report success or errors while the dialog is open. */
 .toast { z-index: 50; }
+
+.backdrop { min-height: 100%; }
+.backdrop :global(.topbar) {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}

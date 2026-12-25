@@ -1,0 +1,23 @@
+{
+  "api": 1,
+  "id": "backgrounds-only",
+  "name": "Backgrounds only",
+  "version": "1.0.0",
+  "spaceBackgrounds": [
+    {
+      "id": "hills",
+      "label": "Hills",
+      "light": { "background": "#e8f3ea", "ink": "#1f5a3224" },
+      "dark": { "background": "#14241a", "ink": "#c8f0d41f" },
+      "color": "mint",
+      "pattern": "waves",
+      "tile": { "size": 48, "path": "M0 36 Q12 20 24 36 T48 36", "line": 2 }
+    },
+    {
+      "id": "evening",
+      "label": "Evening",
+      "light": { "background": "#f3e8f5", "ink": "#4a1f5a1f" },
+      "dark": { "background": "#22162a", "ink": "#ffffff1a" }
+    }
+  ]
+}

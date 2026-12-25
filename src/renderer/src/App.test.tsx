@@ -187,3 +187,53 @@ it('follows a renamed space with the place opened in it, and ignores notes outsi
   await act(() => Promise.resolve(sidebar.onOpenNote('Elsewhere.md')))
   expect(openedPlaces()).toEqual({ New: { kind: 'note', path: 'New/Cells.md' } })
 })
+
+it('makes the folder and the space of the sidebar’s New space only when it is created', async () => {
+  const createNoteFolder = vi.fn((_parent: string, name: string) => Promise.resolve(name))
+  Object.assign(window.api, {
+    createNoteFolder,
+    noteTree: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await act(() => Promise.resolve(sidebar.onNewSpace!()))
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'Music', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(createNoteFolder).not.toHaveBeenCalled()
+  await act(() => Promise.resolve([...document.querySelectorAll('button')].find((b) => b.textContent === 'Skip and create')!.click()))
+  expect(createNoteFolder).toHaveBeenCalledExactlyOnceWith('', 'Music')
+  expect(stored.spaces).toMatchObject({ Old: space, Music: { color: 'sky', pattern: 'dots' } })
+  expect(sidebar.activeFolder).toBe('Music')
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+it('shows a space in the background of a plug-in while the plug-in is on, and in its own color otherwise', async () => {
+  const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa833' }, dark: { background: '#14162e', ink: '#c9ccff40' } }]
+  const listeners = new Set<() => void>()
+  let groups: object[] = [{ pluginId: 'papers', pluginName: 'Study Papers', backgrounds }]
+  Object.assign(window.api, {
+    pluginBackgrounds: () => Promise.resolve(groups),
+    onPluginsChanged: (tell: () => void) => {
+      listeners.add(tell)
+      return () => listeners.delete(tell)
+    }
+  })
+  stored = { spaces: { Old: { ...space, background: 'plugin:papers/stars' } } }
+  await loadSettings()
+  act(() => root.unmount())
+  root = createRoot(host)
+  await act(() => Promise.resolve(root.render(<App />)))
+  await act(() => Promise.resolve(sidebar.onOpenNote('Old/Cells.md')))
+  const content = host.querySelector<HTMLElement>('.content')!
+  expect(content.style.getPropertyValue('--own-light')).toBe('#eef0ff')
+  groups = []
+  await act(async () => {
+    listeners.forEach((tell) => tell())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(content.style.getPropertyValue('--own-light')).toBe('')
+  expect(content.className).toContain('color-sky')
+})

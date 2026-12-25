@@ -7,7 +7,8 @@ import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
-import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
+import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
+import { examToAdd, isOwnExam, ownExam, shownExam, type ExamModule, type ShownExam } from '../shared/exam'
 import { readSpaceResume, relocateSpaceResume, SPACE_RESUME_SETTING } from '../shared/spaceResume'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -15,6 +16,7 @@ import {
   decksOfGroup,
   SPACE_PATTERNS,
   generateSpace,
+  lookOf,
   moveModule,
   newGroup,
   newId,
@@ -23,13 +25,18 @@ import {
   readSpaces,
   relocateSpaces,
   unsorted,
+  withLook,
   type Space,
+  type SpaceColor,
   type SpaceGroup,
+  type SpaceLook,
   type SpaceModule,
-  type SpaceModuleKind
+  type SpaceModuleKind,
+  type SpacePattern
 } from '../shared/spaces'
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
+import { keepExamLinks } from './examLinks'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -48,6 +55,9 @@ export interface NotesAccess {
 
 const SPACES = 'spaces'
 const FAVORITES = 'favoriteSpaces'
+
+const changedLook = (now: SpaceLook, color?: SpaceColor, pattern?: SpacePattern): SpaceLook =>
+  color === undefined && pattern === undefined ? lookOf(now) : { color: color ?? now.color, pattern: pattern ?? now.pattern }
 const DEFAULTS = 'spaceDefaults'
 
 const text = (value: unknown) => ({
@@ -94,7 +104,7 @@ const moduleKind = z.discriminatedUnion('kind', [
       title: z.string().optional().describe('The name of the exam'),
       date: examDate.nullable().optional().describe('The day of the exam, YYYY-MM-DD; without one the widget asks the user for it')
     })
-    .describe('A countdown to an exam: the days left and how many new cards a day it takes to start every card of the space before it. It is not an event of the calendar'),
+    .describe('A countdown to an exam: the days left and how many new cards a day it takes to start every card of the space before it. It shows an exam of the calendar: with a date it adds that exam there, without one it shows the next exam of the space'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -136,18 +146,46 @@ export function registerSpaceTools(
     throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
   }
 
-  const nameOf = (m: SpaceModule): string => {
+  const calendar = (): CalendarEvent[] => readCalendarEvents(service.settings()[CALENDAR_SETTING])
+  const examOf = (path: string, m: ExamModule) => shownExam(m, path, calendar(), toLocalDate(new Date()))
+  const saveExam = (event: CalendarEvent): void => {
+    const events = calendar()
+    service.setSetting(CALENDAR_SETTING, events.some((e) => e.id === event.id) ? events.map((e) => (e.id === event.id ? event : e)) : [...events, event])
+  }
+  const withoutExam = (path: string, m: ExamModule, shown: ShownExam | null): ExamModule => {
+    const { eventId, ...unlinked } = { ...m, date: null }
+    if (shown?.inCalendar && isOwnExam(shown.event, m, path)) {
+      service.setSetting(CALENDAR_SETTING, calendar().filter((e) => e.id !== shown.event.id))
+      return unlinked
+    }
+    if (shown?.inCalendar && eventId === shown.event.id && examOf(path, unlinked)?.event.id === eventId)
+      throw new Error(`The countdown shows the exam "${shown.event.title}" of the calendar, and would go on showing it as the next exam of the space; delete_calendar_event with the id ${eventId} removes that exam`)
+    return unlinked
+  }
+  const changeExam = (path: string, m: ExamModule, title: string | undefined, date: string | null | undefined): ExamModule => {
+    if (title === undefined && date === undefined) return m
+    const named = { ...m, title: title ?? m.title }
+    const shown = examOf(path, m)
+    if (date === null) return withoutExam(path, named, shown)
+    const day = date ?? shown?.event.date
+    if (day === undefined) return named
+    const event = shown?.inCalendar ? shown.event : examToAdd(m, day, path, calendar())
+    saveExam({ ...event, title: title ?? event.title, date: day })
+    return shown?.inCalendar && date === undefined ? named : { ...named, eventId: event.id, date: null }
+  }
+
+  const nameOf = (m: SpaceModule, path: string): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
     if (m.kind === 'link') return m.title || m.url
-    if (m.kind === 'exam') return m.title || m.kind
+    if (m.kind === 'exam') return examOf(path, m)?.event.title || m.title || m.kind
     return m.kind
   }
-  const describeModule = (m: SpaceModule) => ({
+  const describeModule = (m: SpaceModule, path: string) => ({
     id: m.id,
     kind: m.kind,
-    name: nameOf(m),
+    name: nameOf(m, path),
     width: m.w,
     collapsed: m.collapsed,
     ...(m.kind === 'deck' && { deck_id: m.deckId }),
@@ -156,16 +194,17 @@ export function registerSpaceTools(
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
     ...(m.kind === 'link' && { url: m.url, title: m.title, embed: m.embed }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
-    ...(m.kind === 'exam' && { title: m.title, date: m.date }),
+    ...(m.kind === 'exam' && { title: examOf(path, m)?.event.title || m.title, date: examOf(path, m)?.event.date ?? null }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
   })
   const describeSpace = (path: string, space: Space) => ({
     path,
     color: space.color,
     pattern: space.pattern,
+    background: space.background ?? null,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
-    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map(describeModule) }))
+    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
   })
 
   const linkUrl = (input: string): string => {
@@ -218,13 +257,14 @@ export function registerSpaceTools(
 
   server.registerTool(
     'list_spaces',
-    { description: 'The spaces (folders made into pages) with their color, pattern, favorite mark and how many groups and modules they hold.', annotations: read.annotations },
+    { description: 'The spaces (folders made into pages) with their color, pattern, background from a plug-in (it covers color and pattern; null for none), favorite mark and how many groups and modules they hold.', annotations: read.annotations },
     () =>
       text(
         Object.entries(spaces()).map(([p, s]) => ({
           path: p,
           color: s.color,
           pattern: s.pattern,
+          background: s.background ?? null,
           icon: s.icon ?? null,
           favorite: favorites().includes(p),
           groups: s.groups.length,
@@ -235,7 +275,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space',
-    { description: 'A space in full: color, pattern and its groups with every module (decks, folders, notes, files, texts, images, to-do lists, statistics, plug-in blocks) and its id.', inputSchema: { path }, annotations: read.annotations },
+    { description: 'A space in full: color, pattern, background from a plug-in (it covers color and pattern; null for none) and its groups with every module (decks, folders, notes, files, texts, images, to-do lists, statistics, plug-in blocks) and its id.', inputSchema: { path }, annotations: read.annotations },
     ({ path: p }) => {
       const space = spaceAt(p)
       const children = findFolderNode(tree(), p)?.children ?? []
@@ -248,15 +288,15 @@ export function registerSpaceTools(
     'create_space',
     {
       description:
-        'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings.',
+        'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings; giving either leaves out a plug-in background set there.',
       inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() }
     },
     ({ path: p, color: c, pattern: pt, icon: ic, favorite, empty }) => {
       if (!folderExists(p)) throw new Error(`There is no folder "${p}"; create_folder makes one`)
       if (spaces()[p]) throw new Error(`"${p}" is a space already`)
       const defaults = readSpaceDefaults(service.settings()[DEFAULTS])
-      const made = empty ? { color: defaults.color, pattern: defaults.pattern, groups: [] } : generateSpace(findFolderNode(tree(), p)?.children ?? [], defaults)
-      const space: Space = { ...made, color: c ?? made.color, pattern: pt ?? made.pattern, ...(ic && { icon: ic }) }
+      const made = empty ? { ...lookOf(defaults), groups: [] } : generateSpace(findFolderNode(tree(), p)?.children ?? [], defaults)
+      const space: Space = { ...withLook(made, changedLook(made, c, pt)), ...(ic && { icon: ic }) }
       const undoToken = undoPoint()
       saveSpaces({ ...spaces(), [p]: space })
       if (favorite) service.setSetting(FAVORITES, [...favorites().filter((f) => f !== p), p])
@@ -268,7 +308,7 @@ export function registerSpaceTools(
   server.registerTool(
     'update_space',
     {
-      description: "Change a space's color, pattern, icon or favorite mark; only what you give changes. icon: null gives it the icon of every space again.",
+      description: "Change a space's color, pattern, icon or favorite mark; only what you give changes, but a color or pattern also removes a plug-in background, which would hide it. icon: null gives it the icon of every space again.",
       inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.nullable().optional(), favorite: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
@@ -285,7 +325,7 @@ export function registerSpaceTools(
           (s) => {
             const { icon: _icon, ...rest } = s
             const nextIcon = ic === undefined ? s.icon : (ic ?? undefined)
-            return { ...rest, color: c ?? s.color, pattern: pt ?? s.pattern, ...(nextIcon && { icon: nextIcon }) }
+            return { ...withLook(rest, changedLook(s, c, pt)), ...(nextIcon && { icon: nextIcon }) }
           },
           undoToken
         )
@@ -379,7 +419,8 @@ export function registerSpaceTools(
       }
     },
     ({ path: p, module, group_id, group_title, before_module_id, width }) => {
-      const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      const wanted: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      const made: SpaceModule = wanted.kind === 'exam' ? { ...wanted, date: null } : wanted
       return text({
         module_id: made.id,
         ...edit(p, `Added a module to "${p}"`, (current) => {
@@ -392,6 +433,7 @@ export function registerSpaceTools(
             into = fresh.id
           }
           if (!groups.some((g) => g.id === into)) throw new Error(`There is no group ${into}`)
+          if (wanted.kind === 'exam' && wanted.date) saveExam(ownExam(wanted, wanted.date, p))
           return {
             ...s,
             groups: groups.map((g) => {
@@ -419,7 +461,7 @@ export function registerSpaceTools(
         title: z.string().optional().describe('For a to-do list, a link or an exam countdown'),
         url: z.string().optional().describe('For a link: its web address'),
         embed: z.boolean().optional().describe('For a link: show the page or video inside the space instead of as a link'),
-        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null for none'),
+        date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null to take the exam it made out of the calendar; an exam that was made in the calendar stays there'),
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
         size: z.enum(['small', 'medium', 'large']).optional().describe('For an image'),
@@ -428,11 +470,13 @@ export function registerSpaceTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) =>
-      text(
+    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) => {
+      if (title !== undefined || date !== undefined) keepExamLinks(service)
+      return text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
+          if (group_id && !s.groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
@@ -445,7 +489,7 @@ export function registerSpaceTools(
                   title: title ?? found.title,
                   items: items ? items.map((i) => ({ id: i.id ?? newId(), text: i.text, done: i.done === true })) : found.items
                 }
-            : found.kind === 'exam' ? { ...found, ...base, title: title ?? found.title, date: date === undefined ? found.date : date }
+            : found.kind === 'exam' ? { ...changeExam(p, found, title, date), ...base }
               : { ...found, ...base }
           const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? next : m)) })) }
           const target = group_id ?? s.groups.find((g) => g.modules.some((m) => m.id === module_id))?.id
@@ -453,6 +497,7 @@ export function registerSpaceTools(
           return group_id || before_module_id ? moveModule(replaced, module_id, { group: target, before: before_module_id }) : replaced
         })
       )
+    }
   )
 
   server.registerTool(
@@ -686,20 +731,20 @@ export function registerSpaceTools(
 
   server.registerTool(
     'get_space_defaults',
-    { description: 'What every new space starts with: color, pattern, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
+    { description: 'What every new space starts with: color, pattern, background from a plug-in if one is set, whether it is playful (pop-in, cheering statistics), and autoSort: whether what is new in the folder of any space goes into a group by itself.', annotations: read.annotations },
     () => text(readSpaceDefaults(service.settings()[DEFAULTS]))
   )
 
   server.registerTool(
     'update_space_defaults',
     {
-      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes.',
+      description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes, but a color or pattern also removes a plug-in background.',
       inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional(), autoSort: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
     ({ color: c, pattern: pt, playful, autoSort }) => {
       const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
-      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
+      const next = { ...changedLook(now, c, pt), playful: playful ?? now.playful, autoSort: autoSort ?? now.autoSort }
       service.setSetting(DEFAULTS, next)
       changed({ summary: 'Changed what new spaces start with' })
       return text(next)
@@ -867,7 +912,8 @@ export function registerSpaceTools(
       if (!found) throw new Error(`There is no module ${module_id}`)
       const undoToken = undoPoint()
       const { id: _id, w, collapsed, ...kind } = found
-      const copied: SpaceModule = { ...newModule(kind), w, collapsed }
+      const exam = found.kind === 'exam' ? examOf(from, found) : null
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]

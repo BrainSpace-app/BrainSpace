@@ -4,6 +4,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
+import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
@@ -579,6 +580,7 @@ export interface BrainSpaceApi {
   /** Sets sync up and syncs for the first time. */
   syncConnect(input: SyncConnect): Promise<SyncConnected>
   syncNow(): Promise<SyncStatus>
+  syncSetFiles(on: boolean): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
   syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
   /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */
@@ -592,6 +594,7 @@ export interface BrainSpaceApi {
    * in. Tells whether the account has synced data already; `syncConnect` then takes the sync password.
    */
   syncSignIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect>
+  syncSignInAgain(how: 'window' | 'browser'): Promise<SyncStatus>
   /** Gives up a sign-in that is waiting for the user. */
   syncStopSignIn(): Promise<void>
   /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */
@@ -682,7 +685,7 @@ export interface BrainSpaceApi {
   /** When the note was made and last changed. */
   noteDates(path: string): Promise<NoteDates>
   /** Saves an existing note; fails when it was moved or deleted meanwhile. */
-  writeNote(path: string, text: string): Promise<void>
+  writeNote(path: string, text: string, base?: string): Promise<string>
   /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
   createNote(folder: string, name: string): Promise<string>
   /** Creates a folder in `parent`. Returns its path. */
@@ -752,6 +755,7 @@ export interface BrainSpaceApi {
   /** What the window loads for each enabled plug-in that passed the script checks. */
   /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
   pluginThemes(): Promise<PluginThemeGroup[]>
+  pluginBackgrounds(): Promise<PluginBackgroundGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
   /** The text of a file of a plug-in's window module (`PluginUiSource.module` or `styles`). */
   pluginUiFile(id: string, file: string): Promise<string>

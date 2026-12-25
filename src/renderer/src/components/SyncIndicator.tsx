@@ -12,7 +12,7 @@ export function syncState(status: SyncStatus): State | null {
   if (places.some((p) => p.state === 'error')) return 'failed'
   if (places.some((p) => p.locked)) return 'locked'
   if (places.some((p) => p.pending || p.lastSync === null || p.unreadable > 0)) return 'waiting'
-  if (places.some((p) => p.skipped.length > 0)) return 'partial'
+  if (status.library.folderMissing || places.some((p) => p.skipped.length > 0)) return 'partial'
   return 'synced'
 }
 

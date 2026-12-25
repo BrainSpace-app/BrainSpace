@@ -18,7 +18,8 @@ From the user's request decide, and say in a few lines before writing code:
 
 - **id**: `a-z`, `0-9`, `-`, at most 40 characters. It is the folder name. Check `plugins/<id>` does not exist.
 - **Parts**: a script (`main`) for script-side points, files, network, services, MCP tools, import/export; a window
-  module (`ui`) for anything shown; both when the window calls the script with `api.call`.
+  module (`ui`) for anything shown; both when the window calls the script with `api.call`. Neither for color themes
+  (`themes`) and backgrounds for spaces (`spaceBackgrounds`): they are data in `plugin.json` (sections 1.12 and 1.16).
 - **`extends`**: only the points it really uses. A window module that registers an undeclared point fails to load; a
   declared script point without a handler fails the process check.
 - **`permissions`**: every one of `cards`, `network`, `files`, `programs` the plug-in uses. They are shown to the user
