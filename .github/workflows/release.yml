@@ -41,12 +41,20 @@ jobs:
             echo "::error::$tag exists already, raise the version in package.json first"
             exit 1
           fi
-          if gh release view "$tag" > /dev/null 2>&1; then
+          lookup_error=$(mktemp)
+          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> "$lookup_error"); then
+            if [ "$is_draft" != true ]; then
+              echo "::error::the release $tag is published already, raise the version in package.json first"
+              exit 1
+            fi
             gh release edit "$tag" --draft --target "$GITHUB_SHA"
-          else
+          elif grep -q "release not found" "$lookup_error"; then
             prerelease=()
             [[ "$tag" == *-* ]] && prerelease=(--prerelease)
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BrainSpace ${tag#v}" --generate-notes "${prerelease[@]}"
+          else
+            echo "::error::cannot look up the release $tag: $(cat "$lookup_error")"
+            exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
