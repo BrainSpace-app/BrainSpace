@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CalendarEvent } from './calendar'
-import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
-import { newModule, readSpaces } from './spaces'
+import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, linkJoinedExams, shownExam, unlinkExams, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
+import { newModule, readSpaces, type Space } from './spaces'
 
 const deck = (id: number, newCards: number, newPerDay: number, more: Partial<ExamDeck> = {}): ExamDeck => ({
   id,
@@ -107,6 +107,20 @@ describe('the exam of the calendar', () => {
     expect(examToAdd(module(), '2027-01-05', 'Math', elsewhere).id).toBe('exam-m@Math')
     expect(examToAdd(module(), '2027-01-05', 'Math', [event('exam-m', '2027-02-01')]).id).toBe('exam-m')
     expect(examToAdd(module(), '2027-01-05', 'Math', []).id).toBe('exam-m')
+  })
+
+  it('gets an id of its own when an exam of the space has the next one', () => {
+    const taken = [event('exam-m', '2027-02-01', 'Stats'), event('exam-m@Math', '2026-01-01')]
+    expect(examToAdd(module(), '2027-01-05', 'Math', taken).id).toBe('exam-m@Math~2')
+  })
+
+  it('is linked to the countdowns that only had its day, and unlinked again', () => {
+    const page = (m: ExamModule): Space => ({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [m] }] })
+    const spaces = { Math: page(module({ date: '2027-01-05' })), Stats: page(module({ id: 's', date: '2027-01-05' })), Bio: page(module({ id: 'b' })) }
+    const { spaces: linked, links } = linkJoinedExams(spaces, [event('same', '2027-01-05')])
+    expect(linked).toEqual({ ...spaces, Math: page(module({ eventId: 'same' })) })
+    expect(unlinkExams(linked, links)).toEqual(spaces)
+    expect(linkJoinedExams(linked, [event('same', '2027-01-08')]).spaces).toBe(linked)
   })
 
   it('is not an event that became something else', () => {
