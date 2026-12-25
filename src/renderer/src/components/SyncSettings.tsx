@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
 import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncLibraryStatus, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
@@ -17,6 +17,8 @@ import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { Modal } from './Modal'
+
+const SyncDetails = lazy(() => import('./SyncProgress').then((m) => ({ default: m.SyncDetails })))
 
 /** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
 type Kind = string
@@ -420,7 +422,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </SettingRow>
         )}
         <SettingRow label="Status">
-          <span className={`${styles.state} ${look}`}>{text}</span>
+          <span className={`${styles.state} ${look} ${status.progress ? styles.measured : ''}`}>{status.progress ? <Suspense fallback={text}><SyncDetails progress={status.progress} /></Suspense> : text}</span>
           <Button variant="outline" size="sm" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
             Sync now
           </Button>

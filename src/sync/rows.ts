@@ -523,6 +523,10 @@ export class SyncRows {
     return rows.map((r) => r.doc_id)
   }
 
+  newDocs(target: string): string[] {
+    return (this.db.prepare(`SELECT doc_id FROM sync_docs WHERE doc_id NOT IN (SELECT doc_id FROM sync_sent WHERE target = ?)`).all(target) as { doc_id: string }[]).map((row) => row.doc_id)
+  }
+
   /** What the target has not got, by document: the updates since, or all of a document it never got from here. */
   pending(target: string): Map<string, Pending> {
     const out = new Map<string, Pending>()

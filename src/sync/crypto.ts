@@ -565,7 +565,17 @@ export class EncryptedCodec implements Codec {
   }
 
   /** The key to write with; makes the document's first key when it has none. */
-  private async writeKey(doc: string): Promise<DocKey> {
+  private readonly making = new Map<string, Promise<DocKey>>()
+
+  private writeKey(doc: string): Promise<DocKey> {
+    const started = this.making.get(doc)
+    if (started) return started
+    const making = this.findOrMakeKey(doc).finally(() => this.making.delete(doc))
+    this.making.set(doc, making)
+    return making
+  }
+
+  private async findOrMakeKey(doc: string): Promise<DocKey> {
     const [first] = await this.docKeys(doc)
     if (this.lacksTrustedKey(doc)) throw new KeysNotTrusted()
     if (first && !this.unwritable.has(doc)) return first

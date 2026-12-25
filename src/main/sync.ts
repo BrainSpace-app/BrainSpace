@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -31,6 +31,10 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
   has: (name) => {
     const path = media.path(name)
     return !!path && existsSync(path)
+  },
+  size: (name) => {
+    const path = media.path(name)
+    return path ? (statSync(path, { throwIfNoEntry: false })?.size ?? null) : null
   },
   read: (name) => {
     const path = media.path(name)
@@ -139,7 +143,7 @@ export function deckKeeper({ store, media, backupDir, trash, clock }: Pick<SyncD
 function desktopPlatform(deps: SyncDeps): SyncPlatform {
   const clock = deps.clock ?? Date.now
   return {
-    files: (target): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: deps.fetch })),
+    files: (target, measured): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: measured ? measured(deps.fetch ?? fetch) : deps.fetch })),
     folder: {
       exists: (path) => Promise.resolve(existsSync(path)),
       isEmpty: (path) => Promise.resolve(readdirSync(path).filter((name) => !name.startsWith('.')).length === 0),
