@@ -504,6 +504,19 @@ describe('a background of a plug-in', () => {
   })
 })
 
+it('reads and writes only notes, so that a PDF is never overwritten', () => {
+  notes.createFolder('', 'Uni')
+  notes.createNote('', 'Uni')
+  writeFileSync(join(dir, 'Notes', 'Uni', 'a.pdf'), 'pdf bytes')
+  for (const path of ['Uni/a.pdf', 'Uni/a']) {
+    expect(() => call('write_note', { path, text: 'gone' })).toThrow('note')
+    expect(() => call('read_note', { path })).toThrow('note')
+  }
+  expect(notes.read('Uni/a.pdf')).toBe('pdf bytes')
+  call('write_note', { path: 'Uni', text: 'hello' })
+  expect(call('read_note', { path: 'Uni.md' })).toEqual({ path: 'Uni.md', text: 'hello' })
+})
+
 it('returns with every change of a space the token that takes it back', () => {
   notes.createFolder('', 'Math')
   notes.createFolder('', 'Art')

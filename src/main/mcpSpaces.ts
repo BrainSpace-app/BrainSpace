@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
-import { isWithin, movedPath } from '../shared/notes'
+import { isWithin, movedPath, NOTE_EXTENSION } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
 import { examToAdd, isOwnExam, ownExam, shownExam, type ExamModule, type ShownExam } from '../shared/exam'
@@ -144,6 +144,13 @@ export function registerSpaceTools(
   const existing = (path: string): string => {
     if (onDisk(path)) return path
     if (onDisk(`${path}.md`)) return `${path}.md`
+    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+  }
+
+  const noteAt = (path: string): string => {
+    const note = path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`
+    if (onDisk(note) && statSync(access.notes().absolute(note)).isFile()) return note
+    if (onDisk(path)) throw new Error(`"${path}" is not a note`)
     throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
   }
 
@@ -583,7 +590,7 @@ export function registerSpaceTools(
   )
 
   server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: given }) => {
-    const p = existing(given)
+    const p = noteAt(given)
     return text({ path: p, text: access.notes().read(p) })
   }
   )
@@ -592,7 +599,7 @@ export function registerSpaceTools(
     'write_note',
     { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { idempotentHint: true } },
     ({ path: given, text: body }) => {
-      const p = existing(given)
+      const p = noteAt(given)
       access.notes().write(p, body)
       changed({ summary: `Changed the note "${p}"` })
       return text({ path: p, written: true })
