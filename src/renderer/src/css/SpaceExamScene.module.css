@@ -127,17 +127,6 @@
   border-color: var(--tone);
   background: var(--tone);
 }
-.pattern-grid .stone { border-radius: 0.12rem; }
-.pattern-lines .stone {
-  width: 0.95rem;
-  height: 0.35rem;
-  border-radius: 1rem;
-  rotate: calc(var(--slope) * 22deg);
-}
-.pattern-dots .stone {
-  width: 0.45rem;
-  height: 0.45rem;
-}
 
 .goal,
 .traveler {
