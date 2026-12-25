@@ -1,9 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import type { ActivityEntry } from '../../shared/spaceActivity'
-import { unwrapUpdate } from '../engine'
+import { SyncEngine, unwrapUpdate } from '../engine'
 import { contents, remove, rename, text, tree } from './libraryHarness'
 import { addDeck, decksOf, PeopleBench, placeDeck, type PersonDevice } from './spacesHarness'
 
@@ -274,6 +275,28 @@ function repeatable(seed: number): void {
   })
 }
 
+function repeatableWinners(seed: number): void {
+  const next = random(seed + 0.25)
+  const engine = SyncEngine.prototype as unknown as { attach(loaded: { doc: Y.Doc }): void }
+  const attach = engine.attach
+  vi.spyOn(engine, 'attach').mockImplementation(function (this: SyncEngine, loaded) {
+    loaded.doc.clientID = Math.floor(next() * 2 ** 32)
+    attach.call(this, loaded)
+  })
+}
+
+function repeatableUids(seed: number): void {
+  const next = random(seed + 0.75)
+  const pragma = Database.prototype.pragma
+  vi.spyOn(Database.prototype, 'pragma').mockImplementation(function (this: Database.Database, source, options) {
+    if (source.startsWith('journal_mode')) {
+      this.function('randomblob', (size) => Buffer.from(Array.from({ length: Number(size) }, () => Math.floor(next() * 256))))
+      this.function('random', () => Math.floor(next() * 2 ** 32))
+    }
+    return pragma.call(this, source, options)
+  })
+}
+
 const outcome = (play: Play): object => play.all.map((d) => [contents(d), decksOf(d), d.service.settings().spaces])
 
 describe('several people in one space, at random', () => {
@@ -326,7 +349,10 @@ describe('several people in one space, at random', () => {
     it(`changes nothing but the activity itself (${seed})`, async () => {
       const outcomes: object[] = []
       for (const withActivity of [true, false]) {
+        vi.restoreAllMocks()
         repeatable(seed)
+        repeatableWinners(seed)
+        repeatableUids(seed)
         const play = new Play(seed, withActivity)
         try {
           await play.start()
