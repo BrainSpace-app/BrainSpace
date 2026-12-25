@@ -12,7 +12,7 @@ import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './lib
 import { USER_SCOPE, type FileRow, type MountRow, type ScopedRows, type SyncRows } from './rows'
 import type { KeptSpace } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
-import { sha256 } from './transport'
+import { ELSEWHERE, sha256, type ExpectedTransfer, type TransferStage } from './transport'
 
 export type { ItemKind }
 
@@ -72,6 +72,10 @@ interface OnDisk {
 
 type Transact = (fn: () => void) => void
 type Fetch = (hash: string) => Promise<Uint8Array | null>
+export interface TransferPlan {
+  isFirst: boolean
+  expect: (stage: TransferStage, scope: string, transfers: readonly ExpectedTransfer[], target?: string) => void
+}
 
 const MOVING = 'moving-'
 const movingUid = (path: string): string | null => /^moving-([0-9a-z-]{36})-[^/]*$/i.exec(path)?.[1] ?? null
@@ -183,13 +187,20 @@ export class Library {
     host.setSetting('spaces', { ...pages, ...renameSpaceImages(own, renamed) })
   }
 
-  async send(scope: string, target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void): Promise<void> {
+  absentFiles(scope: string): ExpectedTransfer[] {
+    if (!this.deps.host.withFiles()) return []
+    const here = new Set(this.deps.rows.scoped(scope).files().map((row) => row.hash))
+    return [...new Tree(this.deps.doc(scope)).nodes.values()].flatMap((node) => (node.kind === 'file' && !here.has(node.hash) ? [{ id: node.hash, size: node.size }] : []))
+  }
+
+  async send(scope: string, target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void, plan?: TransferPlan): Promise<void> {
     const unsent: LibraryProblem[] = []
     this.unsent.set(scope, unsent)
     const { rows, host } = this.area(scope)
     const waiting = rows.files().filter((row) => row.kind === 'file' && row.hash && !known(row.hash))
     if (!waiting.length) return
     const there = await target.has(waiting.map((row) => row.hash!))
+    plan?.expect('files-out', scope, waiting.flatMap(({ hash, size }, i) => (there[i] ? [] : [{ id: hash!, size }])))
     for (const [i, row] of waiting.entries()) {
       if (!there[i]) {
         try {
@@ -470,7 +481,7 @@ export class Library {
     this.edited.set(mount.doc, edited)
   }
 
-  async exchange(fetch: (scope: string) => Fetch, target: string): Promise<boolean> {
+  async exchange(fetch: (scope: string) => Fetch, target: string, plan?: TransferPlan): Promise<boolean> {
     const signature = this.deps.host.signature()
     this.stale = false
     this.unfinished = false
@@ -478,7 +489,7 @@ export class Library {
     this.left = []
     this.failed = []
     try {
-      const changed = await this.run(fetch, target)
+      const changed = await this.run(fetch, target, plan)
       this.seen = changed ? '' : signature
       return changed
     } catch (e) {
@@ -487,11 +498,11 @@ export class Library {
     }
   }
 
-  private async run(fetch: (scope: string) => Fetch, target: string): Promise<boolean> {
+  private async run(fetch: (scope: string) => Fetch, target: string, plan?: TransferPlan): Promise<boolean> {
     const { rows } = this.deps
     this.locate()
     rows.transaction(() => this.deps.transact(() => this.absorb()))
-    const own = new Exchange(this.area(USER_SCOPE), fetch(USER_SCOPE), target)
+    const own = new Exchange(this.area(USER_SCOPE), fetch(USER_SCOPE), target, plan)
     let changed = await own.run()
     this.collect(own, '')
     if (own.missing || !own.arranged) return changed
@@ -504,7 +515,7 @@ export class Library {
         this.left.push({ path, reason: 'the folder of this shared space is missing. Nothing is deleted for the others. Put the folder back, or join again' })
         continue
       }
-      const exchange = new Exchange(this.area(mount.doc), fetch(mount.doc), target)
+      const exchange = new Exchange(this.area(mount.doc), fetch(mount.doc), target, plan)
       try {
         changed = (await exchange.run()) || changed
         if (exchange.arranged && !exchange.changedLately && !this.isLost(mount.doc)) running.set(mount.doc, exchange)
@@ -779,7 +790,8 @@ class Exchange {
   constructor(
     private readonly deps: Area,
     private readonly fetch: Fetch,
-    private readonly target: string
+    private readonly target: string,
+    private readonly plan?: TransferPlan
   ) {
     this.rows = deps.rows
     this.host = deps.host
@@ -1085,7 +1097,7 @@ class Exchange {
 
   private place(tree: Tree, uid: string, disk: OnDisk, row: FileRow | null, sentTo: string[] | null): void {
     const node = tree.nodes.get(uid)!
-    const conflict = node.kind === 'note' ? !this.mergeNote(tree, node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk.hash!, row)
+    const conflict = node.kind === 'note' ? !this.mergeNote(tree, node, disk.text!, row) : node.kind === 'file' && !this.mergeFile(tree, node, disk, row)
     let at = uid
     if (conflict) {
       at = crypto.randomUUID()
@@ -1123,7 +1135,8 @@ class Exchange {
     this.rewritten.add(node.uid)
   }
 
-  private mergeFile(tree: Tree, node: Node, mine: string, row: FileRow | null): boolean {
+  private mergeFile(tree: Tree, node: Node, disk: OnDisk, row: FileRow | null): boolean {
+    const mine = disk.hash!
     if (mine === node.hash) return true
     if (mine === row?.hash && !unseenTexts(node, row.version, this.deps.device).length) return true
     if (node.hash !== row?.hash) {
@@ -1132,7 +1145,7 @@ class Exchange {
     }
     const seen = this.takenIn(node, row)
     this.seenVersions.set(node.uid, seen)
-    tree.set(node.uid, { hash: mine })
+    tree.set(node.uid, { hash: mine, size: disk.item.size })
     this.noteText(tree, node, seen)
     return true
   }
@@ -1287,8 +1300,30 @@ class Exchange {
     return joined(parentPath(path), numbered(nameOf(path), taken))
   }
 
+  private expectFiles(tree: Tree, blocked: Set<string>, { isFirst, expect }: TransferPlan): void {
+    const incoming: ExpectedTransfer[] = []
+    const outgoing: ExpectedTransfer[] = []
+    const elsewhere: ExpectedTransfer[] = []
+    for (const { uid, kind, parent, hash, size } of tree.nodes.values()) {
+      if (kind !== 'file' || blocked.has(uid) || blocked.has(parent)) continue
+      const disk = this.onDisk.get(uid)
+      if (disk?.frozen) continue
+      if (disk?.hash !== hash) {
+        incoming.push({ id: hash, size })
+        continue
+      }
+      const sentTo = this.sentTo.get(uid)
+      if (isFirst || (sentTo && !sentTo.includes(this.target))) outgoing.push({ id: hash, size: disk.item.size })
+      if (sentTo && !sentTo.some((target) => target !== this.target)) elsewhere.push({ id: hash, size: disk.item.size })
+    }
+    expect('files-in', this.deps.scope, incoming)
+    expect('files-out', this.deps.scope, outgoing)
+    expect('files-out', this.deps.scope, elsewhere, ELSEWHERE)
+  }
+
   private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>, index: Map<string, FileRow>): Promise<void> {
     if (!this.withFiles) return
+    if (this.plan) this.expectFiles(tree, blocked, this.plan)
     for (const node of tree.nodes.values()) {
       if (node.kind === 'folder' || blocked.has(node.uid) || blocked.has(node.parent)) continue
       const disk = this.onDisk.get(node.uid)

@@ -13,6 +13,7 @@ import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, giveNewestKey, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, SignedOutError, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Member, type Rekeying, type Tokens } from './server'
+import type { SyncTracker } from './progress'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import { isSharedDoc } from './spaceLinks'
 import { contentOf } from './spaceContent'
@@ -187,7 +188,7 @@ export interface SyncPlatform {
   spaceFolders?: SharedSpaceEngine
   keepDeck?: KeepDeck
   /** The files of a folder or WebDAV target. */
-  files(target: OwnTarget): Files
+  files(target: OwnTarget, measured?: (request: typeof fetch) => typeof fetch): Files
   /** Folder targets: `child` is the path of a folder inside one. */
   folder: {
     exists(path: string): Promise<boolean>
@@ -291,6 +292,7 @@ export class SyncCore {
   /** Writes to the keychain, one after the other. */
   private keychainWrites: Promise<void> = Promise.resolve()
 
+  private tracker: SyncTracker | null = null
   private readonly spaces: SpaceSharing
 
   constructor(private readonly deps: SyncCoreDeps) {
@@ -498,8 +500,8 @@ export class SyncCore {
     }
   }
 
-  private files(target: Exclude<SyncTarget, { kind: 'server' }>): Files {
-    if (target.kind !== 'plugin') return this.deps.platform.files(target)
+  private files(target: Exclude<SyncTarget, { kind: 'server' }>, tracker?: SyncTracker): Files {
+    if (target.kind !== 'plugin') return this.deps.platform.files(target, tracker && ((request) => tracker.fetch(request)))
     const problem = this.pluginProblem(target)
     const host = this.deps.platform.pluginTargets
     if (problem || !host) return unusable(problem ?? 'Plug-in sync targets are not available.')
@@ -518,9 +520,9 @@ export class SyncCore {
     return null
   }
 
-  private client(url: string, tokens: Tokens): ServerClient {
+  private client(url: string, tokens: Tokens, tracker?: SyncTracker): ServerClient {
     // renewed tokens are kept at once: the old refresh token no longer works
-    return new ServerClient({ url, tokens, fetch: this.deps.fetch, deviceName: this.deps.deviceName?.(), onTokens: (renewed) => this.config.server && this.save('server', { tokens: renewed }) })
+    return new ServerClient({ url, tokens, fetch: tracker ? tracker.fetch(this.deps.fetch ?? fetch) : this.deps.fetch, deviceName: this.deps.deviceName?.(), onTokens: (renewed) => this.config.server && this.save('server', { tokens: renewed }) })
   }
 
   /** The place as the engine's target: a deck shared for reading only is not written to the server. */
@@ -537,6 +539,7 @@ export class SyncCore {
       target: !target ? null : this.publicTarget(target),
       encrypted: !!stored?.vault || !!stored?.encrypted,
       state: !target ? 'off' : live.syncing ? 'syncing' : live.error ? 'error' : 'idle',
+      progress: live.syncing ? (this.tracker?.progress ?? null) : null,
       lastSync: stored?.lastSync ?? null,
       error: live.error,
       pending: !!target && this.engine.hasWork([this.target(place)]),
@@ -828,9 +831,10 @@ export class SyncCore {
     if (!stored) return null
     const { target, vault, tokens } = stored
     if (this.locked(place)) throw new Error(`Unlock ${place === 'server' ? 'the sync server' : 'the sync'} in Settings › Sync first.`)
+    const tracker = await this.tracking()
     if (target.kind === 'server') {
       if (!tokens || !vault) throw new SignedOutError()
-      const client = this.client(target.url, tokens)
+      const client = this.client(target.url, tokens, tracker)
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
       const codec = new EncryptedCodec(serverKeys(client, target.user, (doc) => !isSharedDoc(doc) || this.spaces.mayCreate(doc)), key, pair, this.keyTrust(client, target.user, key))
@@ -850,7 +854,7 @@ export class SyncCore {
       }
       live.transport = transport
     } else {
-      const files = this.files(target)
+      const files = this.files(target, tracker)
       const format = await readFormat(files)
       // a target of an older BrainSpace is raised to this format at once, so a device of that older version refuses
       // it (when it reads format.json) instead of silently skipping the author envelopes this one writes
@@ -860,6 +864,7 @@ export class SyncCore {
       if (!vault) transport.canWrite = (doc) => !isSharedDoc(doc) && !this.config.othersDocs?.includes(doc) && !this.engine.isHeldBack(doc)
       live.transport = transport
     }
+    tracker.attach(live.transport, place)
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
       if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
@@ -975,12 +980,31 @@ export class SyncCore {
     if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
     if (!this.running) {
       this.runningPlaces = wanted
-      this.running = this.run(wanted).finally(() => {
+      this.running = this.runMeasured(wanted).finally(() => {
         this.running = null
         this.tell()
       })
     }
     return this.running.then(() => this.status())
+  }
+
+  private async tracking(): Promise<SyncTracker> {
+    const { SyncTracker } = await import('./progress')
+    return (this.tracker ??= new SyncTracker(this.clock, () => {
+      if (SYNC_PLACES.some((place) => this.live[place].syncing)) this.tell()
+    }))
+  }
+
+  private async runMeasured(places: readonly SyncPlace[]): Promise<void> {
+    if (!places.some((place) => this.config[place])) return this.run(places)
+    await this.secretsLoaded
+    const tracker = await this.tracking()
+    tracker.begin(places.filter((place) => this.config[place] && !this.locked(place)))
+    try {
+      await this.run(places)
+    } finally {
+      tracker.end()
+    }
   }
 
   /** One place after the other: the engine talks to one target at a time. A place that fails does not stop the other. */
@@ -1025,6 +1049,7 @@ export class SyncCore {
     live.poked = false
     live.lastAttempt = this.clock()
     live.syncing = true
+    this.tracker?.enter(place)
     this.tell()
     try {
       if (stored.target.kind === 'plugin') {
@@ -1047,6 +1072,7 @@ export class SyncCore {
       return false
     } finally {
       live.syncing = false
+      this.tracker?.leave(place)
       // also when the sync failed after the server listed the documents: shared decks may be in the database already
       if (live.transport instanceof ServerTransport && live.transport.listed) this.rememberShared(live.transport)
     }

@@ -1425,6 +1425,7 @@ export class SyncEngine {
     const mounted = new Set(this.rows.sharedDocs())
     const order = (id: string): number => (id === USER_DOC ? 2 : isSharedDoc(id) ? 1 : 0)
     const ids = [...new Set([USER_DOC, ...listed, ...cursors.keys(), ...mounted])].filter((id) => !isSharedDoc(id) || mounted.has(id)).sort((a, b) => order(a) - order(b))
+    transport.expect?.('documents-in', '', ids.filter((id) => !cursors.get(id) && listed.includes(id)).map((id) => ({ id, size: null })))
     const pulled: ({ id: string } & Pulled)[] = []
     for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
     for (const id of this.newlyAnnounced(pulled.find((p) => p.id === USER_DOC)?.updates ?? [])) if (listed.includes(id)) pulled.push({ id, ...(await transport.pull(id, null)) })
@@ -1509,13 +1510,15 @@ export class SyncEngine {
     )
 
     await this.trashCopies()
-    const arranged = await this.exchangeLibrary(transport, target)
+    if (transport.expect) this.expectTransfers(transport, target, pulled.filter(({ id }) => !cursors.get(id)).map(({ id }) => id))
+    const arranged = await this.exchangeLibrary(transport, target, !cursors.size)
     await this.registerMedia()
     let pushed = 0
     const waiting = [...this.rows.pending(target)]
     const joined = new Set(this.rows.mounts().filter((mount) => mount.joined).map((mount) => mount.doc))
     const announcing = waiting.some(([id, { whole }]) => whole && isSharedDoc(id) && !joined.has(id))
     const rank = (id: string): number => (isSharedDoc(id) ? 0 : id === USER_DOC ? (announcing ? 1 : 3) : 2)
+    transport.expect?.('documents-out', '', waiting.filter(([id]) => transport.canWrite?.(id) ?? true).map(([id, { whole, updates }]) => ({ id, size: whole ? null : updates.reduce((sum, { data }) => sum + data.length, 0) })))
     for (const [docId, pending] of waiting.sort(([a], [b]) => rank(a) - rank(b))) {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
@@ -1559,6 +1562,7 @@ export class SyncEngine {
       const files = this.rows.scoped(scope)
       if (files.hasUnsentFiles(target) && !this.rows.pendingDocs(target).includes(scope)) files.markFilesSent(target, this.targets())
     }
+    transport.expect?.('documents-out', '', [])
     const fetched = await this.transferMedia(transport, target)
     let recovered = false
     for (const loaded of [...this.docs.values()]) {
@@ -1612,7 +1616,24 @@ export class SyncEngine {
     return space ? `The shared space ${space}` : `The document ${doc}`
   }
 
-  private async exchangeLibrary(transport: SyncTransport, target: string): Promise<boolean> {
+  private expectTransfers(transport: SyncTransport, target: string, newHere: readonly string[]): void {
+    transport.expect?.('documents-in', '', [])
+    const fresh = new Set(newHere)
+    for (const doc of [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]) if (fresh.has(doc)) transport.expect?.('files-in', doc, this.library?.absentFiles(doc) ?? [])
+    const newThere = this.rows.newDocs(target).filter((doc) => transport.canWrite?.(doc) ?? true)
+    transport.expect?.('documents-out', '', newThere.map((id) => ({ id, size: null })))
+    const { media } = this
+    if (!media) return
+    for (const doc of new Set([...fresh, ...newThere])) {
+      const loaded = this.docs.get(doc)
+      const images = loaded ? imagesOf(loaded.doc) : []
+      const isHere = ([name]: [string, string]): boolean => media.has(name)
+      if (fresh.has(doc)) transport.expect?.('images-in', doc, images.filter((image) => !isHere(image)).map(([, hash]) => ({ id: hash, size: null })))
+      if (newThere.includes(doc)) transport.expect?.('images-out', doc, images.filter(isHere).map(([name, hash]) => ({ id: hash, size: media.size?.(name) ?? null })))
+    }
+  }
+
+  private async exchangeLibrary(transport: SyncTransport, target: string, isFirst: boolean): Promise<boolean> {
     if (!this.library) return false
     const key = (doc: string, hash: string): string => `${target}/${doc}/${hash}`
     const fetch = (doc: string) => async (hash: string): Promise<Uint8Array | null> => {
@@ -1621,17 +1642,26 @@ export class SyncEngine {
       this.uploaded.add(key(doc, hash))
       return data
     }
+    const { expect } = transport
+    const plan = expect && { isFirst, expect }
     try {
-      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target))
+      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target, plan))
       this.settleHomes()
-      for (const doc of [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]) {
+      const scopes = [USER_DOC, ...this.rows.mounts().map((mount) => mount.doc)]
+      for (const doc of scopes) {
+        expect?.('files-in', doc, [])
+        if (transport.canWrite && !transport.canWrite(doc)) expect?.('files-out', doc, [])
+      }
+      for (const doc of scopes) {
         if (transport.canWrite && !transport.canWrite(doc)) continue
         await this.library.send(
           doc,
           { has: (hashes) => transport.hasMedia(doc, hashes), put: (hash, data) => transport.putMedia(doc, hash, data) },
           (hash) => this.uploaded.has(key(doc, hash)),
-          (hash) => this.uploaded.add(key(doc, hash))
+          (hash) => this.uploaded.add(key(doc, hash)),
+          plan
         )
+        expect?.('files-out', doc, [])
       }
       return changed
     } catch (e) {
@@ -2621,6 +2651,11 @@ export class SyncEngine {
         const there = await transport.hasMedia(loaded.id, wanted)
         const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
         const writable = transport.canWrite?.(loaded.id) ?? true
+        if (transport.expect) {
+          const sizeOf = this.media.size?.bind(this.media)
+          transport.expect('images-out', loaded.id, writable ? send.filter(([, hash]) => !has.get(hash) || corrupt(hash)).map(([name, hash]) => ({ id: hash, size: sizeOf?.(name) ?? null })) : [])
+          transport.expect('images-in', loaded.id, fetch.filter(({ hash }) => has.get(hash)).map(({ hash }) => ({ id: hash, size: null })))
+        }
         for (const [name, hash] of send) {
           if (!has.get(hash) || corrupt(hash)) {
             if (!writable) continue
@@ -2642,6 +2677,8 @@ export class SyncEngine {
           fetched = true
         }
       }
+      transport.expect?.('images-out', loaded.id, [])
+      transport.expect?.('images-in', loaded.id, [])
       for (const [name] of known) {
         const as = renamed.get(name) ?? name
         if (!missing.has(name) || !this.media.has(as)) continue
