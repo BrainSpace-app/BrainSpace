@@ -1499,6 +1499,7 @@ export class SyncEngine {
 
     /** All the target has of a document, where this sync read it from the start. */
     const theirs = new Map<string, Uint8Array[]>()
+    const keptBefore = [...this.keptDecks]
     const changed = this.withoutNewer(target, pulled, () =>
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
@@ -1507,7 +1508,7 @@ export class SyncEngine {
         this.changed = this.retry
         this.retry = noChanges()
         this.takenByOthers.clear()
-        this.keptDecks = []
+        this.keptDecks = [...keptBefore]
         this.from = target
         const awaited = new Set(this.rows.mounts().filter(({ doc }) => !this.hasContent(doc)).map(({ doc }) => doc))
         const ended = new Set<string>()
@@ -1639,6 +1640,7 @@ export class SyncEngine {
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
         const all = await transport.pull(loaded.id, null)
         recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null, this.unreadDocs) || recovered
+        await this.trashCopies()
         if (this.unreadDocs.has(loaded.id)) continue
         try {
           await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))

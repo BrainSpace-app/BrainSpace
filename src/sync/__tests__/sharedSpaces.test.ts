@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import type { PdfAnnotation } from '../../shared/pdfs'
 import { SyncEngine, unwrapUpdate } from '../engine'
+import { SnapshotConflict } from '../server'
 import { FileTransport, plainCodec } from '../files'
 import { folderFiles } from '../folder'
 import { sha256 } from '../transport'
@@ -761,6 +762,24 @@ describe('decks and cards that another member deletes', () => {
     expect(decksOf(bob)).toEqual({})
     expect(kept).toEqual(['Rings: What is a ring? r1 r2 r3 r4 r5 r6'])
     expect(bob.engine.libraryStatus().emptied).toEqual([{ path: 'Algebra', files: 0, decks: 1, cards: 7 }])
+  })
+
+  it('leaves a copy when the deletion arrives only with a refused snapshot', async () => {
+    const doc = [...people.server.members.keys()][0]
+    const isRefused = new Set([doc])
+    Object.assign(bob.transport, {
+      wantsSnapshot: (id: string) => id === doc,
+      snapshot: async (id: string) => {
+        if (!isRefused.delete(id)) return true
+        ada.service.deleteDeck(deckNamed(ada, 'Rings'))
+        await people.settle(ada)
+        throw new SnapshotConflict()
+      }
+    })
+    addDeck(bob, 'Mine', null, ['Own card'])
+    await people.sync(bob)
+    expect(decksOf(bob)).toEqual({ '/Mine': ['Own card'] })
+    expect(kept).toEqual(['Rings: What is a ring? r1 r2 r3 r4 r5 r6'])
   })
 
   it('leaves a copy when many cards go, and none for a single one', async () => {
