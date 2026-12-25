@@ -72,12 +72,16 @@ it('shows a change made to the note elsewhere, unless there is unsaved typing', 
 })
 
 it('shows the note name before its folder in the selector', async () => {
+  const note = { kind: 'note' as const, path: 'Semester 3/Algorithmen/Bellman-Ford.md', name: 'Bellman-Ford' }
+  const folder = { kind: 'folder' as const, path: 'Semester 3/Algorithmen', name: 'Algorithmen', children: [note] }
   window.api.noteTree = () =>
-    Promise.resolve([{ kind: 'folder', path: 'Semester 3', name: 'Semester 3', children: [{ kind: 'folder', path: 'Semester 3/Algorithmen', name: 'Algorithmen', children: [{ kind: 'note', path: 'Semester 3/Algorithmen/Bellman-Ford.md', name: 'Bellman-Ford' }] }] }])
+    Promise.resolve([
+      { kind: 'folder', path: 'Semester 3', name: 'Semester 3', children: [folder] },
+      { kind: 'note', path: 'Inbox.md', name: 'Inbox' }
+    ])
   await show(() => {})
-  await vi.waitFor(() => expect(host.querySelector('select')!.querySelectorAll('option').length).toBeGreaterThan(1))
-  const labels = [...host.querySelectorAll('select option')].map((option) => option.textContent)
-  expect(labels).toContain('Bellman-Ford (Semester 3/Algorithmen)')
+  const labels = () => [...host.querySelectorAll('select option')].map((option) => option.textContent)
+  await vi.waitFor(() => expect(labels()).toEqual(['Choose a note…', 'Bellman-Ford (Semester 3/Algorithmen)', 'Inbox']))
 })
 
 it('does not take a text read while newer typing was saved', async () => {
