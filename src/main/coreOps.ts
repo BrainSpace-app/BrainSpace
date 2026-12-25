@@ -39,11 +39,13 @@ export async function answerCard(
   return result
 }
 
+const onlyKnownKeys = (answer: object, before: object, ...more: string[]): boolean => Object.keys(answer).every((key) => key in before || more.includes(key))
+
 /** A plug-in may change the rating of an answer to another of the four: a whole number from 1 to 4. */
 export function acceptRating(answer: unknown, before: AnswerEvent): AnswerEvent | null {
   if (!answer || typeof answer !== 'object') return null
   const rating = (answer as { rating?: unknown }).rating
-  if (rating === undefined || rating === null) return { ...before }
+  if (rating === undefined || rating === null) return onlyKnownKeys(answer, before) ? { ...before } : null
   if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 4) return null
   return { ...before, rating }
 }
@@ -67,7 +69,7 @@ export function acceptOutcome(answer: unknown, before: AnswerOutcome, now = Date
     const days = Math.min(Math.round(intervalDays), MAX_INTERVAL_DAYS)
     return { ...before, ...suspended, due: now + days * DAY, intervalDays: days }
   }
-  return { ...before, ...suspended }
+  return suspend === true || due === before.due || onlyKnownKeys(answer, before, 'suspend') ? { ...before, ...suspended } : null
 }
 
 const cardTypesOn = (service: Service): void => {

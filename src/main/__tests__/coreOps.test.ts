@@ -122,6 +122,7 @@ describe('study.rating', () => {
     expect(acceptRating({}, before)).toEqual(before)
     expect(acceptRating({ rating: undefined }, before)).toEqual(before)
     expect(acceptRating({ rating: 'x' }, before)).toBeNull()
+    expect(acceptRating({ raiting: 3 }, before)).toBeNull()
   })
 
   it('hands the rating through the plug-ins in order, each seeing the one before', async () => {
@@ -250,7 +251,7 @@ describe('acceptOutcome', () => {
     expect(acceptOutcome({ suspend: false }, before, NOW)).toEqual(before)
     expect(acceptOutcome({ due: null, intervalDays: null }, before, NOW)).toEqual(before)
   })
-  it.each([null, 'x', { due: 'soon' }, { due: Number.NaN }, { due: NOW - 5 * DAY }, { due: NOW + 40_000 * DAY }, { intervalDays: 'x' }, { intervalDays: -1 }])('drops %j', (answer) => {
+  it.each([null, 'x', { due: 'soon' }, { due: Number.NaN }, { due: NOW - 5 * DAY }, { due: NOW + 40_000 * DAY }, { intervalDays: 'x' }, { intervalDays: -1 }, { interval: 5 }])('drops %j', (answer) => {
     expect(acceptOutcome(answer, before, NOW)).toBeNull()
   })
   it('takes days and suspension, drops other suspend values', () => {
