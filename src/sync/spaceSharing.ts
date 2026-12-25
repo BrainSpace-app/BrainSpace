@@ -134,6 +134,7 @@ const MAX_USES = 1_000_000
 const DAY_MS = 24 * 60 * 60_000
 const CHECKS_AT_ONCE = 8
 const MOST_EVENTS = 50
+const MEMBERS_FOR_MS = 5 * 60_000
 
 const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
@@ -164,7 +165,7 @@ function checkLinkInput({ role, expiresInDays, uses }: SharedSpaceLinkInput): vo
 
 export class SpaceSharing {
   private readonly seen = new Map<string, Map<string, number>>()
-  private readonly fresh = new Set<string>()
+  private readonly fresh = new Map<string, number>()
   private readonly joiningNow = new Set<string>()
   private readonly presenceSent = new Map<string, number>()
   private readonly presenceRefused = new Map<string, number>()
@@ -419,7 +420,7 @@ export class SpaceSharing {
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
-    const stale = [...mounted].filter((doc) => !this.fresh.has(doc))
+    const stale = [...mounted].filter((doc) => this.host.clock() - (this.fresh.get(doc) ?? -Infinity) >= MEMBERS_FOR_MS)
     if (stale.length) {
       try {
         const server = await this.host.open()
@@ -610,7 +611,7 @@ export class SpaceSharing {
       owner: list.find((member) => member.role === 'owner')?.name ?? '',
       members: list.map(({ name, role, state }) => ({ name, role, state: state ?? 'member' }))
     }
-    this.fresh.add(doc)
+    this.fresh.set(doc, this.host.clock())
     const { known, sharing } = this.host.state()
     const confirmed = mine.role === 'owner' ? known[doc]?.confirmed : undefined
     const events = this.eventsWith(known[doc], space, server.user)

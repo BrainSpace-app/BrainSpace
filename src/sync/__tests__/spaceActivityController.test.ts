@@ -174,6 +174,18 @@ describe('the activity of a shared space in the app', () => {
     expect(await told(ada, 'Uni/Algebra')).toEqual(['bob joined bob', 'bob left bob', 'bob joined bob'])
     expect(await told(bob, path)).toEqual([])
   })
+
+  it('notices that someone left with a later sync, though the server does not say so', async () => {
+    const { ada, bob } = await twoPeople()
+    await bob.sync.sharedSpaceLeave('Algebra')
+    await ada.sync.now()
+    expect(await told(ada, 'Uni/Algebra')).toEqual(['bob joined bob'])
+    ada.changed.length = 0
+    wait(5 * 60_000)
+    await ada.sync.now()
+    expect(await told(ada, 'Uni/Algebra')).toEqual(['bob left bob', 'bob joined bob'])
+    expect(ada.changed).toEqual(['Uni/Algebra'])
+  })
 })
 
 describe('who works on what', () => {
