@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
 import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
-import { cappedCounts } from '../../../shared/folderLimits'
+import { cappedCounts, newCardsWithin } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
 import { titleOf } from '../calendarText'
 import styles from '../css/SpaceExam.module.css'
@@ -277,7 +277,7 @@ export function SpaceExam({
         />
       )}
       {folderLimits !== null && (
-        <FolderLimitsDialog path={folderLimits} name={folderName(folderLimits)} newCards={newCards} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
+        <FolderLimitsDialog path={folderLimits} name={folderName(folderLimits)} newCards={newCardsWithin(allDecks, folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
       )}
       {deckOptions && (
         <DeckOptionsModal

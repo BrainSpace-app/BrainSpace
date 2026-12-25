@@ -1,8 +1,9 @@
 import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
+import { newCardsWithin } from '../../../shared/folderLimits'
 import { contentTree, findFolderNode } from '../../../shared/folders'
-import { foldersIn, isWithin } from '../../../shared/notes'
+import { foldersIn } from '../../../shared/notes'
 import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { NO_LIMITS } from '../../../shared/studyPace'
 import styles from '../css/SpaceOnboarding.module.css'
@@ -96,10 +97,7 @@ export function SpaceOnboarding({
   }, [target, contents, decks])
 
   const existing = target.kind === 'folder' ? target.path : null
-  const newCards = useMemo(
-    () => (existing === null ? 0 : decks.filter((d) => d.folderPath && isWithin(d.folderPath, existing)).reduce((sum, d) => sum + d.progress.new, 0)),
-    [decks, existing]
-  )
+  const newCards = useMemo(() => (existing === null ? 0 : newCardsWithin(decks, existing)), [decks, existing])
 
   const planned = useMemo(() => plannedSpace(design.template, children, defaults), [design.template, children, defaults])
   const space = useMemo(() => designedSpace(planned, design), [planned, design])
