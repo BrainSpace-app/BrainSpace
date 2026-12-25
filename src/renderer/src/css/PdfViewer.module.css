@@ -41,6 +41,10 @@
   .section .step { display: none; }
 }
 
+@container (max-width: 26rem) {
+  .pageField .pageTotal { display: none; }
+}
+
 .pressed,
 .pressed:hover {
   background: var(--accent-soft);
@@ -547,7 +551,13 @@
 }
 
 .pagePopover { width: auto; padding: 0.3rem; border-radius: 0.8rem; }
-.selectionPopover { display: flex; align-items: center; gap: 0.1rem; }
+.selectionPopover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem;
+  max-width: var(--radix-popover-content-available-width);
+}
 .annotationPopover { width: 20rem; }
 
 .popoverComment {
