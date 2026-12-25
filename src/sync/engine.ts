@@ -679,10 +679,6 @@ export class SyncEngine {
     })
   }
 
-  /**
-   * The document that holds the deck or card, and its entry; when several do, the first by id, on every device. An
-   * entry another member put into a second shared document does not count while the one it belongs to has it.
-   */
   private find(kind: 'decks' | 'cards', uid: string): { loaded: Loaded; entry: Entry } | null {
     const held = this.deckDocs().flatMap((loaded) => {
       const entry = this.entries(loaded, kind).get(uid)
