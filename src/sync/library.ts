@@ -596,8 +596,9 @@ export class Library {
         const mine = locals.get(part.scope)!
         if (!part.live) return mine
         const places = part.places(false)
-        const here = renameValueImages(encodeValues(mine, places), this.deps.images.there(part.scope))
-        this.deps.transact(() => this.sendValues(part.scope, here, part.fresh))
+        const typed = encodeValues(mine, places)
+        const here = renameValueImages(typed, this.deps.images.there(part.scope))
+        this.deps.transact(() => this.sendValues(part.scope, here, imagesIn(typed), part.fresh))
         const shared = this.deps.doc(part.scope).getMap<string>(VALUES)
         const usable: Values = new Map([...shared.entries()].filter(([key, json]) => typeof json === 'string' && (own.withFiles || !key.startsWith(MARK))))
         values.set(part.scope, usable)
@@ -656,14 +657,14 @@ export class Library {
     }
   }
 
-  private sendValues(scope: string, here: Values, fresh: boolean): void {
+  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): void {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
     const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
     const imagesThere = imagesIn(there)
     const send = (key: string, mine: string): void => {
       shared.set(key, mine)
-      this.deps.images.noteOwn(scope, new Set([...imagesIn(new Map([[key, mine]]))].filter((name) => !imagesThere.has(name))))
+      this.deps.images.noteOwn(scope, new Set([...imagesIn(new Map([[key, mine]]))].filter((name) => typed.has(name) && !imagesThere.has(name))))
     }
     if (fresh) {
       const edited = this.edited.get(scope) ?? new Set<string>()

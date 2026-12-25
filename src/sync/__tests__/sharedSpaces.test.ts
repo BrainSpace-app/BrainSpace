@@ -140,6 +140,25 @@ describe('a member who writes nonsense', () => {
     for (const module of modulesOf(ada, 'Uni/Algebra').filter((other) => other.kind === 'image')) expect(ada.media.get(String(module.image))).toEqual(new Uint8Array([1]))
   })
 
+  it('does not get an image of the others when they copy what names it', async () => {
+    const doc = await joined()
+    const passport = new Uint8Array([9])
+    const isSent = async (): Promise<boolean> => people.server.media.has(`${doc}/${await sha256(passport)}`)
+    ada.media.set('passport.png', passport)
+    editCard(bob, 'ring', 'A ring <img src="passport.png">')
+    setPage(bob, 'Algebra', [{ kind: 'text', html: '<img src="passport.png">', id: 't', w: 2, collapsed: false }])
+    await people.settle(bob, ada)
+    const card = ada.service.searchCards('A ring', null, 10)[0]
+    expect(card.front).toContain('passport-missing.png')
+    ada.service.addCard({ deckId: card.deckId, front: `Copied ${card.front}`, back: 'x', tags: '' })
+    setPage(ada, 'Uni/Algebra', [...modulesOf(ada, 'Uni/Algebra'), { kind: 'text', html: card.front, id: 'copied', w: 2, collapsed: false }])
+    await people.settle(ada, bob)
+    expect(await isSent()).toBe(false)
+    ada.service.addCard({ deckId: card.deckId, front: 'Meant <img src="passport.png">', back: 'x', tags: '' })
+    await people.settle(ada, bob)
+    expect(await isSent()).toBe(true)
+  })
+
   it('stops only the space that needs a newer version', async () => {
     const doc = await joined()
     push(doc, (space) => void space.getMap('meta').set('compatible', 99))
@@ -841,6 +860,52 @@ describe('an id that another member puts into a second shared space', () => {
     const other = people.person('ada', 'ada-two')
     await people.settle(ada, other, bob)
     for (const d of [ada, bob, other]) expect(decksOf(d)).toEqual({ [`${pathOf(d, home)}/Rings at home`]: ['What is a ring here?'] })
+  })
+
+  const newDevice = async (d: PersonDevice, name: string): Promise<PersonDevice> => {
+    const other = people.person(d.user, name)
+    await people.settle(other)
+    return other
+  }
+
+  it('is not taken over through a new device that sees both spaces at once', async () => {
+    forge(trap)
+    const laptop = await newDevice(ada, 'ada-laptop')
+    expect(decksOf(laptop)).toEqual({})
+    expect(laptop.engine.skipped().join()).toContain('left out')
+    await people.settle(ada, laptop, ada)
+    for (const d of [ada, laptop]) expect(decksOf(d)).toEqual({ [`${pathOf(d, home)}/Rings`]: ['What is a ring?'] })
+    laptop.service.addCard({ deckId: idsOf(laptop).id, front: 'What is a field?', back: 'x', tags: '' })
+    await people.settle(laptop, ada)
+    expect(everythingIn(trap)).not.toContain('field')
+    expect(everythingIn(home)).toContain('field')
+    expect(decksOf(ada)).toEqual({ [`${pathOf(ada, home)}/Rings`]: ['What is a field?', 'What is a ring?'] })
+  })
+
+  it('is not taken over by a device that got only the other space at first', async () => {
+    forge(trap)
+    const laptop = people.person('ada', 'ada-laptop')
+    const { transport } = laptop
+    const listDocs = transport.listDocs.bind(transport)
+    const pull = transport.pull.bind(transport)
+    transport.listDocs = async () => (await listDocs()).filter((doc) => doc !== home)
+    transport.pull = (doc, cursor) => (doc === home ? Promise.resolve({ updates: [], cursor }) : pull(doc, cursor))
+    await people.settle(laptop)
+    expect(Object.keys(decksOf(laptop))).toEqual([`${pathOf(laptop, trap)}/Rings`])
+    Object.assign(transport, { listDocs, pull })
+    laptop.engine = new SyncEngine({ store: laptop.store, device: 'ada-laptop', clock: () => people.bench.now, library: laptop.library })
+    await people.settle(laptop, ada, laptop)
+    for (const d of [ada, laptop]) expect(decksOf(d)).toEqual({ [`${pathOf(d, home)}/Rings`]: ['What is a ring?'] })
+  })
+
+  it('leaves a copy of what was left out when the space ends on a device that cannot tell', async () => {
+    forge(trap)
+    const laptop = await newDevice(ada, 'ada-laptop')
+    const path = pathOf(laptop, home)
+    await laptop.engine.sharedSpaces.unmount(home)
+    await people.settle(laptop)
+    expect(decksOf(laptop)[`${path}/Rings`] ?? decksOf(laptop)[`${path}/Rings (2)`]).toEqual(['What is a ring?'])
+    expect(everythingIn(trap)).not.toContain('What is a ring?')
   })
 
   it('follows a deck that another member moved into the other space', async () => {

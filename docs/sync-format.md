@@ -155,7 +155,9 @@ Yjs updates.
   - A deck or card that a member puts into a second shared document counts there only once the first one no longer has
     it. Each device remembers which shared document an entry belongs to; while two have it, the map `owners` of the
     `user` document names it (`decks/<uid>` or `cards/<uid>` → document id), so that all devices of a user agree. The
-    entry in the other document is neither used nor removed.
+    entry in the other document is neither used nor removed. What a device remembers counts more than `owners`, and only
+    a device that remembers writes there. One that finds an entry in two documents and cannot tell shows neither until
+    another device of the user has said which one counts. When a space ends here, a copy stays of what was left out.
 
 A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
 folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
