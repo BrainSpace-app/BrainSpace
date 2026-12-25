@@ -15,6 +15,7 @@ without them, nothing of them shows in the app.
 ## Installing, updating and removing
 
 Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
+A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
