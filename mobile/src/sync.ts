@@ -137,6 +137,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
     'sharedSpaces:leave': (path: string) => sync.sharedSpaceLeave(path),
     'sharedSpaces:here': (path: string) => sync.sharedSpaceHere(path),
+    'sharedSpaces:clipboardLink': () => null,
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]

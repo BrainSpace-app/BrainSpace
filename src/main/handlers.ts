@@ -30,7 +30,7 @@ import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
-import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
+import { findJoinLink, SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
@@ -303,6 +303,7 @@ export function createHandlers(
   handle('sharedSpaces:join', (url: string) => sync.sharedSpaceJoin(url))
   handle('sharedSpaces:leave', (path: string) => sync.sharedSpaceLeave(path))
   handle('sharedSpaces:here', (path: string) => sync.sharedSpaceHere(path))
+  handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
