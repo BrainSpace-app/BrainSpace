@@ -1,0 +1,54 @@
+name: Retry on missing runner
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Retry
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Look for a missing runner
+        id: cause
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | [.id, .conclusion, .name] | @tsv')
+          failed=$(awk -F'\t' '$2 == "failure" && $3 !~ /(^|\/ )Check$/ {print $3}' <<< "$jobs")
+          if [ -n "$failed" ]; then
+            echo "not retried, these jobs failed: $failed"
+            exit 0
+          fi
+          missing=false
+          for id in $(awk -F'\t' '$2 == "cancelled" {print $1}' <<< "$jobs"); do
+            messages=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')
+            if [[ "$messages" != *"not acquired by Runner"* ]]; then
+              echo "not retried, job $id was cancelled for another reason"
+              exit 0
+            fi
+            missing=true
+          done
+          echo "missing=$missing" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Wait and rerun
+        if: steps.cause.outputs.missing == 'true'
+        run: |
+          sleep 30m
+          latest=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .run_attempt)
+          if [ "$latest" != "$ATTEMPT" ]; then
+            echo "rerun already, now at attempt $latest"
+            exit 0
+          fi
+          gh run rerun "$RUN" --failed
