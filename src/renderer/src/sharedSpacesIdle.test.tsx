@@ -27,6 +27,9 @@ let calls: string[]
 let onDataChanged: () => void
 
 const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
+const until = async (isDone: () => boolean): Promise<void> => {
+  for (let tries = 0; tries < 200 && !isDone(); tries++) await settle()
+}
 const start = async (settings: Record<string, unknown>): Promise<void> => {
   const known: Record<string, unknown> = {
     settings: () => Promise.resolve(structuredClone(settings)),
@@ -90,7 +93,7 @@ it('loads the dialogs when one opens', async () => {
   await start({ spaces: { Algebra: space } })
   await openSpace()
   act(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Share')!.click())
-  await settle()
+  await until(() => calls.includes('sharedSpaceInfo'))
   expect([...loaded]).toContain('dialogs')
   expect(calls).toContain('sharedSpaceInfo')
 })
@@ -100,5 +103,7 @@ it('asks once for the shared spaces when there are some', async () => {
   await openSpace()
   expect(calls.filter((name) => name === 'sharedSpaces')).toHaveLength(1)
   expect(calls.filter((name) => name === 'onSharedSpaces')).toHaveLength(1)
-  expect(document.querySelector('[role=treeitem] [role=img][aria-label="Shared"]')).not.toBeNull()
+  const mark = (): Element | null => document.querySelector('[role=treeitem] [role=img][aria-label="Shared"]')
+  await until(() => mark() !== null)
+  expect(mark()).not.toBeNull()
 })

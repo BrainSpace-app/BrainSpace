@@ -83,7 +83,8 @@ On your second computer, enter the same sync password in step 4 and click **Conn
 
 Leave **Sync notes and files** on. Shared spaces need it.
 
-You only want to join a space? Then skip this and go to [Joining a space](#joining-a-space): it connects you on the way.
+You only want to join a space? Then skip this and go to [Joining a space](help:shared-spaces#joining-a-space): it
+connects you on the way.
 
 ## Sharing a space
 

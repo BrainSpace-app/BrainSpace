@@ -97,7 +97,7 @@ export interface SharedSpacesApi {
   onSharedSpaces(handler: (spaces: SharedSpaceSummary[]) => void): () => void
 }
 
-const JOIN_LINK = /https?:\/\/[^\s<>"'#?]+\/join\/[0-9a-f]{32}\/?#[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/
+const JOIN_LINK = /https?:\/\/[^\s<>"'#?]{1,500}\/join\/[0-9a-f]{32}\/?#[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/
 
 export const findJoinLink = (text: string): string | null => JOIN_LINK.exec(text)?.[0] ?? null
 
