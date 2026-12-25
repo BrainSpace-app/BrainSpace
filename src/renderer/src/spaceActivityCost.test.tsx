@@ -42,12 +42,18 @@ let host: HTMLElement
 const activityCalls = (): string[] => calls.filter((name) => /^(on)?space(Activity|Work)/i.test(name))
 const settle = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))))
 
+async function until(isDone: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 100 && !isDone(); tries++) await settle()
+}
+
 async function visitEverything(): Promise<void> {
   await act(() => Promise.resolve(root.render(<App />)))
-  await settle()
-  for (const key of ['note:Algebra', 'deck:1', 'note:Algebra/Week 1.md']) {
-    const row = [...host.querySelectorAll<HTMLElement>('[role=treeitem]')].find((one) => one.dataset.key === key)!
-    act(() => row.click())
+  const rowOf = (key: string): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('[role=treeitem]')].find((one) => one.dataset.key === key)
+  for (const [key, shown] of [['note:Algebra', '[aria-label="Space of Algebra"]'], ['deck:1', '[aria-label="Filter cards"]'], ['note:Algebra/Week 1.md', '[aria-label="Note name"]']]) {
+    await until(() => rowOf(key) !== undefined)
+    act(() => rowOf(key)!.click())
+    await until(() => host.querySelector(shown) !== null)
+    expect(host.querySelector(shown)).not.toBeNull()
     await settle()
   }
 }
@@ -94,7 +100,6 @@ afterEach(() => {
 
 it('asks for no activity, loads nothing and listens to nothing without a shared space', async () => {
   await visitEverything()
-  expect(host.querySelector('input[aria-label="Note name"]')).not.toBeNull()
   expect(activityCalls()).toEqual([])
   expect(evaluated).toEqual([])
 })
@@ -103,6 +108,7 @@ it('loads the panel only when it is opened, once there is a shared space', async
   spaces = [shared]
   await loadSettings()
   await visitEverything()
+  await until(() => evaluated.length === 2 && new Set(activityCalls()).size === 5)
   expect(new Set(activityCalls())).toEqual(new Set(['onSpaceActivity', 'spaceActivityUnseen', 'spaceWorkers', 'spaceActivity', 'spaceWorkingOn']))
   expect(new Set(evaluated)).toEqual(new Set(['host', 'marks']))
 })
