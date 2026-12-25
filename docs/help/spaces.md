@@ -18,7 +18,7 @@ its design, and the preview beside them shows the space as you choose:
    a limit. These are the [daily limits](help:studying#deck-options) of the space.
 
 **Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
-yet, [[↵]] picks it first. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
+yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
 [[Esc]] cancels. The folder and the space are only made when you create the space.
 
 To turn a folder you have into a space, open it from the sidebar and choose **Make it a space**. The same steps follow,

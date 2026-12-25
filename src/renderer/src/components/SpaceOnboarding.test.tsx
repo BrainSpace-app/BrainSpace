@@ -260,6 +260,19 @@ describe('SpaceOnboarding', () => {
     expect(onCreate.mock.calls[0][2]).toBeNull()
   })
 
+  it.each(['12', ''])('goes from a limit of "%s" to the button that creates the space with Enter, and creates nothing by itself', async (text) => {
+    await open({ kind: 'folder', path: 'Art' })
+    await click(button('Step 4: Daily goal'))
+    const field = dialog().querySelector<HTMLInputElement>('[aria-label="New cards per day"]')!
+    type(field, text)
+    expect(await pressEnter(field)).toBe(true)
+    expect(document.activeElement).toBe(button('Create space'))
+    expect(await pressEnter(button('Create space'), { repeat: true })).toBe(true)
+    expect(onCreate).not.toHaveBeenCalled()
+    await click(button('Create space'))
+    expect(onCreate.mock.calls[0][2]).toEqual({ newPerDay: text ? 12 : null, reviewsPerDay: null })
+  })
+
   it('says at the step it is on when a folder cannot be made a space', async () => {
     onCreate.mockRejectedValueOnce(new Error('The settings could not be saved'))
     await open({ kind: 'folder', path: 'Art' })

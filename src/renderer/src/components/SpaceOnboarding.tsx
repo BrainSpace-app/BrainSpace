@@ -74,6 +74,7 @@ export function SpaceOnboarding({
   const [creating, setCreating] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const next = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const entered = useRef(0)
 
@@ -179,7 +180,8 @@ export function SpaceOnboarding({
     const choice = from.closest('button')
     if (choice && !isChosen(choice)) return
     event.preventDefault()
-    if (from instanceof HTMLInputElement && from.value) panel.current?.querySelector<HTMLElement>('[role="radio"]')?.focus()
+    if (step.id === 'pace' && from instanceof HTMLInputElement) next.current?.focus()
+    else if (from instanceof HTMLInputElement && from.value) panel.current?.querySelector<HTMLElement>('[role="radio"]')?.focus()
     else advance()
   }
 
@@ -333,7 +335,14 @@ export function SpaceOnboarding({
               Skip and create
             </Button>
           )}
-          <Button disabled={busy} onClick={advance}>
+          <Button
+            ref={next}
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault()
+            }}
+            onClick={advance}
+          >
             {last ? (
               <>
                 <Check /> Create space
