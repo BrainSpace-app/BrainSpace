@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import type { OfferedPluginBlock } from '../shared/plugins'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
@@ -48,7 +49,7 @@ export interface NotesAccess {
   notes: () => Notes
   trash: (absolutePath: string) => boolean
   /** The blocks the plug-ins that are on offer for a space, as the window last told. */
-  pluginBlocks?: () => { pluginId: string; id: string; title: string }[]
+  pluginBlocks?: () => OfferedPluginBlock[]
   /** What the window shows now: a deck, a folder or space (by path), a note, or another page. */
   currentView?: () => { kind: string; deckId?: number | null; path?: string; doing?: string } | null
 }
@@ -934,7 +935,7 @@ export function registerSpaceTools(
       description: 'The blocks that plug-ins that are on offer for a space, to put in with add_space_module as kind plugin, plugin_id and block_id. Empty while the window is not open or no plug-in has one.',
       annotations: read.annotations
     },
-    () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, block_id: b.id, title: b.title })))
+    () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, plugin: b.pluginName, block_id: b.id, title: b.title, description: b.description })))
   )
 
   server.registerTool(

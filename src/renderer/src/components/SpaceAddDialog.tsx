@@ -1,10 +1,12 @@
 import { BarChart3, Bookmark, Link2, CalendarClock, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hourglass, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
+import { usePlugins } from '../plugins/info'
 import { plural } from '../util'
 import styles from '../css/SpaceAddDialog.module.css'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from './shadcn/hover-card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 
@@ -16,6 +18,7 @@ export interface SpaceElement {
   description: string
   /** A module to add, or something to make first: a note, files, or (after asking its name) a folder or a deck. */
   add: SpaceModuleKind | 'note' | 'files' | 'folder' | 'deck'
+  preview?: string
 }
 
 export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
@@ -72,6 +75,19 @@ function categoryOf(element: SpaceElement): Category {
   }
 }
 
+function WidgetPreview({ element, image, children }: { element: SpaceElement; image: string; children: ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return children
+  return (
+    <HoverCard openDelay={300} closeDelay={100}>
+      <HoverCardTrigger asChild>{children}</HoverCardTrigger>
+      <HoverCardContent side="right" collisionPadding={12} className={styles.preview}>
+        <img src={image} alt={`Preview of ${element.title}`} onError={() => setFailed(true)} />
+      </HoverCardContent>
+    </HoverCard>
+  )
+}
+
 export function SpaceAddDialog({
   spaceName,
   groups,
@@ -93,6 +109,9 @@ export function SpaceAddDialog({
   onAdd: (widgets: SpaceModuleKind[]) => void
   onClose: () => void
 }) {
+  const plugIns = usePlugins()
+  const pluginOf = ({ add }: SpaceElement): { name: string; icon: string | null } | null =>
+    typeof add !== 'string' && add.kind === 'plugin' ? (plugIns.find((p) => p.id === add.pluginId) ?? { name: add.pluginId, icon: null }) : null
   const [category, setCategory] = useState<Category>('All widgets')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string[]>([])
@@ -109,7 +128,7 @@ export function SpaceAddDialog({
   const search = query.trim().toLowerCase()
   const visible = elements.filter((element) =>
     (category === 'All widgets' || categoryOf(element) === category) &&
-    `${element.title} ${element.description}`.toLowerCase().includes(search)
+    `${element.title} ${element.description} ${pluginOf(element)?.name ?? ''}`.toLowerCase().includes(search)
   )
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -172,12 +191,13 @@ export function SpaceAddDialog({
               {!visible.length && <p className="muted">No matching widgets.</p>}
               {visible.map((element) => {
                 const { key, add } = element
+                const plugin = pluginOf(element)
                 const chosen = selected.includes(key)
                 const create = typeof add === 'string'
                 const existing = !create && categoryOf(element) !== 'From this space' && current.some((m) =>
                   m.kind === add.kind && (m.kind !== 'plugin' || (add.kind === 'plugin' && add.pluginId === m.pluginId && add.blockId === m.blockId))
                 )
-                return (
+                const tile = (
                   <Button
                     key={key}
                     variant="outline"
@@ -192,10 +212,12 @@ export function SpaceAddDialog({
                       else toggle(key)
                     }}
                   >
-                    <span className={styles.icon}><element.icon /></span>
+                    <span className={styles.icon}>
+                      {plugin?.icon ? <img src={plugin.icon} alt="" /> : <element.icon />}
+                    </span>
                     <span className={styles.label}>
                       <strong>{element.title}</strong>
-                      <small>{categoryOf(element)}</small>
+                      <small>{plugin ? `Plug-in: ${plugin.name}` : categoryOf(element)}</small>
                     </span>
                     <span className={styles.pill}>
                       {chosen ? <><Check /> Selected</> : <><Plus /> {existing ? 'Add another' : create ? 'Create' : 'Add'}</>}
@@ -205,6 +227,7 @@ export function SpaceAddDialog({
                     </span>
                   </Button>
                 )
+                return element.preview ? <WidgetPreview key={key} element={element} image={element.preview}>{tile}</WidgetPreview> : tile
               })}
             </div>
             <footer className={styles.footer}>

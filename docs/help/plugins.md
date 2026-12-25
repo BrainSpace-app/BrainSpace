@@ -158,7 +158,8 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
 - **Pages:** a plug-in can add pages with an entry in the sidebar, in the **Plug-ins** section or below **Card graph**.
   When the plug-in is off or removed, its entries go away.
 - **Widgets in a space:** a plug-in can also offer a widget that you add to a group of a space with **Add widget**, under
-  **Plug-ins**.
+  **Plug-ins**. Each one says which plug-in it comes from and what it shows. Point at it to see a picture of it, if the
+  plug-in has one. In the space, the **⋯** menu of the widget names its plug-in.
   It knows which decks are in the space and in its group, so it can show something about them, such as the time spent on them.
 - **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and
   a card's editor can show them when the plug-in has a form for them. Switch them on or off with **Plug-in types** in **Settings › Card types**.

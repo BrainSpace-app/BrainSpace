@@ -1,5 +1,6 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { OfferedPluginBlock } from '../../../shared/plugins'
 import type { PluginCardRenderer } from '../../../shared/pluginUi'
 import { CompanionPanel } from '../components/CompanionPanel'
 import type { MenuItem } from '../components/RowMenu'
@@ -96,8 +97,8 @@ export function PluginDashboardBlocks({ deck, version }: { deck: DeckInfo | null
 }
 
 /** The plug-ins' dashboard blocks that can be placed in a space, by plug-in and block. */
-export function usePluginBlocks(): { pluginId: string; id: string; title: string }[] {
-  return useContributions('dashboardBlock').map(({ pluginId, item }) => ({ pluginId, id: item.id, title: item.title }))
+export function usePluginBlocks(): (Omit<OfferedPluginBlock, 'pluginName'> & { preview?: string })[] {
+  return useContributions('dashboardBlock').map(({ pluginId, item: { id, title, description, preview } }) => ({ pluginId, id, title, description, preview }))
 }
 
 /** One plug-in dashboard block on its own, e.g. in a space; null while its plug-in is off. */

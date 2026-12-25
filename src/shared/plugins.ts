@@ -660,3 +660,11 @@ export interface InstallPreview {
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
 }
+
+export interface OfferedPluginBlock {
+  pluginId: string
+  pluginName: string
+  id: string
+  title: string
+  description?: string
+}
