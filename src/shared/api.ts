@@ -6,6 +6,7 @@ import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, Pd
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
@@ -22,6 +23,13 @@ export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURICompo
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 /** A PDF in the notes / spaces folder, by its path there. */
 export const pdfFileUrl = (path: string): string => `${mediaBase}/pdfs/${path.split('/').map(encodeURIComponent).join('/')}`
+
+/**
+ * The player page is loaded from the host name `localhost`, not from 127.0.0.1: YouTube sends the page's origin on as the
+ * embedder, and for some videos it refuses an IP address ("This video is unavailable") while it accepts `localhost`.
+ * It is the same server (bound to 127.0.0.1), the same port and the same token path.
+ */
+export const youTubePlayerUrl = (video: YouTubeVideo): string => `${mediaBase.replace('//127.0.0.1:', '//localhost:')}/${youTubePlayerPath(video)}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 

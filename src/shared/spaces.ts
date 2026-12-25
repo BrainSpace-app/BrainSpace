@@ -29,6 +29,7 @@ export type SpaceModuleKind =
   | { kind: 'text'; html: string }
   | { kind: 'image'; image: string | null; size: 'small' | 'medium' | 'large' }
   | { kind: 'todo'; title: string; items: TodoItem[] }
+  | { kind: 'link'; url: string; title: string; embed: boolean }
   | { kind: 'stats' }
   /** The parts of the statistics on their own: the four tiles, today's counts, the progress bar. */
   | { kind: 'tiles' }
@@ -85,6 +86,7 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   text: 2,
   image: 2,
   todo: 1,
+  link: 2,
   stats: 4,
   tiles: 4,
   counts: 2,
@@ -150,6 +152,8 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
         )
       }
     }
+    case 'link':
+      return { kind: 'link', url: text(r.url), title: text(r.title), embed: r.embed !== false }
     case 'stats':
     case 'tiles':
     case 'counts':

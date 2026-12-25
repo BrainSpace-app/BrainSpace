@@ -40,7 +40,7 @@ space. Each device remembers its own place.
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
-  widgets such as texts, pictures, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
+  widgets such as texts, pictures, links and videos, to-do lists, calendars, statistics and plug-in widgets, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
   **Add another**. The **+** in a group's heading adds to that group.
@@ -58,6 +58,17 @@ space. Each device remembers its own place.
   the preview: the card then leaves the widget.
 - **Calendar:** add a **Calendar** to see the subject's part of the [calendar](help:calendar): its lectures, exams,
   deadlines and study blocks, and the days until its next exam. What you add there belongs to the space.
+- **Links and videos:** add a **Link or video** and paste a web address. A YouTube or Vimeo video plays inside the
+  space, starting at the time in its link (`?t=90`); any other page shows inside the space too. Turn off **Show it in
+  the space** to keep it as a link that opens in your browser, for sites that do not allow showing them elsewhere.
+  An address that starts with `http://` is always such a link, as only encrypted (`https`) pages show in the space.
+  A link inside a page or video that asks for a new window opens in your browser.
+  **Edit link** in the widget's **⋯** menu changes the address or the title.
+- **Pasting:** copy a web address or files and press **⌘V** (Ctrl+V on Windows and Linux) while the pointer is over the
+  space. BrainSpace asks first, with a name for a link, and then adds it where the pointer was: into the folder under
+  it, or into the group at that spot. A link in a folder is saved as an internet shortcut (`.url`) file, which travels
+  with the folder and opens in the browser from Finder or Explorer too. A link file in the space shows as a link, and a
+  video in it plays there.
 - **Exam countdown:** add an **Exam countdown** and enter the exam's name and date. It shows the days left and how many
   new cards a day you need to have started every card of the space before the exam. Today counts as a study day, the
   exam day does not, and suspended cards are left out. The reviews due today are listed next to it; later reviews come on

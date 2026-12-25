@@ -29,6 +29,7 @@ import {
   type SpaceModule,
   type SpaceModuleKind
 } from '../shared/spaces'
+import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import type { Notes } from './notes'
 import type { Service } from './service'
@@ -72,6 +73,12 @@ const moduleKind = z.discriminatedUnion('kind', [
     kind: z.literal('todo'),
     title: z.string().optional(),
     items: z.array(z.object({ text: z.string(), done: z.boolean().optional() })).optional()
+  }),
+  z.object({
+    kind: z.literal('link'),
+    url: z.string().describe('A web address: a video (YouTube, Vimeo), an article or any page'),
+    title: z.string().optional(),
+    embed: z.boolean().optional().describe('Show the page or video inside the space (default) instead of as a link')
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
   z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
@@ -152,6 +159,7 @@ export function registerSpaceTools(
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
     if (m.kind === 'todo') return m.title
+    if (m.kind === 'link') return m.title || m.url
     if (m.kind === 'exam') return examOf(path, m)?.event.title || m.title || m.kind
     return m.kind
   }
@@ -165,6 +173,7 @@ export function registerSpaceTools(
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
+    ...(m.kind === 'link' && { url: m.url, title: m.title, embed: m.embed }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
     ...(m.kind === 'exam' && { title: examOf(path, m)?.event.title || m.title, date: examOf(path, m)?.event.date ?? null }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
@@ -177,6 +186,12 @@ export function registerSpaceTools(
     favorite: favorites().includes(path),
     groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
   })
+
+  const linkUrl = (input: string): string => {
+    const address = webAddress(input)
+    if (!address) throw new Error(`"${input}" is not a web address (http or https)`)
+    return address.href
+  }
 
   const toKind = (input: ModuleInput): SpaceModuleKind => {
     switch (input.kind) {
@@ -196,6 +211,8 @@ export function registerSpaceTools(
         return { kind: 'text', html: input.html }
       case 'image':
         return { kind: 'image', image: input.image ?? null, size: input.size ?? 'medium' }
+      case 'link':
+        return { kind: 'link', url: linkUrl(input.url), title: input.title ?? '', embed: input.embed !== false }
       case 'todo':
         return {
           kind: 'todo',
@@ -413,14 +430,16 @@ export function registerSpaceTools(
     'update_space_module',
     {
       description:
-        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size) or place (a group, before another module). Items replace the list; give id to keep an item.",
+        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size, a link's address, title and whether it shows in the space) or place (a group, before another module). Items replace the list; give id to keep an item.",
       inputSchema: {
         path,
         module_id: z.string(),
         width: z.number().int().min(1).max(4).optional(),
         collapsed: z.boolean().optional(),
         html: z.string().optional().describe('For a text module'),
-        title: z.string().optional().describe('For a to-do list or an exam countdown'),
+        title: z.string().optional().describe('For a to-do list, a link or an exam countdown'),
+        url: z.string().optional().describe('For a link: its web address'),
+        embed: z.boolean().optional().describe('For a link: show the page or video inside the space instead of as a link'),
         date: examDate.nullable().optional().describe('For an exam countdown: YYYY-MM-DD, or null for none'),
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
@@ -430,7 +449,7 @@ export function registerSpaceTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, date, items, image, size, group_id, before_module_id }) =>
+    ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) =>
       text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
@@ -440,6 +459,7 @@ export function registerSpaceTools(
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
             : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : image, size: size ?? found.size }
+            : found.kind === 'link' ? { ...found, ...base, title: title ?? found.title, url: url === undefined ? found.url : linkUrl(url), embed: embed ?? found.embed }
             : found.kind === 'todo'
               ? {
                   ...found,

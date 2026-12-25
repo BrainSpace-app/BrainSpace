@@ -90,6 +90,26 @@ describe('spaces', () => {
     expect(readSpaceDefaults({ color: 'neon', playful: false })).toEqual({ ...DEFAULT_SPACE_DEFAULTS, playful: false })
   })
 
+  it('reads a link, embedded unless it says otherwise', () => {
+    const spaces = readSpaces({
+      Math: {
+        groups: [
+          {
+            id: 'g',
+            modules: [
+              { id: 'a', kind: 'link', url: 'https://youtu.be/abcdefgh', title: 'Lecture 1' },
+              { id: 'b', kind: 'link', url: 'https://example.org', embed: false }
+            ]
+          }
+        ]
+      }
+    })
+    expect(spaces.Math.groups[0].modules).toMatchObject([
+      { kind: 'link', url: 'https://youtu.be/abcdefgh', title: 'Lecture 1', embed: true, w: 2 },
+      { kind: 'link', url: 'https://example.org', title: '', embed: false }
+    ])
+  })
+
   it('follows a renamed folder with the space and what is in it, and drops the space of a trashed one', () => {
     const spaces: Record<string, Space> = {
       Spanish: { color: 'sky', pattern: 'dots', groups: [newGroup('Notes', [{ ...newModule({ kind: 'note', path: 'Spanish/Verbs.md' }), id: 'n' }])] },
