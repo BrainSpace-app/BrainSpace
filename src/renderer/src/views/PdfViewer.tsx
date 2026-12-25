@@ -458,7 +458,8 @@ export function PdfViewer({
   const openedAnnotation = popover?.kind === 'annotation' ? annotations.find((a) => a.id === popover.id) : undefined
   const popoverAnchor = popover?.kind === 'selection' ? popover.selection.anchor : popover?.anchor
   const popoverHost = pdf.pageHosts.find((h) => h.page === popoverAnchor?.page)?.host
-  const popoverPlace = popoverAnchor && popoverHost && { key: JSON.stringify(popoverAnchor), anchor: popoverAnchor, host: popoverHost, boundary: hostRef.current }
+  const popoverKey = JSON.stringify(popoverAnchor)
+  const popoverPlace = popoverAnchor && popoverHost && { anchor: popoverAnchor, host: popoverHost, boundary: hostRef.current }
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -576,6 +577,7 @@ export function PdfViewer({
 
             {popoverPlace && popover?.kind === 'selection' && (
               <SelectionPopover
+                key={popoverKey}
                 {...popoverPlace}
                 color={panels.color}
                 noteLabel={noteLabel}
@@ -589,6 +591,7 @@ export function PdfViewer({
             )}
             {popoverPlace && openedAnnotation && (
               <AnnotationPopover
+                key={popoverKey}
                 {...popoverPlace}
                 ann={openedAnnotation}
                 noteLabel={noteLabel}
