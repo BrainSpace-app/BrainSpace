@@ -58,6 +58,9 @@ import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
 import { SpaceCalendar } from './SpaceCalendar'
 import { SpaceExam } from './SpaceExam'
+import { SpaceLink } from './SpaceLink'
+import { CALENDAR_SETTING, readCalendarEvents, toLocalDate } from '../../../shared/calendar'
+import { shownExam } from '../../../shared/exam'
 import { SpaceContinue } from './SpaceContinue'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
@@ -71,17 +74,13 @@ import {
   onlyStarterGroup,
   newId,
   newModule,
-  SPACE_COLORS,
-  SPACE_PATTERNS,
   decksOfGroup,
   unsorted,
   type Space,
-  type SpaceColor,
   type SpaceDefaults,
   type SpaceGroup,
   type SpaceModule,
-  type SpaceModuleKind,
-  type SpacePattern
+  type SpaceModuleKind
 } from '../../../shared/spaces'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
@@ -122,10 +121,6 @@ import { Input } from './shadcn/input'
 import { Switch } from './shadcn/switch'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
-import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-
-const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
-const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
 
 const hasNote = (list: readonly ContentNode[], path: string): boolean =>
   list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
@@ -150,42 +145,6 @@ const looseKey = (kind: SpaceModuleKind): string => (kind.kind === 'deck' ? `dec
 const TYPING_MS = 1500
 
 const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
-
-/** The class names that give the page behind a space its color and pattern. */
-export const spaceBackdrop = (space: Pick<Space, 'color' | 'pattern'>): string =>
-  [styles.backdrop, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`]].join(' ')
-
-/** The background swatches and patterns, as a toggle group each; also used in the settings for every space. */
-export function SpaceLookFields({
-  color,
-  pattern,
-  onColor,
-  onPattern
-}: {
-  color: SpaceColor
-  pattern: SpacePattern
-  onColor: (color: SpaceColor) => void
-  onPattern: (pattern: SpacePattern) => void
-}) {
-  return (
-    <>
-      <ToggleGroup type="single" value={color} onValueChange={(v) => v && onColor(v as SpaceColor)} aria-label="Background color">
-        {SPACE_COLORS.map((c) => (
-          <ToggleGroupItem key={c} value={c} aria-label={COLOR_NAMES[c]} title={COLOR_NAMES[c]}>
-            <span className={`${styles.swatch} ${styles[`color-${c}`]}`} />
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <ToggleGroup type="single" value={pattern} onValueChange={(v) => v && onPattern(v as SpacePattern)} aria-label="Pattern">
-        {SPACE_PATTERNS.map((p) => (
-          <ToggleGroupItem key={p} value={p}>
-            {PATTERN_NAMES[p]}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </>
-  )
-}
 
 const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string; excerpt: boolean }) {
   const [text, setText] = useState<string | null>(null)
@@ -1295,6 +1254,8 @@ export function SpaceView({
                     >
                     {n.kind === 'deck' ? (
                       <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
+                    ) : spaceFolders?.has(n.entry.path) ? (
+                      <span />
                     ) : (
                       <Button
                         variant="ghost"
@@ -1311,7 +1272,7 @@ export function SpaceView({
                       size="sm"
                       className={styles.folderDeck}
                       title={n.kind === 'deck' ? n.deck.name : placePath(sharedSpaces, n.entry.path)}
-                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : spaceFolders?.has(n.entry.path) ? onOpenFolder(n.entry.path) : toggleFolder(n.entry.path))}
                     >
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
@@ -1321,7 +1282,7 @@ export function SpaceView({
                     {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
                     )}
-                    {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
+                    {n.kind === 'folder' && !spaceFolders?.has(n.entry.path) && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
                   </li>
                 )
               )}
@@ -1430,6 +1391,7 @@ export function SpaceView({
   const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), ...placeItem({ kind: 'folder', path }), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => placeName(sharedSpaces, path) ?? path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const [calendarEvents] = useSetting(CALENDAR_SETTING, readCalendarEvents)
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
       case 'deck':
@@ -1465,7 +1427,7 @@ export function SpaceView({
       case 'calendar':
         return 'Calendar'
       case 'exam':
-        return m.title || 'Exam'
+        return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
     }
@@ -1502,6 +1464,7 @@ export function SpaceView({
         const here = m.path
         const inner = findFolderNode(nodes, here)
         if (!inner) return null
+        const isSpace = spaceFolders?.has(here) === true
         return (
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
@@ -1512,10 +1475,11 @@ export function SpaceView({
               context.show(e, folderMenu(here))
             }}
           >
-            {!isLoose(m) && (
+            {isSpace && <SpaceLink node={inner} onOpen={onOpenFolder} />}
+            {!isSpace && !isLoose(m) && (
               <div className={styles.folderTitle}>
                 <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                  {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                  <Folder />
                   <span>{inner.entry.name}</span>
                 </button>
                 <span className={styles.folderActions}>
@@ -1553,7 +1517,7 @@ export function SpaceView({
                 </span>
               </div>
             )}
-            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
+            {!isSpace && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
           </div>
         )
       }
@@ -1635,7 +1599,7 @@ export function SpaceView({
       case 'calendar':
         return <SpaceCalendar space={folder} notify={notify} />
       case 'exam':
-        return <SpaceExam module={m} space={folder} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
+        return <SpaceExam module={m} space={folder} look={{ color: space.color, playful: defaults.playful }} decks={allDecks} allDecks={decks} version={version} notify={notify} onChange={(patch) => changeModule(m.id, patch)} onLimitsChanged={onCardsChanged} onDeleteDeck={onDeleteDeck} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
@@ -1770,7 +1734,9 @@ export function SpaceView({
       {context.menu}
       <header className={styles.hero}>
         <div className={styles.identity}>
-          <span className={styles.badge}><NamedIcon name={space.icon} size={28} /></span>
+          <Button variant="ghost" className={styles.badge} aria-label="Change the icon and look" title="Change the icon and look" onClick={() => setSettings(true)}>
+            <NamedIcon name={space.icon} />
+          </Button>
           <div className="dash-title">
             <div className={styles.heading}>
               <h1>{name}</h1>

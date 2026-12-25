@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type SyntheticEvent } from 'react'
 import { FileTextIcon, PresentationIcon, XIcon } from 'lucide-react'
 import { noteName } from '../../../shared/notes'
 import { pdfName } from '../../../shared/pdfs'
@@ -15,7 +15,8 @@ import {
   sideAt,
   snapShare,
   type OpenPane,
-  type SplitLayout
+  type SplitLayout,
+  type SplitSide
 } from '../splitView'
 import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { Button } from './shadcn/button'
@@ -61,15 +62,29 @@ export function SplitView({
   const { spaces: sharedSpaces } = useSharedSpaces()
   const [layout, setLayout] = useState(loadSplitLayout)
   const [preview, setPreview] = useState<DropPreview | null>(null)
+  const [shown, setShown] = useState<(DropPreview & { visit: number }) | null>(null)
   const [activePane, setActivePane] = useState<PaneName>('main')
   const containerRef = useRef<HTMLDivElement>(null)
   const movingPane = useRef(false)
+  const heldSide = useRef<SplitSide | null>(null)
   const frame = useRef(0)
   const latest = useRef(layout)
+  const page = useMemo(() => pane && renderPage(pane), [pane, renderPage])
+
+  const showPreview = (next: DropPreview): void => {
+    if (preview && preview.label === next.label && preview.left === next.left && preview.width === next.width) return
+    setPreview(next)
+    setShown((last) => ({ ...next, visit: (last?.visit ?? 0) + (preview ? 0 : 1) }))
+  }
+  const hidePreview = (): void => {
+    heldSide.current = null
+    setPreview(null)
+  }
 
   useEffect(() => {
     const clear = (): void => {
       movingPane.current = false
+      heldSide.current = null
       setPreview(null)
     }
     window.addEventListener('dragend', clear)
@@ -99,7 +114,7 @@ export function SplitView({
 
   const landing = (item: OpenPane, clientX: number) => {
     const boundary = boundaryOf(pane !== null, layout)
-    const at = sideAt(fractionAt(clientX), boundary)
+    const at = sideAt(fractionAt(clientX), boundary, heldSide.current)
     return { at, boundary, result: dropInto(pane, layout.side, item, at) }
   }
 
@@ -116,19 +131,22 @@ export function SplitView({
     onDragOverCapture: (e: DragEvent<HTMLDivElement>) => {
       const item = dragged()
       if (!item) return
-      if (takesDrops(e)) return setPreview(null)
+      if (takesDrops(e)) return hidePreview()
       e.stopPropagation()
+      const { at } = landing(item, e.clientX)
       const next = previewOf(item, e.clientX)
-      setPreview((now) => (now && next && now.label === next.label && now.left === next.left && now.width === next.width ? now : next))
+      heldSide.current = at
       if (!next) {
+        setPreview(null)
         e.dataTransfer.dropEffect = 'none'
         return
       }
+      showPreview(next)
       e.preventDefault()
       e.dataTransfer.dropEffect = movingPane.current ? 'move' : 'copy'
     },
     onDragLeave: (e: DragEvent<HTMLDivElement>) => {
-      if (isDragOutside(e)) setPreview(null)
+      if (isDragOutside(e)) hidePreview()
     },
     onDropCapture: (e: DragEvent<HTMLDivElement>) => {
       const item = dragged()
@@ -137,8 +155,8 @@ export function SplitView({
       e.stopPropagation()
       movingPane.current = false
       setActiveCarried(null)
-      setPreview(null)
       const { result } = landing(item, e.clientX)
+      hidePreview()
       if ('main' in result) return onOpenMain(result.main)
       if (result.side !== layout.side) commit({ ...layout, side: result.side })
       onChange(result.split)
@@ -248,13 +266,17 @@ export function SplitView({
               <XIcon />
             </Button>
           </header>
-          <div className={styles.body}>{renderPage(pane)}</div>
+          <div className={styles.body}>{page}</div>
         </section>
       )}
-      {preview && (
-        <div className={styles.dropLayer} aria-hidden data-drop-preview>
-          <div className={styles.dropZone} style={{ left: `${preview.left * 100}%`, width: `${preview.width * 100}%` }}>
-            <span className={styles.dropLabel}>{preview.label}</span>
+      {shown && (
+        <div className={styles.dropLayer} aria-hidden data-drop-preview={preview ? '' : undefined}>
+          <div
+            key={shown.visit}
+            className={`${styles.dropZone} ${preview ? '' : styles.dropZoneGone}`}
+            style={{ left: `${shown.left * 100}%`, width: `${shown.width * 100}%` }}
+          >
+            <span key={shown.label} className={styles.dropLabel}>{shown.label}</span>
           </div>
         </div>
       )}

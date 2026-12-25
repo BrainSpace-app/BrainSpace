@@ -79,7 +79,7 @@ it('previews the half a note or PDF is dragged over and opens it there', () => {
   expect(layout().textContent).toContain('Open on the left')
 
   drop(slides, 200)
-  expect(layout().textContent).not.toContain('Open on the left')
+  expect(layout().querySelector('[data-drop-preview]')).toBeNull()
   expect(paneSection()!.textContent).toContain('showing Bio/Slides.pdf')
   expect(paneSection()!.className).toMatch(/left/)
   expect(host.textContent).toContain('the open page')
@@ -157,4 +157,26 @@ it('closes', () => {
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="Close split view"]')!.click())
   expect(paneSection()).toBeNull()
   expect(host.textContent).toContain('the open page')
+})
+
+it('keeps the half it previews while the pointer trembles on the line, and drops there', () => {
+  act(() => root.render(<Harness />))
+  dragOver(slides, 480)
+  dragOver(slides, 515)
+  expect(layout().querySelector('[data-drop-preview]')!.textContent).toBe('Open on the left')
+  dragOver(slides, 560)
+  expect(layout().querySelector('[data-drop-preview]')!.textContent).toBe('Open on the right')
+  drop(slides, 485)
+  expect(paneSection()!.className).not.toMatch(/left/)
+})
+
+it('does not render the open note again while something is dragged over it or it is resized', () => {
+  const renderPage = vi.fn(() => <p>note</p>)
+  const pane: OpenPane = { page: 'note', path: 'Bio/Lecture 3.md' }
+  act(() => root.render(<SplitView pane={pane} onChange={vi.fn()} onOpenMain={onOpenMain} renderPage={renderPage}><main>page</main></SplitView>))
+  renderPage.mockClear()
+  dragOver(slides, 800)
+  dragOver(slides, 200)
+  act(() => void host.querySelector('[role="separator"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+  expect(renderPage).not.toHaveBeenCalled()
 })

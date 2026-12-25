@@ -149,6 +149,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
 
     plugins: call('plugin:list'),
     pluginThemes: call('plugin:themes'),
+    pluginBackgrounds: call('plugin:backgrounds'),
     pluginUiSources: call('plugin:uiSources'),
     pluginUiFile: call('plugin:uiFile'),
     pluginUiReport: call('plugin:uiReport'),

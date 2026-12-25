@@ -12,7 +12,7 @@ import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 import { SpaceView } from '../components/SpaceView'
 import { Button } from '../components/shadcn/button'
-import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import type { Space, SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
@@ -39,7 +39,7 @@ export function FolderPage({
   onStudy = () => {},
   space = null,
   spaceDefaults,
-  onSpace = () => {},
+  onMakeSpace = () => {},
   onReviseSpace = () => {},
   undoShortcut = DEFAULT_UNDO_SHORTCUT,
   onDeleteSpace = () => {},
@@ -72,8 +72,7 @@ export function FolderPage({
   /** The folder's space, if it has one. */
   space?: Space | null
   spaceDefaults?: SpaceDefaults
-  /** Saves the folder's space; null removes it. */
-  onSpace?: (space: Space | null) => void
+  onMakeSpace?: () => void
   /** Changes the folder's space as it is stored now, for undoing a change made earlier. */
   onReviseSpace?: (update: (space: Space) => Space) => void
   /** The shortcut that undoes, as the settings have it. */
@@ -190,14 +189,14 @@ export function FolderPage({
               <Upload /> Export
             </Button>
             {spaceDefaults && (
-              <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
+              <Button onClick={onMakeSpace} title="Make this folder a space: a page that collects and sorts its learning material">
                 <Sparkles /> Make it a space
               </Button>
             )}
           </div>
         </header>
       )}
-      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
+      {editingLimits && <FolderLimitsDialog path={path} name={name} newCards={below.reduce((sum, d) => sum + d.progress.new, 0)} notify={notify} onClose={() => setEditingLimits(false)} onSaved={() => { loadLimits(); void reloadDecks() }} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}

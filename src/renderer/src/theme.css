@@ -40,10 +40,14 @@
   --radius: 0.9333rem;
   --space-plain: var(--bg);
   --space-sky: #e6f0ff;
+  --space-aqua: #dff5f7;
   --space-mint: #e3f6ec;
   --space-sun: #fff6d6;
+  --space-sand: #f6efe1;
   --space-peach: #ffe9dc;
+  --space-rose: #ffe6ee;
   --space-lilac: #efe8ff;
+  --space-slate: #e9edf3;
   --space-ink: #1b1f2a1f;
   --highlight: #fde04766;
   --ui-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, Cantarell, 'Noto Sans', sans-serif;
@@ -97,10 +101,14 @@
     --shadow: 0 1px 2px #0008, 0 6px 20px #0006;
     --space-plain: var(--bg);
     --space-sky: #15233a;
+    --space-aqua: #0e2c35;
     --space-mint: #142a20;
     --space-sun: #2e2914;
+    --space-sand: #302d27;
     --space-peach: #2f1f17;
+    --space-rose: #331a24;
     --space-lilac: #241d38;
+    --space-slate: #1d232d;
     --space-ink: #ffffff1a;
     --highlight: #fbbf2440;
   }
@@ -128,10 +136,14 @@
   --shadow: 0 1px 2px #0008, 0 6px 20px #0006;
   --space-plain: var(--bg);
   --space-sky: #15233a;
+  --space-aqua: #0e2c35;
   --space-mint: #142a20;
   --space-sun: #2e2914;
+  --space-sand: #302d27;
   --space-peach: #2f1f17;
+  --space-rose: #331a24;
   --space-lilac: #241d38;
+  --space-slate: #1d232d;
   --space-ink: #ffffff1a;
   --highlight: #fbbf2440;
 }

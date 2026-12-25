@@ -20,6 +20,7 @@ import {
   parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
+import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
 import { pluginTypeKey } from '../shared/cardTypes'
 import type { Hooks } from './hooks'
@@ -227,6 +228,13 @@ export class PluginManager implements Hooks {
     return [...this.entries.values()]
       .filter((e) => e.live && e.plugin?.manifest.themes.length)
       .map((e) => ({ pluginId: e.id, pluginName: e.plugin!.manifest.name, themes: e.plugin!.manifest.themes }))
+      .sort((a, b) => a.pluginName.localeCompare(b.pluginName) || a.pluginId.localeCompare(b.pluginId))
+  }
+
+  spaceBackgrounds(): PluginBackgroundGroup[] {
+    return [...this.entries.values()]
+      .filter((e) => e.live && e.plugin?.manifest.spaceBackgrounds.length)
+      .map((e) => ({ pluginId: e.id, pluginName: e.plugin!.manifest.name, backgrounds: e.plugin!.manifest.spaceBackgrounds }))
       .sort((a, b) => a.pluginName.localeCompare(b.pluginName) || a.pluginId.localeCompare(b.pluginId))
   }
 
@@ -1049,6 +1057,7 @@ export class PluginManager implements Hooks {
       exportFormats: m?.exportFormats ?? [],
       menuItems: m?.menuItems.map((item) => ({ id: item.id, label: item.label, shortcut: item.shortcut ?? null })) ?? [],
       themes: m?.themes.map((t) => ({ id: t.id, label: t.label })) ?? [],
+      spaceBackgrounds: m?.spaceBackgrounds.map((b) => ({ id: b.id, label: b.label })) ?? [],
       cardTypes: m?.cardTypes ?? [],
       syncTargets: m?.syncTargets ?? [],
       graphViews: m?.graphViews ?? [],

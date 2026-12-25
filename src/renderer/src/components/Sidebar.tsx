@@ -69,7 +69,7 @@ export function Sidebar({
   onStudyDeck,
   onStudyFolder,
   onGraphFolder,
-  onCreateSpace,
+  onNewSpace,
   spacesOpen = false,
   onSpaces = () => {},
   calendarOpen = false,
@@ -124,8 +124,7 @@ export function Sidebar({
   onStudyDeck?: (id: number) => void
   onStudyFolder?: (path: string, deckIds: number[]) => void
   onGraphFolder?: (path: string, deckIds: number[]) => void
-  /** Makes a new folder a space and opens it. */
-  onCreateSpace?: (path: string) => void
+  onNewSpace?: () => void
   /** The spaces kept at the top. */
   favoriteSpaces?: readonly string[]
   /** Saves a new order for the favorite spaces. */
@@ -157,7 +156,6 @@ export function Sidebar({
   const [deckClicks, setDeckClicks] = useState(0)
   const [noteClicks, setNoteClicks] = useState(0)
   const [folderClicks, setFolderClicks] = useState(0)
-  const [spaceClicks, setSpaceClicks] = useState(0)
   const [draggedFav, setDraggedFav] = useState<string | null>(null)
   const [favDrop, setFavDrop] = useState<{ path: string; kind: 'into' | 'before' | 'after' } | null>(null)
   const [favHeaderDrop, setFavHeaderDrop] = useState(false)
@@ -507,14 +505,12 @@ export function Sidebar({
           newDeckRequest={newDeckRequest + deckClicks}
           newNoteRequest={noteClicks}
           newFolderRequest={folderClicks}
-          newSpaceRequest={spaceClicks}
-          onCreateSpace={onCreateSpace}
           createButton={
             <CreateButtons
               onDeck={() => setDeckClicks((n) => n + 1)}
               onNote={() => setNoteClicks((n) => n + 1)}
               onFolder={() => setFolderClicks((n) => n + 1)}
-              onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
+              onSpace={onNewSpace}
             />
           }
         />
