@@ -42,6 +42,12 @@ it('changes the preset step by step into an own pace, and never below zero', () 
   expect(host.querySelector<HTMLButtonElement>('button[aria-label="Fewer: New cards per day"]')!.disabled).toBe(true)
 })
 
+it('has nothing to add to a day without a limit', () => {
+  show({ newPerDay: null, reviewsPerDay: 100 })
+  expect(host.querySelector<HTMLButtonElement>('button[aria-label="More: New cards per day"]')!.disabled).toBe(true)
+  expect(host.querySelector<HTMLButtonElement>('button[aria-label="More: Max reviews per day"]')!.disabled).toBe(false)
+})
+
 it('says when a pace makes sense, how long it takes a day and when every new card is started', () => {
   show({ newPerDay: 10, reviewsPerDay: 100 }, { newCards: 59 })
   expect(host.textContent).toContain('Good for a whole semester.')

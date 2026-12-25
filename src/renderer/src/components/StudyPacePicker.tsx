@@ -99,7 +99,7 @@ function LimitField({ label, name, value, step, disabled, onChange }: { label: s
             if (limit !== null || !text.trim()) onChange(limit)
           }}
         />
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`More: ${label}`} disabled={disabled} onClick={() => onChange((value ?? 0) + step)}>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`More: ${label}`} disabled={disabled || value === null} onClick={() => onChange((value ?? 0) + step)}>
           <Plus />
         </Button>
       </div>
