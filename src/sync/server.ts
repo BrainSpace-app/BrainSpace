@@ -427,19 +427,26 @@ export class ServerTransport implements SyncTransport {
   /** Per document: how far it was read in this session, and how many updates the server holds. */
   private readonly read = new Map<string, { seq: number; count: number }>()
 
+  private readonly unread = new Map<string, number>()
+  readonly atOnce = 6
+
   constructor(
     private readonly client: ServerClient,
     private readonly codec: EncryptedCodec
   ) {}
 
   /** The documents whose keys were read again in this sync, before the first write. */
-  private readonly keysRead = new Set<string>()
+  private readonly keysRead = new Map<string, Promise<void>>()
 
   /** The key to write with as the target has it now: another member may have given the document a new one. */
   private async sealFresh(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array> {
-    if (!this.keysRead.has(doc)) {
-      await this.codec.reload(doc)
-      this.keysRead.add(doc)
+    const reading = this.keysRead.get(doc) ?? this.codec.reload(doc)
+    this.keysRead.set(doc, reading)
+    try {
+      await reading
+    } catch (e) {
+      if (this.keysRead.get(doc) === reading) this.keysRead.delete(doc)
+      throw e
     }
     return this.codec.seal(doc, kind, data)
   }
@@ -447,7 +454,9 @@ export class ServerTransport implements SyncTransport {
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
     this.keysRead.clear()
-    const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
+    const docs = (await this.client.json<{ id: string; role: string; seq?: number }[]>('GET', '/docs')) ?? []
+    this.unread.clear()
+    for (const { id, seq } of docs) if (seq !== undefined) this.unread.set(id, seq)
     this.roles.clear()
     for (const doc of docs) this.roles.set(doc.id, doc.role)
     this.wasListed = true
@@ -482,6 +491,9 @@ export class ServerTransport implements SyncTransport {
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
+    const newest = this.unread.get(doc)
+    this.unread.delete(doc)
+    if (cursor !== null && newest === Number(cursor)) return { updates: [], cursor, sources: [] }
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
     const sources: string[] = []

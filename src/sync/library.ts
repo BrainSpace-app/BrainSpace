@@ -8,6 +8,7 @@ import { readSpaces } from '../shared/spaces'
 import { decodeValues, encodeValues, imagesIn, isRepeatedBlock, MARK, renameSpaceImages, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type Version } from './libraryTree'
 import type { FileRow, SyncRows } from './rows'
+import { Ahead, eachOf } from './parallel'
 import { sha256 } from './transport'
 
 export type { ItemKind }
@@ -59,6 +60,8 @@ interface OnDisk {
 
 type Transact = (fn: () => void) => void
 type Fetch = (hash: string) => Promise<Uint8Array | null>
+
+class TooManyFailures extends Error {}
 
 const NOT_THERE_YET = 'the device that changed it has not sent the content yet'
 const NAME_TAKEN = 'something else has this name here'
@@ -124,35 +127,40 @@ export class Library {
     host.setSetting('spaces', renameSpaceImages(host.settings().spaces, renamed))
   }
 
-  async send(target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void): Promise<void> {
+  async send(target: { has(hashes: string[]): Promise<boolean[]>; put(hash: string, data: Uint8Array): Promise<void> }, known: (hash: string) => boolean, note: (hash: string) => void, atOnce = 1): Promise<void> {
     this.unsent = []
     const waiting = this.deps.rows.files().filter((row) => row.kind === 'file' && row.hash && !known(row.hash))
     if (!waiting.length) return
     const there = await target.has(waiting.map((row) => row.hash!))
-    for (const [i, row] of waiting.entries()) {
+    const sendFile = async (row: FileRow, i: number): Promise<void> => {
       if (!there[i]) {
         try {
           const data = this.deps.host.read(row.path)
-          if ((await sha256(data)) !== row.hash) continue
+          if ((await sha256(data)) !== row.hash) return
           await target.put(row.hash, data)
         } catch (e) {
           this.unsent.push({ path: row.path, reason: message(e) })
           this.unfinished = true
-          if (this.unsent.length >= MAX_FAILURES) return
-          continue
+          if (this.unsent.length >= MAX_FAILURES) throw new TooManyFailures()
+          return
         }
       }
       note(row.hash!)
     }
+    try {
+      await eachOf(waiting, atOnce, sendFile, ({ size }) => size)
+    } catch (e) {
+      if (!(e instanceof TooManyFailures)) throw e
+    }
   }
 
-  async exchange(fetch: Fetch, target: string): Promise<boolean> {
+  async exchange(fetch: Fetch, target: string, atOnce = 1): Promise<boolean> {
     const signature = this.deps.host.signature()
     this.stale = false
     this.unfinished = false
     this.failed = []
     try {
-      const run = new Exchange(this.deps, fetch, target)
+      const run = new Exchange(this.deps, fetch, target, atOnce)
       const changed = await run.run()
       this.missing = run.missing
       this.left = run.left
@@ -192,7 +200,8 @@ class Exchange {
   constructor(
     private readonly deps: LibraryDeps,
     private readonly fetch: Fetch,
-    private readonly target: string
+    private readonly target: string,
+    private readonly atOnce: number
   ) {
     this.rows = deps.rows
     this.host = deps.host
@@ -670,8 +679,18 @@ class Exchange {
     return joined(parentPath(path), numbered(nameOf(path), taken))
   }
 
+  private missingFiles(tree: Tree, paths: Map<string, string>, blocked: Set<string>): string[] {
+    return [...tree.nodes.values()].flatMap((node) => {
+      if (node.kind !== 'file' || node.text || blocked.has(node.uid) || blocked.has(node.parent)) return []
+      const disk = this.onDisk.get(node.uid)
+      if (disk ? disk.frozen || disk.hash === node.hash : this.host.item(paths.get(node.uid)!)) return []
+      return this.host.nameWorks(node.name) ? [node.hash] : []
+    })
+  }
+
   private async fill(tree: Tree, paths: Map<string, string>, blocked: Set<string>, index: Map<string, FileRow>): Promise<void> {
     if (!this.withFiles) return
+    const ahead = new Ahead(this.missingFiles(tree, paths, blocked), this.atOnce, this.fetch)
     for (const node of tree.nodes.values()) {
       if (node.kind === 'folder' || blocked.has(node.uid) || blocked.has(node.parent)) continue
       const disk = this.onDisk.get(node.uid)
@@ -684,10 +703,11 @@ class Exchange {
       }
       if (!disk && this.host.item(path)) {
         this.failed.push({ path, reason: NAME_TAKEN })
+        ahead.skip(node.hash)
         continue
       }
       try {
-        const data = text !== null ? new TextEncoder().encode(text) : await this.fetch(node.hash)
+        const data = text !== null ? new TextEncoder().encode(text) : await ahead.take(node.hash)
         if (!data) this.failed.push({ path, reason: NOT_THERE_YET })
         if (!data || !this.folderIsInPlace(node.parent)) {
           this.waiting = true
