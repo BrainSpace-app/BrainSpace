@@ -2,7 +2,7 @@
   <img src="resources/icon-256.png" alt="BrainSpace" width="96" height="96" />
   <h1>BrainSpace</h1>
   <p>
-    <strong>Local-first spaced-repetition flashcards, Spaces, Markdown notes, and PDFs for macOS, Windows, and Linux.</strong>
+    <strong>Your flashcards, notes and PDFs for each subject in one place, on your own computer.</strong>
   </p>
   <p>
     <a href="https://github.com/BrainSpace-labs/BrainSpace/releases"><img src="https://img.shields.io/github/v/release/BrainSpace-labs/BrainSpace?style=flat-square&color=EF7D5F" alt="Latest Release" /></a>
@@ -15,7 +15,7 @@
     <a href="#features">Features</a> ·
     <a href="#plug-ins">Plug-ins</a> ·
     <a href="#development">Development</a> ·
-    <a href="docs/usage.md">Usage Guide</a>
+    <a href="docs/help/getting-started.md">Getting started</a>
   </p>
 </div>
 
@@ -25,135 +25,120 @@
   <img src="site/screenshots/home.webp" alt="BrainSpace home dashboard showing a starred Space, recently studied decks, and sidebar navigation" width="100%" />
 </p>
 
-BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev), React, TypeScript, and SQLite. It uses Anki's v3 scheduler with **FSRS-6** (automatically fitted to your own review history once there are enough answers, and optional in Settings) or **SM-2**. Your data stays local on your machine, with optional end-to-end encrypted sync across devices.
+BrainSpace is a free, open-source study app for macOS, Windows and Linux. It is made for students with several subjects
+at once, and works just as well for languages or anything else you want to remember.
 
----
+Anki has the scheduler but not your material. Notion has the material but not the scheduler. BrainSpace keeps both
+together: a **Space** holds a subject's decks, notes and lecture slides, and you start studying right there.
 
-## A Look Inside
+## Download
+
+Get the latest version from [GitHub Releases](https://github.com/BrainSpace-labs/BrainSpace/releases/latest). Every
+package comes for x64 (Intel or AMD) and arm64 (on a Mac: Apple Silicon).
+
+| System | Package |
+| --- | --- |
+| **macOS** | `.dmg` |
+| **Windows** | Installer (`-Setup.zip`) or portable app (`.zip`) |
+| **Linux** | `.deb` (Debian, Ubuntu) or `.AppImage` |
+
+> [!IMPORTANT]
+> The app is not signed yet, so your system may warn you the first time. On macOS, right-click the app and choose
+> **Open**. If that is not offered, try to open it once, then click **Open Anyway** in
+> **System Settings › Privacy & Security**. More help is in [Troubleshooting](docs/help/troubleshooting.md).
+
+New here? Start with [Getting started](docs/help/getting-started.md), or bring your
+[Anki decks and progress](docs/help/data.md#anki-packages) with you.
+
+## A look inside
 
 <table>
   <tr>
     <td width="50%">
       <img src="site/screenshots/ideas.webp" alt="A Space page for Semester 3 with statistics, exam prep checklist, and exam plan" />
-      <p align="center"><strong>Spaces &amp; Dashboards</strong><br /><sub>Organize decks, notes, PDFs, checklists, and stats for each subject.</sub></p>
+      <p align="center"><strong>Spaces &amp; Dashboards</strong><br /><sub>One page per subject for its decks, notes, PDFs, checklists and statistics.</sub></p>
     </td>
     <td width="50%">
       <img src="site/screenshots/study.webp" alt="An Algorithms card with a Bellman–Ford formula and four FSRS rating buttons" />
-      <p align="center"><strong>Active Studying</strong><br /><sub>Adaptive FSRS-6 scheduling, 7 card types, and MathJax formulas.</sub></p>
+      <p align="center"><strong>Active Studying</strong><br /><sub>Each card comes back when you are about to forget it.</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="site/screenshots/notes.webp" alt="Markdown note with formatted headings, wikilinks, and backlinks" />
-      <p align="center"><strong>Markdown Notes</strong><br /><sub>Plain <code>.md</code> files with <code>[[wikilinks]]</code>, backlinks, and full-text search.</sub></p>
+      <p align="center"><strong>Markdown Notes</strong><br /><sub>Plain <code>.md</code> files with <code>[[wikilinks]]</code>, backlinks and search.</sub></p>
     </td>
     <td width="50%">
       <img src="site/screenshots/card-graph.webp" alt="Brain view of the card graph with colored regions for related topics" />
-      <p align="center"><strong>Card Graph</strong><br /><sub>Explore how cards connect across decks by words or meaning.</sub></p>
+      <p align="center"><strong>Card Graph</strong><br /><sub>See how cards connect across your decks.</sub></p>
     </td>
   </tr>
 </table>
 
----
-
 ## Features
 
-### Spaced Repetition & Cards
-- **Adaptive scheduling:** Anki's v3 scheduler with FSRS-6 (fitted to your own answers) or SM-2, daily study limits, learning steps, and statistics.
-- **7 card types on one schedule:** Study cards as front/back, multiple choice, true/false, matching, cloze, ordering, typed answer, or reversed — written by hand or suggested by an AI plug-in, with typed answers optionally checked by it.
-- **Rich card editor:** Formulas (MathJax), syntax-highlighted code, tables, and images.
-- **Organization:** Nested decks, customizable deck dashboards, tags, search, and keyboard shortcuts.
+- **[Scheduling](docs/help/studying.md):** Anki's v3 scheduler with FSRS-6, which can fit itself to your own answers, or
+  SM-2.
+- **[Cards](docs/help/card-types.md):** front and back, multiple choice, true or false, matching, cloze, ordering, typed
+  answer and reversed, all on one schedule per card. Formulas, code, tables and images work too.
+- **[Spaces](docs/help/spaces.md):** turn any folder into a page for a subject and arrange its material in widgets.
+- **[Notes](docs/help/notes.md) and [PDFs](docs/help/pdfs.md):** link Markdown notes with `[[wikilinks]]`, highlight
+  slides, and make cards that lead back to their page.
+- **[Card graph](docs/help/card-graph.md):** see how your cards relate and which ones are fading.
+- **[Calendar](docs/help/calendar.md) and [reminders](docs/help/studying.md#study-reminders):** keep exams, deadlines and
+  study blocks in view, and get a daily reminder when cards are waiting. \*
+- **[Import and export](docs/help/data.md):** Anki packages, CSV, deck files and printable study sheets.
+- **[Sync and sharing](docs/help/sync.md):** optional end-to-end encrypted sync of decks and progress through a cloud
+  folder or WebDAV. With a
+  [sync server you run yourself](https://github.com/BrainSpace-labs/BrainSpace-Server/blob/main/docs/self-hosting.md), you
+  can also share decks. \*
+- **[AI, if you want it](docs/help/ai.md):** connect an assistant to your decks through the built-in MCP server. It is off
+  until you turn it on.
+- **[Mobile app](docs/mobile.md):** study on Android and iOS. It is not in the app stores; you build and install it
+  yourself. \*
 
-### Spaces, Notes & PDFs
-- **Spaces:** Turn any folder into a dedicated page for a subject, grouping its decks, Markdown notes, slides, and other files into widgets — with custom icons, backgrounds, and undo ([help](docs/help/spaces.md)).
-- **Markdown notes & PDFs:** Take linked Markdown notes with `[[wikilinks]]` and backlinks, and view lecture slides in the built-in PDF viewer with highlights, diagram crops, and page-linked cards.
-- **Card graph:** Visualize relationships across your decks as a topic map or memory-strength brain view.
+\* Not in version 0.3.2, the latest release. For the sync entry, this is only the sync server and shared decks. To use
+these features now, [run the app from source](#development).
 
-### Sharing, Import & Sync
-- **Deck & Space files:** Share decks as `.bsdeck` ([format](docs/deck-format.md); opens on double-click on macOS) or export an entire folder/space as `.bsspace` ([format](docs/space-format.md)). Import `.bsdeck`, `.bsspace`, or Anki `.apkg` files into any folder by dropping them there.
-- **Interoperability:** Anki `.apkg` and CSV/TSV import/export, database backups, and printable PDF study sheets.
-- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …), WebDAV, or a [sync server you run yourself](https://github.com/BrainSpace-labs/BrainSpace-Server/blob/main/docs/self-hosting.md), encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
-- **Shared decks:** Share decks with other people on a sync server, at once or as an invitation they accept, with each other's key verified by comparing words, presence while editing, a restorable card history, and ownership that can be handed over; everyone keeps their own progress.
-
-### Extensibility & Optional AI
-- **Plug-in manager:** Extend almost every part of the app through plug-ins installed, updated, toggled, and removed in Settings › Plug-ins.
-- **Optional MCP server:** Connect external AI assistants directly to your local decks when enabled in Settings.
-
-> **Not yet supported:** filtered decks, preview mode, and the load balancer.
-
----
-
-## Download
-
-Prebuilt packages for macOS, Windows, and Linux are available on the [GitHub Releases](https://github.com/BrainSpace-labs/BrainSpace/releases) page:
-
-| Platform | Packages |
-| --- | --- |
-| **macOS** | `.dmg` (Apple Silicon & Intel) |
-| **Windows** | Installer (`-Setup.zip`) or portable `.zip` |
-| **Linux** | `.deb` (Debian/Ubuntu) and `.AppImage` |
-
----
+**Not supported yet:** filtered decks, preview mode and the load balancer.
 
 ## Plug-ins
 
-Plug-ins are installed from **Settings › Plug-ins** using a `.bsplugin` file or a folder. Before installing or running anything, the manager displays what the plug-in declares it does and asks for confirmation.
+Plug-ins can add to almost every part of the app. Install them from a `.bsplugin` file or a folder in
+**Settings › Plug-ins**. If one breaks something, BrainSpace turns it off and tells you why.
 
-Each plug-in runs in its own process with its own settings and data folder, and is checked every time it loads. If a plug-in crashes, hangs, or breaks studying, cards, the deck list, import/export, or the database, it is automatically disabled with a notice explaining which plug-in failed and why.
+> [!WARNING]
+> A plug-in is a program that can do anything you can do on your computer. The app's checks protect stability, not
+> security, so install plug-ins only from people you trust.
 
-> [!NOTE]
-> Plug-in load checks protect stability, **not security**. A plug-in is a program that can do anything you can do on your computer — install plug-ins only from people you trust.
+Two optional plug-ins live in this repository. `pnpm plugins:build` builds them into `build/plugins/`.
 
-Documentation: [Writing plug-ins](docs/plugins.md) · [Using plug-ins](docs/help/plugins.md) · [Plug-in contract](specs/plugins.md)
+| Plug-in | What it does |
+| --- | --- |
+| [Dialog mode](plugins/dialog/README.md) | Quizzes you by voice on macOS, with your own OpenAI API key |
+| [Meaning](plugins/embeddings/README.md) | Compares cards in the card graph by what they mean |
 
-### Repository Plug-ins
-
-These optional plug-ins live in this repository (and are not bundled into the core app):
-
-| Plug-in | Path | Description |
-| --- | --- | --- |
-| **Dialog mode** | [`plugins/dialog`](plugins/dialog/README.md) | Voice quizzes on macOS using an OpenAI model and macOS speech recognition |
-| **Meaning** | [`plugins/embeddings`](plugins/embeddings/README.md) | Compares cards by semantic meaning in the card graph |
-
-Build all repository plug-ins into `build/plugins/<id>.bsplugin`:
-
-```sh
-pnpm plugins:build
-```
-
----
+Read more about [using plug-ins](docs/help/plugins.md) and [writing your own](docs/plugins.md).
 
 ## Development
 
-### Prerequisites
-
-- **Node.js 24**
-- **pnpm** (version pinned in `package.json`; run `corepack enable` to use it automatically)
-- **macOS:** Xcode Command Line Tools (for native helpers in `native/`)
-
-### Commands
+BrainSpace is built with [Electrobun](https://electrobun.dev), React, TypeScript and SQLite. You need Node.js 24 and pnpm
+(`corepack enable` picks the right version). On macOS you also need the Xcode Command Line Tools.
 
 ```sh
-pnpm install      # install dependencies
-pnpm dev          # start the app in development mode
-pnpm typecheck    # run TypeScript checks
-pnpm test         # run the Vitest test suite
-pnpm lint         # run ESLint
+pnpm install
+pnpm dev          # run the app
+pnpm typecheck
+pnpm lint
+pnpm test
 ```
 
-### Data & Backups
+`pnpm dev` keeps its data in `data/`, apart from an installed app.
 
-- Development data is stored in `data/`; set `BRAINSPACE_DATA_DIR` to override the data directory.
-- Database backups exclude card images — copy the media folder separately when backing up manually.
-
-### Further Reading
-
-- [Usage guide](docs/usage.md)
-- [Contributing guidelines](CONTRIBUTING.md)
-- [Builds, packaging, CI, and source layout](docs/development.md)
-- [Mobile app for Android and iOS](docs/mobile.md) (Capacitor, installed by hand; not in the app stores)
-
----
+- [Contributing](CONTRIBUTING.md): how to take part
+- [Development reference](docs/development.md): packaging, CI and source layout
+- [Usage reference](docs/usage.md): how the app behaves in detail
+- File formats: [decks](docs/deck-format.md), [spaces](docs/space-format.md) and [sync](docs/sync-format.md)
 
 ## License
 
