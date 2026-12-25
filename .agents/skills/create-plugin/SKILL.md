@@ -23,8 +23,8 @@ From the user's request decide, and say in a few lines before writing code:
   declared script point without a handler fails the process check.
 - **`permissions`**: every one of `cards`, `network`, `files`, `programs` the plug-in uses. They are shown to the user
   before install, so do not leave one out.
-- If the request needs something listed in section 3 of `docs/plugins.md` (for example a new card type, app menu items,
-  card change events), say so and propose what is possible instead. Do not change the app's plug-in host unless the
+- If the request needs something listed in section 3 of `docs/plugins.md` (for example deleting or renaming notes,
+  being told about sync or undo, changing a card's difficulty), say so and propose what is possible instead. Do not change the app's plug-in host unless the
   user asks for that.
 
 Ask the user only if the purpose is unclear; otherwise choose sensible defaults and state them.
@@ -61,6 +61,7 @@ Window module rules (`src/ui.tsx`):
   the CSS variables only, no code comments.
 - Keep `api.app` use small and in one place: it is the app's internal, unversioned API.
 - Import only the app modules you need; each one is bundled into `ui.js`.
+- If the module starts timers or adds its own listeners, export `deactivate()` too and stop them there.
 
 Build test (`build.test.mjs`): build into a temp folder with `pack: true`, then assert that `readManifest` and
 `stageArchive` accept it, that `ui.js` starts with `var BrainSpacePlugin=` and imports nothing, and that the script
