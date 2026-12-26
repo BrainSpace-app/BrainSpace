@@ -28,8 +28,8 @@ interface Running {
   kind: Kind
   size: number | null
   received: number
-  since: number
   measured: number
+  isClaimed: boolean
 }
 
 const wayOf = (stage: TransferStage): Way => (stage.endsWith('-in') ? 'in' : 'out')
@@ -60,7 +60,8 @@ class SyncRun {
   private lastSeen: number
   private asleep = 0
   private done = 0
-  private running: Running | null = null
+  private readonly running = new Set<Running>()
+  private readonly since = new Map<string, number>()
   private last: { key: string; at: number } | null = null
   private planned = false
 
@@ -86,7 +87,7 @@ class SyncRun {
   leave(place: SyncPlace): void {
     this.places.delete(place)
     for (const [key, group] of this.groups) if (group.place === place) this.groups.delete(key)
-    if (this.running?.key.startsWith(`${place}/`)) this.finish(null)
+    for (const transfer of this.running) if (transfer.key.startsWith(`${place}/`)) this.finish(transfer, null)
   }
 
   expect(place: SyncPlace, stage: TransferStage, doc: string, transfers: readonly ExpectedTransfer[]): void {
@@ -104,51 +105,58 @@ class SyncRun {
     return null
   }
 
-  start(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string, size: number | null): void {
+  start(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string, size: number | null): Running {
     const now = this.now()
     const key = `${place}/${wayOf(stages[0])}`
     const taken = this.take(place, stages, doc, id)
     const followsOn = this.last?.key === key && now - this.last.at < LONGEST_GAP_MS
-    this.running = { key, kind: taken?.kind ?? kindOf(stages[0]), size: size ?? taken?.size ?? null, received: 0, since: followsOn ? this.last!.at : now, measured: -BYTES_PER_START }
+    if (!this.isBusy(key)) this.since.set(key, followsOn ? this.last!.at : now)
+    const transfer: Running = { key, kind: taken?.kind ?? kindOf(stages[0]), size: size ?? taken?.size ?? null, received: 0, measured: -BYTES_PER_START, isClaimed: false }
+    this.running.add(transfer)
+    return transfer
   }
 
-  sized(size: number): void {
-    if (this.running && this.running.kind !== 'documents') this.running.size ??= size
+  private isBusy(key: string): boolean {
+    return [...this.running].some((transfer) => transfer.key === key)
   }
 
-  get isReceiving(): boolean {
-    return this.running?.key.endsWith('/in') ?? false
+  claim(size: number): Running | null {
+    const open = [...this.running].filter((transfer) => transfer.key.endsWith('/in') && !transfer.isClaimed)
+    const distance = (transfer: Running): number => (transfer.size === null ? size : Math.abs(size - transfer.size))
+    const [closest] = open.sort((a, b) => distance(a) - distance(b))
+    if (!closest) return null
+    closest.isClaimed = true
+    if (closest.kind !== 'documents') closest.size ??= size
+    return closest
   }
 
-  receive(bytes: number): void {
-    const { running } = this
-    if (!running) return
-    running.received += bytes
+  receive(transfer: Running, bytes: number): void {
+    if (!this.running.has(transfer)) return
+    transfer.received += bytes
     const now = this.now()
-    if (now - running.since >= TICK_MS) this.measure(running, now)
+    if (now - this.since.get(transfer.key)! >= TICK_MS) this.measure(transfer, now)
   }
 
-  private measure(running: Running, now: number): void {
-    const pace = this.paces.get(running.key) ?? new Pace()
-    this.paces.set(running.key, pace)
-    pace.add(running.received - running.measured, now - running.since)
-    running.measured = running.received
-    running.since = now
+  private measure(transfer: Running, now: number): void {
+    const { key } = transfer
+    const pace = this.paces.get(key) ?? new Pace()
+    this.paces.set(key, pace)
+    pace.add(transfer.received - transfer.measured, now - this.since.get(key)!)
+    transfer.measured = transfer.received
+    this.since.set(key, now)
   }
 
-  finish(size: number | null): void {
-    const { running } = this
-    this.running = null
-    if (!running) return
+  finish(transfer: Running, size: number | null): void {
+    if (!this.running.delete(transfer)) return
     if (size !== null) {
       const now = this.now()
-      running.received = Math.max(size, running.received)
-      this.measure(running, now)
-      this.sizes[running.kind].count++
-      this.sizes[running.kind].bytes += size
-      this.last = { key: running.key, at: now }
+      transfer.received = size
+      this.measure(transfer, now)
+      this.sizes[transfer.kind].count++
+      this.sizes[transfer.kind].bytes += size
+      this.last = { key: transfer.key, at: now }
     }
-    this.done += running.received
+    this.done += transfer.received
   }
 
   private usualSize(kind: Kind): number | null {
@@ -168,9 +176,8 @@ class SyncRun {
       if (usual === null) return null
       for (const { size } of waiting) add(`${place}/${way}`, size ?? usual, costOf(size ?? usual))
     }
-    if (this.running) {
-      const { key, kind, received, measured } = this.running
-      const size = this.running.size ?? this.usualSize(kind)
+    for (const { key, kind, received, measured, size: known } of this.running) {
+      const size = known ?? this.usualSize(kind)
       if (size === null) return null
       add(key, Math.max(0, size - received), Math.max(0, size - measured))
     }
@@ -180,7 +187,8 @@ class SyncRun {
   private timeFor(left: ReadonlyMap<string, { cost: number }>, now: number): number | null {
     const slowest = Math.max(...[...this.paces.values()].flatMap((pace) => pace.msPerCost ?? []))
     if (slowest === -Infinity) return null
-    let ms = this.running ? this.running.since - now : 0
+    let ms = 0
+    for (const key of new Set([...this.running].map((transfer) => transfer.key))) ms += this.since.get(key)! - now
     for (const [key, { cost }] of left) ms += cost * (this.paces.get(key)?.msPerCost ?? slowest)
     return Math.max(0, Math.round(ms))
   }
@@ -190,10 +198,11 @@ class SyncRun {
     if (!this.planned || now - this.startedAt < SHOWN_AFTER_MS) return null
     const left = this.left()
     if (!left) return null
-    const done = this.done + (this.running?.received ?? 0)
+    const done = this.done + [...this.running].reduce((sum, { received }) => sum + received, 0)
     const total = done + [...left.values()].reduce((sum, { bytes }) => sum + bytes, 0)
     if (total <= 0) return null
-    const key = this.running?.key ?? this.last?.key ?? [...left.keys()][0]
+    const [current] = this.running
+    const key = current?.key ?? this.last?.key ?? [...left.keys()][0]
     return { phase: key?.endsWith('/out') ? 'uploading' : 'downloading', done: Math.round(done), total: Math.round(total), remainingMs: this.timeFor(left, now) }
   }
 }
@@ -240,17 +249,17 @@ export class SyncTracker {
     if (JSON.stringify(before) !== JSON.stringify(this.current)) this.show()
   }
 
-  private async measured<T>(work: () => Promise<T>, begin: (run: SyncRun) => void, sizeOf: (result: T) => number | null): Promise<T> {
+  private async measured<T>(work: () => Promise<T>, begin: (run: SyncRun) => Running, sizeOf: (result: T) => number | null): Promise<T> {
     const { run } = this
     if (!run) return work()
-    begin(run)
+    const transfer = begin(run)
     let size: number | null = null
     try {
       const result = await work()
       size = sizeOf(result)
       return result
     } finally {
-      run.finish(size)
+      run.finish(transfer, size)
     }
   }
 
@@ -294,9 +303,10 @@ export class SyncTracker {
       const response = await request(input, init)
       const { run } = this
       const size = Number(response.headers.get('Content-Length') ?? 0)
-      if (!run?.isReceiving || !response.ok || !response.body || size < STREAMED_FROM || response.headers.has('Content-Encoding')) return response
-      run.sized(size)
-      const body = await readCounting(response.body, (bytes) => run.receive(bytes))
+      if (!run || !response.ok || !response.body || size < STREAMED_FROM || response.headers.has('Content-Encoding')) return response
+      const transfer = run.claim(size)
+      if (!transfer) return response
+      const body = await readCounting(response.body, (bytes) => run.receive(transfer, bytes))
       return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
     }) as typeof fetch
   }

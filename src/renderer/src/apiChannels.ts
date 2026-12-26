@@ -204,6 +204,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
       return ((await response.json()) as { path: string }).path
     },
     noteTree: call('notes:tree'),
+    notesVersion: call('notes:version'),
     readNote: call('notes:read'),
     noteDates: call('notes:dates'),
     writeNote: call('notes:write'),

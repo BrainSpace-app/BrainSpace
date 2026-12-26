@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { dialogFileTypes } from './fileDialog'
+import { FolderWatch } from './folderWatch'
 import { Notes } from './notes'
 import { PdfAnnotations, type PdfAnnotationBackup } from './pdfAnnotations'
 import { systemIcons } from './fileIcons'
@@ -51,6 +52,7 @@ export function notesHandlers(
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
   const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
   let lastToken = 0
+  const folderWatch = new FolderWatch()
   return {
     'notes:folder': () => notes().root,
     'notes:chooseFolder': async (): Promise<string | null> => {
@@ -64,6 +66,7 @@ export function notesHandlers(
       service.setSetting(FOLDER_SETTING, folder)
       return folder
     },
+    'notes:version': () => folderWatch.version(notes().root),
     'notes:tree': () => notes().treeWithoutImageFolders(service.foldersInUse()),
     // a folder or a space with its decks, notes, files and page, as a .bsspace file the user names
     'notes:exportFolder': async (path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null> => {

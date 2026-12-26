@@ -423,12 +423,18 @@ export function SpaceView({
   const [filesVersion, setFilesVersion] = useState(0)
   useEffect(() => {
     let live = true
-    const look = (): void =>
-      void Promise.all([folder, ...(privateRoot ? [privateRoot] : [])].map((path) => window.api.noteFiles(path))).then(
-        (lists) => live && setFiles(unlessSame<string[] | null>(lists.flat().map((f) => f.path))),
-        () => live && setFiles([])
+    const look = (): Promise<boolean> =>
+      Promise.all([folder, ...(privateRoot ? [privateRoot] : [])].map((path) => window.api.noteFiles(path))).then(
+        (lists) => {
+          if (live) setFiles(unlessSame<string[] | null>(lists.flat().map((f) => f.path)))
+          return true
+        },
+        () => {
+          if (live) setFiles([])
+          return false
+        }
       )
-    look()
+    void look()
     const stop = onNotesMaybeChanged(look)
     return () => {
       live = false

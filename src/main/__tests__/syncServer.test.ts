@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { SyncStatus } from '../../shared/sync'
 import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
 import type { EncryptedCodec } from '../../sync/crypto'
+import { SYNC_FILES_SETTING } from '../../sync/controller'
 import { account, ServerClient, type Tokens } from '../../sync/server'
 import { sha256 } from '../../sync/transport'
 import { linkUrl, newLinkId, newLinkSecret } from '../../sync/spaceLinks'
@@ -30,7 +31,7 @@ interface Device {
 }
 
 /** A device whose "browser" signs in as `user`, the way someone fills in the server's page. */
-function device(id: string, user: string, password = `password of ${user}`, extra: Partial<SyncDeps> = {}): Device {
+function device(id: string, user: string, password = `password of ${user}`, extra: Partial<SyncDeps> = {}, libraryOf?: (service: Service) => SyncDeps['library']): Device {
   const store = new Store(join(dir, `${id}.db`))
   const service = new Service(store)
   const media = new MediaStore(join(dir, `${id}-media`))
@@ -44,6 +45,7 @@ function device(id: string, user: string, password = `password of ${user}`, extr
     changed: () => {},
     // the server sends the window back to the app's listener on this computer
     openExternal: (page) => void fillInSignIn(page, user, password).then((back) => fetch(back), () => d.sync.stopSignIn()),
+    ...(libraryOf && { library: libraryOf(service) }),
     ...extra
   })
   open.push(d)
@@ -56,7 +58,7 @@ const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path
 
 describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim', 'lib', 'new'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim', 'lib', 'max', 'new'])
   }, 180_000)
   afterAll(async () => {
     await server?.stop()
@@ -72,6 +74,57 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     }
     rmSync(dir, { recursive: true, force: true })
   })
+
+  it('brings many decks, images and files over, asks once when nothing is new, and tells the other device at once', async () => {
+    let requests = 0
+    const counting = ((url: string, init?: RequestInit) => {
+      requests++
+      return fetch(url, init)
+    }) as typeof fetch
+    const withFiles = (id: string): { d: Device; root: string } => {
+      const notes = new Notes(join(dir, `${id}-notes`))
+      mkdirSync(notes.root, { recursive: true })
+      const library = (service: Service): DiskLibrary => new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
+      const d = device(id, 'max', undefined, { fetch: counting }, library)
+      d.service.setSetting(SYNC_FILES_SETTING, true)
+      return { d, root: notes.root }
+    }
+    const a = withFiles('m1')
+    const b = withFiles('m2')
+    for (let n = 0; n < 20; n++) {
+      const deck = a.d.service.createDeck(`Deck ${n}`, null)
+      const image = a.d.media.save(`image ${n}.png`, new Uint8Array([n, 1, 2]))
+      a.d.service.addCard({ deckId: deck.id, front: `q${n} <img src="${image}">`, back: 'x', tags: '' })
+      writeFileSync(join(a.root, `File ${n}.zip`), `file ${n}`)
+      writeFileSync(join(a.root, `Note ${n}.md`), `note ${n}`)
+    }
+    for (const { d } of [a, b]) {
+      const { target } = await d.sync.signIn(server.url, 'browser')
+      await d.sync.connect({ target, password: 'the sync password' })
+      expect((await d.sync.now()).server.error).toBeNull()
+    }
+    for (let n = 0; n < 20; n++) {
+      expect(readFileSync(join(b.root, `File ${n}.zip`), 'utf8')).toBe(`file ${n}`)
+      expect(readFileSync(join(b.root, `Note ${n}.md`), 'utf8')).toBe(`note ${n}`)
+    }
+    expect(fronts(b.d)).toEqual(fronts(a.d))
+    expect(readdirSync(join(dir, 'm2-media')).sort()).toEqual(readdirSync(join(dir, 'm1-media')).sort())
+
+    await a.d.sync.now()
+    await a.d.sync.now()
+    requests = 0
+    await a.d.sync.now()
+    expect(requests).toBe(1)
+
+    b.d.sync.start()
+    await b.d.sync.now()
+    await new Promise((resolve) => setTimeout(resolve, 2_500))
+    writeFileSync(join(a.root, 'Fresh.md'), 'just now')
+    const sent = performance.now()
+    await a.d.sync.now()
+    await expect.poll(() => existsSync(join(b.root, 'Fresh.md')), { timeout: 4_500, interval: 50 }).toBe(true)
+    expect(performance.now() - sent).toBeLessThan(3_000)
+  }, 60_000)
 
   it('signs in, sets the sync password on the first device and asks for it on the next', async () => {
     const a = device('a1', 'eve')
@@ -584,6 +637,27 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await bob.sync.now()
     expect(fronts(bob, 'Geology')).toEqual(['basalt'])
     expect(bob.sync.status().server.error).toBeNull()
+  }, 60_000)
+
+  it('finishes a removal after a restart, though nothing is new on the server', async () => {
+    const ada = device('n-ada', 'ada')
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('n-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const deck = ada.service.createDeck('Botany')
+    ada.service.addCard({ deckId: deck.id, front: 'moss', back: 'x', tags: '' })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+    await ada.sync.now()
+    await ada.sync.now()
+    await ada.sync.stop()
+
+    const again = device('n-ada', 'ada')
+    await again.sync.unlock('server', { password: 'the sync password', webdavPassword: null })
+    await again.sync.now()
+    await again.sync.unshare(deck.id, 'bob')
+    expect((await again.sync.shareInfo(deck.id)).pendingRemovals).toEqual([])
+    expect(again.sync.status().server.error).toBeNull()
   }, 60_000)
 
   it('leaves a set-aside update on the server when a rekey retry runs', async () => {

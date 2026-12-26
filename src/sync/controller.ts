@@ -53,7 +53,8 @@ export const TYPING_GAP_MS = 5_000
 const FILES_SETTLE_MS = 200
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
-const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
+const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 2_000 }
+const SOON_MS = 200
 /** The engine's documents leave the memory after this long without anything to sync. */
 const RELEASE_MS = 2 * 60_000
 /** How long a sign-in may take before the app stops waiting for it. */
@@ -288,6 +289,7 @@ export class SyncCore {
   private config: Stored
   private readonly live: Record<SyncPlace, Live> = { cloud: idle(), server: idle() }
   private timer: ReturnType<typeof setInterval> | null = null
+  private soon: ReturnType<typeof setTimeout> | null = null
   private running: Promise<void> | null = null
   /** The places the running sync covers. */
   private runningPlaces: readonly SyncPlace[] = []
@@ -901,12 +903,12 @@ export class SyncCore {
         return
       }
       live.poked = true
-      if (place !== 'server') return
+      if (place !== 'server') return this.syncSoon(live)
       if (data && (kind === 'changed' || (kind === 'doc' && !this.isLive()))) this.spaces.documentChanged(data)
       if (this.isLive()) {
         if (kind === 'open' || kind === 'behind') this.spaces.everythingChanged()
         this.wakeSoon()
-      }
+      } else this.syncSoon(live)
     })
     return live.transport
   }
@@ -998,6 +1000,16 @@ export class SyncCore {
     for (const doc of transport.ownDocs()) {
       if (doc.startsWith('d-') && side.codec.lacksOwnCopies(doc)) await side.codec.keepOwnCopies(doc).catch(() => {})
     }
+  }
+
+  private syncSoon(live: Live): void {
+    if (this.soon || !this.timer) return
+    const wait = Math.max(SOON_MS, live.lastAttempt + SERVER_GAP_MS.server - this.clock())
+    this.soon = setTimeout(() => {
+      this.soon = null
+      if (this.running) void this.running.then(() => live.poked && this.syncSoon(live))
+      else this.tick()
+    }, wait)
   }
 
   private close(place: SyncPlace): void {
@@ -2206,6 +2218,8 @@ export class SyncCore {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.soon) clearTimeout(this.soon)
+    this.soon = null
     this.isStopped = true
     if (this.waking) clearTimeout(this.waking.timer)
     this.waking = null
