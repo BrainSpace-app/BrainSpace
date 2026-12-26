@@ -15,6 +15,7 @@ without them, nothing of them shows in the app.
 ## Installing, updating and removing
 
 Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
+A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
@@ -68,6 +69,10 @@ Each plug-in is listed with its name, version, author and description, and with:
 - **Last check**: each step of its latest check with its result and time, and the error if a step failed.
 - **Errors while it ran**: problems it caused after it was turned on.
 - **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+
+Updating a plug-in you switched off leaves it off. A plug-in that BrainSpace turned off because it failed is turned on
+again when its update passes the check. A plug-in can name the oldest version of BrainSpace it works with; an older
+BrainSpace refuses to install it and says so.
 
 ## Plug-ins that need other plug-ins
 

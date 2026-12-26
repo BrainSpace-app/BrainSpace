@@ -1,4 +1,5 @@
 import { isWithin, movedPath } from '../../shared/notes'
+import type { PdfLayout, PdfZoom } from './pdfDocumentViewer'
 import { updateSetting } from './settings'
 
 /** Where the user left off in each PDF, by its path. */
@@ -9,6 +10,8 @@ export interface PdfStudyPref {
   notePath?: string | null
   deckId?: number | null
   tags?: string
+  zoom?: PdfZoom
+  layout?: PdfLayout
 }
 
 export const readStudyPrefs = (stored: unknown): Record<string, PdfStudyPref> =>

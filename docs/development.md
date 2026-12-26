@@ -78,9 +78,11 @@ To release, raise `version` in package.json (electrobun.config.ts uses it too) w
 `.github/workflows/release.yml` on `main`: Actions > Release > Run workflow. It drafts a GitHub release for the version,
 runs `ci.yml`, which attaches the packages, and publishes the release once every job passed. Publishing also creates the
 tag `v<version>`; a version that has a tag already is refused. If a job fails for a reason outside the code, rerun the
-failed jobs. After a fix on `main`, start the workflow again with the same version: it uses the draft that is there, so
-delete the draft first if its notes should list the fix. An earlier run can then no longer attach or publish anything,
-and no run changes a published release.
+failed jobs. When the only cause is that GitHub had no free runner, `.github/workflows/retry-missing-runner.yml` does
+that by itself after 30 minutes, up to three times, for a release as well as for a manual run of `ci.yml`. After a fix
+on `main`, start the workflow again with the same version: it uses the draft that is there, so delete the draft first if
+its notes should list the fix. An earlier run can then no longer attach or publish anything, and no run changes a
+published release.
 The job `sync server` runs the app's server tests against the release pinned in `server-version.json` — its `version`,
 whose Linux asset is downloaded and checked against the pinned `sha256` (or, when `server-version.json` names a `ref`,
 against that ref built from source); pull requests from forks skip it, as they

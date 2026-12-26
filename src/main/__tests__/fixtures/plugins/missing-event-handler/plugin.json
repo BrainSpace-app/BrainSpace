@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "missing-event-handler",
   "name": "Misses an event handler",
   "version": "1.0.0",

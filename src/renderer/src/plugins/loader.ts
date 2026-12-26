@@ -3,7 +3,7 @@ import * as ReactDOM from 'react-dom'
 import * as ReactDOMClient from 'react-dom/client'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
-import type { PluginModule, PluginUiApi } from '../../../shared/pluginUi'
+import type { PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
 import { errorMessage } from '../util'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
@@ -85,6 +85,8 @@ interface Entry {
   activated: boolean
   exports: unknown
   failed: boolean
+  module: PluginModule | null
+  disposed: boolean
 }
 
 interface Waiter {
@@ -112,6 +114,29 @@ function inLoadOrder(sources: readonly PluginUiSource[]): PluginUiSource[] {
   return ordered
 }
 
+function whileLive(entry: Entry, register: PluginRegistrations): PluginRegistrations {
+  const guarded = Object.entries(register).map(([kind, add]) => [
+    kind,
+    (value: never) => {
+      if (!entry.disposed) (add as (value: never) => void)(value)
+    }
+  ])
+  return Object.fromEntries(guarded) as PluginRegistrations
+}
+
+function deactivateInBackground(id: string, module: PluginModule | null): void {
+  if (!module?.deactivate) return
+  withTimeout(Promise.resolve().then(() => module.deactivate?.()), 'deactivate of the plug-in').catch((e) => console.error(`Plug-in ${id}: deactivate failed`, e))
+}
+
+function teardown(id: string, entry: Entry): void {
+  if (entry.disposed) return
+  entry.disposed = true
+  for (const dispose of entry.dispose) dispose()
+  entry.dispose = []
+  deactivateInBackground(id, entry.module)
+}
+
 /** The plug-in's window module as `activate` gets it. */
 function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
@@ -121,6 +146,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     version: source.version,
     call: (name, ...args) => window.api.pluginCall(id, name, args) as Promise<never>,
     on: (event, handler) => {
+      if (entry.disposed) return () => {}
       const off = window.api.onPluginMessage((message) => {
         if (message.id !== id || message.name !== event) return
         try {
@@ -139,7 +165,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     },
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
-    register: registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds),
+    register: whileLive(entry, registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds)),
     require
   }
 }
@@ -193,7 +219,7 @@ export class PluginLoader {
   /** Unloads a plug-in and those that require it, which activate again against what it gives afresh. */
   unload(pluginId: string): void {
     const entry = this.entries.get(pluginId)
-    for (const dispose of entry?.dispose ?? []) dispose()
+    if (entry) teardown(pluginId, entry)
     this.entries.delete(pluginId)
     registry.removePlugin(pluginId)
     this.env.remove(pluginId)
@@ -229,8 +255,12 @@ export class PluginLoader {
 
   private async load(source: PluginUiSource): Promise<void> {
     const { id } = source
-    if (source.requires.some((required) => this.entries.get(required)?.failed)) return
-    const entry: Entry = { key: keyOf(source), requires: source.requires, reported: false, dispose: [], activated: false, exports: undefined, failed: false }
+    const failedRequirement = source.requires.find((required) => this.entries.get(required)?.failed)
+    if (failedRequirement) {
+      console.error(`Plug-in ${id} was not loaded: the plug-in ${failedRequirement} it requires failed to load`)
+      return
+    }
+    const entry: Entry = { key: keyOf(source), requires: source.requires, reported: false, dispose: [], activated: false, exports: undefined, failed: false, module: null, disposed: false }
     this.entries.set(id, entry)
     let failure: string | null = null
     try {
@@ -242,6 +272,7 @@ export class PluginLoader {
       window.BrainSpacePlugin = undefined
       if (!module || typeof module.activate !== 'function') throw new Error('The plug-in’s module does not define BrainSpacePlugin.activate')
       registry.markLoaded(id)
+      entry.module = module
       entry.exports = await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry, (required) => this.require(source, required), this.declaredIdsOf(id)))), 'activate of the plug-in')
       entry.activated = true
       this.settle(id, { exports: entry.exports })
@@ -251,8 +282,7 @@ export class PluginLoader {
     if (failure !== null) {
       entry.failed = true
       this.settle(id, { error: new Error(`The plug-in ${id} failed to load: ${failure}`) })
-      for (const dispose of entry.dispose) dispose()
-      entry.dispose = []
+      teardown(id, entry)
       registry.removePlugin(id)
       this.env.remove(id)
     }

@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "missing-handler",
   "name": "Misses a handler",
   "version": "1.0.0",

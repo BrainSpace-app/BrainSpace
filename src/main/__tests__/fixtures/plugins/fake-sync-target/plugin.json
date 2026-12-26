@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "fake-sync-target",
   "name": "Fake sync target",
   "version": "1.0.0",
