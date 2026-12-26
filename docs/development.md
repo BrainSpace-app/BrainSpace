@@ -83,6 +83,9 @@ that by itself after 30 minutes, up to three times, for a release as well as for
 on `main`, start the workflow again with the same version: it uses the draft that is there, so delete the draft first if
 its notes should list the fix. An earlier run can then no longer attach or publish anything, and no run changes a
 published release.
+
+Text that users need to read before updating goes into `.github/release-notes.md`: the workflow puts it above the
+generated list of changes when it creates the draft. Remove the file after that release, or the next one repeats it.
 The job `sync server` runs the app's server tests against the release pinned in `server-version.json` — its `version`,
 whose Linux asset is downloaded and checked against the pinned `sha256` (or, when `server-version.json` names a `ref`,
 against that ref built from source); pull requests from forks skip it, as they
