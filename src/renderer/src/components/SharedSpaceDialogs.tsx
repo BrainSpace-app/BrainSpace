@@ -70,6 +70,6 @@ export function SharedSpaceDialogs({
   }
   if (leaving) return <LeavingDialog question={leaving} />
   if (dialog?.kind === 'share') return <ShareSpaceDialog key={dialog.path} path={dialog.path} notify={notify} onSettings={onSettings} onShowDeck={(deck) => onShowDeck(dialog.path, deck)} onClose={close} />
-  if (dialog?.kind === 'join') return <JoinSpaceDialog key={dialog.link} link={dialog.link} notify={notify} onArrived={showArrived} onJoined={settle} onClose={close} />
+  if (dialog?.kind === 'join') return <JoinSpaceDialog link={dialog.link} notify={notify} onArrived={showArrived} onJoined={settle} onClose={close} />
   return null
 }

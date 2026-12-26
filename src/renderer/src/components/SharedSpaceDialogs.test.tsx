@@ -387,6 +387,60 @@ describe('joining', () => {
     expect(find('Join space')).toBeDefined()
   })
 
+  it('goes on with the sync password when the sign-in is done already', async () => {
+    const signedIn = { target: { kind: 'server' as const, url: 'https://sync.example.org', user: 'bob' }, exists: true, encrypted: true }
+    api.syncConnect.mockResolvedValue({ status: status('https://sync.example.org'), recoveryKey: null })
+    await open({ next: 'connect', signedIn })
+    expect(text()).toContain('Signed in as bob')
+    expect(find('Sign in…')).toBeUndefined()
+    await type('Sync password', 'a sync password')
+    api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
+    await submit()
+    expect(api.syncSignIn).not.toHaveBeenCalled()
+    expect(find('Join space')).toBeDefined()
+  })
+
+  it('lets someone sign in with another account instead', async () => {
+    await open({ next: 'connect', signedIn: { target: { kind: 'server', url: 'https://sync.example.org', user: 'eve' }, exists: false, encrypted: true } })
+    await press('Sign in differently')
+    await press('Sign in…')
+    expect(text()).toContain('Signed in as bob')
+  })
+
+  it('keeps a waiting sign-in when the same link is opened again', async () => {
+    api.syncSignIn.mockReturnValue(new Promise(() => {}))
+    await open({ next: 'connect' })
+    await press('Sign in…')
+    act(() => state.join(LINK))
+    await flush()
+    expect(text()).toContain('Go on in your browser')
+    expect(api.syncStopSignIn).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unsaved recovery key when any link is opened', async () => {
+    await open({ next: 'connect' })
+    await press('Sign in…')
+    await type('Sync password', 'a sync password')
+    await type('Repeat the sync password', 'a sync password')
+    await submit()
+    act(() => state.join(LINK.replace('1f', '2e')))
+    await flush()
+    expect(text()).toContain('AAAA-BBBB')
+  })
+
+  it('opens another link in place of the one shown, and the one from the clipboard at once', async () => {
+    api.sharedSpaceClipboardLink.mockResolvedValue(LINK)
+    act(() => state.join())
+    await flush()
+    act(() => state.join(LINK))
+    await flush()
+    expect(api.sharedSpaceOpenLink).toHaveBeenLastCalledWith(LINK)
+    const other = LINK.replace('1f', '2e')
+    act(() => state.join(other))
+    await flush()
+    expect(api.sharedSpaceOpenLink).toHaveBeenLastCalledWith(other)
+  })
+
   it('stops a sign-in that is waiting when the window closes', async () => {
     api.syncSignIn.mockReturnValue(new Promise(() => {}))
     await open({ next: 'connect' })
@@ -443,6 +497,15 @@ describe('joining', () => {
     api.sharedSpaceOpenLink.mockResolvedValue(INVITE)
     await press('Sign in again…')
     expect(find('Join space')).toBeDefined()
+  })
+
+  it('signs in before it asks for the sync password when both are missing', async () => {
+    const locked = { syncPassword: true, webdavPassword: false }
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { locked, signedOut: true }))
+    await open({ next: 'unlock' })
+    api.syncStatus.mockResolvedValue(status('https://sync.example.org', { locked }))
+    await press('Sign in again…')
+    expect(find('Unlock')).toBeDefined()
   })
 
   it('turns the sync of files on with the join, and says so before', async () => {
