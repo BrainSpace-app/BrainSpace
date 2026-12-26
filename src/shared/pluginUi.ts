@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import type { BrainSpaceApi } from './api'
-import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, Heatmap, Stats } from './api'
+import type { AnswerResult, CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, DeckLook, Heatmap, StudySession, Stats } from './api'
+import type { CalendarChange, CalendarEvent } from './calendar'
+import type { NoteEntry } from './notes'
+import type { Rating } from './scheduler'
 
 // What a plug-in's window module (manifest `ui`) gets and can register. The module is built as one script (an IIFE that sets
 // the global `BrainSpacePlugin`, with React taken from the app: `react`, `react/jsx-runtime` and `react-dom` are globals
@@ -264,6 +267,34 @@ export interface PluginRegistrations {
   statsBlock(block: PluginStatsBlock): void
 }
 
+export interface PluginSpaceModule {
+  kind: string
+  pluginId?: string
+  blockId?: string
+}
+
+export interface PluginSpace {
+  groups: { modules: PluginSpaceModule[] }[]
+}
+
+export interface PluginCalls {
+  mediaBase(): Promise<string>
+  study(deckId: number): Promise<StudySession>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  heatmap(deckIds: readonly number[] | null): Promise<Heatmap>
+  setDeckLook(deckId: number, look: DeckLook): Promise<void>
+  moveDeckToFolder(deckId: number, folder: string | null): Promise<void>
+  saveImage(name: string, data: Uint8Array): Promise<string>
+  openExternal(url: string): Promise<void>
+  noteTree(): Promise<NoteEntry[]>
+  saveNoteFile(folder: string, name: string, file: Blob): Promise<string>
+  saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
+  openNoteFile(path: string): Promise<void>
+  spaces(): Promise<Record<string, PluginSpace>>
+  calendarEntries(): Promise<CalendarEvent[]>
+  changeCalendarEntries(change: CalendarChange): Promise<void>
+}
+
 export interface PluginUiApi {
   id: string
   version: string
@@ -273,6 +304,7 @@ export interface PluginUiApi {
   on(event: string, handler: (payload: unknown) => void): () => void
   /** The app's own API (`window.api`). */
   app: BrainSpaceApi
+  calls: PluginCalls
   /** The plug-in's settings, without those whose name starts with "_" (kept by the script only). */
   settings: {
     all(): Promise<Record<string, unknown>>

@@ -114,6 +114,7 @@ describe('loading a plug-in’s window module', () => {
     expect(await seen!.fileUrl('a b.png')).toBe('http://127.0.0.1:1234/token/plugin/demo/files/a%20b.png')
     expect(await seen!.uploadUrl()).toBe('http://127.0.0.1:1234/token/plugin/demo/upload')
     expect(seen!.app).toBe(window.api)
+    expect(await seen!.calls.mediaBase()).toBe('http://127.0.0.1:1234/token')
   })
 
   it('only passes on messages of its own plug-in and event', async () => {
