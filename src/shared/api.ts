@@ -442,6 +442,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  checkForUpdateNow(): Promise<UpdateInfo | null>
+  installUpdate(): Promise<void>
   /** Shows the study reminder as a system notification now, to see that notifications reach the user. */
   testReminder(): Promise<void>
   /** Says with a system notification that the reminder is on; on macOS the first one asks for permission. */
@@ -826,12 +828,13 @@ export interface VersionInfo {
   commit: string | null
 }
 
-/** A newer release the user should not skip: one with breaking changes or a security fix. */
+/** A newer release that is ready to install, or that the user should not skip: one with breaking changes or a security fix. */
 export interface UpdateInfo {
   version: string
   /** The release's page, where the packages are. */
   url: string
   security: boolean
+  ready: boolean
 }
 
 /** A change an AI assistant made through BrainSpace's MCP server, for a note in the window. */

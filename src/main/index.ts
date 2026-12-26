@@ -37,6 +37,7 @@ import { appleCalendarHandlers } from './appleCalendarHandlers'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { applyUpdateAndQuit } from './selfUpdate'
 import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
@@ -386,7 +387,13 @@ const shutDown = async (): Promise<void> => {
   stopWatchingOutside()
   await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
 }
+const quit = (): void => void Utils.quit(Number(process.exitCode ?? 0))
+let afterShutdown = quit
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
   store.close()
-  Utils.quit(Number(process.exitCode ?? 0))
+  afterShutdown()
 }))
+handlers['app:installUpdate'] = () => {
+  afterShutdown = () => void applyUpdateAndQuit(Updater, quit)
+  quit()
+}

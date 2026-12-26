@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { repository } from '../../../package.json'
 import { UPDATE_CHECK_SETTING } from '../../shared/version'
-import { CHECK_INTERVAL, checkForUpdate, checkForUpdateIfOn, UPDATE_CACHE_SETTING, type ReleaseCache } from '../updateCheck'
+import { CHECK_INTERVAL, checkForUpdate, checkForUpdateIfOn, checkForUpdateNow, UPDATE_CACHE_SETTING, type ReleaseCache } from '../updateCheck'
 
 const URL = `https://github.com/${repository}/releases/tag/v1.0.0`
 const NOW = 1_000_000_000_000
@@ -40,7 +40,7 @@ const check = (current: string, cache: ReleaseCache, response: () => Response, n
 
 it('reports a newer major version', async () => {
   const { update } = await check('0.1.0', memoryCache(), json(release('v1.0.0')))
-  expect(update).toEqual({ version: '1.0.0', url: URL, security: false })
+  expect(update).toEqual({ version: '1.0.0', url: URL, security: false, ready: false })
 })
 
 it('lets a newer patch version pass, also when its notes only use the word security', async () => {
@@ -50,7 +50,21 @@ it('lets a newer patch version pass, also when its notes only use the word secur
 
 it('reports a newer patch version that declares a security fix', async () => {
   const { update } = await check('1.0.0', memoryCache(), json(release('v1.0.1', 'Security: yes')))
-  expect(update).toEqual({ version: '1.0.1', url: URL, security: true })
+  expect(update).toEqual({ version: '1.0.1', url: URL, security: true, ready: false })
+})
+
+it('reports a newer patch version once it is ready to install', async () => {
+  const { fetchJson } = answering(json(release('v1.0.3')))
+  const prepare = vi.fn(() => Promise.resolve(true))
+  expect(await checkForUpdate('1.0.0', memoryCache(), { fetchJson, now: NOW, prepare })).toEqual({ version: '1.0.3', url: URL, security: false, ready: true })
+  expect(prepare).toHaveBeenCalledWith('1.0.3')
+})
+
+it('does not prepare a release that is older than the app', async () => {
+  const { fetchJson } = answering(json(release('v1.0.0')))
+  const prepare = vi.fn(() => Promise.resolve(true))
+  expect(await checkForUpdate('1.1.0-beta.1', memoryCache(), { fetchJson, now: NOW, prepare })).toBeNull()
+  expect(prepare).not.toHaveBeenCalled()
 })
 
 it('says nothing when up to date', async () => {
@@ -85,7 +99,7 @@ it('does not ask again within a day, and still tells about the release', async (
   await check('0.1.0', cache, json(release('v1.0.0')))
   const later = await check('0.1.0', cache, json(release('v2.0.0')), NOW + CHECK_INTERVAL - 1)
   expect(later.requests).toHaveLength(0)
-  expect(later.update).toEqual({ version: '1.0.0', url: URL, security: false })
+  expect(later.update).toEqual({ version: '1.0.0', url: URL, security: false, ready: false })
 })
 
 it('does not tell about a release the app has caught up with', async () => {
@@ -102,7 +116,7 @@ it('asks after a day with the ETag, and keeps the release on a 304', async () =>
   const later = await check('0.1.0', cache, () => new Response(null, { status: 304 }), NOW + CHECK_INTERVAL)
   expect(later.requests).toHaveLength(1)
   expect(later.requests[0].headers).toMatchObject({ 'If-None-Match': '"abc"' })
-  expect(later.update).toEqual({ version: '1.0.0', url: URL, security: false })
+  expect(later.update).toEqual({ version: '1.0.0', url: URL, security: false, ready: false })
   expect(cache.kept).toMatchObject({ checkedAt: NOW + CHECK_INTERVAL, etag: '"abc"' })
 })
 
@@ -153,4 +167,19 @@ it('checks by default and keeps the answer in the settings', async () => {
   expect(store.values[UPDATE_CACHE_SETTING]).toMatchObject({ checkedAt: NOW, etag: '"abc"' })
   await checkForUpdateIfOn('0.1.0', store, { fetchJson, now: NOW + 1 })
   expect(requests).toHaveLength(1)
+})
+
+it('asks at once when the user wants to know, and tells also about a patch version', async () => {
+  const store = memorySettings({ [UPDATE_CHECK_SETTING]: false, [UPDATE_CACHE_SETTING]: { checkedAt: NOW, etag: null, release: null } })
+  const { fetchJson, requests } = answering(json(release('v1.0.3')))
+  expect(await checkForUpdateNow('1.0.0', store, { fetchJson, now: NOW })).toMatchObject({ version: '1.0.3', ready: false })
+  expect(await checkForUpdateNow('1.0.3', store, { fetchJson, now: NOW })).toBeNull()
+  expect(requests).toHaveLength(2)
+})
+
+it('fails a check the user asked for when GitHub gives no release, and keeps the last answer', async () => {
+  const store = memorySettings({ [UPDATE_CACHE_SETTING]: 'kept' })
+  const limited = answering(json({ message: 'rate limit' }, 403)).fetchJson
+  await expect(checkForUpdateNow('1.0.0', store, { fetchJson: limited, now: NOW })).rejects.toThrow('403')
+  expect(store.values[UPDATE_CACHE_SETTING]).toBe('kept')
 })

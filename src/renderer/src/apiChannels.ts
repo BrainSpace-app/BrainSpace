@@ -16,6 +16,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     copyText: call('app:copyText'),
     openExternal: call('app:openExternal'),
     checkForUpdate: call('app:checkForUpdate'),
+    checkForUpdateNow: call('app:checkForUpdateNow'),
+    installUpdate: call('app:installUpdate'),
     testReminder: call('reminders:test'),
     confirmReminder: call('reminders:confirm'),
     appEvent: call('app:event'),
