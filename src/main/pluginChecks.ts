@@ -285,7 +285,16 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
         timeoutMs: processMs,
         idleMs: 0,
         env: { BRAINSPACE_PLUGIN_ID: manifest.id, BRAINSPACE_PLUGIN_DATA: scratch.settings.dir(manifest.id), BRAINSPACE_MEDIA_DIR: scratch.media.dir },
-        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {}, callPlugin: refuseCalls }),
+        onHost: hostHandler(manifest.id, {
+          api: manifest.api,
+          permissions: manifest.permissions,
+          handlers: () => handlers,
+          settings: scratch.settings,
+          mediaDir: scratch.media.dir,
+          mcp: () => null,
+          changed: () => {},
+          callPlugin: refuseCalls
+        }),
         onEvent: () => {}
       })
       held.candidate = running

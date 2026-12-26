@@ -198,6 +198,7 @@ const samplePlugin: PluginInfo = {
   id: 'sample',
   name: 'Sample',
   version: '1.0.0',
+  api: 1,
   author: '',
   description: 'Adds samples.',
   icon: null,

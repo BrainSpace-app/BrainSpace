@@ -20,9 +20,9 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
 - After you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
-  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it says it
-  does, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
-  from.
+  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it can
+  do in BrainSpace, what it says it does, and that BrainSpace has not checked it. Read it, and install the plug-in only
+  if you trust where it comes from.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
   version says it does that the old one did not. If the new version fails its checks, the old version is put back
   and the manager says so.
@@ -33,9 +33,13 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 
 A plug-in's script is an ordinary program, started by BrainSpace with your rights. These things are worth knowing:
 
-- **What a plug-in "says it does" is its own claim.** The manager shows it (reading and changing your cards,
-  connecting to the internet, reading and writing files, running other programs) so that you can decide. BrainSpace
-  does not enforce it: a plug-in can do more than it says.
+- **A plug-in's permissions limit only its script, not its window part.** For a plug-in made for this version,
+  BrainSpace refuses the calls of its script to your decks, cards and notes or to its tools that it did not declare. Its
+  window part is not limited yet, and a plug-in is still a program that can read your files. A plug-in made for an older
+  version of BrainSpace has full access to your decks, cards and notes, and the manager says so.
+- **What a plug-in "says it does" is its own claim.** The manager lists it under **Says it also** (connecting to the
+  internet, reading and writing files, running other programs) so that you can decide. BrainSpace does not enforce it:
+  a plug-in can do more than it says.
 - **The checks do not protect you from a harmful plug-in.** They find plug-ins that crash, hang or break features of
   BrainSpace. A plug-in made to do harm can pass them.
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
@@ -58,8 +62,10 @@ Each plug-in is listed with its name, version, author and description, and with:
 
 - **Hooks into**: the parts of the app it extends, for example a page, a widget on the start page or an import
   format.
-- **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
-  BrainSpace checks or enforces.
+- **What it can do**: **May do in BrainSpace** lists what BrainSpace checks for its script, such as reading your cards;
+  a plug-in with a window part is shown with full access, because that part is not limited yet. **Says it also** lists
+  what the plug-in says it does on your computer, which BrainSpace does not check. A plug-in made for an older version
+  is shown with full access to your decks, cards and notes.
 - **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
   plug-in** (see below).
 - **Needs** and **Needed by**: shown when a plug-in works together with others (see below).

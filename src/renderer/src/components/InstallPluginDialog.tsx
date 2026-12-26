@@ -6,6 +6,7 @@ import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Modal } from './Modal'
 import { Alert, AlertDescription } from './shadcn/alert'
+import { PluginPermissions } from './PluginPermissions'
 
 export const PLUGIN_WARNING =
   'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
@@ -67,7 +68,7 @@ export function InstallPluginDialog({
           <AlertDescription className={styles.warningText}>{PLUGIN_WARNING}</AlertDescription>
         </Alert>
         <div>
-          <h3 className={styles.heading}>What the plug-in says it does (not checked by BrainSpace)</h3>
+          <h3 className={styles.heading}>What the plug-in can do</h3>
           <div className={styles.facts}>
             <div>
               <h4 className={styles.factTitle}>Hooks into</h4>
@@ -81,18 +82,7 @@ export function InstallPluginDialog({
                 </ul>
               )}
             </div>
-            <div>
-              <h4 className={styles.factTitle}>Declared permissions</h4>
-              {preview.permissions.length === 0 ? (
-                <span className="muted small">Declares nothing (not checked)</span>
-              ) : (
-                <ul className={styles.bullets}>
-                  {preview.permissions.map((permission) => (
-                    <li key={permission}>{PERMISSIONS[permission] ?? permission}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <PluginPermissions api={preview.api} permissions={preview.permissions} hasUi={preview.hasUi} hasBackend={preview.hasBackend} />
           </div>
           {installed && newPermissions.length > 0 && (
             <p className={styles.newlyDeclared}>Newly declared: {newPermissions.map((p) => PERMISSIONS[p] ?? p).join('; ')}</p>

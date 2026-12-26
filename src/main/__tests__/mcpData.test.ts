@@ -42,7 +42,7 @@ beforeEach(() => {
       now: vi.fn(() => Promise.resolve({ cloud: { ...offPlace, state: 'idle' as const, lastSync: 1 }, server: offPlace, library: { files: false, cloudApp: null, folderMissing: false, left: [] } }))
     },
     plugins: {
-      list: () => [{ id: 'study-assistant', name: 'Study assistant', version: '1.0.0', author: 'x', description: 'Chats', extends: ['panel'], permissions: ['mcp'], enabled: switched, status: 'ready', check: null, runtimeErrors: [], mcpTools: [], importFormats: [], exportFormats: [], hasUi: true, hasBackend: true } as never],
+      list: () => [{ id: 'study-assistant', name: 'Study assistant', version: '1.0.0', author: 'x', description: 'Chats', api: 2, extends: ['panel'], permissions: ['mcp'], enabled: switched, status: 'ready', check: null, runtimeErrors: [], mcpTools: [], importFormats: [], exportFormats: [], hasUi: true, hasBackend: true } as never],
       setEnabled: (_id, on) => Promise.resolve(void (switched = on))
     }
   }
@@ -102,7 +102,7 @@ it('says how syncing is, syncs on request, and lists and switches plug-ins', asy
   })
   expect(JSON.stringify(await call('get_sync_status'))).not.toContain('"password"')
   expect(await call('sync_now')).toMatchObject({ cloud: { state: 'idle' }, server: { state: 'off' } })
-  expect(await call('list_plugins')).toEqual({ items: [expect.objectContaining({ id: 'study-assistant', enabled: true, permissions: ['mcp'] })] })
+  expect(await call('list_plugins')).toEqual({ items: [expect.objectContaining({ id: 'study-assistant', enabled: true, api: 2, permissions: ['mcp'] })] })
   expect(await call('set_plugin_enabled', { plugin_id: 'study-assistant', enabled: false })).toMatchObject({ enabled: false })
   await expect(call('set_plugin_enabled', { plugin_id: 'ghost', enabled: true })).rejects.toThrow('no plug-in')
 })

@@ -60,6 +60,32 @@ describe('findPlugins', () => {
   })
 })
 
+describe('permissions by api', () => {
+  const manifest = (api: number, permissions: unknown[]) => ({ id: 'perm', name: 'x', version: '1', main: 'm.js', api, permissions })
+
+  it('accepts the api 2 permissions, one per enforced channel group, and the statements', () => {
+    const names = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp', 'network', 'files', 'programs']
+    expect(parseManifest(manifest(2, names)).permissions).toEqual(names)
+  })
+
+  it('accepts the api 1 permissions as before', () => {
+    expect(parseManifest(manifest(1, ['cards', 'network', 'files', 'programs'])).permissions).toEqual(['cards', 'network', 'files', 'programs'])
+  })
+
+  it('refuses the api 1 name cards in an api 2 plug-in, and says which names api 2 has', () => {
+    expect(() => parseManifest(manifest(2, ['cards']))).toThrow('the permission “cards” is not part of api 2 (it has cards.read, cards.write, cards.delete, notes.read, notes.write, mcp, network, files, programs)')
+  })
+
+  it('refuses an api 2 name in an api 1 plug-in', () => {
+    expect(() => parseManifest(manifest(1, ['cards.read']))).toThrow('the permission “cards.read” is not part of api 1 (it has cards, network, files, programs)')
+    expect(() => parseManifest(manifest(1, ['mcp']))).toThrow('is not part of api 1')
+  })
+
+  it('still refuses a name that is not a permission at all', () => {
+    expect(() => parseManifest(manifest(2, ['cards.admin']))).toThrow('unknown permission “cards.admin”')
+  })
+})
+
 describe('api and minAppVersion', () => {
   const base = { id: 'ok', name: 'x', version: '1', main: 'm.js', api: 1 }
 
