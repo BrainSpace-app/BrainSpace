@@ -165,6 +165,7 @@ The sidebar shows it next to the state of the sync.
 - [ ] Files, notes, PDFs with their highlights, decks, cards with images, the page and nested spaces reach every member.
 - [ ] Each member's progress stays theirs, also after others edit, move or delete cards.
 - [ ] **Private** is shown as **Only for me**; items move between it and the space from their menu.
+- [ ] A widget or a group that is **Only for me** never reaches the shared document, and keeps its place for its owner.
 - [ ] The space shows its members, and who is here now. The sidebar and **All spaces** mark shared spaces.
 - [ ] Roles, removing, leaving, a rekey after removing and an unreachable server follow the rules above.
 - [ ] `docs/help/shared-spaces.md` says step by step what to enter where, for whoever runs the server, whoever shares and
