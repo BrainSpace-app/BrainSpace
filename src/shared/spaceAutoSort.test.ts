@@ -227,3 +227,10 @@ describe('undo, files and saving', () => {
     expect(reviseSpace(spaces, 'S', (s) => ({ ...s, color: 'mint' })).S.color).toBe('mint')
   })
 })
+
+it('never sorts something new into a private group', () => {
+  const mine: SpaceGroup = { ...newGroup('Decks', decks(1)), private: true }
+  const sorted = sortNewIn(space([mine], ['deck:1']), [deck(1), deck(2)], [], true)
+  expect(sorted.groups[0]).toEqual(mine)
+  expect(layout(sorted)).toEqual([['Decks', ['deck 1']], ['Decks', ['deck 2']]])
+})

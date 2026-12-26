@@ -1,4 +1,4 @@
-import { newGroup, withLook, type Space, type SpaceGroup, type SpaceModule } from './spaces'
+import { newGroup, withLook, withPrivate, type Space, type SpaceGroup, type SpaceModule } from './spaces'
 
 // Undoing a change of a space's layout. A change is kept as the space before and after it; undoing it changes back
 // only what the change itself changed, on the space as it is now, so what changed since (a group folded, a module
@@ -50,13 +50,15 @@ export function revert(current: Space, before: Space, after: Space): Space {
   }
   /** Puts a module back behind the one it followed, else first in its group. */
   const put = (module: SpaceModule, where: Placed): void => {
-    let target = group(where.group) ?? groups[0]
+    const original = group(where.group)
+    const wasHidden = !original && before.groups.some((g) => g.id === where.group && g.private)
+    let target = original ?? groups[0]
     if (!target) {
       target = newGroup('Things')
       groups.push(target)
     }
     const behind = where.after === null ? -1 : target.modules.findIndex((m) => m.id === where.after)
-    target.modules.splice(behind + 1, 0, module)
+    target.modules.splice(behind + 1, 0, wasHidden ? withPrivate(module, true) : module)
   }
 
   // groups the change took away come back where they were; their modules follow below
@@ -67,6 +69,12 @@ export function revert(current: Space, before: Space, after: Space): Space {
     const changed = after.groups.find((a) => a.id === g.id)
     const here = group(g.id)
     if (changed && here && changed.title !== g.title) here.title = g.title
+  }
+
+  for (const g of before.groups) {
+    const changed = after.groups.find((a) => a.id === g.id)
+    const at = groups.findIndex((one) => one.id === g.id)
+    if (changed && at >= 0 && changed.private !== g.private) groups[at] = withPrivate(groups[at], g.private === true)
   }
 
   for (const id of now.keys()) if (!was.has(id)) take(id)
@@ -83,7 +91,8 @@ export function revert(current: Space, before: Space, after: Space): Space {
       const fields = changedFields(m, changed.module)
       if (fields.length) {
         const old = Object.fromEntries(fields.map((k) => [k, m[k as keyof SpaceModule]]))
-        for (const x of groups) x.modules = x.modules.map((here) => (here.id === m.id ? ({ ...here, ...old }) : here))
+        const isPrivate = (here: SpaceModule): boolean => (fields.includes('private') ? m.private : here.private) === true
+        for (const x of groups) x.modules = x.modules.map((here) => (here.id === m.id ? withPrivate({ ...here, ...old } as SpaceModule, isPrivate(here)) : here))
       }
     }
   }
@@ -151,11 +160,19 @@ export function describeChange(before: Space, after: Space, title: (m: SpaceModu
     return q.group !== p.group || q.after !== p.after
   })
   if (moved) return `Moved ${named(moved.module)}`
+  const privacy = (isPrivate: boolean): string => (isPrivate ? 'only for me' : 'shared')
+  const marked = before.groups.flatMap((g) => after.groups.filter((a) => a.id === g.id && a.private !== g.private))[0]
+  if (marked) return `Made the group “${marked.title || 'Untitled group'}” ${privacy(marked.private === true)}`
   const renamed = before.groups.find((g) => after.groups.find((a) => a.id === g.id)!.title !== g.title)
   if (renamed) return `Renamed the group “${renamed.title || 'Untitled group'}”`
   if (!same(before.groups.map((g) => g.id), after.groups.map((g) => g.id))) return 'Moved a group'
   const edited = [...was.values()].find((p) => changedFields(p.module, now.get(p.module.id)!.module).length)
-  if (edited) return changedFields(edited.module, now.get(edited.module.id)!.module).join() === 'w' ? `Resized ${named(edited.module)}` : `Changed ${named(edited.module)}`
+  if (edited) {
+    const next = now.get(edited.module.id)!.module
+    const fields = changedFields(edited.module, next).join()
+    if (fields === 'private') return `Made ${named(edited.module)} ${privacy(next.private === true)}`
+    return fields === 'w' ? `Resized ${named(edited.module)}` : `Changed ${named(edited.module)}`
+  }
   if (before.icon !== after.icon) return 'Changed the icon of the space'
   if (!sameLook(before, after)) return 'Changed the look of the space'
   return 'Changed the space'
