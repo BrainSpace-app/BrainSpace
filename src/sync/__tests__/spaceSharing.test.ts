@@ -89,7 +89,7 @@ async function device(user: string, options: { connected?: boolean; url?: string
         const taken = new Set(Object.values(mounts()))
         let path = wanted
         for (let n = 2; taken.has(path); n++) path = `${wanted} ${n}`
-        mkdirSync(join(notes.root, path))
+        mkdirSync(join(notes.root, path), { recursive: true })
         setMounts({ ...mounts(), [doc]: path })
         return Promise.resolve({ doc, path })
       },
@@ -512,6 +512,30 @@ describe('sharing a space', () => {
     await other.sync.connect({ target: { kind: 'folder', path: join(dir, 'cloud') }, password: 'a cloud password' })
     expect(readFileSync(join(other.notes, 'Algebra', 'Groups.md'), 'utf8')).toBe('# Groups')
     expect(other.mounts()).toEqual({})
+  })
+
+  it('gets back a space that the disconnected server still has, as its owner and as a member', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const bob = await device('bob')
+    await bob.sync.sharedSpaceJoin(await linkOf(ada))
+    expect(await ada.sync.sharedSpacesLost()).toEqual([])
+    for (const one of [ada, bob]) {
+      const path = one.mounts()[doc]
+      await (one.sync as unknown as { spaces: { endHere(): Promise<void> } }).spaces.endHere()
+      expect(one.mounts()).toEqual({})
+      expect(await one.sync.sharedSpacesLost()).toEqual([{ doc, name: path, owner: 'ada' }])
+      const back = await one.sync.sharedSpaceTakeBack(doc)
+      expect(back.doc).toBe(doc)
+      expect(one.mounts()).toEqual({ [doc]: back.path })
+      expect(await one.sync.sharedSpacesLost()).toEqual([])
+    }
+    expect(ada.sync.sharedSpaces()).toMatchObject([{ doc, role: 'owner' }])
+    expect(bob.sync.sharedSpaces()).toMatchObject([{ doc, role: 'write', owner: 'ada' }])
+    expect((await ada.sync.sharedSpaceInfo(ada.mounts()[doc])).canLink).toBe(true)
+    await bob.sync.sharedSpaceLeave(bob.mounts()[doc])
+    expect(await bob.sync.sharedSpacesLost()).toEqual([])
+    await expect(bob.sync.sharedSpaceTakeBack(doc)).rejects.toThrow(/no longer a member/)
   })
 
   it('knows a deck that is shared on its own', async () => {

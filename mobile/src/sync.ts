@@ -140,6 +140,8 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sharedSpaces:revokeLink': (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id),
     'sharedSpaces:openLink': (url: string) => sync.sharedSpaceOpenLink(url),
     'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
+    'sharedSpaces:lost': () => sync.sharedSpacesLost(),
+    'sharedSpaces:takeBack': (doc: string) => sync.sharedSpaceTakeBack(doc),
     'sharedSpaces:leave': (path: string) => sync.sharedSpaceLeave(path),
     'sharedSpaces:here': (path: string) => sync.sharedSpaceHere(path),
     'spaceActivity:list': (space: string, query: ActivityQuery) => sync.spaceActivity(space, query),

@@ -78,6 +78,12 @@ export interface SharedSpaceInvite {
   path: string | null
 }
 
+export interface LostSharedSpace {
+  doc: string
+  name: string | null
+  owner: string
+}
+
 export interface SharedSpacesApi {
   sharedSpaces(): Promise<SharedSpaceSummary[]>
   sharedSpaceInfo(path: string, maySync?: boolean): Promise<SharedSpaceInfo>
@@ -91,6 +97,8 @@ export interface SharedSpacesApi {
   sharedSpaceRevokeLink(path: string, id: string): Promise<SharedSpaceInfo>
   sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite>
   sharedSpaceJoin(url: string): Promise<SharedSpaceMount>
+  sharedSpacesLost(): Promise<LostSharedSpace[]>
+  sharedSpaceTakeBack(doc: string): Promise<SharedSpaceMount>
   sharedSpaceLeave(path: string): Promise<void>
   sharedSpaceHere(path: string): Promise<void>
   sharedSpaceClipboardLink(): Promise<string | null>

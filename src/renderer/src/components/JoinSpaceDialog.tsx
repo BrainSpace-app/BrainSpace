@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { foldersIn } from '../../../shared/notes'
-import { findJoinLink, sharedSpaceOf, type SharedSpaceInvite } from '../../../shared/sharedSpaces'
+import { findJoinLink, sharedSpaceOf, type LostSharedSpace, type SharedSpaceInvite, type SharedSpaceMount } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
 import styles from '../css/JoinSpaceDialog.module.css'
-import { ROLE_LABELS, spaceName, useSharedSpaces } from '../sharedSpaces'
+import { ROLE_LABELS, spaceName, SPACES_END_EVERYWHERE, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import { HelpLink } from './HelpLink'
 import { Modal } from './Modal'
@@ -33,7 +33,46 @@ async function lookAt(url: string): Promise<Found> {
   }
 }
 
-function OtherServer({ invite, onLeft }: { invite: SharedSpaceInvite; onLeft: () => void }) {
+function JoiningProgress() {
+  return (
+    <p role="status" className={styles.hint}>
+      <SyncProgressText fallback="Getting the space…" />
+    </p>
+  )
+}
+
+function LostSpaces({ disabled, onTake }: { disabled: boolean; onTake: (space: LostSharedSpace) => void }) {
+  const [lost, setLost] = useState<LostSharedSpace[]>([])
+  useEffect(() => {
+    let current = true
+    window.api.sharedSpacesLost().then((found) => current && setLost(found), () => {})
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!lost.length) return null
+  return (
+    <section className={styles.lost} aria-label="Spaces you are still in">
+      <h3>Spaces you are still in</h3>
+      <p className={styles.hint}>They stopped syncing here when the sync server was disconnected.</p>
+      <ul>
+        {lost.map((space) => (
+          <li key={space.doc}>
+            <span>
+              {space.name ?? 'Shared space'} <span className={styles.hint}>by {space.owner}</span>
+            </span>
+            <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`Get back “${space.name ?? 'Shared space'}”`} onClick={() => onTake(space)}>
+              Get back
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function OtherServer({ invite, status, onLeft }: { invite: SharedSpaceInvite; status: SyncStatus; onLeft: () => void }) {
+  const { spaces } = useSharedSpaces()
   const { busy, error, work } = useWork()
   const now = hostOf(invite.connectedTo ?? '')
   return (
@@ -45,7 +84,7 @@ function OtherServer({ invite, onLeft }: { invite: SharedSpaceInvite; onLeft: ()
           </>
         }
       />
-      <Step text={`If you switch, your data stays on this device. Spaces and decks shared on ${now} get nothing new here.`}>
+      <Step text={`If you switch, your data stays on this device. Spaces and decks shared on ${now} get nothing new here.${status.cloud.target && spaces.length ? ` ${SPACES_END_EVERYWHERE}` : ''}`}>
         <Button
           type="button"
           disabled={busy}
@@ -152,13 +191,12 @@ export function JoinSpaceDialog({
     void onArrived(space.path)
   }, [spaces, onArrived])
 
-  const join = (): void =>
+  const arrive = (get: () => Promise<SharedSpaceMount>): void =>
     work(async () => {
       before.current = new Set(spaces.map((space) => space.doc))
       setJoining(true)
       try {
-        if (!found?.status.library.files) await window.api.syncSetFiles(true)
-        const { path } = await window.api.sharedSpaceJoin(url.trim())
+        const { path } = await get()
         if (closed.current && !arrived.current) {
           await onJoined(path, folder)
           return notify(`You joined “${spaceName(path)}”`)
@@ -176,6 +214,13 @@ export function JoinSpaceDialog({
         setJoining(false)
       }
     })
+
+  const join = (): void =>
+    arrive(async () => {
+      if (!found?.status.library.files) await window.api.syncSetFiles(true)
+      return window.api.sharedSpaceJoin(url.trim())
+    })
+  const takeBack = (space: LostSharedSpace): void => arrive(() => window.api.sharedSpaceTakeBack(space.doc))
 
   const isLinkStep = !invite || canJoin || invite.next === 'open'
   const again = useCallback(() => look(url), [look, url])
@@ -214,18 +259,14 @@ export function JoinSpaceDialog({
           </Select>
         </label>
         {!found.status.library.files && <p className={styles.hint}>This also turns on “Sync notes and files”. Shared spaces need it.</p>}
-        {joining && (
-          <p role="status" className={styles.hint}>
-            <SyncProgressText fallback="Getting the space…" />
-          </p>
-        )}
+        {joining && <JoiningProgress />}
       </>
     )
   }
   const serverStep = (): ReactNode => {
     if (!invite || !found) return null
     if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} notify={notify} onHold={setHeld} onConnected={again} />
-    if (invite.next === 'other-server') return <OtherServer invite={invite} onLeft={again} />
+    if (invite.next === 'other-server') return <OtherServer invite={invite} status={found.status} onLeft={again} />
     return invite.next === 'unlock' ? <UnlockServer status={found.status} onUnlocked={again} /> : null
   }
   const close = (): void => {
@@ -286,6 +327,8 @@ export function JoinSpaceDialog({
             </div>
           </form>
         )}
+        {!invite && link === null && <LostSpaces disabled={busy} onTake={takeBack} />}
+        {!invite && joining && <JoiningProgress />}
         {serverStep()}
         <Failure>{error}</Failure>
       </div>

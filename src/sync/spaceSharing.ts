@@ -2,6 +2,7 @@ import {
   HERE_FOR_MS,
   isPrivatePath,
   sharedSpaceOf,
+  type LostSharedSpace,
   type MemberRole,
   type SharedSpaceInfo,
   type SharedSpaceInvite,
@@ -41,7 +42,7 @@ import {
   type ServerClient,
   type ServerTransport
 } from './server'
-import { LINK_DATA_LIMIT, linkKeys, linkUrl, newLinkId, newLinkSecret, memberProof, openLink, parseLink, sealLink, spaceName, type LinkContent, type LinkKeys, type ParsedLink } from './spaceLinks'
+import { isSharedDoc, LINK_DATA_LIMIT, linkKeys, linkUrl, newLinkId, newLinkSecret, memberProof, openLink, parseLink, sealLink, spaceName, type LinkContent, type LinkKeys, type ParsedLink } from './spaceLinks'
 
 export interface DeckInSpace {
   doc: string
@@ -108,6 +109,8 @@ export interface SpaceSharingHost {
   saveState(state: SpacesState): void
   addresses(): Record<string, LinkAddress>
   saveAddresses(addresses: Record<string, LinkAddress>): void
+  names(): Record<string, string>
+  saveNames(names: Record<string, string>): void
   keepOutOfOpenStorage(doc: string): void
   describeKeys(server: SpaceServer, list: Member[]): Promise<Record<string, MemberKeys>>
   invite(server: SpaceServer, doc: string, name: string, role: MemberRole, confirmed: string, title: string): Promise<Person>
@@ -328,6 +331,39 @@ export class SpaceSharing {
     return this.taking(doc, { ...from, ownerKey }, spaceName(name), accept)
   }
 
+  async lost(): Promise<LostSharedSpace[]> {
+    if (!this.host.mounts() || !this.host.account() || this.host.locked()) return []
+    const { client } = await this.host.open()
+    const names = this.host.names()
+    return [...(await joinedDocs(client))]
+      .filter(([doc]) => this.isLost(doc))
+      .map(([doc, owner]) => ({ doc, name: names[doc] ?? null, owner }))
+  }
+
+  private isLost(doc: string): boolean {
+    const { joining, ending = {} } = this.host.state()
+    return isSharedDoc(doc) && !this.mountOf(doc) && !this.joiningNow.has(doc) && !(doc in joining) && !(doc in ending)
+  }
+
+  async takeBack(doc: string): Promise<SharedSpaceMount> {
+    const mount = this.mountOf(doc)
+    if (mount) return mount
+    this.requireMounts()
+    if (!this.host.filesOn()) throw new Error(FILES_OFF)
+    const server = await this.server()
+    const role = (await members(server.client, doc)).find((member) => member.name === server.user)?.role
+    const owner = (await joinedDocs(server.client)).get(doc)
+    if (!role || owner === undefined || !this.isLost(doc)) throw new Error('You are no longer a member of this shared space.')
+    const ownerKey = owner === this.me ? null : await this.host.ownerKey(owner)
+    return this.taking(doc, { owner, role, ownerKey }, spaceName(this.host.names()[doc] ?? null), () => Promise.resolve())
+  }
+
+  private rememberNames(): void {
+    const names = this.host.names()
+    const next = { ...names, ...Object.fromEntries(this.mounted().map(({ doc, path }) => [doc, titleOf(path)])) }
+    if (JSON.stringify(next) !== JSON.stringify(names)) this.host.saveNames(next)
+  }
+
   async leave(path: string): Promise<void> {
     const mounts = this.requireMounts()
     const mount = this.requireMount(path)
@@ -346,6 +382,7 @@ export class SpaceSharing {
       if (files && kept.path !== null && !kept.notDownloaded.length) this.change((state) => ({ ...state, ending: { ...state.ending, [mount.doc]: files } }))
     })
     this.forget(mount.doc)
+    this.host.saveNames(without(this.host.names(), mount.doc))
     await this.host.syncServer()
     this.tell()
   }
@@ -424,6 +461,7 @@ export class SpaceSharing {
     await this.releaseEnded()
     await this.host.keepOwners()
     await this.deleteEnded()
+    this.rememberNames()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing, joining } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc) && !(doc in joining)) this.forget(doc)
@@ -593,6 +631,7 @@ export class SpaceSharing {
   async endHere(): Promise<void> {
     const mounts = this.host.mounts()
     if (!mounts || !this.mounted().length) return
+    this.rememberNames()
     await this.host.betweenSyncs(async () => {
       for (const { doc } of this.mounted()) await mounts.unmount(doc)
     })

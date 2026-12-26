@@ -304,6 +304,8 @@ export function createHandlers(
   handle('sharedSpaces:revokeLink', (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id))
   handle('sharedSpaces:openLink', (url: string) => sync.sharedSpaceOpenLink(url))
   handle('sharedSpaces:join', (url: string) => sync.sharedSpaceJoin(url))
+  handle('sharedSpaces:lost', () => sync.sharedSpacesLost())
+  handle('sharedSpaces:takeBack', (doc: string) => sync.sharedSpaceTakeBack(doc))
   handle('sharedSpaces:leave', (path: string) => sync.sharedSpaceLeave(path))
   handle('sharedSpaces:here', (path: string) => sync.sharedSpaceHere(path))
   handle('spaceActivity:list', (space: string, query: ActivityQuery) => sync.spaceActivity(space, query))

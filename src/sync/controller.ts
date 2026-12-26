@@ -1,6 +1,6 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
-import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
+import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary, type LostSharedSpace } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
@@ -103,6 +103,7 @@ interface Stored {
    * also after the server is disconnected. A deck leaves the list only when the server says this user owns it.
    */
   othersDocs?: string[]
+  spaceNames?: Record<string, string>
 }
 
 /** What of a place must not be readable from a copy of the database. */
@@ -1745,6 +1746,11 @@ export class SyncCore {
       saveAddresses: (links) => {
         if (this.config.server) this.save('server', { links })
       },
+      names: () => this.config.spaceNames ?? {},
+      saveNames: (spaceNames) => {
+        this.config = { ...this.config, spaceNames }
+        this.writeSettings()
+      },
       keepOutOfOpenStorage: (doc) => this.keepOutOfOpenStorage(doc),
       describeKeys: async (_server, list) => this.describeKeys(await this.serverSide(), list),
       invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
@@ -1825,6 +1831,16 @@ export class SyncCore {
   async sharedSpaceJoin(url: string): Promise<SharedSpaceMount> {
     await this.secretsLoaded
     return this.spaces.join(url)
+  }
+
+  async sharedSpacesLost(): Promise<LostSharedSpace[]> {
+    await this.secretsLoaded
+    return this.spaces.lost()
+  }
+
+  async sharedSpaceTakeBack(doc: string): Promise<SharedSpaceMount> {
+    await this.secretsLoaded
+    return this.spaces.takeBack(doc)
   }
 
   async sharedSpaceLeave(path: string): Promise<void> {

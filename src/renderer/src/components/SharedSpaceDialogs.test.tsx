@@ -36,7 +36,7 @@ const INFO: SharedSpaceInfo = {
 const INVITE: SharedSpaceInvite = { serverUrl: 'https://sync.example.org', next: 'join', connectedTo: null, name: 'Algebra', owner: 'ada', role: 'write', path: null }
 const LINK = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3Y'.repeat(14)}A`
 const status = (url: string | null, server: Partial<SyncStatus['server']> = {}, files = true): SyncStatus =>
-  ({ server: { target: url && { kind: 'server', url, user: 'bob' }, state: 'idle', locked: null, signedOut: false, ...server }, library: { files } }) as unknown as SyncStatus
+  ({ cloud: { target: null }, server: { target: url && { kind: 'server', url, user: 'bob' }, state: 'idle', locked: null, signedOut: false, ...server }, library: { files } }) as unknown as SyncStatus
 const summary = (more: Partial<SharedSpaceSummary> = {}): SharedSpaceSummary => ({ doc: 's-00000000', path: 'Algebra', role: 'write', owner: 'ada', members: [], ...more })
 
 let root: Root
@@ -127,6 +127,8 @@ beforeEach(async () => {
     sharedSpaceRevokeLink: vi.fn(() => Promise.resolve(INFO)),
     sharedSpaceLeave: vi.fn(() => Promise.resolve()),
     sharedSpaceOpenLink: vi.fn(() => Promise.resolve(INVITE)),
+    sharedSpacesLost: vi.fn(() => Promise.resolve([] as object[])),
+    sharedSpaceTakeBack: vi.fn(() => Promise.resolve({ doc: 's-00000000', path: 'Algebra' })),
     sharedSpaceJoin: vi.fn(() => Promise.resolve({ doc: 's-00000000', path: 'Algebra' }))
   }
   ;(window as unknown as { api: unknown }).api = api
@@ -400,6 +402,17 @@ describe('joining', () => {
     expect(document.querySelector('[role=alert]')?.textContent).toBe('The sync server cannot be reached')
     await press('Try again')
     expect(find('Sign in…')).toBeDefined()
+  })
+
+  it('gets back a space the server still has', async () => {
+    api.sharedSpacesLost.mockResolvedValue([{ doc: 's-00000000', name: 'Algebra', owner: 'bob' }, { doc: 's-11111111', name: null, owner: 'ada' }])
+    act(() => state.join())
+    await flush()
+    expect(text()).toContain('Spaces you are still in')
+    expect(find('Get back “Shared space”')).toBeDefined()
+    await press('Get back “Algebra”')
+    expect(api.sharedSpaceTakeBack).toHaveBeenCalledExactlyOnceWith('s-00000000')
+    expect(onOpen).toHaveBeenCalledWith('Algebra')
   })
 
   it('names both servers when another one is connected, and switches only after a click', async () => {
