@@ -430,6 +430,25 @@ describe('ContentTree', () => {
     expect(row('Mitosis').getAttribute('aria-selected')).toBe('true')
   })
 
+  it('scrolls to the open note once and again only when another note opens', async () => {
+    const scrolled: (string | null)[] = []
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-key'))
+    })
+    const opts = { activeNote: 'Neuroscience/Lectures/Week 1.md' }
+    const { rerender } = await showTree(opts)
+    expect(row('Week 1').getAttribute('aria-selected')).toBe('true')
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures/Week 1.md'])
+    rerender()
+    await settle()
+    expect(scrolled).toHaveLength(1)
+    opts.activeNote = 'Spanish/Verbs.md'
+    rerender()
+    await settle()
+    expect(scrolled).toEqual(['note:Neuroscience/Lectures/Week 1.md', 'note:Spanish/Verbs.md'])
+    scroll.mockRestore()
+  })
+
   it('drops a deck into a shared folder alongside notes and moves it back out', async () => {
     await showTree()
     drag(row('Cells'), 'dragstart')

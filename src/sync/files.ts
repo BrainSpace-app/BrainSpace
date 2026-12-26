@@ -1,6 +1,6 @@
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
-import { isSyncId } from '../shared/syncId'
+import { isPathSegment, isSyncId } from '../shared/syncId'
 
 // A sync target made of files: a folder that a cloud client keeps in sync (iCloud Drive, Dropbox, Syncthing, …) or
 // a WebDAV server. The layout is described in docs/sync-format.md:
@@ -44,7 +44,7 @@ export interface Files {
 export function safePath(path: string): string[] {
   if (!path) return []
   const segments = path.split('/')
-  if (segments.some((s) => !s || s === '.' || s === '..' || /[\\\0]/.test(s))) throw new Error(`${path} is not a valid sync path`)
+  if (!segments.every(isPathSegment)) throw new Error(`${path} is not a valid sync path`)
   return segments
 }
 

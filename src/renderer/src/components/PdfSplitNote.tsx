@@ -254,7 +254,7 @@ export const PdfSplitNote = forwardRef<
             const folder = parentPath(placePath(sharedSpaces, n.path))
             return (
               <option key={n.path} value={n.path}>
-                {folder ? `${folder} / ${n.name}` : n.name}
+                {folder ? `${n.name} (${folder})` : n.name}
               </option>
             )
           })}
