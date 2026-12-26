@@ -1,4 +1,5 @@
 import type { CardInput, DeckLook, DeckOptions, FolderOptions, GraphScope } from '../shared/api'
+import { applyCalendarChange, CALENDAR_SETTING, readCalendarChange } from '../shared/calendar'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
 import type { CardsChangedEvent, DecksChangedEvent } from '../shared/plugins'
 import type { Rating } from '../shared/scheduler'
@@ -137,6 +138,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
 
   handle('settings:get', () => service.settings())
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
+  handle('calendar:change', (change: unknown) => service.setSetting(CALENDAR_SETTING, applyCalendarChange(service.settings()[CALENDAR_SETTING], readCalendarChange(change))))
 
   // card types, with what plug-ins offer (shared/cardTypes.ts)
   handle('cardTypes:suggest', (front: string, back: string, types: VariantType[]): Promise<Variant[]> => suggestVariants(service, hooks, front, back, types))

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   agenda,
+  applyCalendarChange,
+  readCalendarChange,
   endTime,
   fromLocalDate,
   nextDeadline,
@@ -174,5 +176,43 @@ describe('when a space moves', () => {
 
   it('leaves the list as it is when no event is in the folder', () => {
     expect(relocateCalendar(events, 'Other', 'Elsewhere')).toBe(events)
+  })
+})
+
+describe('changing stored events by id', () => {
+  const stored = [exam('final', '2027-02-03', '09:30'), deadline('sheet', '2026-12-18')]
+
+  it('replaces, removes and adds events, keeping the others in place', () => {
+    const moved = exam('final', '2027-02-04', '09:30')
+    const added = block('review', '2027-01-20', '14:00')
+    const change = readCalendarChange({ upsert: [moved, added], remove: ['sheet'] })
+    expect(applyCalendarChange(stored, change)).toEqual([moved, added])
+    expect(applyCalendarChange(stored, readCalendarChange({ upsert: [], remove: [] }))).toEqual(stored)
+  })
+
+  it('keeps stored entries it cannot read, as they are', () => {
+    const unknown = { id: 'from-a-newer-version', kind: 'workshop', date: '2027-01-01' }
+    expect(applyCalendarChange([...stored, unknown], readCalendarChange({ upsert: [], remove: ['final'] }))).toEqual([stored[1], unknown])
+  })
+
+  it('starts a calendar that was never set', () => {
+    expect(applyCalendarChange(undefined, readCalendarChange({ upsert: [stored[0]], remove: ['gone'] }))).toEqual([stored[0]])
+  })
+
+  it('refuses a change that is not a list of entries and ids', () => {
+    expect(() => readCalendarChange(null)).toThrow('upsert')
+    expect(() => readCalendarChange({ upsert: stored[0], remove: [] })).toThrow('upsert')
+    expect(() => readCalendarChange({ upsert: [], remove: 'sheet' })).toThrow('remove')
+    expect(() => readCalendarChange({ upsert: [], remove: [1] })).toThrow('remove')
+    expect(() => readCalendarChange({ upsert: [{ id: 'x', kind: 'exam', title: 'X', date: '2027-02-30', time: null, room: '', space: null }], remove: [] })).toThrow('not valid')
+  })
+
+  it('keeps the new event when a change removes and adds the same id', () => {
+    const moved = exam('final', '2027-02-04', '09:30')
+    expect(applyCalendarChange(stored, readCalendarChange({ upsert: [moved], remove: ['final'] }))).toEqual([stored[1], moved])
+  })
+
+  it('refuses two entries with the same id in one change', () => {
+    expect(() => readCalendarChange({ upsert: [stored[0], stored[0]], remove: [] })).toThrow('not valid')
   })
 })

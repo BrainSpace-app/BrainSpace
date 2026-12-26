@@ -9,6 +9,7 @@ import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
+import type { CalendarChange } from './calendar'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
@@ -536,6 +537,7 @@ export interface BrainSpaceApi {
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
   setSetting(key: string, value: unknown): Promise<void>
+  changeCalendarEvents(change: CalendarChange): Promise<void>
 
   /**
    * Each of these opens a native file dialog and resolves to null when cancelled. Exports ask for the folder

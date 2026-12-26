@@ -68,6 +68,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     settings: call('settings:get'),
     appleCalendar: call('appleCalendar:request'),
     setSetting: call('settings:set'),
+    changeCalendarEvents: call('calendar:change'),
 
     importApkg: call('data:importApkg'),
     importCsv: call('data:import'),
