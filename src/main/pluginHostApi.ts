@@ -7,7 +7,8 @@ import type { EnforcedPermission, Permission } from '../shared/plugins'
 
 // What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). The allowlist
 // limits what the script can ask the APP for, and from api 2 each channel needs the permission its table names. It is
-// not a sandbox: the script is an ordinary process with the user's rights (files, network, programs). No Electrobun import.
+// not the sandbox (pluginSandbox.ts): a script outside that is an ordinary process with the user's rights (files,
+// network, programs). No Electrobun import.
 
 export const CHANNEL_PERMISSIONS = {
   'decks:list': 'cards.read',

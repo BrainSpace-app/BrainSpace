@@ -4,6 +4,9 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { outputFilter } from './lib/buildOutput.mjs'
+import { buildPluginSandbox } from './lib/pluginSandbox.mjs'
+
+await buildPluginSandbox()
 
 // Electrobun's own launcher, run with this Node: the same on every system, without a shell
 const electrobun = join(import.meta.dirname, '..', 'node_modules', 'electrobun', 'bin', 'electrobun.cjs')

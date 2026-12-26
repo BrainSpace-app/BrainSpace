@@ -46,7 +46,8 @@ export default {
       'out/renderer': 'views/mainview',
       // the native macOS helpers; see native/build.mjs
       'build/pdf': 'pdf',
-      'build/calendar': 'calendar'
+      'build/calendar': 'calendar',
+      'build/plugin-sandbox': 'plugin-sandbox'
     },
     buildFolder: 'out/app',
     artifactFolder: 'dist',
