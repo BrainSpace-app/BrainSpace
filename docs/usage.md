@@ -109,7 +109,9 @@ The database backup does not include that folder; copy it separately. Deleting a
 Studying follows Anki's v3 scheduler: learning cards due within the learn ahead limit (20 minutes) count as due,
 and are shown early when nothing else is left. Reviews are taken by due day, in random order within a day; new cards
 deck by deck in tree order, spread evenly between the reviews. A card is only taken while its own deck and every deck
-above it (up to the one studied) have room in their daily limits, and the review limit also caps new cards. A card
+above it (up to the one studied) have room in their daily limits, and the review limit also caps new cards. When
+several decks are studied together (a folder, a space or Home), the next review or new card comes from the deck with the
+smallest share of today's cards done, so the decks take turns and run out at about the same time. A card
 forgotten 8 times, then every 4 more, is a leech: it gets the tag "leech" and, if the deck's options say so, is
 suspended. Suspending a card while studying takes it out until it is unsuspended in the deck's card list;
 Undo (Z) takes back suspending as well as answers.
