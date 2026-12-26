@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, FolderOptions, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
@@ -563,6 +564,7 @@ export function App() {
   const openFolder = (path: string): void => go({ page: 'folder', path })
   const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
   const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
+  const [madeSpace, setMadeSpace] = useState<{ path: string; setups: SpaceSetupValues } | null>(null)
   const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null, setups: SpaceSetupValues): Promise<void> => {
     const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
     if (place.kind === 'new') notesChanged()
@@ -577,7 +579,7 @@ export function App() {
         notify(errorMessage(e), 'error')
       }
     }
-    finishSpaceSetups(path, setups, (pluginId) => toPluginHost(pluginHost, pluginId), notify)
+    setMadeSpace({ path, setups })
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
@@ -663,6 +665,11 @@ export function App() {
   }
 
   runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
+
+  useEffect(() => {
+    if (madeSpace) finishSpaceSetups(madeSpace.path, madeSpace.setups, (pluginId) => toPluginHost(pluginHost, pluginId), notify)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [madeSpace])
 
   const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
@@ -1161,12 +1168,17 @@ export function App() {
         <SubdeckMigrationOverlay />
 
         {/* both regions stay mounted, so screen readers announce what appears in them */}
-        <div className="toast-region" role="status" aria-live="polite">
-          {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
-        </div>
-        <div className="toast-region" role="alert" aria-live="assertive">
-          {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
-        </div>
+        {createPortal(
+          <>
+            <div className="toast-region" role="status" aria-live="polite">
+              {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
+            </div>
+            <div className="toast-region" role="alert" aria-live="assertive">
+              {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
+            </div>
+          </>,
+          document.body
+        )}
       </div>
       </PluginHostProvider>
       </SpaceBackgroundsContext.Provider>

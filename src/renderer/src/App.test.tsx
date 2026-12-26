@@ -7,6 +7,7 @@ import type { Space } from '../../shared/spaces'
 import { App } from './App'
 import { keepUnsaved, nextSave, noteKey, takeUnsaved } from './noteSession'
 import type { Sidebar } from './components/Sidebar'
+import type { PluginHost } from '../../shared/pluginUi'
 import { registrationsFor, registry } from './plugins/registry'
 import { loadSettings } from './settings'
 
@@ -80,7 +81,7 @@ it('shows an imported space as a space at once, and keeps it when another space 
 
 it('takes an imported space back with one undo and the folder, also from what the window shows', async () => {
   await importSpace()
-  const undo = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
+  const undo = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
   await act(() => Promise.resolve(undo.click()))
   expect(undoChange).toHaveBeenCalledExactlyOnceWith(7)
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
@@ -214,8 +215,10 @@ it('gives a plug-in its value once the space is made, and keeps the space when t
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   Object.assign(window.api, { createNoteFolder: (_parent: string, name: string) => Promise.resolve(name), noteTree: () => Promise.resolve([]), pdfList: () => Promise.resolve([]), noteFiles: () => Promise.resolve([]) })
   let spacesThen: unknown
-  const onCreated = vi.fn((_created: { path: string; value: unknown }): Promise<void> => {
+  let viewThen: unknown
+  const onCreated = vi.fn((_created: { path: string; value: unknown }, app: PluginHost): Promise<void> => {
     spacesThen = stored.spaces
+    viewThen = app.view
     return Promise.reject(new Error('no such course'))
   })
   registrationsFor('school', ['space.setup'], registry).spaceSetup({
@@ -231,6 +234,7 @@ it('gives a plug-in its value once the space is made, and keeps the space when t
     })
   const press = (label: string): Promise<void> =>
     settle(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label || b.getAttribute('aria-label') === label)!.click())
+  await settle(() => sidebar.onOpenNote('Old/Cells.md'))
   await settle(() => sidebar.onNewSpace!())
   const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
   act(() => {
@@ -245,6 +249,7 @@ it('gives a plug-in its value once the space is made, and keeps the space when t
   expect(onCreated).toHaveBeenCalledOnce()
   expect(onCreated.mock.calls[0][0]).toEqual({ path: 'Physics', value: 42 })
   expect(spacesThen).toHaveProperty(['Physics'])
+  expect(viewThen).toMatchObject({ kind: 'folder', path: 'Physics', space: 'Physics' })
   expect(stored.spaces).toHaveProperty(['Physics'])
   expect(sidebar.activeFolder).toBe('Physics')
   expect(document.body.textContent).toContain('school: no such course')
@@ -277,4 +282,11 @@ it('shows a space in the background of a plug-in while the plug-in is on, and in
   })
   expect(content.style.getPropertyValue('--own-light')).toBe('')
   expect(content.className).toContain('color-sky')
+})
+
+it('keeps its messages outside the page, which a dialog can make inert', async () => {
+  await importSpace()
+  const message = document.querySelector('.toast')!
+  expect(message.closest('.toast-region')).not.toBeNull()
+  expect(host.contains(message)).toBe(false)
 })
