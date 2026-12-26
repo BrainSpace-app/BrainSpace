@@ -1,9 +1,7 @@
 import type { Store } from '../../src/main/db'
 import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
-import { SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../../src/shared/sharedSpaces'
-import type { LiveStep } from '../../src/shared/liveNotes'
-import type { ActivityQuery } from '../../src/shared/spaceActivity'
+import { SHARED_SPACES_SETTING } from '../../src/shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
 import { FileExists, type Files } from '../../src/sync/files'
@@ -74,10 +72,7 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     platform: mobilePlatform(host, media),
     emit: (status) => host.emit('sync:status', status),
     changed: (change) => host.emit('data:changed', change),
-    onPresence: (presence) => host.emit('sync:presence', presence),
-    onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces),
-    onSpaceActivity: (space) => host.emit('spaceActivity:changed', space),
-    onLiveNote: (session) => host.emit('sharedSpaces:liveChanged', session)
+    onPresence: (presence) => host.emit('sync:presence', presence)
   })
 }
 
@@ -101,7 +96,6 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:signInAgain': (how: 'window' | 'browser') => sync.signInAgain(how),
     'sync:stopSignIn': () => sync.stopSignIn(),
     'sync:shareInfo': (deckId: number) => sync.shareInfo(deckId),
-    'sync:deckSharedAlone': (deckId: number) => sync.deckSharedAlone(deckId),
     'sync:sharePerson': (name: string) => sync.sharePerson(name),
     'sync:share': (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite),
     'sync:verifyMember': (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown),
@@ -128,32 +122,6 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:changeAccountPassword': (current: string, password: string) => sync.serverChangePassword(current, password),
     'sync:passwordLink': () => sync.serverPasswordLink(),
     'sync:storage': () => sync.serverStorage(),
-    'sharedSpaces:list': () => sync.sharedSpaces(),
-    'sharedSpaces:info': (path: string, maySync?: boolean) => sync.sharedSpaceInfo(path, maySync),
-    'sharedSpaces:share': (path: string) => sync.shareSpace(path),
-    'sharedSpaces:person': (name: string) => sync.sharePerson(name),
-    'sharedSpaces:add': (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed),
-    'sharedSpaces:setRole': (path: string, name: string, role: MemberRole) => sync.sharedSpaceSetRole(path, name, role),
-    'sharedSpaces:verify': (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown),
-    'sharedSpaces:remove': (path: string, name: string) => sync.sharedSpaceRemove(path, name),
-    'sharedSpaces:createLink': (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input),
-    'sharedSpaces:revokeLink': (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id),
-    'sharedSpaces:openLink': (url: string) => sync.sharedSpaceOpenLink(url),
-    'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
-    'sharedSpaces:lost': () => sync.sharedSpacesLost(),
-    'sharedSpaces:takeBack': (doc: string) => sync.sharedSpaceTakeBack(doc),
-    'sharedSpaces:leave': (path: string) => sync.sharedSpaceLeave(path),
-    'sharedSpaces:here': (path: string) => sync.sharedSpaceHere(path),
-    'sharedSpaces:open': (path: string | null, beside?: string | null) => sync.sharedSpaceOpen(path, beside),
-    'spaceActivity:list': (space: string, query: ActivityQuery) => sync.spaceActivity(space, query),
-    'spaceActivity:seen': (space: string) => sync.spaceActivitySeen(space),
-    'spaceActivity:unseen': () => sync.spaceActivityUnseen(),
-    'spaceActivity:workingOn': (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item),
-    'spaceActivity:workers': (space: string) => sync.spaceWorkers(space),
-    'sharedSpaces:liveJoin': (path: string, text: string, base: string) => sync.liveNoteJoin(path, text, base),
-    'sharedSpaces:liveSync': (session: string, step: LiveStep) => sync.liveNoteSync(session, step),
-    'sharedSpaces:liveLeave': (session: string) => sync.liveNoteLeave(session),
-    'sharedSpaces:clipboardLink': () => null,
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]
