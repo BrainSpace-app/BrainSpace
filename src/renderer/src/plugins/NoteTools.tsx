@@ -5,7 +5,7 @@ import styles from '../css/Note.module.css'
 import type { Notify } from '../util'
 import { useHostFor } from './host'
 import { PluginNode } from './PluginBoundary'
-import { useContributions } from './registry'
+import { useVisibleContributions } from './registry'
 import { attempt } from './slots'
 
 /** The notes editor's text as a toolbar tool sees it; every change is a transaction of the editor, so undo and saving work as for typing. */
@@ -24,7 +24,7 @@ export function noteHandle(view: EditorView, path: string): NoteEditorHandle {
 
 /** The plug-ins' tools, as a row of buttons above the notes editor. */
 export function PluginNoteTools({ editor, path, notify }: { editor: EditorView | null; path: string; notify: Notify }) {
-  const tools = useContributions('noteTool')
+  const tools = useVisibleContributions('noteTool')
   const hostFor = useHostFor()
   if (!editor || tools.length === 0) return null
   return (
