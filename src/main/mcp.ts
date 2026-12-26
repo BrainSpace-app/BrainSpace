@@ -19,6 +19,7 @@ import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './plugin
 import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
+import { undoOnly } from './mcpUndo'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -163,7 +164,7 @@ function noteCalls(server: McpServer, calls: Set<Promise<unknown>>): McpServer {
 function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
   const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
   registerTools(server, service, media, changed, { addImage })
-  if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
+  if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage, hasImage: (name) => media.read(name) !== null })
   registerCalendarTools(server, service, changed)
   registerDataTools(server, service, media, data, changed, { files: addImage })
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
@@ -338,7 +339,7 @@ export function registerTools(
       text(
         deckSummary(
           changing(() => {
-            const deck = service.createDeck(name, parent_id ?? null)
+            const deck = service.createDeck(name, service.knownDeck(parent_id))
             if (about !== undefined || icon !== undefined)
               service.setDeckLook(deck.id, { icon: icon ?? null, cover: null, description: about ?? '' })
             return deckById(deck.id)
@@ -379,6 +380,8 @@ export function registerTools(
     },
     ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
       const deck = deckById(deck_id)
+      service.knownDeck(parent_id)
+      if (background_image && media.read(background_image) === null) throw new Error(`There is no image "${background_image}"; add_image stores one`)
       changing(() => {
         if (name !== undefined && name !== deck.name) service.renameDeck(deck_id, name)
         if (parent_id !== undefined && parent_id !== deck.parentId) service.moveDeck(deck_id, parent_id)
@@ -432,7 +435,7 @@ export function registerTools(
       annotations: { readOnlyHint: true }
     },
     ({ deck_id, offset, limit }) => {
-      const { total, cards } = service.listCards(deck_id ?? null, offset, limit)
+      const { total, cards } = service.listCards(service.knownDeck(deck_id), offset, limit)
       const next = offset + cards.length
       return text({ total, offset, cards: cards.map(cardSummary), next_offset: next < total ? next : null })
     }
@@ -449,7 +452,7 @@ export function registerTools(
       },
       annotations: { readOnlyHint: true }
     },
-    ({ query, deck_id, limit }) => text(service.searchCards(query, deck_id ?? null, limit).map(cardSummary))
+    ({ query, deck_id, limit }) => text(service.searchCards(query, service.knownDeck(deck_id), limit).map(cardSummary))
   )
 
   server.registerTool(
@@ -608,7 +611,7 @@ export function registerTools(
     ({ card_id, text: given, deck_id, limit }) => {
       if (card_id === undefined && !given?.trim()) throw new Error('Give card_id or text')
       const query = card_id !== undefined ? { cardId: card_id } : { text: given! }
-      return text(service.similarCards(query, deck_id ?? null, limit).map((c) => ({ ...cardSummary(c), similarity: c.similarity })))
+      return text(service.similarCards(query, service.knownDeck(deck_id), limit).map((c) => ({ ...cardSummary(c), similarity: c.similarity })))
     }
   )
 
@@ -625,7 +628,7 @@ export function registerTools(
     },
     async ({ deck_id, min_similarity, limit }) =>
       text(
-        (await service.duplicateCards(deck_id ?? null, min_similarity, limit)).map(({ a, b, similarity }) => ({
+        (await service.duplicateCards(service.knownDeck(deck_id), min_similarity, limit)).map(({ a, b, similarity }) => ({
           similarity,
           cards: [cardSummary(a), cardSummary(b)]
         }))
@@ -662,7 +665,7 @@ export function registerTools(
       inputSchema: { deck_id: deckId.optional().describe('A deck with its subdecks; leave out for all decks'), limit: z.number().int().min(1).max(200).default(20) },
       annotations: { readOnlyHint: true }
     },
-    ({ deck_id, limit }) => text(service.problemCards(deck_id ?? null, limit).map(cardSummary))
+    ({ deck_id, limit }) => text(service.problemCards(service.knownDeck(deck_id), limit).map(cardSummary))
   )
 
   server.registerTool(
@@ -678,32 +681,37 @@ export function registerTools(
   server.registerTool(
     'suspend_cards',
     { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
-    ({ ids: cardIds, suspended }) =>
-      text({
+    ({ ids: given, suspended }) => {
+      const cardIds = service.knownCards(given)
+      return text({
         undo_token: changing(
           () => service.setSuspended(cardIds, suspended),
           (undoToken) => ({ summary: `${suspended ? 'Suspended' : 'Unsuspended'} ${cardWord(cardIds.length)}`, undoToken })
         )
       })
+    }
   )
 
   server.registerTool(
     'bookmark_cards',
     { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) } },
-    ({ ids: cardIds, bookmarked }) =>
-      text({
+    ({ ids: given, bookmarked }) => {
+      const cardIds = service.knownCards(given)
+      return text({
         undo_token: changing(
           () => service.setBookmarked(cardIds, bookmarked),
           (undoToken) => ({ summary: `${bookmarked ? 'Bookmarked' : 'Removed the bookmark from'} ${cardWord(cardIds.length)}`, undoToken })
         )
       })
+    }
   )
 
   server.registerTool(
     'move_cards',
     { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
-    ({ ids: cardIds, deck_id }) => {
+    ({ ids: given, deck_id }) => {
       const target = deckById(deck_id)
+      const cardIds = service.knownCards(given)
       const undoToken = changing(
         () => service.moveCards(cardIds, deck_id),
         (token) => ({ summary: `Moved ${cardWord(cardIds.length)} to ${target.path}`, undoToken: token })
@@ -715,14 +723,16 @@ export function registerTools(
   server.registerTool(
     'delete_cards',
     { description: description('delete_cards'), inputSchema: { ids }, annotations: { destructiveHint: true } },
-    ({ ids: cardIds }) =>
-      text({
+    ({ ids: given }) => {
+      const cardIds = service.knownCards(given)
+      return text({
         deleted: cardIds.length,
         undo_token: changing(
           () => service.deleteCards(cardIds),
           (undoToken) => ({ summary: `Deleted ${cardWord(cardIds.length)}`, undoToken })
         )
       })
+    }
   )
 
   server.registerTool(
@@ -730,7 +740,7 @@ export function registerTools(
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
       const { relocated } = changing(
-        () => service.undoChange(token),
+        () => undoOnly(service, 'cards', token),
         () => ({ summary: 'Undid an earlier change' })
       )
       return text(
@@ -749,8 +759,9 @@ export function registerTools(
       annotations: { readOnlyHint: true }
     },
     ({ deck_id }) => {
-      const { history: _history, forecast, ...stats } = service.stats(deck_id ?? null)
-      const { days: _days, ...heatmap } = service.heatmap(deck_id ?? null)
+      const deck = service.knownDeck(deck_id)
+      const { history: _history, forecast, ...stats } = service.stats(deck)
+      const { days: _days, ...heatmap } = service.heatmap(deck)
       return text({ ...stats, reviews_next_7_days: forecast.slice(0, 7), ...heatmap })
     }
   )

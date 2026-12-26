@@ -4,6 +4,7 @@ import type { ExternalChange } from '../shared/api'
 import { CALENDAR_SETTING, DEADLINE_TIME, EVENT_KINDS, occurrences, readCalendarEvents, repeats, withoutDay, type CalendarEvent } from '../shared/calendar'
 import { newId, readSpaces } from '../shared/spaces'
 import { keepExamLinks } from './examLinks'
+import { undoOnly } from './mcpUndo'
 import type { Service } from './service'
 
 const text = (value: unknown) => ({
@@ -129,7 +130,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
     'undo_calendar_change',
     { description: 'Take back a change of the calendar by the undo token its tool returned.', inputSchema: { undo_token: z.number().int() } },
     ({ undo_token }) => {
-      service.undoChange(undo_token)
+      undoOnly(service, 'calendar', undo_token)
       changed({ summary: 'Took back a change of the calendar' })
       return text({ undone: true })
     }

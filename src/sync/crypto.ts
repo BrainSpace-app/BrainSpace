@@ -434,8 +434,18 @@ export class EncryptedCodec implements Codec {
     return concat(KEY_MAGIC, wrapped.nonce, wrapped.data)
   }
 
+  private readonly making = new Map<string, Promise<DocKey>>()
+
   /** The key to write with; makes the document's first key when it has none. */
-  private async writeKey(doc: string): Promise<DocKey> {
+  private writeKey(doc: string): Promise<DocKey> {
+    const started = this.making.get(doc)
+    if (started) return started
+    const making = this.findOrMakeKey(doc).finally(() => this.making.delete(doc))
+    this.making.set(doc, making)
+    return making
+  }
+
+  private async findOrMakeKey(doc: string): Promise<DocKey> {
     const [first] = await this.docKeys(doc)
     if (first) return first
     const id = hex(random(KEY_ID_BYTES))
