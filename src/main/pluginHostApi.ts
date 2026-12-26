@@ -3,14 +3,51 @@ import type { Handlers } from './serviceHandlers'
 import type { PluginSettings } from './pluginStore'
 import { CARD_TYPE_SETTING } from '../shared/cardTypes'
 import { NOTE_EXTENSION } from '../shared/notes'
+import type { EnforcedPermission, Permission } from '../shared/plugins'
 
 // What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). The allowlist
-// limits what the script can ask the APP for. It is not a sandbox: the script is an ordinary process with the user's
-// rights (files, network, programs). No Electrobun import.
+// limits what the script can ask the APP for, and from api 2 each channel needs the permission its table names. It is
+// not a sandbox: the script is an ordinary process with the user's rights (files, network, programs). No Electrobun import.
 
-/** The channels of the app's API a plug-in's script may call. */
-export const ALLOWED =
-  /^(decks:(list|recent|create|rename|move|setLook|getOptions|setOptions|delete|forget)|cards:(add|update|delete|suspend|reset|move|search|get|intervals|setVariants|addVariants)|study:(session|answer|undo)|stats:(get|heatmap)|undo:change|settings:get|notes:(read|tree|search|backlinks|write|createNote|createFolder))$/
+export const CHANNEL_PERMISSIONS = {
+  'decks:list': 'cards.read',
+  'decks:recent': 'cards.read',
+  'decks:getOptions': 'cards.read',
+  'decks:create': 'cards.write',
+  'decks:rename': 'cards.write',
+  'decks:move': 'cards.write',
+  'decks:setLook': 'cards.write',
+  'decks:setOptions': 'cards.write',
+  'decks:delete': 'cards.delete',
+  'decks:forget': 'cards.write',
+  'cards:add': 'cards.write',
+  'cards:update': 'cards.write',
+  'cards:delete': 'cards.delete',
+  'cards:suspend': 'cards.write',
+  'cards:reset': 'cards.write',
+  'cards:move': 'cards.write',
+  'cards:search': 'cards.read',
+  'cards:get': 'cards.read',
+  'cards:intervals': 'cards.read',
+  'cards:setVariants': 'cards.write',
+  'cards:addVariants': 'cards.write',
+  'study:session': 'cards.read',
+  'study:answer': 'cards.write',
+  'study:undo': 'cards.write',
+  'stats:get': 'cards.read',
+  'stats:heatmap': 'cards.read',
+  'undo:change': 'cards.write',
+  'settings:get': null,
+  'notes:read': 'notes.read',
+  'notes:tree': 'notes.read',
+  'notes:search': 'notes.read',
+  'notes:backlinks': 'notes.read',
+  'notes:write': 'notes.write',
+  'notes:createNote': 'notes.write',
+  'notes:createFolder': 'notes.write'
+} as const satisfies Record<string, EnforcedPermission | null>
+
+export type Channel = keyof typeof CHANNEL_PERMISSIONS
 
 /** The settings a plug-in's script may read. Unknown keys are never passed on: a new setting stays hidden until it is added here on purpose. */
 export const PLUGIN_READABLE_SETTINGS: readonly string[] = [CARD_TYPE_SETTING]
@@ -44,6 +81,8 @@ export interface McpEndpoint {
 }
 
 export interface HostContext {
+  api: number
+  permissions: readonly Permission[]
   /** The app's handlers: the window's own API, or on a scratch database while a plug-in is being checked. */
   handlers: () => Handlers
   settings: PluginSettings
@@ -58,12 +97,18 @@ export interface HostContext {
 
 export type HostHandler = (name: string, args: unknown[]) => Promise<unknown>
 
+function requirePermission(ctx: HostContext, call: string, needed: EnforcedPermission | null): void {
+  if (ctx.api < 2 || needed === null || ctx.permissions.includes(needed)) return
+  throw new Error(`The plug-in needs the permission “${needed}” in plugin.json to call ${call}`)
+}
+
 export function hostHandler(id: string, ctx: HostContext): HostHandler {
   return async (name, args) => {
     switch (name) {
       case 'invoke': {
         const [channel, ...rest] = args
-        if (typeof channel !== 'string' || !ALLOWED.test(channel)) throw new Error(`A plug-in may not call ${String(channel)}`)
+        if (typeof channel !== 'string' || !Object.hasOwn(CHANNEL_PERMISSIONS, channel)) throw new Error(`A plug-in may not call ${String(channel)}`)
+        requirePermission(ctx, channel, CHANNEL_PERMISSIONS[channel as Channel])
         const handler = ctx.handlers()[channel]
         if (!handler) throw new Error(`The app does not have ${channel}`)
         checkNotesCall(channel, rest)
@@ -80,6 +125,7 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         return { data: ctx.settings.dir(id), media: ctx.mediaDir }
       // the internal MCP server with its whole tool set, so a plug-in that gets this can do whatever those tools do
       case 'mcp':
+        requirePermission(ctx, 'mcp', 'mcp')
         return ctx.mcp()
       case 'changed':
         ctx.changed()

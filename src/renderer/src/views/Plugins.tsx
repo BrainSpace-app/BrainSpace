@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { CheckIcon, FileUpIcon, FolderUpIcon, PlayIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
-import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
+import { CHECK_STEP_LABELS, EXTENSION_POINTS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
+import { PluginPermissions } from '../components/PluginPermissions'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
@@ -186,19 +187,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
             </ul>
           )}
         </div>
-        <div>
-          <h3 className={styles.factTitle}>What it says it does</h3>
-          <p className={`muted small ${styles.note}`}>Declared by the plug-in; BrainSpace does not check or limit it.</p>
-          {plugin.permissions.length === 0 ? (
-            <span className="muted small">Declares nothing (not checked)</span>
-          ) : (
-            <ul className={styles.bullets}>
-              {plugin.permissions.map((permission) => (
-                <li key={permission}>{PERMISSIONS[permission] ?? permission}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <PluginPermissions api={plugin.api} permissions={plugin.permissions} hasUi={plugin.hasUi} hasBackend={plugin.hasBackend} />
       </div>
 
       {plugin.menuItems.length > 0 && (

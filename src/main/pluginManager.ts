@@ -10,7 +10,6 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
-  type Permission,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -18,6 +17,7 @@ import {
   type PluginStatus,
   type PluginUiSource,
   appTooOld,
+  grantedPermissions,
   parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
@@ -694,6 +694,8 @@ export class PluginManager implements Hooks {
     const { id, keepAlive } = plugin.manifest
     const entry = this.entries.get(id)!
     const host = hostHandler(id, {
+      api: plugin.manifest.api,
+      permissions: plugin.manifest.permissions,
       handlers: this.o.handlers,
       settings: this.settings,
       mediaDir: this.o.mediaDir,
@@ -939,7 +941,7 @@ export class PluginManager implements Hooks {
 
   private previewOf(token: string, manifest: PluginManifest): InstallPreview {
     const current = this.entries.get(manifest.id)?.plugin?.manifest
-    const before: Permission[] = current?.permissions ?? []
+    const before = current ? grantedPermissions(current.api, current.permissions) : []
     return {
       token,
       id: manifest.id,
@@ -947,11 +949,12 @@ export class PluginManager implements Hooks {
       version: manifest.version,
       author: manifest.author,
       description: manifest.description,
+      api: manifest.api,
       permissions: manifest.permissions,
       extends: manifest.extends,
       hasBackend: !!manifest.main,
       hasUi: !!manifest.ui,
-      installed: current ? { version: current.version, permissions: before } : null,
+      installed: current ? { version: current.version, permissions: current.permissions } : null,
       newPermissions: manifest.permissions.filter((p) => !before.includes(p))
     }
   }
@@ -1078,6 +1081,7 @@ export class PluginManager implements Hooks {
       author: m?.author ?? '',
       description: m?.description ?? entry.problem ?? '',
       icon: m?.icon ? iconAddress(join(entry.dir, m.icon)) : null,
+      api: m?.api ?? 0,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
       enabled,

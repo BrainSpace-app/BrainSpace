@@ -51,6 +51,7 @@ const card: CardRecord = {
 
 const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   id: 'ai',
+  api: 1,
   name: 'AI',
   version: '1.0.0',
   author: '',

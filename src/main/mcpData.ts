@@ -318,6 +318,7 @@ export function registerDataTools(
           enabled: p.enabled,
           status: p.status,
           extends: p.extends,
+          api: p.api,
           permissions: p.permissions,
           mcp_tools: p.mcpTools,
           recent_errors: p.runtimeErrors.slice(-3)

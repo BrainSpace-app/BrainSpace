@@ -144,7 +144,7 @@ describe('never getting in the way', () => {
 })
 
 describe('what a plug-in’s own calls cause', () => {
-  const asPlugin = (id: string) => hostHandler(id, { handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {}, callPlugin: () => Promise.reject(new Error('no plug-ins here')) })
+  const asPlugin = (id: string) => hostHandler(id, { api: 1, permissions: [], handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {}, callPlugin: () => Promise.reject(new Error('no plug-ins here')) })
 
   it('is named by its source and not sent to that plug-in', async () => {
     const deck = await call<DeckInfo>('decks:create', 'Bio', null)

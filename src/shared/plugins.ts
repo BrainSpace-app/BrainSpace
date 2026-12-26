@@ -5,7 +5,7 @@ import { parseBackgrounds, type PluginBackground } from './pluginBackgrounds'
 import { parseThemes, type PluginTheme } from './pluginThemes'
 
 /** The version of the plug-in interface a plug-in is written for. */
-export const PLUGIN_API = 1
+export const PLUGIN_API = 2
 
 /** Where a plug-in can hook in, with what the manager says about it. */
 export const EXTENSION_POINTS = {
@@ -52,8 +52,14 @@ export type ExtensionPoint = keyof typeof EXTENSION_POINTS
 export const isExtensionPoint = (value: unknown): value is ExtensionPoint =>
   typeof value === 'string' && Object.hasOwn(EXTENSION_POINTS, value)
 
-/** What a plug-in says it does on the machine. These are declarations for the user to read, not limits: BrainSpace does not enforce or check them. */
+/** What a plug-in may do in BrainSpace (the enforced permissions, for calls of its script to the app) and what it says it does on the machine (not checked). */
 export const PERMISSIONS = {
+  'cards.read': 'Read your decks and cards',
+  'cards.write': 'Change your decks and cards',
+  'cards.delete': 'Delete your decks and cards',
+  'notes.read': 'Read your notes',
+  'notes.write': 'Write your notes, and create notes and folders',
+  mcp: 'Use BrainSpace’s tools through its internal MCP server',
   cards: 'Says it reads and changes your decks and cards, and may read notes and write over their text',
   network: 'Says it connects to the internet',
   files: 'Says it reads and writes files on this computer',
@@ -61,6 +67,22 @@ export const PERMISSIONS = {
 } as const
 
 export type Permission = keyof typeof PERMISSIONS
+
+export const ENFORCED_PERMISSIONS = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp'] as const
+
+export type EnforcedPermission = (typeof ENFORCED_PERMISSIONS)[number]
+
+export const isEnforcedPermission = (permission: Permission): permission is EnforcedPermission =>
+  (ENFORCED_PERMISSIONS as readonly Permission[]).includes(permission)
+
+export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
+  1: ['cards', 'network', 'files', 'programs'],
+  2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
+}
+
+export function grantedPermissions(api: number, permissions: readonly Permission[]): Permission[] {
+  return api === 1 ? [...ENFORCED_PERMISSIONS, ...permissions] : [...permissions]
+}
 
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
@@ -256,6 +278,9 @@ export function parseManifest(json: unknown): PluginManifest {
   })
   const permissions = list(m.permissions, 'permissions').map((p) => {
     if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
+    if (!PERMISSIONS_BY_API[api].includes(p as Permission)) {
+      throw new Error(`plugin.json: the permission “${p}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`)
+    }
     return p as Permission
   })
 
@@ -456,6 +481,7 @@ export interface PluginInfo {
   version: string
   author: string
   description: string
+  api: number
   /** The plug-in's `icon` as a `data:` address, or null when it has none or the file cannot be shown. */
   icon: string | null
   extends: ExtensionPoint[]
@@ -651,6 +677,7 @@ export interface InstallPreview {
   version: string
   author: string
   description: string
+  api: number
   permissions: Permission[]
   extends: ExtensionPoint[]
   hasBackend: boolean

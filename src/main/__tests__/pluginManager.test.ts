@@ -838,6 +838,25 @@ describe('installing after a look', () => {
     expect(result).toMatchObject({ ok: true, updated: true, previousVersion: '1.0.0', version: '2.0.0' })
   })
 
+  it('does not list the enforced permissions of an api 2 update as new when the installed api 1 version had the whole app', async () => {
+    const folder = source('fake-hooks')
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 2, permissions: ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'network'] })
+    const preview = await manager.stage(folder)
+    expect(preview).toMatchObject({ api: 2, installed: { version: '1.0.0', permissions: ['cards'] } })
+    expect(preview.newPermissions).toEqual(['network'])
+  })
+
+  it('lists the api 1 full access as new when an update goes back to api 1 from api 2', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['cards.read'] })
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 1, permissions: ['cards'] })
+    const preview = await manager.stage(folder)
+    expect(preview.api).toBe(1)
+    expect(preview.newPermissions).toEqual(['cards'])
+  })
+
   it('rolls a staged update back when it fails its checks', async () => {
     await manager.install(source('fake-hooks'))
     const broken = source('fake-hooks', 'fake-hooks-v2')

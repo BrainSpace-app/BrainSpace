@@ -131,9 +131,11 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
 1. After the user picks a `.bsplugin` file or a folder, the app unpacks it into a staging folder (refusing paths that
    lead outside it, and too many or too large files) and the plug-in manager shows a **confirmation**: name, version,
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
-   installed from someone they trust, what it hooks into, what it **declares** that it does (its manifest's
-   permissions, which BrainSpace does not check), and that BrainSpace has not checked it. For an update, the newly
-   declared permissions are shown as well. Nothing of the plug-in has run at this point. If the user cancels,
+   installed from someone they trust, what it hooks into, what it can do in BrainSpace (its enforced permissions, 4.2),
+   what it **declares** that it does on the computer (not checked), and that BrainSpace has not checked it. For an
+   update, the permissions the new version has and the old one did not are shown as newly declared. An api 1 version
+   counts as having all the enforced permissions, since it has full access to the app's data, so an update from api 1
+   to api 2 does not list them as new. Nothing of the plug-in has run at this point. If the user cancels,
    `plugin:discardStaged(token)` removes the staging folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
 
@@ -143,7 +145,7 @@ version aside first; if the new version fails its checks, the old one is put bac
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
-description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
+description, "Hooks into", what the plug-in can do (its permissions, see 4.2), status (Working, Checking…, Off,
 Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
 plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
@@ -445,13 +447,14 @@ trust. These are the facts behind that sentence.
   not stop a plug-in from reading files or asking other programs.
 - **The host API allowlist is not a sandbox.** `backend.host('invoke', channel, …)` only reaches the channels of the
   app's API listed in `src/main/pluginHostApi.ts`; that limits what a plug-in can ask the app, not what the plug-in's
-  own process can do. `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
+  own process can do. From api 2 each channel also needs its permission (4.2).
+  `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
 - **A script can read and change the user's notes.** The allowlist includes `notes:write` (replace the text of an
   existing note), `notes:createNote` and `notes:createFolder`, besides the read channels. It has no way to delete,
   rename or move a note or folder, and no path may reach a hidden file or folder (a name starting with a dot). A write
   replaces the whole text and the app keeps no earlier version; it does not check whether the note changed since the
   plug-in read it, so a plug-in with `notes:write` can write over any note, also one the user is editing (the window
-  keeps unsaved typing and saves it over the plug-in's text). The manifest's `cards` permission says so to the user.
+  keeps unsaved typing and saves it over the plug-in's text). The `notes.write` permission (`cards` for api 1) says so.
 - **Events carry ids only.** `cards.changed` and `decks.changed` name the kind of change and the ids, not card text or
   deck names (1.8). The window reports `deck.opened`, `folder.opened` and `study.ended` over the channel `app:event`, which accepts only
   those three events with checked payloads; it is not on the allowlist, so a script cannot send events.
@@ -466,8 +469,12 @@ trust. These are the facts behind that sentence.
 - **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
   object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
   reading the page.
-- **The manifest's `permissions` are declarations, not enforced.** BrainSpace shows them before installing so the
-  user knows what the author says the plug-in does; nothing stops a plug-in from doing more.
+- **The `cards.*`, `notes.*` and `mcp` permissions are enforced, the others are not.** From api 2, a call of the
+  script to the app without its permission fails with an error that names it (4.2 and 4.5). `network`, `files` and
+  `programs` are what the plug-in says it does: BrainSpace shows them before installing, and nothing stops a plug-in
+  from doing more. A plug-in with api 1 has full access to the app's data, and none of its permissions is checked.
+  The window module is not covered yet: it gets the whole `api.app` whatever its api, until it runs in a frame (#118).
+  `plugin.call` can reach what a required plug-in exports, even if that plug-in has more permissions.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
   1.3). A plug-in can recognize the scratch copy.
 - **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
@@ -541,13 +548,13 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `id` | yes | `a-z`, `0-9` and `-`, at most 40 characters, and **equal to the folder name** |
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
-| `api` | yes | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
+| `api` | yes | the plug-in interface it is written for: `2` now, `1` still works; a higher number is refused |
 | `minAppVersion` | no | the oldest BrainSpace the plug-in works with, as `x.y.z`; an older app refuses to install or load it. A suffix such as `-beta` is ignored. Not checked in `pnpm dev` |
 | `main` | one of the two (or `themes`, `spaceBackgrounds`) | the script, relative to the folder (built: `main.mjs`) |
 | `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`, `spaceBackgrounds`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
-| `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
+| `permissions` | no | what the plug-in may do, for its `api`: the names listed below the table |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
 | `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
@@ -566,10 +573,20 @@ Paths must stay inside the folder; the files named must exist. Declaring `mcpToo
 `import.format`, `export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme`, `space.background` or
 `sync.target` to `extends`.
 
-The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
+The interface number `api` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
 (`window.api`), has no version and can change with any release of BrainSpace. A plug-in that uses `api.app` can break
 when the app changes; keep such use small and in one place.
+
+**Permissions by api.** An `api: 2` plug-in declares any of `cards.read` (read decks and cards), `cards.write` (change
+them), `cards.delete` (delete decks and cards), `notes.read`, `notes.write` (write notes, and create notes and folders)
+and `mcp` (use the MCP server). BrainSpace checks each of them on the calls of the script to the app (4.5). It also
+accepts `network`, `files` and `programs`, which are statements only (section 2). Each permission stands alone: for
+example `cards.write` does not allow reading. An `api: 1` plug-in declares `cards`, `network`, `files` or `programs`.
+`cards` means full access to the decks, cards and notes; nothing is checked, and the plug-in may call every channel of
+4.5. A name of the other api is refused when the manifest is read. The window module (`ui`) is not covered yet: it
+gets the whole `api.app` whatever the api, until it runs in a frame (#118). `plugin.call` can reach what a required
+plug-in exports, even if that plug-in has more permissions.
 
 ### 4.3 The extension points and what each one needs
 
@@ -794,6 +811,12 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     its card was reset is taken back. Both answer false when the card changed since. Other channels
     (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
     plug-in can ask the app, not a sandbox (section 2).
+    From api 2 each channel needs a permission (4.2): `cards.read` for `decks:list`, `decks:recent`,
+    `decks:getOptions`, `cards:search`, `cards:get`, `cards:intervals`, `study:session`, `stats:get` and
+    `stats:heatmap`; `cards.write` for the other `decks:*` and `cards:*` channels, `study:answer`, `study:undo` and
+    `undo:change`; `cards.delete` for `decks:delete` and `cards:delete`; `notes.read` for the notes read channels;
+    `notes.write` for `notes:write`, `notes:createNote` and `notes:createFolder`. `settings:get` needs none. A call
+    without its permission fails with an error that names it. The host call `mcp` needs `mcp`.
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
