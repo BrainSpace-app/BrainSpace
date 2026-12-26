@@ -290,6 +290,7 @@ export class SyncCore {
   private timer: ReturnType<typeof setInterval> | null = null
   private soon: ReturnType<typeof setTimeout> | null = null
   private running: Promise<void> | null = null
+  private everythingReadAt = 0
   /** The places the running sync covers. */
   private runningPlaces: readonly SyncPlace[] = []
   private lastActive = 0
@@ -870,6 +871,7 @@ export class SyncCore {
         return docs
       }
       live.transport = transport
+      this.everythingReadAt = this.clock()
       this.followOpenSpaces()
     } else {
       const files = this.files(target, tracker)
@@ -1031,6 +1033,7 @@ export class SyncCore {
   }
 
   private readEverything(): void {
+    this.everythingReadAt = this.clock()
     const { transport } = this.live.server
     if (transport instanceof ServerTransport) transport.refresh()
   }
@@ -2170,6 +2173,7 @@ export class SyncCore {
     // while no target can be reached, changes wait: the documents need not stay in memory for that
     const stuck = connected.every((place) => this.live[place].error !== null)
     if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
+    const wantsEverything = now - this.everythingReadAt >= LIVE_INTERVAL_MS
     let changed: boolean | null = null
     const libraryChanged = (): boolean => (changed ??= this.typingWait() <= 0 && this.engine.libraryChanged())
     const due = connected.filter((place) => {
@@ -2181,9 +2185,9 @@ export class SyncCore {
       const interval = isLive ? LIVE_INTERVAL_MS : kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
       if (this.locked(place)) return false
       if (!live.poked && place === 'server' && this.typingWait() > 0) return false
-      return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
+      return live.poked || (place === 'server' && wantsEverything) || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
-    if (due.includes('server') && now - this.live.server.lastAttempt >= LIVE_INTERVAL_MS) this.readEverything()
+    if (due.includes('server') && wantsEverything) this.readEverything()
     if (due.length) void this.syncChanges(due)
   }
 

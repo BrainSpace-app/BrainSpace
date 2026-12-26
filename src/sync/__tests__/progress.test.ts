@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncProgress } from '../../shared/spaceActivity'
 import type { SyncPlace } from '../../shared/sync'
+import { eachOf } from '../parallel'
 import { SyncTracker } from '../progress'
 import { MemoryTransport, type SyncTransport } from '../transport'
 
@@ -327,4 +328,17 @@ it('counts the bytes of a large file while it comes in', async () => {
   expect(new Set(progressed().map(({ done }) => done)).size).toBeGreaterThan(10)
   expect(progressed().at(-1)!.total).toBe(parts * MB)
   expect(Math.max(...errors(arrived, started, 1_000))).toBeLessThan(0.3)
+})
+
+it('counts six transfers at once, each once, and tells the time they take together', async () => {
+  const transport = attach(new SlowTransport({ perFile: 100, bytesPerSecond: 200 * KB }))
+  const files = Array.from({ length: 120 }, (_, i) => ({ id: `f${i}`, size: (1 + (i % 5)) * 100 * KB }))
+  tracker.begin(['server'])
+  const started = Date.now()
+  transport.expect?.('files-out', 'user', files)
+  const end = await finished(eachOf(files, 6, ({ id, size }) => transport.putMedia('user', id, new Uint8Array(size))))
+  neverBack()
+  const total = files.reduce((sum, { size }) => sum + size, 0)
+  expect(new Set(progressed().map((one) => one.total))).toEqual(new Set([total]))
+  expect(middle(errors(end, started + 4_000, 5_000))).toBeLessThan(0.2)
 })

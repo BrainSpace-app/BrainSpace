@@ -211,7 +211,8 @@ A name is what the other person's app says. BrainSpace does not prove it, so do 
 
 On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared.
 
-If you drag something out of **Only for me** into the space, BrainSpace asks first. A space you export or copy with **Save a
+If you drag something out of **Only for me** into the space, BrainSpace asks first. An
+assistant that is connected to BrainSpace has to say that the others may get it. A space you export or copy with **Save a
 copy…** does not contain **Only for me**. To export or copy it as well, use the menu of the folder itself.
 
 ## Roles

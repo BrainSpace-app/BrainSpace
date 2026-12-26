@@ -464,6 +464,7 @@ export class ServerTransport implements SyncTransport {
 
   private socket: ServerSocket | null = null
   private isOpen = false
+  private socketId = ''
   private areRolesStale = true
   private readingRoles: Promise<void> | null = null
   private readonly feeds = new Map<string, Feed>()
@@ -770,7 +771,7 @@ export class ServerTransport implements SyncTransport {
   async push(doc: string, update: Uint8Array): Promise<number | void> {
     const body = await this.sealFresh(doc, 'update', update)
     await this.stillMember(doc)
-    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body }).catch((e: unknown) => {
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body, headers: this.socketId ? { 'X-Socket': this.socketId } : {} }).catch((e: unknown) => {
       this.feeds.delete(doc)
       throw e
     })
@@ -904,8 +905,9 @@ export class ServerTransport implements SyncTransport {
   private connect(onEvent: OnEvent, listenInstead: () => void): () => void {
     let isStopped = false
     const socket = new ServerSocket(this.client.url, () => this.ticket(), {
-      opened: () => {
+      opened: (id) => {
         this.isOpen = true
+        this.socketId = id
         this.distrust()
         this.askToWatch()
         onEvent('open')
@@ -958,6 +960,7 @@ export class ServerTransport implements SyncTransport {
 
   private disconnected(): void {
     this.isOpen = false
+    this.socketId = ''
     this.asked = []
     this.watched.clear()
     this.watching?.settle()

@@ -28,7 +28,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
-import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
+import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedByMove, sharedWith } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -440,6 +440,17 @@ export class Service {
 
   checkFolderMove(path: string, folder: string): void {
     if (movesIntoShared(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)) throw new Error('A shared space cannot be inside another shared space.')
+  }
+
+  spaceThatWouldGet(path: string, folder: string): string | null {
+    return sharedByMove(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)?.path ?? null
+  }
+
+  folderOfDeck(id: number): string | null {
+    const decks = new Map(this.decks().map((deck) => [deck.id, deck]))
+    let deck = decks.get(id)
+    while (deck?.parentId != null) deck = decks.get(deck.parentId)
+    return deck ? (this.deckFolders()[deck.id] ?? null) : null
   }
 
   /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */

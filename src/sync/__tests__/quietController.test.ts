@@ -141,6 +141,18 @@ it('asks only once an hour while the socket is open', async () => {
   expect(listed).toBe(1)
 })
 
+it('reads everything once an hour, also when it synced for something else in between', async () => {
+  const refresh = vi.spyOn(ServerTransport.prototype, 'refresh')
+  now += LIVE_INTERVAL_MS - MINUTE
+  say('doc', space())
+  await sleep(300)
+  expect([listed, refresh.mock.calls.length]).toEqual([1, 0])
+  now += MINUTE
+  tick()
+  await sleep(300)
+  expect([listed, refresh.mock.calls.length]).toEqual([2, 1])
+})
+
 it('reads everything when asked to sync, not when told of a change', async () => {
   const refresh = vi.spyOn(ServerTransport.prototype, 'refresh')
   say('doc', space())

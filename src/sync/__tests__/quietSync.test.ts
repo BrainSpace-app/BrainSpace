@@ -50,22 +50,30 @@ class FakeSocket extends EventTarget {
     this.dispatchEvent(new MessageEvent('message', { data: toUint8Array(message).slice().buffer }))
   }
 
+  hello = (): void => this.tell(0, ['socket-1'])
   alive = (): void => this.tell(0)
+  watching = (): void => this.tell(6, [], this.lists().at(-1))
   update = (doc: string, seq: number, text: string): void => this.tell(1, [doc], seq, bytes(text))
 
-  watches(): string[][] {
+  private asked(): { list: number; docs: string[] }[] {
     return this.sent.flatMap((message) => {
       const from = createDecoder(message)
       if (readVarUint(from) !== 1) return []
+      const list = readVarUint(from)
       const docs: string[] = []
       while (hasContent(from)) docs.push(readVarString(from))
-      return [docs]
+      return [{ list, docs }]
     })
   }
+
+  watches = (): string[][] => this.asked().map(({ docs }) => docs)
+  lists = (): number[] => this.asked().map(({ list }) => list)
 }
 
 let docs: Map<string, string[]>
 let role: string
+let tellsNumbers: boolean
+let sockets: (string | null)[]
 let requests: string[]
 let reloads: string[]
 let whileReading: (() => void) | null
@@ -87,7 +95,7 @@ const framed = (updates: string[], after: number): Uint8Array<ArrayBuffer> => {
 
 const answer = (method: string, path: string, body?: unknown): Response => {
   if (path === '/events/ticket') return Response.json({ ticket: 'once' })
-  if (path === '/docs') return Response.json([...docs.keys()].map((id) => ({ id, role, owner: 'ada' })))
+  if (path === '/docs') return Response.json([...docs.keys()].map((id) => ({ id, role, owner: 'ada', ...(tellsNumbers ? { seq: docs.get(id)!.length } : {}) })))
   const [, , id, what] = path.split(/[/?]/)
   const updates = docs.get(id)
   if (method === 'POST' && what === 'updates') {
@@ -109,6 +117,7 @@ const fetch = ((url: string, init: RequestInit = {}) => {
     return Promise.resolve(new Response(new ReadableStream()))
   }
   if (path !== '/events/ticket') requests.push(`${init.method} ${path.replace(SPACE, 'space').replace(OTHER, 'other').replace(DECK, 'deck')}`)
+  if (init.method === 'POST' && path.endsWith('/updates')) sockets.push(new Headers(init.headers).get('X-Socket'))
   return Promise.resolve(answer(init.method ?? 'GET', path, init.body))
 }) as unknown as typeof globalThis.fetch
 
@@ -130,11 +139,11 @@ async function connected(follow: string[] | null = [SPACE]): Promise<{ transport
   await soon()
   const socket = FakeSocket.all.at(-1)!
   expect(transport.isLive).toBe(false)
-  socket.alive()
-  if (follow?.length) socket.alive()
+  socket.hello()
+  if (follow?.length) socket.watching()
   expect(transport.isLive).toBe(true)
   await transport.listDocs()
-  if (follow === null) socket.alive()
+  if (follow === null) socket.watching()
   return { transport, socket }
 }
 
@@ -146,6 +155,8 @@ describe('a sync over the socket', () => {
     FakeSocket.refuses = false
     docs = new Map([[DECK, ['one']], [SPACE, ['one', 'two']], [OTHER, ['one']]])
     role = 'write'
+    tellsNumbers = false
+    sockets = []
     requests = []
     reloads = []
     events = []
@@ -249,24 +260,23 @@ describe('a sync over the socket', () => {
     const pulled = transport.pull(SPACE, '2')
     await soon()
     expect(taken()).toEqual(['GET /docs'])
-    socket.alive()
+    socket.watching()
     await pulled
     expect(taken()).toEqual(['GET /docs/space/updates?after=2'])
   })
 
-  it('reads a space again when a ping was taken for the answer to its watch message', async () => {
+  it('takes only the answer with the number of its list, not a ping, for the answer', async () => {
     const { transport, socket } = await connected([])
     transport.follow([SPACE])
+    let isRead = false
+    const pulled = transport.pull(SPACE, '2').then(() => (isRead = true))
     socket.alive()
-    await transport.pull(SPACE, '2')
-    events = []
-    docs.get(SPACE)!.push('three')
-    socket.alive()
-    expect(events).toEqual([`doc ${SPACE}`])
-    expect(texts((await transport.pull(SPACE, '2')).updates)).toEqual(['three'])
-    events = []
-    socket.alive()
-    expect(events).toEqual([])
+    socket.tell(6, [], socket.lists().at(-1)! + 1)
+    await soon()
+    expect([isRead, events]).toEqual([false, ['open']])
+    socket.watching()
+    await pulled
+    expect(isRead).toBe(true)
   })
 
   it('reads a space again when it read it before the server followed it', async () => {
@@ -277,7 +287,7 @@ describe('a sync over the socket', () => {
     await pulled
     docs.get(SPACE)!.push('three')
     events = []
-    socket.alive()
+    socket.watching()
     expect(events).toEqual([`doc ${SPACE}`])
     expect(texts((await transport.pull(SPACE, '2')).updates)).toEqual(['three'])
   })
@@ -289,7 +299,7 @@ describe('a sync over the socket', () => {
     expect(taken().filter((request) => request.includes('other'))).toHaveLength(1)
     docs.get(OTHER)!.push('two')
     transport.follow([OTHER])
-    socket.alive()
+    socket.watching()
     expect(socket.watches().at(-1)).toEqual([OTHER])
     expect(texts((await transport.pull(OTHER, '1')).updates)).toEqual(['two'])
   })
@@ -330,6 +340,50 @@ describe('a sync over the socket', () => {
     expect(texts(pulled.updates)).toEqual(['theirs'])
     expect(pulled.cursor).toBe('5')
     expect(taken()).toEqual(['POST /docs/space/updates', 'POST /docs/space/updates'])
+  })
+
+  it('names its socket with an upload, and none while the socket is closed', async () => {
+    const { transport, socket } = await connected()
+    await transport.push(SPACE, bytes('a'))
+    socket.drop()
+    await transport.push(SPACE, bytes('b'))
+    expect(sockets).toEqual(['socket-1', null])
+  })
+
+  it('does not read a document whose number in the list it has, and still sees what comes later', async () => {
+    tellsNumbers = true
+    const { transport, socket } = await connected()
+    await transport.pull(DECK, '1')
+    await transport.pull(OTHER, '1')
+    expect(taken()).toEqual(['GET /docs'])
+    socket.update(DECK, 2, 'two')
+    expect(texts((await transport.pull(DECK, '1')).updates)).toEqual(['two'])
+    expect(taken()).toEqual([])
+  })
+
+  it('reads a document that changed between the list and the first read', async () => {
+    tellsNumbers = true
+    const { transport, socket } = await connected()
+    docs.get(DECK)!.push('two')
+    socket.update(DECK, 2, 'two')
+    expect(texts((await transport.pull(DECK, '1')).updates)).toEqual(['two'])
+  })
+
+  it('reads an open space once the server follows it, whatever the list says', async () => {
+    tellsNumbers = true
+    const { transport } = await connected()
+    docs.get(SPACE)!.push('three')
+    expect(texts((await transport.pull(SPACE, '2')).updates)).toEqual(['three'])
+  })
+
+  it('reads a closed space with every sync while there is no socket', async () => {
+    const { transport, socket } = await connected([])
+    await transport.pull(OTHER, '1')
+    docs.get(OTHER)!.push('two')
+    expect((await transport.pull(OTHER, '1')).updates).toEqual([])
+    socket.drop()
+    await transport.listDocs()
+    expect(texts((await transport.pull(OTHER, '1')).updates)).toEqual(['two'])
   })
 
   it('counts pushed and own updates, so that a snapshot still replaces many of them', async () => {
@@ -403,9 +457,9 @@ describe('a sync over the socket', () => {
     expect(FakeSocket.all).toHaveLength(2)
     expect(transport.isLive).toBe(false)
     const next = FakeSocket.all[1]
-    next.alive()
+    next.hello()
     expect(next.watches()).toEqual([[SPACE]])
-    next.alive()
+    next.watching()
     docs.get(SPACE)!.push('three')
     taken()
     await transport.listDocs()
