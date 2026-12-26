@@ -231,7 +231,7 @@ async function showTree(
           value={{
             spaces: opts.sharedPath ? [{ doc: 's-00000000', path: opts.sharedPath, role: 'write', owner: 'ada', members: [] }] : [],
             dialog: null,
-            share: opts.onShareSpace ?? (() => {}),
+            watch: () => () => {}, share: opts.onShareSpace ?? (() => {}),
             join: () => {},
             close: () => {},
             leaving: null,

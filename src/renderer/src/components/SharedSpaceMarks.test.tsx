@@ -24,7 +24,7 @@ const share = vi.fn()
 const show = (role: SyncRole, children: ReactNode): void =>
   act(() =>
     root.render(
-      <SharedSpacesContext.Provider value={{ spaces: [summary(role)], dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share, join: () => {}, close: () => {}, mayRemove: () => true }}>
+      <SharedSpacesContext.Provider value={{ spaces: [summary(role)], dialog: null, watch: () => () => {}, leaving: null, mayLeave: () => Promise.resolve(true), share, join: () => {}, close: () => {}, mayRemove: () => true }}>
         {children}
       </SharedSpacesContext.Provider>
     )

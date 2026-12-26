@@ -47,7 +47,7 @@ export function SharedSpaceDialogs({
   onMoved: (from: string, to: string) => void
   onShowDeck: (space: string, deck: string) => void
 }) {
-  const { dialog, leaving, close } = useSharedSpaces()
+  const { dialog, leaving, share, close } = useSharedSpaces()
   const refresh = async (): Promise<void> => {
     await reloadSettings()
     await reload()
@@ -69,7 +69,7 @@ export function SharedSpaceDialogs({
     await refresh()
   }
   if (leaving) return <LeavingDialog question={leaving} />
-  if (dialog?.kind === 'share') return <ShareSpaceDialog key={dialog.path} path={dialog.path} notify={notify} onSettings={onSettings} onShowDeck={(deck) => onShowDeck(dialog.path, deck)} onClose={close} />
+  if (dialog?.kind === 'share') return <ShareSpaceDialog key={dialog.path} path={dialog.path} notify={notify} onSettings={onSettings} onShowSpace={share} onShowDeck={(deck) => onShowDeck(dialog.path, deck)} onClose={close} />
   if (dialog?.kind === 'join') return <JoinSpaceDialog link={dialog.link} notify={notify} onArrived={showArrived} onJoined={settle} onClose={close} />
   return null
 }

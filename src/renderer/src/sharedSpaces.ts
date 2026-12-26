@@ -44,6 +44,7 @@ export interface SharedSpacesState {
   dialog: Dialog | null
   leaving: LeavingQuestion | null
   mayLeave: (move: Leaving) => Promise<boolean>
+  watch: () => () => void
   share: (path: string) => void
   join: (link?: string) => void
   close: () => void
@@ -57,6 +58,7 @@ export const SharedSpacesContext = createContext<SharedSpacesState>({
   dialog: null,
   leaving: null,
   mayLeave: () => Promise.resolve(true),
+  watch: () => () => {},
   share: () => {},
   join: () => {},
   close: () => {},
@@ -73,7 +75,8 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   const [spaces, setSpaces] = useState<SharedSpaceSummary[]>(NO_SPACES)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [hasMounts] = useSetting(SHARED_SPACES_SETTING, hasSharedSpaces)
-  const isUsed = hasMounts || spaces.length > 0 || dialog !== null
+  const [isWatched, setIsWatched] = useState(false)
+  const isUsed = hasMounts || spaces.length > 0 || dialog !== null || isWatched
   useEffect(() => {
     if (!isUsed || typeof window.api.sharedSpaces !== 'function') return
     let heard = false
@@ -107,6 +110,10 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     },
     [spaces]
   )
+  const watch = useCallback(() => {
+    setIsWatched(true)
+    return () => setIsWatched(false)
+  }, [])
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
   const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null }), [])
   const close = useCallback(() => setDialog(null), [])
@@ -120,7 +127,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     },
     [spaces, notify, share]
   )
-  return useMemo(() => ({ spaces, dialog, leaving, mayLeave, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, share, join, close, mayRemove])
+  return useMemo(() => ({ spaces, dialog, leaving, mayLeave, watch, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, watch, share, join, close, mayRemove])
 }
 
 export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0

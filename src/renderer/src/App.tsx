@@ -939,6 +939,8 @@ export function App() {
         onDeleteDeck={askDelete}
         onExportDeck={setExporting}
         onForgetAll={(list) => forgetMany(route.path, list)}
+        onSyncSettings={() => openSettings('sync')}
+        onShowSharedDeck={showSharedDeck}
         onFavorite={(on) => favorite(route.path, on)}
       />
     )

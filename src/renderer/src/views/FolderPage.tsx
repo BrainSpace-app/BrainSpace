@@ -57,6 +57,8 @@ export function FolderPage({
   onDeleteDeck = () => {},
   onExportDeck = () => {},
   onForgetAll = () => {},
+  onSyncSettings = () => {},
+  onShowSharedDeck = () => {},
   version = 0,
   notify = () => {},
   spaceFolders
@@ -103,6 +105,8 @@ export function FolderPage({
   onExportDeck?: (deck: DeckInfo) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
+  onSyncSettings?: () => void
+  onShowSharedDeck?: (space: string, deck: string) => void
   version?: number
   notify?: Notify
   /** The folders that have a space. */
@@ -231,6 +235,8 @@ export function FolderPage({
           onDeleteDeck={onDeleteDeck}
           onExportDeck={onExportDeck}
           onForgetAll={onForgetAll}
+          onSyncSettings={onSyncSettings}
+          onShowSharedDeck={onShowSharedDeck}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
           onOpenNote={onOpenNote}

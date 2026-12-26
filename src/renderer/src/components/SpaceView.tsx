@@ -295,6 +295,8 @@ export function SpaceView({
   onExportDeck = () => {},
   onMoved = () => {},
   onImported = () => {},
+  onSyncSettings = () => {},
+  onShowSharedDeck = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -348,6 +350,8 @@ export function SpaceView({
   onMoved?: (from: string, to: string | null) => void
   /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
   onImported?: (result: ImportedIntoFolder) => void
+  onSyncSettings?: () => void
+  onShowSharedDeck?: (space: string, deck: string) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -2174,12 +2178,14 @@ export function SpaceView({
 
       <SpaceSettingsDialog
         open={settings}
+        path={folder}
         name={name}
         space={space}
         defaults={defaults}
         cards={cards}
         due={due}
         favorite={favorite}
+        notify={notify}
         onChange={change}
         onFavorite={onFavorite}
         onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
@@ -2187,6 +2193,8 @@ export function SpaceView({
         onForget={() => setForgetting({ decks: allDecks, what: name })}
         onUnspace={onUnspace}
         onDelete={onDelete}
+        onSyncSettings={onSyncSettings}
+        onShowSharedDeck={onShowSharedDeck}
         onClose={() => setSettings(false)}
       />
     </div>

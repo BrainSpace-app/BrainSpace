@@ -68,7 +68,7 @@ describe('the Sync settings', () => {
       act(() => root.unmount())
       root = createRoot(host)
       const spaces = [{ doc: 's-00000000', path: 'Algebra', role: 'owner' as const, owner: 'ada', members: [] }]
-      const shared = { spaces, dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }
+      const shared = { spaces, dialog: null, watch: () => () => {}, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }
       act(() => root.render(<SharedSpacesContext.Provider value={shared}><SyncSettings notify={() => {}} /></SharedSpacesContext.Provider>))
       await flush()
       await click('Sign out…')

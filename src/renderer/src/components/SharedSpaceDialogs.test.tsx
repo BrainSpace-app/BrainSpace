@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import { act, useEffect } from 'react'
+import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findJoinLink } from '../../../shared/sharedSpaces'
 import type { SharedSpaceInfo, SharedSpaceInvite, SharedSpaceMember, SharedSpaceSummary } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
 import { loadSettings, reloadSettings } from '../settings'
+import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import { SharedSpacesContext, useSharedSpacesState, type SharedSpacesState } from '../sharedSpaces'
 import { SharedSpaceDialogs } from './SharedSpaceDialogs'
+import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 
 const member = (name: string, more: Partial<SharedSpaceMember> = {}): SharedSpaceMember => ({
   name,
@@ -314,6 +316,131 @@ describe('sharing', () => {
     await share({ pendingRemovals: ['cleo'] })
     await press('Finish now')
     expect(api.sharedSpaceRemove).toHaveBeenCalledWith('Uni/Algebra', 'cleo')
+  })
+})
+
+describe('sharing in the settings of a space', () => {
+  const onChange = vi.fn()
+  const onClose = vi.fn()
+  const nothing = (): void => {}
+
+  function Settings() {
+    const shared = useSharedSpacesState(notify)
+    const [open, setOpen] = useState(true)
+    const [space, setSpace] = useState<Space>({ color: 'sky', pattern: 'dots', groups: [] })
+    useEffect(() => {
+      state = shared
+    })
+    const change = (next: Space): void => {
+      onChange(next)
+      setSpace(next)
+    }
+    const close = (): void => {
+      onClose()
+      setOpen(false)
+    }
+    return (
+      <SharedSpacesContext.Provider value={shared}>
+        <SpaceSettingsDialog
+          open={open} path="Uni/Algebra" name="Algebra" space={space} defaults={DEFAULT_SPACE_DEFAULTS} cards={0} due={0} favorite={false} notify={notify}
+          onChange={change} onFavorite={nothing} onStudy={nothing} onGraph={nothing} onForget={nothing} onUnspace={nothing} onDelete={nothing}
+          onSyncSettings={onSettings} onShowSharedDeck={onShowDeck} onClose={close}
+        />
+      </SharedSpacesContext.Provider>
+    )
+  }
+  const NOT_SHARED: Partial<SharedSpaceInfo> = { shared: false, role: null, members: [] }
+  const openSettings = async (info: Partial<SharedSpaceInfo> = {}): Promise<void> => {
+    api.sharedSpaceInfo.mockResolvedValue({ ...INFO, ...info })
+    act(() => root.render(<Settings />))
+    await flush()
+  }
+  const openSharing = async (info: Partial<SharedSpaceInfo> = {}): Promise<void> => {
+    await openSettings(info)
+    await press('Sharing')
+    await vi.waitFor(async () => {
+      await flush()
+      expect(api.sharedSpaceInfo).toHaveBeenCalled()
+    })
+    await flush()
+  }
+
+  it('asks for nothing of shared spaces before its part is opened', async () => {
+    await openSettings()
+    expect(api.sharedSpaceInfo).not.toHaveBeenCalled()
+    expect(api.sharedSpaces).not.toHaveBeenCalled()
+  })
+
+  it('shares a space, and hears of the shared spaces from then on', async () => {
+    await openSharing(NOT_SHARED)
+    expect(api.onSharedSpaces).toHaveBeenCalledTimes(1)
+    await press('Share and copy link')
+    expect(api.shareSpace).toHaveBeenCalledWith('Uni/Algebra')
+    expect(api.copyText).toHaveBeenCalledExactlyOnceWith(LINK)
+    expect(find('Copy invitation: Can edit · no end')).toBeDefined()
+    expect(find('Actions for bob')).toBeDefined()
+    expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1)
+  })
+
+  it('asks before the owner stops sharing, and closes then', async () => {
+    await openSharing()
+    await press('Stop sharing…')
+    await press('Cancel')
+    expect(api.sharedSpaceLeave).not.toHaveBeenCalled()
+    await press('Stop sharing…')
+    await press('Stop sharing')
+    expect(api.sharedSpaceLeave).toHaveBeenCalledWith('Uni/Algebra')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it('stays open when leaving fails', async () => {
+    api.sharedSpaceLeave.mockRejectedValue(new Error('The sync server cannot be reached'))
+    await openSharing({ role: 'read', me: 'bob' })
+    expect(find('Create link')).toBeUndefined()
+    await press('Leave space…')
+    await press('Leave space')
+    expect(notify).toHaveBeenCalledWith('The sync server cannot be reached', 'error')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('closes before it leads to the sync settings', async () => {
+    await openSharing({ ...NOT_SHARED, reason: { kind: 'no-server' } })
+    expect(text()).toContain('Sharing needs a sync server')
+    await press('Open sync settings')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes before it shows the deck or the space in the way', async () => {
+    await openSharing({ ...NOT_SHARED, reason: { kind: 'deck-shared', deck: 'Rings' } })
+    await press('Show “Rings”')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onShowDeck).toHaveBeenCalledWith('Uni/Algebra', 'Rings')
+  })
+
+  it('shows the shared space around this one in the share dialog', async () => {
+    await openSharing({ ...NOT_SHARED, reason: { kind: 'inside-shared', path: 'Uni' } })
+    await press('Show “Uni”')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(state.dialog).toEqual({ kind: 'share', path: 'Uni' })
+  })
+
+  it('keeps a changed look', async () => {
+    const chosen = (): string[] => [...document.querySelectorAll('[role=radio][aria-checked=true]')].map((radio) => radio.getAttribute('aria-label') ?? radio.textContent ?? '')
+    await openSettings(NOT_SHARED)
+    act(() => document.querySelector<HTMLElement>('[role=radio][aria-label="Mint"]')!.click())
+    await flush()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ color: 'mint', pattern: 'dots', groups: [] })
+    await press('Sharing')
+    await vi.waitFor(async () => {
+      await flush()
+      expect(find('Share and copy link')).toBeDefined()
+    })
+    await press('Share and copy link')
+    await press('Look')
+    expect(chosen()).toContain('Mint')
+    expect(onChange).toHaveBeenCalledTimes(1)
   })
 })
 
