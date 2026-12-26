@@ -1,0 +1,12 @@
+.arriving {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5333rem;
+  margin: 0;
+  padding: 0.4rem 1.6rem;
+  color: var(--muted);
+  font-size: 0.8667rem;
+}
+
+.arriving span { overflow-wrap: anywhere; }

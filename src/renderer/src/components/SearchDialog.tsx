@@ -3,9 +3,10 @@ import { CalendarDays, CornerDownLeft, FileTextIcon, Folder as FolderIcon, House
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { foldersIn, parentPath, plainMatch, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
-import { cardScopeOf, decksInFolder, folderName, isBelow } from '../../../shared/searchScope'
+import { cardScopeOf, decksInFolder, isBelow } from '../../../shared/searchScope'
 import { displayPath } from '../decks'
 import { useLoad } from '../hooks'
+import { placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, previewText, type Notify } from '../util'
 import { Button } from './shadcn/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './shadcn/command'
@@ -63,7 +64,7 @@ function Result({ value, icon, name, detail, onSelect }: { value: string; icon: 
   )
 }
 
-function ScopeButton({ path, label, removable = false, onClick }: { path: string; label: string; removable?: boolean; onClick: () => void }) {
+function ScopeButton({ path, name, label, removable = false, onClick }: { path: string; name: string; label: string; removable?: boolean; onClick: () => void }) {
   return (
     <Button
       size="xs"
@@ -75,7 +76,7 @@ function ScopeButton({ path, label, removable = false, onClick }: { path: string
       onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()}
     >
       <SpaceIcon path={path} />
-      <span className={styles.scopeName}>{removable ? folderName(path) : `Only in ${folderName(path)}`}</span>
+      <span className={styles.scopeName}>{removable ? name : `Only in ${name}`}</span>
       {removable && <X aria-hidden="true" />}
     </Button>
   )
@@ -112,6 +113,8 @@ export function SearchDialog({
   onCalendar: () => void
   notify: Notify
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const folderName = (path: string): string => placeTitle(sharedSpaces, path)
   const [text, setText] = useState('')
   const query = text.trim()
   const [folder, setFolder] = useState(startInSpace ? openSpace : null)
@@ -142,7 +145,11 @@ export function SearchDialog({
   const shownDecks = query
     ? scopedDecks.filter((d) => matches(d.path)).slice(0, GROUP_RESULTS)
     : (recent ?? []).flatMap((id) => scopedDecks.find((d) => d.id === id) ?? [])
-  const folders = query ? foldersIn(tree ?? []).filter((f) => (folder === null ? matches(f.path) : isBelow(f.path, folder) && matches(f.path.slice(folder.length + 1)))) : []
+  const below = (path: string): string => (folder === null ? path : path.slice(folder.length + 1))
+  const shownBelow = (path: string): string => (folder === null ? placePath(sharedSpaces, path) : placePath(sharedSpaces, path).slice(placePath(sharedSpaces, folder).length + 1))
+  const folders = query
+    ? foldersIn(tree ?? []).filter((f) => (folder === null || isBelow(f.path, folder)) && (matches(below(f.path)) || matches(shownBelow(f.path))))
+    : []
   const spaces = folders.filter((f) => spaceFolders.has(f.path)).slice(0, GROUP_RESULTS)
   const plainFolders = folders.filter((f) => !spaceFolders.has(f.path)).slice(0, GROUP_RESULTS)
   const pages = folder !== null ? [] : [
@@ -157,8 +164,8 @@ export function SearchDialog({
       key={entry.path}
       value={`folder:${entry.path}`}
       icon={icon}
-      name={entry.name}
-      detail={parentPath(entry.path)}
+      name={folderName(entry.path)}
+      detail={parentPath(placePath(sharedSpaces, entry.path))}
       onSelect={choose(() => onOpenFolder(entry.path))}
     />
   )
@@ -185,8 +192,8 @@ export function SearchDialog({
             onValueChange={setText}
             onKeyDown={leaveScopeWhenEmpty}
             placeholder={folder === null ? 'Search decks, spaces, notes, PDFs and cards' : 'Search cards, notes and PDFs'}
-            before={folder !== null && <ScopeButton path={folder} label={`Remove “${folderName(folder)}” and search everything`} removable onClick={() => searchIn(null)} />}
-            after={folder === null && openSpace !== null && <ScopeButton path={openSpace} label={`Search only in “${folderName(openSpace)}”`} onClick={() => searchIn(openSpace)} />}
+            before={folder !== null && <ScopeButton path={folder} name={folderName(folder)} label={`Remove “${folderName(folder)}” and search everything`} removable onClick={() => searchIn(null)} />}
+            after={folder === null && openSpace !== null && <ScopeButton path={openSpace} name={folderName(openSpace)} label={`Search only in “${folderName(openSpace)}”`} onClick={() => searchIn(openSpace)} />}
           />
           <CommandList label="Results">
             {query && found.query === query && (

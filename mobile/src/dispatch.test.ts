@@ -62,7 +62,7 @@ describe('requests to the database worker', () => {
   })
 
   it('knows which channels need the desktop app', () => {
-    for (const channel of ['plugin:list', 'mcp:status', 'data:import', 'data:backup'])
+    for (const channel of ['plugin:list', 'mcp:status', 'sharedSpaces:list', 'data:import', 'data:backup'])
       expect(unavailable(channel)).toBe(true)
     for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile'])
       expect(unavailable(channel)).toBe(false)

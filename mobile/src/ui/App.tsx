@@ -1,6 +1,8 @@
 import { ChartColumn, GraduationCap, Settings as SettingsIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { EVERYTHING } from '../../../src/shared/dataChange'
 import type { DeckInfo } from '../../../src/shared/api'
+import { progressOf } from '../../../src/shared/sync'
 import { errorMessage, type Notify } from '../../../src/renderer/src/util'
 import { AddCardSheet } from './AddCard'
 import { useImport } from './importDeck'
@@ -56,8 +58,12 @@ export function App() {
   }, [notify])
   useEffect(() => {
     void reload()
-    const offData = window.api.onDataChanged(() => void reload())
-    const offSync = window.api.onSyncStatus(() => void reload())
+    const offData = window.api.onDataChanged((change = EVERYTHING) => {
+      if (change.cards || change.settings) void reload()
+    })
+    const offSync = window.api.onSyncStatus((status) => {
+      if (!progressOf(status)) void reload()
+    })
     return () => {
       offData()
       offSync()

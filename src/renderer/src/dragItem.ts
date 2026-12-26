@@ -10,13 +10,22 @@ export type CarriedItem =
 
 let activeCarried: CarriedItem | null = null
 let fromSidebar = false
+let together: readonly CarriedItem[] = []
 
 export const getActiveCarried = (): CarriedItem | null => activeCarried
 /** The item being dragged, if it was picked up in the sidebar's tree: only that one opens in the split view. */
 export const getSidebarCarried = (): CarriedItem | null => (fromSidebar ? activeCarried : null)
 export const setActiveCarried = (item: CarriedItem | null): void => {
   activeCarried = item
+  together = []
   fromSidebar = false
+}
+export const setCarriedTogether = (items: readonly CarriedItem[]): void => {
+  together = items
+}
+export const carriedTogether = (item: CarriedItem): readonly CarriedItem[] => {
+  const key = JSON.stringify(item)
+  return together.length > 1 && together.some((one) => JSON.stringify(one) === key) ? together : [item]
 }
 
 const hasType = (dt: DataTransfer | null | undefined, type: string): boolean =>
@@ -42,6 +51,7 @@ export function readCarried(dt: DataTransfer | null | undefined): CarriedItem | 
 
 export function writeCarried(dt: DataTransfer, item: CarriedItem, label?: string, origin: 'sidebar' | 'elsewhere' = 'elsewhere'): void {
   activeCarried = item
+  together = []
   fromSidebar = origin === 'sidebar'
   dt.setData(CARRY_TYPE, JSON.stringify(item))
   if (label) dt.setData('text/plain', label)

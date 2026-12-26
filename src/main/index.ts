@@ -163,9 +163,11 @@ const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesA
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
-const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash: (file) => moveToTrash(file, (f) => Utils.moveToTrash(f)) })
+const trash = (file: string): Promise<string | null> => moveToTrash(file, (f) => Utils.moveToTrash(f))
+const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash })
 const sync = new SyncController({
   library,
+  trash,
   store,
   service,
   media,
@@ -177,9 +179,12 @@ const sync = new SyncController({
   },
   emit: (status) => emit('sync:status', status),
   onPresence: (presence) => emit('sync:presence', presence),
-  changed: () => {
-    emit('data:changed')
-    void settleSubdecks()
+  onSharedSpaces: (spaces) => emit('sharedSpaces:changed', spaces),
+  onSpaceActivity: (space) => emit('spaceActivity:changed', space),
+  onLiveNote: (session) => emit('sharedSpaces:liveChanged', session),
+  changed: (change) => {
+    emit('data:changed', change)
+    if (!change || change.cards) void settleSubdecks()
   },
   // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
   openLogin: (url, onClosed) => {

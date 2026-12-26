@@ -1,5 +1,7 @@
 // Sync across devices (see src/sync/): what the window and the main process tell each other about it.
 
+import type { SyncProgress } from './spaceActivity'
+
 /**
  * Where the data is synced to. A folder's `path` is a path on the desktop; in the mobile app it is what the system's
  * folder picker gave (mobile/src/sync.ts), shown as its `label`.
@@ -59,6 +61,7 @@ export interface SyncPlaceStatus {
     | null
   encrypted: boolean
   state: 'off' | 'idle' | 'syncing' | 'error'
+  progress?: SyncProgress | null
   /** Epoch ms of the last successful sync. */
   lastSync: number | null
   error: string | null
@@ -85,9 +88,13 @@ export interface SyncLibraryStatus {
   cloudApp: string | null
   folderMissing: boolean
   left: { path: string; reason: string }[]
+  emptied?: { path: string; files: number; decks?: number; cards?: number }[]
+  heldBack?: string[]
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus> & { library: SyncLibraryStatus }
+
+export const progressOf = (status: SyncStatus): SyncProgress | null => status.cloud.progress ?? status.server.progress ?? null
 
 export interface SyncConnected {
   status: SyncStatus

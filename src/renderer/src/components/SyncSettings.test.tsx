@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
+import { SharedSpacesContext } from '../sharedSpaces'
 import { SyncSettings } from './SyncSettings'
 
 const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
@@ -61,6 +62,23 @@ afterEach(() => {
 })
 
 describe('the Sync settings', () => {
+  it('warns before signing out that shared spaces end on the other devices with the cloud storage too', async () => {
+    const render = async (cloud: SyncPlaceStatus): Promise<void> => {
+      api.syncStatus.mockResolvedValue({ ...OFF, cloud, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1 } })
+      act(() => root.unmount())
+      root = createRoot(host)
+      const spaces = [{ doc: 's-00000000', path: 'Algebra', role: 'owner' as const, owner: 'ada', members: [] }]
+      const shared = { spaces, dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }
+      act(() => root.render(<SharedSpacesContext.Provider value={shared}><SyncSettings notify={() => {}} /></SharedSpacesContext.Provider>))
+      await flush()
+      await click('Sign out…')
+    }
+    await render({ ...NONE, target: FOLDER, state: 'idle', lastSync: 1 })
+    expect(host.textContent).toContain('also on the other devices that use your cloud storage')
+    await render(NONE)
+    expect(host.textContent).not.toContain('also on the other devices')
+  })
+
   it('turns syncing notes and files off, and names what stays on this device', async () => {
     expect(host.textContent).not.toContain('Sync notes and files')
     const cloud = { ...NONE, target: FOLDER, state: 'idle' as const, lastSync: 1 }
@@ -78,6 +96,21 @@ describe('the Sync settings', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(host.textContent).toContain('Your notes folder is in iCloud Drive')
     expect(host.textContent).toContain('cannot be found')
+  })
+
+  it('asks before what was kept from a shared space goes to storage without encryption', async () => {
+    const cloud = { ...NONE, target: FOLDER, state: 'idle' as const, lastSync: 1 }
+    const status = { ...OFF, cloud, library: { ...OFF.library, heldBack: ['Algebra'], emptied: [{ path: 'Physics', files: 6, decks: 1, cards: 0 }] } }
+    api.syncConnect.mockResolvedValueOnce({ status, recoveryKey: null })
+    api.syncSendHeldBack = vi.fn(() => Promise.resolve({ ...OFF, cloud }))
+    await click('Choose folder…')
+    await click('Start syncing without encryption')
+    expect(host.textContent).toContain('what you kept from Algebra is not sent there')
+    expect(host.textContent).toContain('6 notes and files and 1 deck disappeared from the shared space Physics')
+    expect(api.syncSendHeldBack).not.toHaveBeenCalled()
+    await click('Send without encryption')
+    expect(api.syncSendHeldBack).toHaveBeenCalledOnce()
+    expect(host.textContent).not.toContain('Algebra')
   })
 
   it('starts an encrypted sync in a chosen folder and shows the recovery key once', async () => {

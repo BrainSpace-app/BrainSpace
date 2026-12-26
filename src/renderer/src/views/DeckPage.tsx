@@ -6,6 +6,7 @@ import { BookmarkFilter } from '../components/Bookmark'
 import { CountChips } from '../components/CountChips'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { RowMenu, type MenuItem } from '../components/RowMenu'
+import { LastEdit } from '../components/SpaceActivityEntry'
 import { DeckIcon } from '../components/ui'
 import { Button } from '../components/shadcn/button'
 import styles from '../css/DeckPage.module.css'
@@ -14,6 +15,7 @@ import { dueOf } from '../decks'
 import { useRun } from '../hooks'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
+import { placeOf } from '../sharedSpaces'
 import { plural, type Notify } from '../util'
 
 /**
@@ -85,7 +87,10 @@ export function DeckPage({
             </button>
             {deck.name}
           </h1>
-          <span className="muted">{plural(deck.total, 'card')}</span>
+          <span className={`muted ${styles.summary}`}>
+            {plural(deck.total, 'card')}
+            <LastEdit folder={placeOf(decks, { kind: 'deck', id: deck.id })} item={{ deckId: deck.id, name: deck.name }} separated />
+          </span>
         </div>
         <div className={`row-actions dash-actions ${styles.actions}`}>
           <Button disabled={due === 0} title={due === 0 ? (deck.total === 0 ? 'Add cards to study them' : 'Nothing is due right now') : undefined} onClick={() => onStudy(deck.id)}>

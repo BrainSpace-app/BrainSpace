@@ -2,12 +2,14 @@ import { FileTextIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { allNotes, noteName, parentPath } from '../../../shared/notes'
 import { useNoteContents } from '../noteContents'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/DashboardNotes.module.css'
 
 const FILTER_FROM = 12
 
 export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
   const contents = useNoteContents()
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const notes = useMemo(() => contents && allNotes(contents.notes), [contents])
   const [query, setQuery] = useState('')
 
@@ -15,7 +17,7 @@ export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
   if (notes.length === 0) return <p className="muted empty-small">No notes yet. Create one under Notes in the sidebar.</p>
 
   const needle = query.trim().toLowerCase()
-  const shown = needle ? notes.filter((n) => n.path.toLowerCase().includes(needle)) : notes
+  const shown = needle ? notes.filter((n) => placePath(sharedSpaces, n.path).toLowerCase().includes(needle)) : notes
   return (
     <div className={styles.notes}>
       {notes.length > FILTER_FROM && (
@@ -26,9 +28,10 @@ export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
       ) : (
         <div className={styles.grid}>
           {shown.map((note) => {
-            const folder = parentPath(note.path)
+            const path = placePath(sharedSpaces, note.path)
+            const folder = parentPath(path)
             return (
-              <button key={note.path} className={styles.note} onClick={() => onOpen(note.path)} title={note.path}>
+              <button key={note.path} className={styles.note} onClick={() => onOpen(note.path)} title={path}>
                 <span className={styles.icon}>
                   <FileTextIcon size={18} />
                 </span>

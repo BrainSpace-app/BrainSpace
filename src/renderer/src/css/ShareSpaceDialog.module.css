@@ -1,0 +1,42 @@
+.body { display: grid; gap: 1.6rem; }
+.section { display: grid; gap: 0.6667rem; min-width: 0; }
+.section h3 { margin: 0; font-size: 0.9333rem; font-weight: 650; }
+.list { display: grid; margin: 0; padding: 0; list-style: none; }
+.list > li + li { border-top: 1px solid var(--border); }
+.row { display: flex; align-items: center; gap: 0.6667rem; min-height: 3rem; }
+.member { min-width: 0; }
+.main { display: grid; flex: 1; gap: 0.1333rem; min-width: 0; font-size: 0.9333rem; overflow-wrap: anywhere; }
+.name { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 550; }
+.verified { flex: none; width: 0.9333rem; height: 0.9333rem; color: var(--good); }
+.detail, .role, .hint { color: var(--muted); font-size: 0.8667rem; }
+.hint { margin: 0; }
+.warning { margin: 0 0 0.6667rem; color: var(--again); font-size: 0.8667rem; }
+
+.newLink { display: grid; justify-items: start; gap: 0.5333rem; }
+.options { display: grid; gap: 0.5333rem; width: 100%; }
+.options p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.2667rem; }
+.linkForm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6667rem; }
+.linkForm label { display: grid; gap: 0.2667rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }
+.linkForm .choice { width: 100%; min-width: 0; color: var(--text); }
+.add { display: flex; align-items: center; gap: 0.6667rem; }
+.add input { flex: 1; height: 2rem; }
+
+.person { display: grid; gap: 0.6667rem; margin-bottom: 0.6667rem; padding: 0.8rem; border-radius: 0.6667rem; background: var(--surface-2); }
+.person p { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.9333rem; }
+.person .words { display: block; font: 0.8667rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.buttons { display: flex; justify-content: flex-end; gap: 0.5333rem; }
+
+.question { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5333rem; margin-bottom: 0.6667rem; padding: 0.6667rem 0.8rem; border-radius: 0.6667rem; background: var(--surface-2); font-size: 0.8667rem; }
+.question > span { flex: 1 1 14rem; }
+.notice { padding: 0 1.4667rem; }
+.pending { display: flex; align-items: center; justify-content: space-between; gap: 0.6667rem; }
+.leave { color: var(--again); }
+
+.blocked { display: grid; justify-items: start; gap: 1.0667rem; padding-block: 0.2667rem 0.6667rem; }
+.blocked p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.loading { display: flex; align-items: center; gap: 0.5333rem; margin: 0; color: var(--muted); }
+
+@media (max-width: 560px) {
+  .add { flex-wrap: wrap; }
+  .add input { flex-basis: 100%; }
+}

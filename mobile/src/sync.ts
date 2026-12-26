@@ -1,6 +1,7 @@
 import type { Store } from '../../src/main/db'
 import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
+import { SHARED_SPACES_SETTING } from '../../src/shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
 import { FileExists, type Files } from '../../src/sync/files'
@@ -70,7 +71,7 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     service,
     platform: mobilePlatform(host, media),
     emit: (status) => host.emit('sync:status', status),
-    changed: () => host.emit('data:changed', undefined),
+    changed: (change) => host.emit('data:changed', change),
     onPresence: (presence) => host.emit('sync:presence', presence)
   })
 }
@@ -86,6 +87,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:connect': (input: SyncConnect) => sync.connect(input),
     'sync:now': () => sync.now(),
     'sync:setFiles': (on: boolean) => sync.setFiles(on),
+    'sync:sendHeldBack': () => sync.sendHeldBack(),
     'sync:changePassword': (place: SyncPlace, password: string) => sync.changePassword(place, password),
     'sync:unlock': (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input),
     'sync:disconnect': (place: SyncPlace) => sync.disconnect(place),
@@ -126,7 +128,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
       return settings
     },
     'settings:set': (key: string, value: unknown) => {
-      if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+      if (key === SYNC_SETTING || key === SHARED_SPACES_SETTING) throw new Error('This setting cannot be changed from the window')
       service.setSetting(key, value)
     }
   }

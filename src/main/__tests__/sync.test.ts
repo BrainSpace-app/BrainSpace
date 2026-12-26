@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SyncStatus } from '../../shared/sync'
@@ -11,7 +11,8 @@ import { MemorySecrets, type SecretStore } from '../secrets'
 import { createVault } from '../../sync/crypto'
 import { folderFiles } from '../../sync/folder'
 import type { PluginSyncHost, SyncTargetOp } from '../pluginSync'
-import { scrubBackup, SYNC_SETTING, SyncController } from '../sync'
+import { readDeckFile } from '../deckFile'
+import { deckKeeper, scrubBackup, SYNC_SETTING, SyncController } from '../sync'
 
 let dir: string
 let cloud: string
@@ -516,6 +517,39 @@ describe('sync in the app', () => {
     const locked = device('a')
     await locked.sync.now()
     expect(locked.statuses.map((s) => s.cloud.state)).not.toContain('syncing')
+  })
+
+  it('keeps a deck that another member deleted as a deck file in the Trash', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'theirs', back: 'x', tags: '' })
+    const trashed: string[] = []
+    const keep = deckKeeper({ store: a.store, media: a.media, backupDir: join(dir, 'kept'), trash: (file) => Promise.resolve(renameSync(file, join(dir, basename(file)))).then(() => trashed.push(basename(file))) })
+    const trash = keep(1)
+    a.service.deleteCards([a.service.searchCards('theirs', 1, 1)[0].id])
+    await trash()
+    expect(trashed).toEqual(['Default.bsdeck'])
+    expect(readDeckFile(readFileSync(join(dir, 'Default.bsdeck'))).file.cards.map((card) => card.front)).toEqual(['theirs'])
+    expect(readdirSync(join(dir, 'kept', 'deleted-decks'))).toEqual([])
+    const failing = deckKeeper({ store: a.store, media: a.media, backupDir: join(dir, 'kept'), trash: () => Promise.reject(new Error('no Trash')) })(1)
+    await expect(failing()).rejects.toThrow(/a copy is in .*Default\.bsdeck \(no Trash\)/)
+  })
+
+  it('sends what a shared space left behind to an unencrypted folder only when the user agrees', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
+    const { uid } = a.store.connection().prepare('SELECT uid FROM decks WHERE id = 1').get() as { uid: string }
+    a.store.connection().prepare(`INSERT INTO sync_mounts (doc_id, uid) VALUES ('s-11111111', 'folder')`).run()
+    a.store.connection().prepare(`INSERT INTO sync_owners (kind, uid, doc_id) VALUES ('decks', ?, 's-11111111')`).run(uid)
+    const copy = join(dir, 'b.db')
+    await a.store.backup(copy)
+    scrubBackup(copy)
+    const b = device('b')
+    const { status } = await b.sync.connect({ target: folder(), password: null, unencrypted: true })
+    expect(status.library.heldBack).toEqual(['Shared space'])
+    const sent = (): string[] => readdirSync(join(folder().path, 'docs'))
+    expect(existsSync(join(folder().path, 'docs')) ? sent() : []).toEqual([])
+    expect((await b.sync.sendHeldBack()).library.heldBack).toBeUndefined()
+    expect(sent().sort()).toEqual([`d-${uid}`, 'user'])
   })
 
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {

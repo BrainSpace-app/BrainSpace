@@ -1,17 +1,23 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import type { DataChange } from '../shared/dataChange'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
+import { SHARED_SPACES_SETTING, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import type { SyncPresence, SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SignInListener, type SyncLibrary, type SyncPlatform } from '../sync/controller'
+import type { KeepDeck } from '../sync/engine'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
+import { KEEP_RELEASED } from '../sync/rows'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles } from '../sync/webdav'
 import type { Store } from './db'
 import { MCP_SETTING } from '../shared/mcpTools'
+import { EXTENSION, packDeck, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
+import { safeName } from './notes'
 import type { PluginSyncHost } from './pluginSync'
 import type { SecretStore } from './secrets'
 import type { Service } from './service'
@@ -26,6 +32,10 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
   has: (name) => {
     const path = media.path(name)
     return !!path && existsSync(path)
+  },
+  size: (name) => {
+    const path = media.path(name)
+    return path ? (statSync(path, { throwIfNoEntry: false })?.size ?? null) : null
   },
   read: (name) => {
     const path = media.path(name)
@@ -44,8 +54,9 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; UPDATE sync_state SET tracking = 0, applying = 0, files_root = NULL`)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?, ?, ?)`).run(SYNC_SETTING, MCP_SETTING, APPLE_CALENDAR_SETTING, SHARED_SPACES_SETTING)
+    db.exec(KEEP_RELEASED)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; DELETE FROM sync_files; DELETE FROM sync_values; DELETE FROM sync_roots; DELETE FROM sync_images; DELETE FROM sync_mounts; DELETE FROM sync_names; DELETE FROM sync_homes; DELETE FROM sync_owners; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()
   }
@@ -85,9 +96,12 @@ export interface SyncDeps {
   /** Tells the window the status. */
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
-  changed: () => void
+  changed: (change?: DataChange) => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
+  onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
+  onSpaceActivity?: (space: string) => void
+  onLiveNote?: (session: string) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -101,16 +115,37 @@ export interface SyncDeps {
   secrets?: SecretStore | null
   clock?: () => number
   library?: SyncLibrary
+  spaceFolders?: SyncPlatform['spaceFolders']
+  trash?: (file: string) => Promise<unknown>
   /** The sync targets of plug-ins. */
   pluginTargets?: PluginSyncHost
   /** For tests. */
   fetch?: typeof fetch
 }
 
+export function deckKeeper({ store, media, backupDir, trash, clock }: Pick<SyncDeps, 'store' | 'media' | 'backupDir' | 'trash' | 'clock'>): KeepDeck {
+  return (deckId) => {
+    const packed = packDeck(store, media, deckId, { progress: true }, 'BrainSpace', (clock ?? Date.now)())
+    const folder = join(backupDir, 'deleted-decks', crypto.randomUUID())
+    const file = join(folder, `${safeName(packed.manifest.name, 'Deck')}.${EXTENSION}`)
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(file, writeDeckFile(packed))
+    return async () => {
+      if (!trash) return
+      try {
+        await trash(file)
+      } catch (e) {
+        throw new Error(`a copy is in ${file} (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
+      if (!readdirSync(folder).length) rmdirSync(folder)
+    }
+  }
+}
+
 function desktopPlatform(deps: SyncDeps): SyncPlatform {
   const clock = deps.clock ?? Date.now
   return {
-    files: (target): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: deps.fetch })),
+    files: (target, measured): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: measured ? measured(deps.fetch ?? fetch) : deps.fetch })),
     folder: {
       exists: (path) => Promise.resolve(existsSync(path)),
       isEmpty: (path) => Promise.resolve(readdirSync(path).filter((name) => !name.startsWith('.')).length === 0),
@@ -124,6 +159,8 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
     secrets: deps.secrets,
     pluginTargets: deps.pluginTargets,
     library: deps.library,
+    spaceFolders: deps.spaceFolders,
+    keepDeck: deckKeeper(deps),
     backUp: async () => {
       mkdirSync(deps.backupDir, { recursive: true })
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)
@@ -136,7 +173,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
 
 export class SyncController extends SyncCore {
   constructor(deps: SyncDeps) {
-    const { store, service, emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch } = deps
-    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, openLogin, openExternal, deviceName, clock, fetch })
+    const { store, service, emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, deviceName, clock, fetch } = deps
+    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, deviceName, clock, fetch })
   }
 }

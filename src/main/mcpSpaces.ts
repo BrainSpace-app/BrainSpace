@@ -697,6 +697,7 @@ export function registerSpaceTools(
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
     ({ path: given, name }) => {
       const p = existing(given)
+      service.checkRename(p)
       const to = access.notes().rename(p, name)
       relocate(p, to)
       changed({ summary: `Renamed "${p}" to "${to}"` })
@@ -709,6 +710,7 @@ export function registerSpaceTools(
     { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath } },
     ({ path: given, folder }) => {
       const p = existing(given)
+      service.checkFolderMove(p, folder)
       const to = access.notes().move(p, folder)
       relocate(p, to)
       changed({ summary: `Moved "${p}" to "${to}"` })

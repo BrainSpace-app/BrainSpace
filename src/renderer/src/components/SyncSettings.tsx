@@ -1,5 +1,5 @@
 import { Info, LogOut } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
 import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncLibraryStatus, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
@@ -7,6 +7,7 @@ import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import { isMobile } from '../platform'
+import { SPACES_END_EVERYWHERE, useSharedSpaces } from '../sharedSpaces'
 import type { Notify } from '../util'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
@@ -17,6 +18,8 @@ import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { Modal } from './Modal'
+
+const SyncDetails = lazy(() => import('./SyncProgress').then((m) => ({ default: m.SyncDetails })))
 
 /** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
 type Kind = string
@@ -86,16 +89,25 @@ const filesNote = ({ files, cloudApp }: SyncLibraryStatus): string => {
   return `Your notes folder is in ${cloudApp}, which can bring it to your other computers. Turn this on to have your notes on devices without ${cloudApp} too. Folders and spaces are always synced.`
 }
 
+function countsOf(files: number, decks: number, cards: number): string {
+  const parts = [
+    files && `${files} notes and files`,
+    decks && `${decks} ${decks === 1 ? 'deck' : 'decks'}`,
+    cards && `${cards} ${cards === 1 ? 'card' : 'cards'}`
+  ].filter((part) => typeof part === 'string')
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+}
+
 function LibrarySettings({ library, onStatus, notify }: { library: SyncLibraryStatus; onStatus: (status: SyncStatus) => void; notify: Notify }) {
   const run = useRun(notify)
-  const { files, folderMissing, left } = library
+  const { files, folderMissing, left, emptied, heldBack } = library
   return (
     <SettingsSection title="Notes and files">
       <SettingRow label="Sync notes and files" description={filesNote(library)}>
         <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
       </SettingRow>
       {folderMissing && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className={styles.notice}>
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
@@ -105,6 +117,30 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
           </AlertDescription>
         </Alert>
       )}
+      {heldBack && heldBack.length > 0 && (
+        <Alert className={styles.notice}>
+          <Info aria-hidden />
+          <AlertDescription className={styles.held}>
+            <p className={styles.note}>
+              Your cloud storage is not encrypted, so what you kept from {heldBack.join(', ')} is not sent there. Until you decide, your learning progress is not sent there either.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void run(async () => onStatus(await window.api.syncSendHeldBack()))}>
+              Send without encryption
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {emptied?.map(({ path, files, decks = 0, cards = 0 }) => (
+        <Alert key={path} className={styles.notice}>
+          <Info aria-hidden />
+          <AlertDescription>
+            <p className={styles.note}>
+              {countsOf(files, decks, cards)} disappeared from the shared space {path}. They are in the Trash of this computer.
+              {decks + cards > 0 ? ' Import the deck files there to bring decks back.' : ''}
+            </p>
+          </AlertDescription>
+        </Alert>
+      ))}
       {left.length > 0 && (
         <details className={`muted small ${styles.left}`}>
           <summary>
@@ -134,6 +170,8 @@ interface PlaceProps {
 
 /** One of the two places: set it up, see its status, disconnect it. */
 function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: PlaceProps) {
+  const { spaces } = useSharedSpaces()
+  const spacesWarning = both && spaces.length ? ` ${SPACES_END_EVERYWHERE}` : ''
   const title = place === 'server' ? 'Sync server' : 'Sync'
   const [kind, setKind] = useState<Kind>('folder')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
@@ -253,7 +291,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
       <>
         <span className="muted small">
           {place === 'server'
-            ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.`
+            ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.${spacesWarning}`
             : `This device stops syncing here${both ? ' and keeps syncing with the server' : ''}. Your data here and on the sync target stays.`}
         </span>
         <Button
@@ -424,7 +462,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </SettingRow>
         )}
         <SettingRow label="Status">
-          <span className={`${styles.state} ${look}`}>{text}</span>
+          <span className={`${styles.state} ${look} ${status.progress ? styles.measured : ''}`}>{status.progress ? <Suspense fallback={text}><SyncDetails progress={status.progress} /></Suspense> : text}</span>
           <Button variant="outline" size="sm" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
             Sync now
           </Button>
@@ -470,7 +508,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               <>
                 <span className="muted small">
                   Signs you out of the server on every device, this one too, and stops the sync with it here. Your data here and on the server
-                  stays.
+                  stays.{spacesWarning}
                 </span>
                 <Button
                   variant="destructive"

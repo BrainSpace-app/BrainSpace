@@ -1,5 +1,7 @@
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { argon2id } from 'hash-wasm'
+import { fromBase64, toBase64 } from '../shared/base64'
 import type { BlobKind, Codec, Files } from './files'
 import { sha256 } from './transport'
 
@@ -37,26 +39,11 @@ export const ARGON2_COST: Argon2Cost = { memory: 64 * 1024, iterations: 3, paral
 type Bytes = Uint8Array<ArrayBuffer>
 
 const random = (n: number): Bytes => crypto.getRandomValues(new Uint8Array(n))
-const hex = (data: Uint8Array): string => [...data].map((b) => b.toString(16).padStart(2, '0')).join('')
-const fromHex = (value: string): Bytes => new Uint8Array(value.match(/../g)?.map((b) => parseInt(b, 16)) ?? [])
-const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
-const fromBase64 = (value: string): Bytes => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 const own = (data: Uint8Array): Bytes => new Uint8Array(data)
-
-const concat = (...parts: Uint8Array[]): Bytes => {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let at = 0
-  for (const part of parts) {
-    out.set(part, at)
-    at += part.length
-  }
-  return out
-}
 
 const aesKey = (raw: Uint8Array): Promise<CryptoKey> => crypto.subtle.importKey('raw', own(raw), 'AES-GCM', false, ['encrypt', 'decrypt'])
 
-async function encrypt(key: CryptoKey, data: Uint8Array, aad: Uint8Array): Promise<{ nonce: Bytes; data: Bytes }> {
-  const nonce = random(NONCE_BYTES)
+async function encrypt(key: CryptoKey, data: Uint8Array, aad: Uint8Array, nonce = random(NONCE_BYTES)): Promise<{ nonce: Bytes; data: Bytes }> {
   return { nonce, data: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: own(aad) }, key, own(data))) }
 }
 
@@ -85,6 +72,7 @@ interface KeysFile {
   privateKey?: { nonce: string; data: string }
   /** The members this user marked as verified, encrypted with the vault key. */
   verified?: { nonce: string; data: string }
+  owners?: { nonce: string; data: string }
 }
 
 const VAULT_AAD = text.encode('brainspace-vault')
@@ -99,14 +87,14 @@ async function passwordKey(password: string, kdf: Kdf): Promise<CryptoKey> {
 }
 
 async function wrapVault(vault: Uint8Array, password: string, cost: Argon2Cost): Promise<KeysFile> {
-  const kdf: Kdf = { name: 'Argon2id', ...cost, salt: base64(random(16)) }
+  const kdf: Kdf = { name: 'Argon2id', ...cost, salt: toBase64(random(16)) }
   const wrapped = await encrypt(await passwordKey(password, kdf), vault, VAULT_AAD)
   const check = await encrypt(await aesKey(vault), CHECK_TEXT, CHECK_AAD)
   return {
     version: 1,
     kdf,
-    vault: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) },
-    check: { nonce: base64(check.nonce), data: base64(check.data) }
+    vault: { nonce: toBase64(wrapped.nonce), data: toBase64(wrapped.data) },
+    check: { nonce: toBase64(check.nonce), data: toBase64(check.data) }
   }
 }
 
@@ -182,8 +170,8 @@ async function newKeyPair(vault: Uint8Array): Promise<Pick<KeysFile, 'publicKey'
   const pair = await crypto.subtle.generateKey(ECDH, true, ['deriveBits'])
   const wrapped = await encrypt(await aesKey(vault), new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey)), PRIVATE_AAD)
   return {
-    publicKey: base64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
-    privateKey: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) }
+    publicKey: toBase64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
+    privateKey: { nonce: toBase64(wrapped.nonce), data: toBase64(wrapped.data) }
   }
 }
 
@@ -218,7 +206,7 @@ export async function signWithKeyPair(where: Files | VaultStore, vault: Uint8Arr
   const raw = await decrypt(await aesKey(vault), fromBase64(keys.privateKey.nonce), fromBase64(keys.privateKey.data), PRIVATE_AAD)
   if (!raw) throw new Error('The key pair on the sync target cannot be opened with this vault key.')
   const signing = await crypto.subtle.importKey('pkcs8', raw, ECDSA, false, ['sign'])
-  return base64(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signing, text.encode(message))))
+  return toBase64(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signing, text.encode(message))))
 }
 
 /** Whether `signature` is a signature of `message` under the public key (a raw P-256 point, base64). */
@@ -247,7 +235,28 @@ export async function readVerified(where: Files | VaultStore, vault: Uint8Array)
 export async function writeVerified(where: Files | VaultStore, vault: Uint8Array, change: (verified: Record<string, VerifiedUser>) => Record<string, VerifiedUser>): Promise<void> {
   const keys = await readKeys(where)
   const wrapped = await encrypt(await aesKey(vault), text.encode(JSON.stringify(change(await verifiedOf(keys, vault)))), VERIFIED_AAD)
-  await writeKeys(where, { ...keys, verified: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) } })
+  await writeKeys(where, { ...keys, verified: { nonce: toBase64(wrapped.nonce), data: toBase64(wrapped.data) } })
+}
+
+const OWNERS_AAD = text.encode('brainspace-owners')
+
+const ownersOf = async (keys: KeysFile, vault: Uint8Array): Promise<Record<string, string>> => {
+  if (!keys.owners) return {}
+  const raw = await decrypt(await aesKey(vault), fromBase64(keys.owners.nonce), fromBase64(keys.owners.data), OWNERS_AAD)
+  return raw ? (JSON.parse(new TextDecoder().decode(raw)) as Record<string, string>) : {}
+}
+
+export async function readOwners(where: Files | VaultStore, vault: Uint8Array): Promise<Record<string, string>> {
+  return ownersOf(await readKeys(where), vault)
+}
+
+export async function writeOwners(where: Files | VaultStore, vault: Uint8Array, change: (owners: Record<string, string>) => Record<string, string>): Promise<void> {
+  const keys = await readKeys(where)
+  const before = await ownersOf(keys, vault)
+  const next = change(before)
+  if (JSON.stringify(next) === JSON.stringify(before)) return
+  const wrapped = await encrypt(await aesKey(vault), text.encode(JSON.stringify(next)), OWNERS_AAD)
+  await writeKeys(where, { ...keys, owners: { nonce: toBase64(wrapped.nonce), data: toBase64(wrapped.data) } })
 }
 
 /** A short code of a public key, to compare with its owner by another way than the server. */
@@ -257,7 +266,7 @@ export async function fingerprint(publicKey: string): Promise<string> {
 
 /** A public key as words, to read out and compare with its owner by phone or in person. */
 export async function fingerprintWords(publicKey: string): Promise<string> {
-  const hash = fromHex(await sha256(fromBase64(publicKey)))
+  const hash = hexToBytes(await sha256(fromBase64(publicKey)))
   let bits = ''
   for (let i = 0; i < 16; i++) bits += hash[i].toString(2).padStart(8, '0')
   const words: string[] = []
@@ -288,7 +297,7 @@ const LOCAL_AAD = text.encode('brainspace-local-secrets')
 /** Encrypts something of this device's with the vault key, so that only the sync password opens it again. */
 export async function sealWithVault(vault: Uint8Array, value: string): Promise<string> {
   const sealed = await encrypt(await aesKey(vault), text.encode(value), LOCAL_AAD)
-  return base64(concat(sealed.nonce, sealed.data))
+  return toBase64(concatBytes(sealed.nonce, sealed.data))
 }
 
 /** What `sealWithVault` sealed, or null when it was sealed with another vault key or changed. */
@@ -300,8 +309,8 @@ export async function openWithVault(vault: Uint8Array, sealed: string): Promise<
 
 /** Sets another password; the vault key, and with it the recovery key, the key pair, the verified members and what the other devices hold, stays. */
 export async function changePassword(where: Files | VaultStore, vault: Uint8Array, password: string, cost = ARGON2_COST): Promise<void> {
-  const { publicKey, privateKey, verified } = await readKeys(where)
-  await writeKeys(where, { ...(await wrapVault(vault, password, cost)), ...(publicKey && privateKey ? { publicKey, privateKey } : {}), ...(verified ? { verified } : {}) })
+  const { publicKey, privateKey, verified, owners } = await readKeys(where)
+  await writeKeys(where, { ...(await wrapVault(vault, password, cost)), ...(publicKey && privateKey ? { publicKey, privateKey } : {}), ...(verified ? { verified } : {}), ...(owners ? { owners } : {}) })
 }
 
 // --- document keys ---
@@ -312,6 +321,28 @@ interface DocKey {
   raw: Bytes
   aes: CryptoKey
   mac: CryptoKey
+  from: KeySource
+}
+
+type KeySource = 'self' | 'owner' | 'unproven'
+
+export interface KnownKeys {
+  write: string
+  older: string[]
+}
+
+export interface KeyTrust {
+  unproven(doc: string): 'refuse' | 'refuse-and-wait' | 'known' | 'read' | 'adopt'
+  senders(doc: string): Promise<readonly string[]>
+  known(doc: string): KnownKeys | null
+  remember(doc: string, keys: KnownKeys): void
+}
+
+export class KeysNotTrusted extends Error {
+  constructor() {
+    super('The sync server does not list a key for this document that BrainSpace can trust, so nothing is sent for it.')
+    this.name = 'KeysNotTrusted'
+  }
 }
 
 const SHARED_MAGIC = text.encode('BSK3')
@@ -327,20 +358,32 @@ async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, aad: Uint8Ar
   const theirs = await crypto.subtle.importKey('raw', own(publicKey), ECDH, false, [])
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, privateKey, 256)
   const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey'])
-  const info = concat(aad, keys.once, keys.recipient)
+  const info = concatBytes(aad, keys.once, keys.recipient)
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: own(info) }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
+
+async function senderMark(mine: KeyPair, theirs: string, way: { sender: string; recipient: string }, content: Uint8Array): Promise<Bytes> {
+  const other = await crypto.subtle.importKey('raw', fromBase64(theirs), ECDH, false, [])
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: other }, mine.privateKey, 256)
+  const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey'])
+  const info = concatBytes(text.encode('brainspace-key-sender'), fromBase64(way.sender), fromBase64(way.recipient))
+  const mac = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info }, material, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', mac, own(content))).slice(0, NONCE_BYTES)
+}
+
+const markedContent = (doc: string, id: string, point: Uint8Array, raw: Uint8Array): Bytes => concatBytes(keyAad(doc, id), point, raw)
 
 /**
  * Wraps a document key for another user's public key: `BSK3`, a public key made for this one wrapping, a nonce, and
  * the key encrypted with what that key and the user's agree on. Only the user's private key opens it.
  */
-export async function wrapForUser(publicKey: string, doc: string, id: string, raw: Uint8Array): Promise<Uint8Array> {
+export async function wrapForUser(publicKey: string, doc: string, id: string, raw: Uint8Array, sender: KeyPair | null = null): Promise<Uint8Array> {
   const once = await crypto.subtle.generateKey(ECDH, true, ['deriveBits'])
   const point = new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey))
   const recipient = fromBase64(publicKey)
-  const sealed = await encrypt(await agreed(once.privateKey, recipient, keyAad(doc, id), { once: point, recipient }), raw, keyAad(doc, id))
-  return concat(SHARED_MAGIC, point, sealed.nonce, sealed.data)
+  const mark = sender ? await senderMark(sender, publicKey, { sender: sender.publicKey, recipient: publicKey }, markedContent(doc, id, point, raw)) : undefined
+  const sealed = await encrypt(await agreed(once.privateKey, recipient, keyAad(doc, id), { once: point, recipient }), raw, keyAad(doc, id), mark)
+  return concatBytes(SHARED_MAGIC, point, sealed.nonce, sealed.data)
 }
 
 const nameAad = (doc: string): Uint8Array => text.encode(`name|${doc}`)
@@ -354,7 +397,7 @@ export async function wrapNameForUser(publicKey: string, doc: string, name: stri
   const point = new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey))
   const recipient = fromBase64(publicKey)
   const sealed = await encrypt(await agreed(once.privateKey, recipient, nameAad(doc), { once: point, recipient }), text.encode(name), nameAad(doc))
-  return concat(SHARED_MAGIC, point, sealed.nonce, sealed.data)
+  return concatBytes(SHARED_MAGIC, point, sealed.nonce, sealed.data)
 }
 
 /** Encrypts what goes to the target and decrypts what comes from it. */
@@ -371,28 +414,49 @@ export class EncryptedCodec implements Codec {
   constructor(
     where: Files | KeyStore,
     vault: Uint8Array,
-    private readonly keyPair: KeyPair | null = null
+    private readonly keyPair: KeyPair | null = null,
+    private readonly trust: KeyTrust | null = null
   ) {
     this.store = isFiles(where) ? fileKeys(where) : where
     this.vault = aesKey(vault)
   }
 
-  private async unwrap(doc: string, id: string, blob: Uint8Array): Promise<Bytes | null> {
+  get publicKey(): string | null {
+    return this.keyPair?.publicKey ?? null
+  }
+
+  private async unwrap(doc: string, id: string, blob: Uint8Array): Promise<{ raw: Bytes; from: KeySource } | null> {
     if (startsWith(blob, KEY_MAGIC)) {
       const nonce = blob.subarray(KEY_MAGIC.length, KEY_MAGIC.length + NONCE_BYTES)
-      return decrypt(await this.vault, nonce, blob.subarray(KEY_MAGIC.length + NONCE_BYTES), keyAad(doc, id))
+      const raw = await decrypt(await this.vault, nonce, blob.subarray(KEY_MAGIC.length + NONCE_BYTES), keyAad(doc, id))
+      return raw && { raw, from: 'self' }
     }
     if (startsWith(blob, SHARED_MAGIC) && this.keyPair && blob.length > SHARED_MAGIC.length + POINT_BYTES + NONCE_BYTES) {
       const point = blob.subarray(SHARED_MAGIC.length, SHARED_MAGIC.length + POINT_BYTES)
       const rest = blob.subarray(SHARED_MAGIC.length + POINT_BYTES)
       try {
         const key = await agreed(this.keyPair.privateKey, point, keyAad(doc, id), { once: point, recipient: fromBase64(this.keyPair.publicKey) })
-        return await decrypt(key, rest.subarray(0, NONCE_BYTES), rest.subarray(NONCE_BYTES), keyAad(doc, id))
+        const nonce = rest.subarray(0, NONCE_BYTES)
+        const raw = await decrypt(key, nonce, rest.subarray(NONCE_BYTES), keyAad(doc, id))
+        return raw && { raw, from: (await this.isFromOwner(doc, nonce, markedContent(doc, id, point, raw))) ? 'owner' : 'unproven' }
       } catch {
         return null
       }
     }
     return null
+  }
+
+  private async isFromOwner(doc: string, nonce: Uint8Array, content: Uint8Array): Promise<boolean> {
+    if (!this.trust || !this.keyPair) return false
+    for (const sender of await this.trust.senders(doc)) {
+      const mark = await senderMark(this.keyPair, sender, { sender, recipient: this.keyPair.publicKey }, content)
+      if (mark.every((byte, i) => byte === nonce[i])) return true
+    }
+    return false
+  }
+
+  wrapFor(publicKey: string, doc: string, id: string, raw: Uint8Array): Promise<Uint8Array> {
+    return wrapForUser(publicKey, doc, id, raw, this.keyPair)
   }
 
   /** The deck's name another user's app wrapped for this one with an invitation, or null when it cannot be opened. */
@@ -411,9 +475,10 @@ export class EncryptedCodec implements Codec {
 
   private async load(doc: string, id: string): Promise<DocKey | null> {
     const blob = await this.store.read(doc, id)
-    const raw = blob && (await this.unwrap(doc, id, blob))
-    if (!raw) return null
-    return { id, raw, aes: await aesKey(raw), mac: await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) }
+    const opened = blob && (await this.unwrap(doc, id, blob))
+    if (!opened) return null
+    const { raw, from } = opened
+    return { id, raw, from, aes: await aesKey(raw), mac: await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) }
   }
 
   /** The document's keys; reads the target again when `refresh`, or when `need` is not among the known ones. */
@@ -421,22 +486,75 @@ export class EncryptedCodec implements Codec {
     const known = this.keys.get(doc)
     if (known && !options.refresh && (!options.need || known.some((k) => k.id === options.need))) return known
     const keys: DocKey[] = []
-    for (const id of await this.store.list(doc)) {
-      const key = known?.find((k) => k.id === id) ?? (await this.load(doc, id))
+    const ids = await this.store.list(doc)
+    for (const id of ids) {
+      const key = known?.find((k) => k.id === id && (!this.trust || k.from !== 'unproven')) ?? (await this.load(doc, id))
       if (key) keys.push(key)
     }
-    this.keys.set(doc, keys)
-    return keys
+    const trusted = this.trust ? this.trusted(this.trust, doc, keys, ids.length > 0) : keys
+    this.keys.set(doc, trusted)
+    return trusted
+  }
+
+  private trusted(trust: KeyTrust, doc: string, listed: DocKey[], hasAny: boolean): DocKey[] {
+    const before = trust.known(doc)
+    const seen = new Set(before ? [before.write, ...before.older] : [])
+    const rule = trust.unproven(doc)
+    const isAlone = !before && listed.every((key) => key.from === 'unproven')
+    const mayRead = (key: DocKey): boolean => key.from !== 'unproven' || rule === 'read' || rule === 'adopt' || (rule === 'known' && (seen.has(key.id) || isAlone))
+    const keys = listed.filter(mayRead)
+    const newest = keys.find((key) => key.from !== 'unproven' && !seen.has(key.id)) ?? keys.find((key) => key.id === before?.write) ?? (before || rule === 'known' ? undefined : keys[0])
+    if (!newest) {
+      if (keys.length || (hasAny && rule === 'refuse-and-wait')) this.unwritable.add(doc)
+      return keys
+    }
+    this.unwritable.delete(doc)
+    const ids = new Set([...seen, ...keys.map((key) => key.id)])
+    ids.delete(newest.id)
+    const older = [...ids]
+    if (before?.write !== newest.id || older.length !== before.older.length) trust.remember(doc, { write: newest.id, older })
+    return [newest, ...keys.filter((key) => key !== newest)]
+  }
+
+  private readonly unwritable = new Set<string>()
+  private readonly read = new Set<string>()
+
+  lacksTrustedKey(doc: string): boolean {
+    return this.unwritable.has(doc) && (this.read.has(doc) || !!this.trust?.known(doc) || this.trust?.unproven(doc) === 'refuse-and-wait')
+  }
+
+  withoutTrustedKey(): string[] {
+    return [...this.unwritable].filter((doc) => this.lacksTrustedKey(doc))
+  }
+
+  startWith(doc: string, ids: readonly string[]): void {
+    const before = this.trust?.known(doc)
+    const [write, ...older] = new Set([...ids, ...(before ? [before.write, ...before.older] : [])])
+    this.trust?.remember(doc, { write, older })
+  }
+
+  async keepOwnCopies(doc: string): Promise<void> {
+    for (const { id, raw } of this.withoutOwnCopy(doc)) await this.store.write(doc, id, await this.wrapForVault(doc, id, raw))
+    this.forget(doc)
+  }
+
+  lacksOwnCopies(doc: string): boolean {
+    return this.withoutOwnCopy(doc).length > 0
+  }
+
+  private withoutOwnCopy(doc: string): DocKey[] {
+    const known = this.trust?.known(doc)
+    return (this.keys.get(doc) ?? []).filter((key) => key.from !== 'self' && (known?.write === key.id || known?.older.includes(key.id)))
   }
 
   private async wrapForVault(doc: string, id: string, raw: Uint8Array): Promise<Uint8Array> {
     const wrapped = await encrypt(await this.vault, raw, keyAad(doc, id))
-    return concat(KEY_MAGIC, wrapped.nonce, wrapped.data)
+    return concatBytes(KEY_MAGIC, wrapped.nonce, wrapped.data)
   }
 
+  /** The key to write with; makes the document's first key when it has none. */
   private readonly making = new Map<string, Promise<DocKey>>()
 
-  /** The key to write with; makes the document's first key when it has none. */
   private writeKey(doc: string): Promise<DocKey> {
     const started = this.making.get(doc)
     if (started) return started
@@ -447,8 +565,9 @@ export class EncryptedCodec implements Codec {
 
   private async findOrMakeKey(doc: string): Promise<DocKey> {
     const [first] = await this.docKeys(doc)
-    if (first) return first
-    const id = hex(random(KEY_ID_BYTES))
+    if (this.lacksTrustedKey(doc)) throw new KeysNotTrusted()
+    if (first && !this.unwritable.has(doc)) return first
+    const id = bytesToHex(random(KEY_ID_BYTES))
     await this.store.write(doc, id, await this.wrapForVault(doc, id, random(32)))
     // another device may have made one at the same time: both stay, and all use the first
     const keys = await this.docKeys(doc, { refresh: true })
@@ -465,9 +584,13 @@ export class EncryptedCodec implements Codec {
   /** A new key for the document, wrapped for this user; the caller stores it, with copies for the other members. */
   async newKey(doc: string): Promise<{ id: string; raw: Uint8Array; wrapped: Uint8Array }> {
     // ids sort by time where the target orders keys by name
-    const id = hex(random(KEY_ID_BYTES))
+    const id = bytesToHex(random(KEY_ID_BYTES))
     const raw = random(32)
     return { id, raw, wrapped: await this.wrapForVault(doc, id, raw) }
+  }
+
+  async wrapKeys(doc: string, keys: readonly { id: string; raw: Uint8Array }[]): Promise<{ id: string; wrapped: Uint8Array }[]> {
+    return Promise.all(keys.map(async ({ id, raw }) => ({ id, wrapped: await this.wrapForVault(doc, id, raw) })))
   }
 
   /** Reads the document's key list again, so that a key another device added since (e.g. after removing a member) is written with. */
@@ -479,6 +602,7 @@ export class EncryptedCodec implements Codec {
   forget(doc: string): void {
     this.keys.delete(doc)
     this.listed.delete(doc)
+    this.unwritable.delete(doc)
   }
 
   private aad(doc: string, kind: BlobKind, place?: string): Uint8Array {
@@ -488,7 +612,7 @@ export class EncryptedCodec implements Codec {
   async seal(doc: string, kind: BlobKind, data: Uint8Array, place?: string): Promise<Uint8Array> {
     const key = await this.writeKey(doc)
     const sealed = await encrypt(key.aes, data, this.aad(doc, kind, place))
-    return concat(place === undefined ? MAGIC : PLACED_MAGIC, fromHex(key.id), sealed.nonce, sealed.data)
+    return concatBytes(place === undefined ? MAGIC : PLACED_MAGIC, hexToBytes(key.id), sealed.nonce, sealed.data)
   }
 
   async open(doc: string, kind: BlobKind, blob: Uint8Array, place?: string): Promise<Uint8Array | null> {
@@ -496,10 +620,12 @@ export class EncryptedCodec implements Codec {
     if (placed && place === undefined) return null
     const head = MAGIC.length + KEY_ID_BYTES + NONCE_BYTES
     if (blob.length <= head || !(placed || startsWith(blob, MAGIC))) return null
-    const id = hex(blob.subarray(MAGIC.length, MAGIC.length + KEY_ID_BYTES))
+    const id = bytesToHex(blob.subarray(MAGIC.length, MAGIC.length + KEY_ID_BYTES))
     const key = (await this.docKeys(doc, { need: id })).find((k) => k.id === id)
     if (!key) return null
-    return decrypt(key.aes, blob.subarray(MAGIC.length + KEY_ID_BYTES, head), blob.subarray(head), this.aad(doc, kind, placed ? place : undefined))
+    const opened = await decrypt(key.aes, blob.subarray(MAGIC.length + KEY_ID_BYTES, head), blob.subarray(head), this.aad(doc, kind, placed ? place : undefined))
+    if (opened) this.read.add(doc)
+    return opened
   }
 
   placed(blob: Uint8Array): boolean {
@@ -518,7 +644,7 @@ export class EncryptedCodec implements Codec {
     const stale = Date.now() - (this.listed.get(doc) ?? 0) > 30_000
     if (stale) this.listed.set(doc, Date.now())
     const keys = await this.docKeys(doc, { refresh: stale })
-    return Promise.all(keys.map(async (key) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', key.mac, text.encode(hash))))))
+    return Promise.all(keys.map(async (key) => bytesToHex(new Uint8Array(await crypto.subtle.sign('HMAC', key.mac, text.encode(hash))))))
   }
 
   /** The ids an image has under the document's keys other than the one to write with: after a rekey re-uploaded it under the new key, the blobs under these can be deleted (feature `media-delete`). */

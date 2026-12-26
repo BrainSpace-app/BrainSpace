@@ -1,0 +1,32 @@
+.caret { --tone: var(--muted); position: relative; margin-left: -1px; margin-right: -1px; border-left: 2px solid var(--tone); }
+
+.name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  z-index: 1;
+  max-width: 12rem;
+  padding: 0.1rem 0.4rem;
+  overflow: hidden;
+  border-radius: 0.4rem 0.4rem 0.4rem 0;
+  background: color-mix(in srgb, var(--tone) 18%, var(--surface));
+  color: color-mix(in srgb, var(--tone) 55%, var(--text));
+  font-size: 0.7333rem;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.selection { background: color-mix(in srgb, var(--tone) 20%, transparent); }
+
+.tone-0 { --tone: var(--tag-0); }
+.tone-1 { --tone: var(--tag-1); }
+.tone-2 { --tone: var(--tag-2); }
+.tone-3 { --tone: var(--tag-3); }
+.tone-4 { --tone: var(--tag-4); }
+.tone-5 { --tone: var(--tag-5); }

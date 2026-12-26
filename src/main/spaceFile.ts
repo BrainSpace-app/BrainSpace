@@ -21,6 +21,7 @@ import {
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
+import { leftOutOf, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { CALENDAR_SETTING, readCalendarEvents, toLocalDate, type CalendarEvent } from '../shared/calendar'
 import { shownExam, withOwnExamDate } from '../shared/exam'
 import { newId } from '../shared/spaces'
@@ -56,6 +57,11 @@ function safeRelative(path: unknown): string | null {
   return parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.')) ? null : path
 }
 
+const withoutPaths = (space: Space, leftOut: (path: string) => boolean): Space => ({
+  ...space,
+  groups: space.groups.map((group) => ({ ...group, modules: group.modules.filter((m) => !('path' in m) || !leftOut(m.path)) }))
+})
+
 export interface PackArguments {
   service: Service
   media: MediaStore
@@ -76,8 +82,10 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
   if (!node) throw new Error(`There is no folder “${root}”`)
 
+  const leftOut = leftOutOf(readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), root)
+
   const zip: Zippable = {}
-  const decks: DeckInfo[] = decksBelow(node.children)
+  const decks: DeckInfo[] = decksBelow(node.children).filter((deck) => !deck.folderPath || !leftOut(deck.folderPath))
   const deckEntries: SpaceFileDeck[] = []
   decks.forEach((deck, i) => {
     zip[`decks/${i}.bsdeck`] = writeDeckFile(service.packDeck(media, deck.id, { progress }, app))
@@ -93,6 +101,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     for (const item of readdirSync(notes.absolute(joinPath(root, rel)), { withFileTypes: true })) {
       if (item.name.startsWith('.')) continue
       const child = rel ? `${rel}/${item.name}` : item.name
+      if (leftOut(joinPath(root, child))) continue
       if (item.isDirectory()) {
         dirs.push(child)
         walk(child)
@@ -138,11 +147,11 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     const folder = below(root, path)
     if (folder === null || !folders.has(folder)) return []
     const exams = toFileExams(events, path)
-    return [{ folder, space: toFileSpace(withExamDates(space, path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
+    return [{ folder, space: toFileSpace(withExamDates(withoutPaths(space, leftOut), path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
   })
 
   const pdfs = new PdfAnnotations(notes)
-  const annotations = pdfs.listPdfs(root).flatMap((pdf): SpaceFileAnnotations[] => {
+  const annotations = pdfs.listPdfs(root).filter((pdf) => !leftOut(pdf.path)).flatMap((pdf): SpaceFileAnnotations[] => {
     const list = pdfs.list(pdf.path)
     return list.length ? [{ pdf: below(root, pdf.path)!, annotations: list }] : []
   })

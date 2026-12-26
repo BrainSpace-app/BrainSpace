@@ -178,7 +178,7 @@ class Conflicting extends MemoryTransport {
 }
 
 describe('the documents\' format', () => {
-  it('stops syncing with a target before changing anything when a document needs a newer format', async () => {
+  it('leaves out a deck that needs a newer format, names it, and syncs the rest', async () => {
     const a = device('a')
     const b = device('b')
     a.service.addCard({ deckId: 1, front: 'shared', back: 'x', tags: '' })
@@ -196,16 +196,27 @@ describe('the documents\' format', () => {
 
     a.service.addCard({ deckId: 1, front: 'local', back: 'x', tags: '' })
     const stored = target.docs.get(doc)!.length
-    await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
-    expect(cards(a).map((c) => c.front)).toEqual(['local', 'shared'])
+    a.service.addCard({ deckId: a.service.createDeck('Other').id, front: 'rest', back: 'x', tags: '' })
+    await a.sync()
+    expect(a.engine.skipped()).toEqual([expect.stringMatching(/The deck Default was changed by a newer BrainSpace/)])
+    expect(cards(a).map((c) => c.front)).toEqual(['local', 'rest', 'shared'])
     expect(target.docs.get(doc)!.length).toBe(stored)
+    expect(a.engine.hasUnread(doc)).toBe(true)
+    await a.sync()
+    expect(target.docs.get(doc)!.length).toBe(stored)
+    await b.sync()
+    expect(cards(b).map((c) => c.front)).toContain('rest')
+
+    const user = new Y.Doc()
+    user.getMap('meta').set('compatible', 2)
+    await target.push('user', Y.encodeStateAsUpdate(user))
     await expect(a.engine.sync(target)).rejects.toThrow(/newer BrainSpace/)
 
     const other = new MemoryTransport()
     await a.engine.sync(other, 'other')
     const there = device('there')
     await there.engine.sync(other)
-    expect(cards(there).map((c) => c.front)).toEqual(['local', 'shared'])
+    expect(cards(there).map((c) => c.front)).toEqual(['local', 'rest', 'shared'])
   })
 })
 
@@ -887,6 +898,37 @@ describe('images', () => {
     await settle(a, b)
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
   })
+  it('does not send an own image because another device refers to its name', async () => {
+    const [a, b] = await pair()
+    const passport = new Uint8Array([9, 9, 9])
+    b.media.set('passport.png', passport)
+    const biology = deckId(a, 'Biology')
+    a.service.addCard({ deckId: biology, front: '<img src="passport.png">', back: 'x', tags: '' })
+    a.store.setDeckLook(biology, null, 'passport.png', '')
+    a.store.setDeckDashboard(biology, JSON.stringify([{ id: 'img', kind: 'image', image: 'passport.png' }]))
+    await settle(a, b)
+    expect(target.media.size).toBe(0)
+    expect(b.service.searchCards('', null, 10).map((c) => c.front)).toContain('<img src="passport-missing.png">')
+    expect(b.service.decks().find((d) => d.path === 'Biology')).toMatchObject({ cover: 'passport-missing.png', dashboard: [{ image: 'passport-missing.png' }] })
+
+    const card = b.service.searchCards('missing', null, 10)[0]
+    b.service.updateCard(card.id, { deckId: card.deckId, front: card.front, back: 'edited', tags: '' })
+    b.service.renameDeck(deckId(b, 'Biology'), 'Biology 2')
+    await settle(b, a)
+    expect(target.media.size).toBe(0)
+    expect(cards(a).find((c) => c.back === 'edited')?.front).toBe('<img src="passport.png">')
+    expect(a.service.decks().find((d) => d.path === 'Biology 2')?.cover).toBe('passport.png')
+
+    const photo = new Uint8Array([1, 2])
+    a.media.set('passport.png', photo)
+    a.service.updateCard(cardId(a, '<img src="passport.png">'), { deckId: biology, front: '<img src="passport.png"> again', back: 'edited', tags: '' })
+    await settle(a, b)
+    const shown = /src="([^"]+)"/.exec(cards(b).find((c) => c.back === 'edited')!.front)![1]
+    expect(b.media.get(shown)).toEqual(photo)
+    expect(b.media.get('passport.png')).toEqual(passport)
+    expect([...target.media.values()].map((data) => [...data])).toEqual([[1, 2]])
+  })
+
   it('keeps two different images of the same name apart', async () => {
     const [a, b] = await pair()
     const cell = new Uint8Array([1, 1, 1])
@@ -1138,6 +1180,27 @@ describe('what cannot be used', () => {
     await settle(b)
     return b
   }
+
+  it('keeps syncing when values of a deck have other types than they should', async () => {
+    const [a, b] = await pair()
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'DNA'))!)!
+    a.media.set('cell.png', new Uint8Array([1]))
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: '<img src="cell.png">', back: 'cell', tags: '' })
+    await a.sync()
+    const bad = new Y.Doc()
+    for (const update of target.docs.get(doc)!) Y.applyUpdate(bad, unwrapUpdate(update).update)
+    const before = Y.encodeStateVector(bad)
+    bad.getMap('media').set('cell.png', 7)
+    bad.getMap('cards').set('number', 5)
+    bad.getMap('decks').set('text', 'x')
+    bad.getMap('conflicts').set(a.store.cardUid(cardId(a, 'DNA'))!, 9)
+    await target.push(doc, Y.encodeStateAsUpdate(bad, before))
+    await settle(b, a)
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'x', tags: '' })
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['<img src="cell.png">', 'DNA', 'RNA'])
+    expect(b.media.get('cell.png')).toEqual(new Uint8Array([1]))
+  })
 
   it('keeps the deck list when the options or the dashboard of a deck are broken', async () => {
     for (const fields of [{ config: '{' }, { config: 'null' }, { config: '[1]' }, { dashboard: '{' }, { config: '{"learnSteps":7,"desiredRetention":"high","newPerDay":3}' }]) {
@@ -1518,8 +1581,8 @@ describe('several targets', () => {
     }
     const sent = [pushes(cloud), pushes(server)]
     for (const d of [both, onCloud, onServer]) {
-      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
-      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, cards: false, pulled: 0, pushed: 0 })
+      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, cards: false, pulled: 0, pushed: 0 })
     }
     expect([pushes(cloud), pushes(server)]).toEqual(sent)
   })
