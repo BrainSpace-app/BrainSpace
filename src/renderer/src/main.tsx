@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { setMediaBase } from '../../shared/api'
 import { App } from './App'
 import { api } from './bridge'
+import { AppBoundary } from './components/AppBoundary'
+import { ErrorScreen } from './components/ErrorScreen'
 import { setOwnTitleBar } from './platform'
 import { loadSettings } from './settings'
 
@@ -45,10 +47,18 @@ window.addEventListener('keydown', (e) => {
 
 // card images are served by the main process; where, it says first
 // and whether the top bar is the title bar (Linux)
-void Promise.all([api.mediaBase().then(setMediaBase), api.ownTitleBar().then(setOwnTitleBar), loadSettings()]).then(() =>
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>
-  )
+const root = createRoot(document.getElementById('root')!)
+Promise.all([api.mediaBase().then(setMediaBase), api.ownTitleBar().then(setOwnTitleBar), loadSettings()]).then(
+  () =>
+    root.render(
+      <StrictMode>
+        <AppBoundary>
+          <App />
+        </AppBoundary>
+      </StrictMode>
+    ),
+  (error: unknown) => {
+    console.error('starting the window', error)
+    root.render(<ErrorScreen error={error} />)
+  }
 )

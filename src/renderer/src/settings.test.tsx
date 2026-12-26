@@ -2,7 +2,7 @@
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { updateSetting, useSetting } from './settings'
+import { loadSettings, reloadSettings, storedSetting, updateSetting, useSetting } from './settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -35,6 +35,16 @@ function SavesPageLater({ page }: { page: number }) {
   }, [page, setPrefs])
   return null
 }
+
+it('says when the settings cannot be read at the start, and keeps them when reading them again fails', async () => {
+  const settings = vi.fn(() => Promise.resolve<Record<string, unknown>>({ 'test.kept': 1 }))
+  Object.assign(window.api, { settings })
+  await loadSettings()
+  settings.mockRejectedValue(new Error('no answer'))
+  await expect(loadSettings()).rejects.toThrow('no answer')
+  await reloadSettings()
+  expect(storedSetting('test.kept')).toBe(1)
+})
 
 describe('useSetting', () => {
   it('saves a delayed change once, not again on every render it causes', () => {

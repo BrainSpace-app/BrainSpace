@@ -31,6 +31,12 @@ If BrainSpace starts that way,
 your own data folder is the cause. Do not delete it: make a copy first (see
 [Where your data is stored](help:data#where-your-data-is-stored)).
 
+## The window says "Something went wrong"
+
+BrainSpace could not load, or a part of its window failed. Click **Reload** to start the window again. If the message
+comes back, quit BrainSpace and open it again. The error text on the screen helps to find the cause when you report
+the problem.
+
 ## A card looks wrong
 
 - **Cards from Anki:** BrainSpace does not use Anki's card templates or their styling. You see the note's

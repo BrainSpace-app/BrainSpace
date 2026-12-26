@@ -6,18 +6,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 let loaded: Record<string, unknown> = {}
 
 export async function loadSettings(): Promise<void> {
-  try {
-    loaded = await window.api.settings()
-  } catch {
-    // the defaults are used
-  }
+  loaded = await window.api.settings()
 }
 
 const watchers = new Set<(changed?: string) => void>()
 
 /** Reads the settings again, e.g. after an assistant changed a space through MCP, and updates what shows them. */
 export async function reloadSettings(): Promise<void> {
-  await loadSettings()
+  await loadSettings().catch((e) => console.error('reading the settings again', e))
   watchers.forEach((watch) => watch())
 }
 
