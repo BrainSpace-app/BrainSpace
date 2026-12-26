@@ -3,6 +3,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import type { PluginHost } from '../../shared/pluginUi'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
 import { keepUnsaved, nextSave, noteKey, takeUnsaved } from './noteSession'
@@ -22,6 +23,11 @@ vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>())
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 vi.mock('./views/SpacesPage', () => ({ SpacesPage: () => null }))
 vi.mock('./views/Note', () => ({ Note: () => null }))
+vi.mock('./views/PdfViewer', () => ({
+  PdfViewer: ({ path, initialPage, openRequest }: { path: string; initialPage?: number; openRequest?: number }) => (
+    <figure data-request={openRequest}>{`${path} at ${initialPage ?? 'the last page read'}`}</figure>
+  )
+}))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const result: ImportedIntoFolder = { kind: 'space', name: 'Course', into: '', folder: 'Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 7, skipped: [] }
@@ -126,6 +132,46 @@ it('tells an open plug-in panel which page and space the user is in', async () =
 
   await act(() => Promise.resolve(sidebar.onOpenNote('Elsewhere.md')))
   expect(view()).toMatchObject({ kind: 'note', path: 'Elsewhere.md', space: null })
+  act(() => registry.clear())
+})
+
+it('opens notes, PDFs and folders for a plug-in in the pages of the app', async () => {
+  let app!: PluginHost
+  Object.assign(window.api, {
+    noteTree: () => Promise.resolve([]),
+    noteFiles: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null })
+  })
+  act(() =>
+    registrationsFor('course', ['panel'], registry).panel({
+      id: 'course',
+      title: 'Course',
+      icon: null,
+      render: ({ host: given }) => {
+        app = given
+        return null
+      }
+    })
+  )
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Open Course"]')!.click())
+  const settle = (open: () => void): Promise<void> => act(async () => {
+    open()
+    await vi.dynamicImportSettled()
+  })
+  await settle(() => app.openPdf('Old/Slides.pdf', 3))
+  expect(app.view).toMatchObject({ kind: 'pdf', path: 'Old/Slides.pdf', space: 'Old' })
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  const firstRequest = host.querySelector('figure')!.dataset.request
+  await settle(() => app.openPdf('Old/Slides.pdf', 3))
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  expect(host.querySelector('figure')!.dataset.request).not.toBe(firstRequest)
+  await settle(() => app.openPdf('Old/Exercises.pdf'))
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Exercises.pdf at the last page read')
+  await settle(() => app.openNote('Old/Cells.md'))
+  expect(app.view).toMatchObject({ kind: 'note', path: 'Old/Cells.md' })
+  await settle(() => app.openFolder('Elsewhere'))
+  expect(app.view).toMatchObject({ kind: 'folder', path: 'Elsewhere', space: null })
   act(() => registry.clear())
 })
 

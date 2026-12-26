@@ -37,6 +37,9 @@ export interface PluginHost {
   openDeck(id: number | null): void
   /** Opens the app's own study page for a deck. */
   study(id: number): void
+  openNote(path: string): void
+  openPdf(path: string, pageNumber?: number): void
+  openFolder(path: string): void
   /** Opens one of the plug-in's pages (registered with `register.page`). */
   openPage(pageId: string, params?: Record<string, unknown>): void
   /** Leaves a plug-in's page: back to the deck. */

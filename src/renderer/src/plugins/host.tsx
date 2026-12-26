@@ -12,6 +12,9 @@ export interface HostBase {
   reload: () => Promise<void>
   openDeck: (id: number | null) => void
   study: (id: number) => void
+  openNote: PluginHost['openNote']
+  openPdf: PluginHost['openPdf']
+  openFolder: PluginHost['openFolder']
   openPage: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void
   closePage: () => void
   openPanel: (pluginId: string, panelId: string, request?: unknown) => void
@@ -30,6 +33,9 @@ const STANDALONE: HostBase = {
   reload: () => Promise.resolve(),
   openDeck: none,
   study: none,
+  openNote: none,
+  openPdf: none,
+  openFolder: none,
   openPage: none,
   closePage: none,
   openPanel: none,
@@ -52,6 +58,9 @@ export const toPluginHost = (base: HostBase, pluginId: string): PluginHost => ({
   reload: base.reload,
   openDeck: base.openDeck,
   study: base.study,
+  openNote: base.openNote,
+  openPdf: base.openPdf,
+  openFolder: base.openFolder,
   openPage: (pageId, params) => base.openPage(pluginId, pageId, params),
   closePage: base.closePage,
   openPanel: (panelId, request) => base.openPanel(pluginId, panelId, request),
