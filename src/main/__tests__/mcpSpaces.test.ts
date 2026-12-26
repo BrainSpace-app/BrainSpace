@@ -567,7 +567,7 @@ it('puts only plug-in widgets on offer and stored images in a space', () => {
   registerSpaceTools(
     { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
     service,
-    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }] },
+    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }], pluginName: (id) => (id === 'clock' ? 'World clock' : undefined) },
     () => {},
     { hasImage: (name) => name === 'there.png' }
   )
@@ -577,6 +577,7 @@ it('puts only plug-in widgets on offer and stored images in a space', () => {
   expect(() => add({ kind: 'image', image: 'gone.png' })).toThrow('no image')
   expect(groupsOf('Math')).toEqual([])
   add({ kind: 'plugin', plugin_id: 'clock', block_id: 'time' })
+  expect(readSpaces(service.settings().spaces).Math.groups[0].modules[0]).toMatchObject({ kind: 'plugin', pluginId: 'clock', blockId: 'time', title: 'Time', pluginName: 'World clock' })
   add({ kind: 'image' })
   const { module_id } = add({ kind: 'image', image: 'there.png' })
   expect(() => seen.update_space_module({ path: 'Math', module_id, image: 'gone.png' })).toThrow('no image')

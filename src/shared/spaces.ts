@@ -22,6 +22,8 @@ export interface SpaceLook {
 
 const BACKGROUND_KEY = /^plugin:[a-z0-9][a-z0-9._-]*\/[a-z][a-z0-9-]*$/
 
+export const pluginOfBackground = (background: string): string => background.slice('plugin:'.length).split('/')[0]
+
 export const lookOf = ({ color, pattern, background }: SpaceLook): SpaceLook => ({ color, pattern, ...(background && { background }) })
 
 export function withLook<T extends SpaceLook>(target: T, look: SpaceLook): T {
@@ -62,7 +64,7 @@ export type SpaceModuleKind =
   /** The part of the app's calendar that belongs to the space. */
   | { kind: 'calendar' }
   | { kind: 'exam'; title: string; date: string | null; eventId?: string }
-  | { kind: 'plugin'; pluginId: string; blockId: string }
+  | { kind: 'plugin'; pluginId: string; blockId: string; title?: string; pluginName?: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
 export type SpaceModule = SpaceModuleKind & { id: string; w: number; collapsed: boolean }
@@ -120,6 +122,11 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   plugin: 2
 }
 
+export function nameOfPluginId(id: string): string {
+  const words = id.replace(/[-_.]+/g, ' ').trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : id
+}
+
 export const newId = (): string => Math.random().toString(36).slice(2, 10)
 
 /** A new module of a kind, at its usual width. */
@@ -136,6 +143,9 @@ export const newGroup = (title: string, modules: SpaceModule[] = []): SpaceGroup
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown, fallback: T): T =>
   list.includes(value as T) ? (value as T) : fallback
+const LABEL_LIMIT = 200
+const readLabel = <K extends string>(key: K, value: unknown): { [P in K]?: string } =>
+  (typeof value === 'string' && value !== '' ? { [key]: value.slice(0, LABEL_LIMIT) } : {}) as { [P in K]?: string }
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 export function readSpaceDefaults(stored: unknown): SpaceDefaults {
@@ -189,7 +199,9 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
       return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null, ...(typeof r.eventId === 'string' && r.eventId && { eventId: r.eventId }) }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
-      return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null
+      return typeof r.pluginId === 'string' && typeof r.blockId === 'string' 
+        ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId, ...readLabel('title', r.title), ...readLabel('pluginName', r.pluginName) }
+        : null
   }
   return null
 }

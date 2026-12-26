@@ -141,7 +141,7 @@ const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'
 let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
-const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
+const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, pluginName: (id) => plugins.list().find((plugin) => plugin.id === id)?.name, currentView: () => currentView }
 const dataAccess: DataAccess = {
   importAnki,
   sync: { status: () => sync.status(), now: () => sync.now() },

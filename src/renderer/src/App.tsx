@@ -867,6 +867,7 @@ export function App() {
         onSearch={() => setSearchOpen('space')}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
+        onOpenPlugins={() => openSettings('plugins')}
         reloadDecks={reload}
         onMoved={noteMoved}
         onImported={imported}

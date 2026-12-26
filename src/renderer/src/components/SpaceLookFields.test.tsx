@@ -117,10 +117,10 @@ describe('SpaceLookFields', () => {
   it('shows the color and pattern to fall back on while the plug-in is off, and lets go of it when they are chosen', async () => {
     await show(STARS, [])
     expect(chosen()).toEqual(['Lilac', 'Rings'])
-    expect(host.textContent).toContain('a plug-in that is off')
+    expect(host.textContent).toContain('which is not on here')
     await click(radio('Lilac'))
     expect(onChange).toHaveBeenLastCalledWith({ color: 'lilac', pattern: 'rings' })
-    expect(host.textContent).not.toContain('a plug-in that is off')
+    expect(host.textContent).not.toContain('which is not on here')
   })
 })
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, nameOfPluginId, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -183,4 +183,13 @@ it('marks the statistics a new space starts with, and nothing the learner added'
   expect(onlyStarterGroup([{ ...fresh.groups[0], id: 'own' }])).toBe(false)
   expect(onlyStarterGroup([...fresh.groups, newGroup('Plan')])).toBe(false)
   expect(onlyStarterGroup([{ ...fresh.groups[0], modules: [...fresh.groups[0].modules, newModule({ kind: 'stats' })] }])).toBe(false)
+})
+
+it('keeps the names of a plug-in widget, so that others see which plug-in they lack', () => {
+  const named = { id: 'b', kind: 'plugin', pluginId: 'word-cloud', blockId: 'cloud', title: 'Words', pluginName: 'Cloud of words', w: 2, collapsed: false }
+  const read = (module: object): unknown => readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [module] }] } }).A.groups[0].modules[0]
+  expect(read(named)).toEqual(named)
+  expect(read({ ...named, title: 7, pluginName: '' })).not.toHaveProperty('title')
+  expect(read({ ...named, title: 7, pluginName: '' })).not.toHaveProperty('pluginName')
+  expect(nameOfPluginId('word-cloud')).toBe('Word cloud')
 })
