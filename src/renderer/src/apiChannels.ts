@@ -1,4 +1,5 @@
 import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
+import type { DataChange } from '../../shared/dataChange'
 import type { PluginNotice } from '../../shared/plugins'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 
@@ -239,7 +240,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
       return (await response.json()) as ImportedIntoFolder
     },
     onMenu: on<MenuCommand>('menu'),
-    onDataChanged: on<void>('data:changed'),
+    onDataChanged: on<DataChange | undefined>('data:changed'),
     onExternalChange: on<ExternalChange>('mcp:changed'),
     onDeckFileOpened: on<void>('deckFile:opened'),
     onDeckFileProgress: on<ImportProgress>('deckFile:progress'),

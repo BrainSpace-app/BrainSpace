@@ -52,6 +52,10 @@ export class LiveNotes implements LiveTexts {
     return this.notes.size > 0
   }
 
+  get isWatched(): boolean {
+    return this.sessions.size > 0
+  }
+
   get isEdited(): boolean {
     return [...this.notes.values()].some((note) => note.isEdited && !note.isOver)
   }

@@ -9,7 +9,8 @@ import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncController } from '../../main/sync'
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
-import { LIVE_INTERVAL_MS, SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
+import type { DataChange } from '../../shared/dataChange'
+import { LIVE_INTERVAL_MS, SYNC_FILES_SETTING, SYNC_SETTING, TYPING_GAP_MS } from '../controller'
 import { createVault } from '../crypto'
 import { ServerClient, ServerTransport, serverVault } from '../server'
 import { FakeSpaceServer } from './fakeSpaceServer'
@@ -27,6 +28,7 @@ let service: Service
 let say: (kind: string, data?: string) => void
 let followed: (readonly string[] | null)[]
 let listed: number
+let told: (DataChange | undefined)[]
 let isLiveBefore: PropertyDescriptor | undefined
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -49,6 +51,7 @@ beforeEach(async () => {
   now = 1_000_000_000
   isLive = false
   followed = []
+  told = []
   server = new FakeSpaceServer()
   isLiveBefore = Object.getOwnPropertyDescriptor(ServerTransport.prototype, 'isLive')
   Object.defineProperty(ServerTransport.prototype, 'isLive', { configurable: true, get: () => isLive })
@@ -77,7 +80,7 @@ beforeEach(async () => {
     media: new MediaStore(join(dir, 'media')),
     backupDir: join(dir, 'backups'),
     emit: () => {},
-    changed: () => {},
+    changed: (change) => void told.push(change),
     clock: () => now,
     fetch: server.fetch,
     library: new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
@@ -178,4 +181,38 @@ it('reads the members again only when they changed', async () => {
   say('changed', space())
   await sleep(300)
   expect(requests('/members')).toBe(1)
+})
+
+it('tells the window nothing when nothing came', async () => {
+  told.length = 0
+  write(NOTE, '# Groups\nMine.\n')
+  await sync.now()
+  await sync.now()
+  expect(told).toEqual([])
+})
+
+it('waits with the file of a note that is being typed in, and sends it when the note is left', async () => {
+  await sync.sharedSpaceOpen('Algebra')
+  await quiet()
+  const session = (await sync.liveNoteJoin(NOTE, '# Groups\n'))!
+  expect(session).not.toBeNull()
+  await quiet()
+  write(NOTE, '# Groups\nTyped.\n')
+  await sleep(1500)
+  tick()
+  await sleep(200)
+  expect(listed).toBe(0)
+  sync.liveNoteLeave(session)
+  await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 2000)
+})
+
+it('sends the file of a note that is being typed in after the gap', async () => {
+  await sync.sharedSpaceOpen('Algebra')
+  await quiet()
+  await sync.liveNoteJoin(NOTE, '# Groups\n')
+  await quiet()
+  write(NOTE, '# Groups\nTyped.\n')
+  now += TYPING_GAP_MS
+  tick()
+  await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 2000)
 })

@@ -10,6 +10,8 @@ import type { SecretStore } from '../main/secrets'
 import type { Service } from '../main/service'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, KeysNotTrusted, openWithVault, readKeyPair, readOwners, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeOwners, writeVerified, type KeyTrust, type KnownKeys, type VerifiedUser } from './crypto'
 import { SyncEngine, type KeepDeck, type SyncResult } from './engine'
+import type { DataChange } from '../shared/dataChange'
+import { ChangeLog } from './changeLog'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
@@ -46,7 +48,8 @@ const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
 export const LIVE_INTERVAL_MS = 60 * 60_000
 export const WAKE_MS = 50
-export const LOCAL_CHECK_MS = 500
+export const LOCAL_CHECK_MS = 1_000
+export const TYPING_GAP_MS = 5_000
 const FILES_SETTLE_MS = 200
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
@@ -219,7 +222,7 @@ export interface SyncCoreDeps {
   /** Tells the window the status. */
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
-  changed: () => void
+  changed: (change?: DataChange) => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
@@ -274,6 +277,8 @@ const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncin
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
 export class SyncCore {
+  private readonly changeLog = new ChangeLog()
+  private readonly watchedLibrary: LibraryHost | undefined
   private engine: SyncEngine
   private readonly clock: () => number
   private config: Stored
@@ -303,6 +308,7 @@ export class SyncCore {
 
   constructor(private readonly deps: SyncCoreDeps) {
     this.clock = deps.clock ?? Date.now
+    this.watchedLibrary = deps.platform.library && this.changeLog.watching(deps.platform.library)
     this.spaces = new SpaceSharing(this.spaceHost())
     const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
     this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {}, othersDocs: stored?.othersDocs ?? stored?.server?.othersDocs ?? [] }
@@ -333,7 +339,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck, live: () => this.liveNotes })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.watchedLibrary, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck, live: () => this.liveNotes })
   }
 
   /**
@@ -1054,7 +1060,7 @@ export class SyncCore {
       await this.spaces.afterSync()
       if (!this.live.server.error && this.live.server.server?.codec.withoutTrustedKey().length) this.live.server.error = new KeysNotTrusted().message
     }
-    if (changed) this.deps.changed()
+    if (changed) this.tellChange()
     this.tellActivity()
   }
 
@@ -1118,14 +1124,26 @@ export class SyncCore {
     this.writeSettings()
   }
 
+  private async engineSync(transport: Transport, place: SyncPlace): Promise<SyncResult> {
+    const result = await this.engine.sync(transport, place)
+    if (result.cards) this.changeLog.noteCards()
+    return result
+  }
+
+  private tellChange(): void {
+    const change = this.changeLog.take()
+    if (change) this.deps.changed(change)
+  }
+
   private async syncOnce(place: SyncPlace): Promise<SyncResult> {
     try {
-      return await this.engine.sync((await this.open(place))!, place)
+      return await this.engineSync((await this.open(place))!, place)
     } catch (e) {
       if (!(e instanceof DeviceIdTaken)) throw e
       this.newDevice()
+      this.changeLog.noteCards()
       // the first sync may have written what it pulled into the database before the id was found taken
-      return { ...(await this.engine.sync((await this.open(place))!, place)), changed: true }
+      return { ...(await this.engineSync((await this.open(place))!, place)), changed: true }
     }
   }
 
@@ -1517,11 +1535,11 @@ export class SyncCore {
         this.note()
         const transport = await this.open('server')
         if (transport) {
-          const result = await this.engine.sync(transport, 'server')
+          const result = await this.engineSync(transport, 'server')
           // as in syncWith: a deck shared with this user may have arrived, and stays out of unencrypted storage
           if (transport instanceof ServerTransport && transport.listed) this.rememberShared(transport)
           // the window is told now, so a change the retry read is not lost when the snapshot below fails
-          if (result.changed) this.deps.changed()
+          if (result.changed) this.tellChange()
         }
       }
       const state = this.engine.state(doc)
@@ -1661,7 +1679,7 @@ export class SyncCore {
   }
 
   private sharedMounts(): SharedSpaceMount[] {
-    return readSharedSpaces(this.deps.service.settings()[SHARED_SPACES_SETTING])
+    return readSharedSpaces(this.deps.service.setting(SHARED_SPACES_SETTING))
   }
 
   private readonly sharedAlone = new Map<string, boolean>()
@@ -1873,7 +1891,7 @@ export class SyncCore {
   private followed: { transport: ServerTransport | null; docs: string[] } = { transport: null, docs: [] }
   private readonly watchedFolders = new Map<string, () => void>()
   private localCheck: ReturnType<typeof setInterval> | null = null
-  private waking: ReturnType<typeof setTimeout> | null = null
+  private waking: { timer: ReturnType<typeof setTimeout>; at: number } | null = null
   private filesTouched = false
 
   private isLive(): boolean {
@@ -1908,7 +1926,7 @@ export class SyncCore {
       if (this.watchedFolders.has(path)) continue
       const stop = this.deps.platform.library?.watchFolder?.(path, () => {
         this.filesTouched = true
-        if (this.isLive()) this.wakeSoon(FILES_SETTLE_MS)
+        if (this.isLive()) this.wakeForFiles()
       })
       if (stop) this.watchedFolders.set(path, stop)
     }
@@ -1926,8 +1944,18 @@ export class SyncCore {
   }
 
   private wakeSoon(after = WAKE_MS): void {
-    if (this.waking || !this.timer) return
-    this.waking = setTimeout(() => void this.wake(), after)
+    const at = performance.now() + after
+    if (!this.timer || (this.waking && this.waking.at <= at)) return
+    if (this.waking) clearTimeout(this.waking.timer)
+    this.waking = { timer: setTimeout(() => void this.wake(), after), at }
+  }
+
+  private wakeForFiles(): void {
+    this.wakeSoon(Math.max(FILES_SETTLE_MS, this.typingWait()))
+  }
+
+  private typingWait(): number {
+    return this.isLive() && this.liveNotes?.isWatched ? this.live.server.lastAttempt + TYPING_GAP_MS - this.clock() : 0
   }
 
   private async wake(): Promise<void> {
@@ -1935,9 +1963,11 @@ export class SyncCore {
     this.waking = null
     const { server } = this.live
     if (!this.timer || !this.connected().includes('server') || this.locked('server') || this.clock() < server.nextAt) return
+    const hasWork = server.poked || this.engine.hasWork([this.target('server')])
+    if (!hasWork && this.filesTouched && this.typingWait() > 0) return this.wakeForFiles()
     const wasTouched = this.filesTouched
     this.filesTouched = false
-    if (server.poked || (wasTouched && this.engine.libraryChanged()) || this.engine.hasWork([this.target('server')])) await this.syncChanges(['server'])
+    if (hasWork || (wasTouched && this.engine.libraryChanged())) await this.syncChanges(['server'])
   }
 
   private workers: SpaceWorkers | null = null
@@ -2028,8 +2058,8 @@ export class SyncCore {
 
   private presenceOf(doc: string): ServerTransport | null {
     const { server, transport } = this.live.server
-    const isMounted = this.sharedMounts().some((mount) => mount.doc === doc)
-    return isMounted && server?.features.includes('presence') && transport instanceof ServerTransport ? transport : null
+    if (!server?.features.includes('presence') || !(transport instanceof ServerTransport)) return null
+    return this.sharedMounts().some((mount) => mount.doc === doc) ? transport : null
   }
 
   private sharedNoteAt(path: string): { doc: string; uid: string } | null {
@@ -2063,6 +2093,10 @@ export class SyncCore {
 
   liveNoteLeave(session: string): void {
     this.liveNotes?.leave(session)
+    if (!this.liveNotes?.isWatched && this.isLive()) {
+      this.filesTouched = true
+      this.wakeForFiles()
+    }
   }
 
   private folderOfDeck(id: number): string | null {
@@ -2153,7 +2187,7 @@ export class SyncCore {
     const stuck = connected.every((place) => this.live[place].error !== null)
     if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
     let changed: boolean | null = null
-    const libraryChanged = (): boolean => (changed ??= this.engine.libraryChanged())
+    const libraryChanged = (): boolean => (changed ??= this.typingWait() <= 0 && this.engine.libraryChanged())
     const due = connected.filter((place) => {
       const live = this.live[place]
       const { kind } = this.config[place]!.target
@@ -2173,7 +2207,8 @@ export class SyncCore {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.isStopped = true
-    if (this.waking) clearTimeout(this.waking)
+    if (this.waking) clearTimeout(this.waking.timer)
+    this.waking = null
     this.watchFolders([])
     this.signInAttempt?.cancel()
     await this.running

@@ -73,7 +73,7 @@ export function createSync({ store, service, host, media }: { store: Store; serv
     service,
     platform: mobilePlatform(host, media),
     emit: (status) => host.emit('sync:status', status),
-    changed: () => host.emit('data:changed', undefined),
+    changed: (change) => host.emit('data:changed', change),
     onPresence: (presence) => host.emit('sync:presence', presence),
     onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces),
     onSpaceActivity: (space) => host.emit('spaceActivity:changed', space),

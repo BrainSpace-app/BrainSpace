@@ -249,6 +249,7 @@ const KIND_NAMES: Record<keyof Changed, string> = { decks: 'deck', cards: 'card'
 export interface SyncResult {
   /** Whether the database changed, so the window should reload. */
   changed: boolean
+  cards: boolean
   pulled: number
   pushed: number
 }
@@ -1488,7 +1489,7 @@ export class SyncEngine {
     const nothing = !this.doubled.size && !this.unclear.size && pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
     const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
     if (nothing && !retrying && !this.live && !this.mediaWaiting && !this.library?.needsExchange() && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
-      return { changed: false, pulled: 0, pushed: 0 }
+      return { changed: false, cards: false, pulled: 0, pushed: 0 }
     }
     this.open()
 
@@ -1646,7 +1647,8 @@ export class SyncEngine {
       }
     }
     this.compact(false)
-    return { changed: changed || arranged || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+    const cards = changed || fetched || recovered
+    return { changed: cards || arranged, cards, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
   }
 
   private pastOwn(target: string, docId: string, seq: number | void): void {
