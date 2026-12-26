@@ -55,6 +55,17 @@ describe('the plug-in registry', () => {
     expect(registry.get('noteTool')).toHaveLength(0)
   })
 
+  it('registers a part of making a space only when space.setup is declared and it says what to do afterwards', () => {
+    const registry = new Registry()
+    const setup = { id: 'course', title: 'Course', render: () => null, onCreated: () => {} }
+    expect(() => registrationsFor('a', ['dashboard.block'], registry).spaceSetup(setup)).toThrow(/space\.setup/)
+    const register = registrationsFor('a', ['space.setup'], registry)
+    expect(() => register.spaceSetup({ id: 'course', title: 'Course', render: () => null } as never)).toThrow(/needs id, title, render, onCreated/)
+    register.spaceSetup(setup)
+    expect(registry.get('spaceSetup')).toEqual([{ pluginId: 'a', item: setup }])
+    expect(() => register.spaceSetup(setup)).toThrow(/twice/)
+  })
+
   it('accepts a menu item only for an id the manifest declares', () => {
     const registry = new Registry()
     const handler = { id: 'talk', run: () => {} }

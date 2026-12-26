@@ -7,3 +7,6 @@
 .panelToggle[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .panelToggle svg { width: 1.1333rem; height: 1.1333rem; }
 .unavailable { display: grid; justify-items: start; gap: 0.8rem; }
+.setups { display: grid; gap: 1.2rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.setup { display: grid; gap: 0.6rem; min-width: 0; }
+.setup h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }

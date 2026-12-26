@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
+import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FolderOptions } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { DEFAULT_SPACE_DEFAULTS, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import type { PluginBackgroundGroup } from '../../../shared/pluginBackgrounds'
+import type { PluginSpaceSetup } from '../../../shared/pluginUi'
 import { SpaceBackgroundsContext } from '../plugins/backgrounds'
+import { registrationsFor, registry } from '../plugins/registry'
+import type { SpaceSetupValues } from '../plugins/spaceSetup'
 import type { SpacePlace, SpaceTarget } from '../spaceOnboarding'
 import { SpaceOnboarding } from './SpaceOnboarding'
 
@@ -27,7 +31,7 @@ const PAPERS: PluginBackgroundGroup[] = [
 
 let root: Root
 let host: HTMLElement
-const onCreate = vi.fn<(place: SpacePlace, space: Space, limits: FolderOptions | null) => Promise<void>>()
+const onCreate = vi.fn<(place: SpacePlace, space: Space, limits: FolderOptions | null, setups: SpaceSetupValues) => Promise<void>>()
 const onClose = vi.fn()
 
 beforeEach(() => {
@@ -48,6 +52,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
+  vi.restoreAllMocks()
 })
 
 const settle = (): Promise<void> =>
@@ -208,7 +214,7 @@ describe('SpaceOnboarding', () => {
     expect(nameInput()!.value).toBe('Physics')
     await submitName('Physics 2')
     await click(button('Skip and create'))
-    expect(onCreate).toHaveBeenLastCalledWith({ kind: 'new', parent: '', name: 'Physics 2' }, expect.objectContaining({ color: 'peach' }), null)
+    expect(onCreate).toHaveBeenLastCalledWith({ kind: 'new', parent: '', name: 'Physics 2' }, expect.objectContaining({ color: 'peach' }), null, {})
   })
 
   it('goes on with Enter, leaves a new choice to it first, and ignores a held key', async () => {
@@ -280,5 +286,117 @@ describe('SpaceOnboarding', () => {
     await click(button('Skip and create'))
     expect(currentStep()).toBe('Step 2: Background')
     expect(alertText()).toBe('The settings could not be saved')
+  })
+})
+
+describe('with a plug-in that takes part', () => {
+  const folder: SpaceTarget = { kind: 'folder', path: 'Art' }
+  const register = (render: PluginSpaceSetup['render'], id = 'course'): void =>
+    registrationsFor('school', ['space.setup'], registry).spaceSetup({ id, title: `School ${id}`, render, onCreated: () => {} })
+  const courses: PluginSpaceSetup['render'] = ({ name, value, onChange }) => (
+    <>
+      <p>
+        {name}: {typeof value === 'number' ? value : 'none'}
+      </p>
+      <button onClick={() => onChange(42)}>Pick 42</button>
+      <button onClick={() => onChange(undefined)}>Pick none</button>
+      <input aria-label="Filter courses" />
+    </>
+  )
+  const setups = (): SpaceSetupValues => onCreate.mock.calls[0][3]
+
+  it('has no step for plug-ins without one', async () => {
+    await open()
+    expect(dialog().querySelectorAll('ol li')).toHaveLength(5)
+    expect(dialog().textContent).not.toContain('Plug-ins')
+  })
+
+  it('shows its part last with the name of the space, and hands on what was chosen', async () => {
+    register(courses)
+    await open()
+    await submitName(' Physics ')
+    await click(button('Step 6: Plug-ins'))
+    expect(document.activeElement?.textContent).toBe('Connect your plug-ins')
+    expect(dialog().textContent).toContain('School course')
+    expect(dialog().textContent).toContain('Physics: none')
+    await click(button('Pick 42'))
+    await click(button('Back'))
+    await click(button('Next'))
+    expect(dialog().textContent).toContain('Physics: 42')
+    await click(button('Create space'))
+    expect(setups()).toEqual({ 'school/course': 42 })
+  })
+
+  it('can be skipped', async () => {
+    register(courses)
+    await open()
+    type(nameInput()!, 'Physics')
+    await click(button('Skip and create'))
+    expect(setups()).toEqual({})
+  })
+
+  it('keeps the values of several parts apart', async () => {
+    register(courses)
+    register(({ value, onChange }) => <button onClick={() => onChange('b')}>Other {String(value)}</button>, 'other')
+    await open(folder)
+    await click(button('Step 5: Plug-ins'))
+    await click(button('Pick 42'))
+    await click(button('Other undefined'))
+    await click(button('Create space'))
+    expect(setups()).toEqual({ 'school/course': 42, 'school/other': 'b' })
+  })
+
+  it('leaves Enter to the part, and creates the space with Enter on the heading only', async () => {
+    register(courses)
+    await open(folder)
+    await click(button('Step 5: Plug-ins'))
+    const heading = document.activeElement!
+    const filter = dialog().querySelector<HTMLInputElement>('[aria-label="Filter courses"]')!
+    expect(await pressEnter(filter)).toBe(false)
+    expect(onCreate).not.toHaveBeenCalled()
+    await pressEnter(heading)
+    expect(onCreate).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the focus and Escape to a pop-up of the plug-in, and closes with Escape otherwise', async () => {
+    register(() => createPortal(<button>In a pop-up</button>, document.body))
+    await open(folder)
+    await click(button('Step 5: Plug-ins'))
+    const popup = [...document.querySelectorAll('button')].find((b) => b.textContent === 'In a pop-up')!
+    const escape = (from: Element): boolean => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      act(() => void from.dispatchEvent(event))
+      return event.defaultPrevented
+    }
+    act(() => popup.focus())
+    expect(document.activeElement).toBe(popup)
+    expect(escape(popup)).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(escape(button('Create space'))).toBe(true)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('leaves out a part that throws and forgets its value, and still creates the space', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    register(({ value, onChange }) => {
+      if (value) throw new Error('broken')
+      return <button onClick={() => onChange(1)}>Break</button>
+    })
+    await open(folder)
+    await click(button('Step 5: Plug-ins'))
+    await click(button('Break'))
+    expect(dialog().textContent).toContain('school failed')
+    await click(button('Create space'))
+    expect(setups()['school/course']).toBeUndefined()
+  })
+
+  it('goes back to the last step left when the plug-in is turned off', async () => {
+    register(courses)
+    await open(folder)
+    await click(button('Step 5: Plug-ins'))
+    act(() => registry.removePlugin('school'))
+    expect(currentStep()).toBe('Step 4: Daily goal')
+    await click(button('Create space'))
+    expect(onCreate).toHaveBeenCalledOnce()
   })
 })
