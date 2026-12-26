@@ -111,7 +111,8 @@ To add someone without a link, enter their user name under **Members**, click **
 
 ## Joining a space
 
-On a Mac, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. Everywhere else:
+On a Mac, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. If you are connected to
+this server already, you do not sign in again. Everywhere else:
 
 1. Copy the link, or the whole invitation.
 2. Open **All spaces** and click **Join a shared space…**. It is also under **New** in the sidebar.
@@ -129,10 +130,13 @@ that.
 **Not connected yet?** After step 3 the window helps you, and then goes on with step 4:
 
 1. Click **Sign in…**. Your browser opens. Enter your user name, for example `ada`, and the password of your account.
-   Without an account, create one there, or ask whoever sent you the link.
-2. **Choose a sync password**, repeat it and click **Connect**. It is not the password of your account. If you use this
-   account on another device already, enter the sync password from there.
+   Without an account, create one there, or ask whoever sent you the link. Then BrainSpace comes to the front again.
+2. Choose a **sync password**, repeat it and click **Connect**. This is not a second sign-in: it encrypts your data and is
+   not the password of your account. If you use this account on another device already, enter the sync password from there.
 3. Save the **recovery key** and click **I have saved it**.
+
+You do this once. If you close the window after step 1, open the link again: as long as BrainSpace stays open, it goes on
+with step 2. For another account, click **Sign in differently**.
 
 From then on all your decks and notes sync with this server, encrypted.
 
@@ -264,7 +268,7 @@ still shows them. The space gets the deck once you removed them.
 - **“Sharing needs a sync server that all of you can reach.”** Click **Open sync settings** and set up **Sync server**, not
   only the cloud folder.
 - **“You are signed out of the sync server.”** Click **Sign in again…**.
-- **“Sync is locked.”** Enter your sync password and click **Unlock**.
+- **“Sync is locked.”** Enter your sync password, not the password of your account, and click **Unlock**.
 - **“Your sync server is too old to share spaces.”** Ask whoever runs the server to update it.
 - **“Shared spaces need “Sync notes and files”.”** Click **Turn on**.
 - **“The deck … is shared on its own.”** Click **Show** and remove its members. Then share the space.
