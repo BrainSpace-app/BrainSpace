@@ -270,7 +270,7 @@ const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, takeOpenedLink, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...appleCalendarHandlers(service),
-  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined) }),
+  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined), annotated: () => sync.libraryTouched() }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }

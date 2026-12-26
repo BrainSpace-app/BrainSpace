@@ -6,7 +6,7 @@ import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import { isExam, type ExamEvent } from '../shared/exam'
 import type { PdfAnnotation } from '../shared/pdfs'
 import { readSpaces } from '../shared/spaces'
-import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
+import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, mergeMark, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, isPath, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
 import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
@@ -771,6 +771,9 @@ export class Library {
           shared.delete(key)
           there.delete(key)
         }
+      } else if (known?.local && theirs && theirs !== known.remote && key.startsWith(MARK)) {
+        const merged = mergeMark(known.local, mine, theirs)
+        if (merged !== theirs) send(key, merged)
       } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) send(key, mine)
     }
     return sent

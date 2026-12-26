@@ -1895,10 +1895,7 @@ export class SyncCore {
     }
     for (const path of paths) {
       if (this.watchedFolders.has(path)) continue
-      const stop = this.deps.platform.library?.watchFolder?.(path, () => {
-        this.filesTouched = true
-        if (this.isLive()) this.wakeForFiles()
-      })
+      const stop = this.deps.platform.library?.watchFolder?.(path, () => this.libraryTouched())
       if (stop) this.watchedFolders.set(path, stop)
     }
     if (paths.length) this.localCheck ??= setInterval(() => this.checkLocal(), LOCAL_CHECK_MS)
@@ -1919,6 +1916,11 @@ export class SyncCore {
     if (!this.timer || (this.waking && this.waking.at <= at)) return
     if (this.waking) clearTimeout(this.waking.timer)
     this.waking = { timer: setTimeout(() => void this.wake(), after), at }
+  }
+
+  libraryTouched(): void {
+    this.filesTouched = true
+    if (this.isLive()) this.wakeForFiles()
   }
 
   private wakeForFiles(): void {
@@ -2065,10 +2067,7 @@ export class SyncCore {
 
   liveNoteLeave(session: string): void {
     this.liveNotes?.leave(session)
-    if (!this.liveNotes?.isWatched && this.isLive()) {
-      this.filesTouched = true
-      this.wakeForFiles()
-    }
+    if (!this.liveNotes?.isWatched && this.isLive()) this.libraryTouched()
   }
 
   private folderOfDeck(id: number): string | null {
