@@ -46,6 +46,15 @@ describe('the plug-in registry', () => {
     }
   })
 
+  it('registers a notes editor tool only when note.toolbar is declared, and not for editor.toolbar', () => {
+    const registry = new Registry()
+    const tool = { id: 'n', label: 'N', icon: null, run: () => {} }
+    expect(() => registrationsFor('a', ['editor.toolbar'], registry).noteTool(tool)).toThrow(/note\.toolbar/)
+    expect(() => registrationsFor('a', ['note.toolbar'], registry).editorTool(tool)).toThrow(/editor\.toolbar/)
+    expect(() => registrationsFor('a', ['note.toolbar'], registry).noteTool({ id: 'n', label: 'N' } as never)).toThrow(/needs id, label, run/)
+    expect(registry.get('noteTool')).toHaveLength(0)
+  })
+
   it('registers a part of making a space only when space.setup is declared and it says what to do afterwards', () => {
     const registry = new Registry()
     const setup = { id: 'course', title: 'Course', render: () => null, onCreated: () => {} }
@@ -55,15 +64,6 @@ describe('the plug-in registry', () => {
     register.spaceSetup(setup)
     expect(registry.get('spaceSetup')).toEqual([{ pluginId: 'a', item: setup }])
     expect(() => register.spaceSetup(setup)).toThrow(/twice/)
-  })
-
-  it('registers a notes editor tool only when note.toolbar is declared, and not for editor.toolbar', () => {
-    const registry = new Registry()
-    const tool = { id: 'n', label: 'N', icon: null, run: () => {} }
-    expect(() => registrationsFor('a', ['editor.toolbar'], registry).noteTool(tool)).toThrow(/note\.toolbar/)
-    expect(() => registrationsFor('a', ['note.toolbar'], registry).editorTool(tool)).toThrow(/editor\.toolbar/)
-    expect(() => registrationsFor('a', ['note.toolbar'], registry).noteTool({ id: 'n', label: 'N' } as never)).toThrow(/needs id, label, run/)
-    expect(registry.get('noteTool')).toHaveLength(0)
   })
 
   it('accepts a menu item only for an id the manifest declares', () => {
