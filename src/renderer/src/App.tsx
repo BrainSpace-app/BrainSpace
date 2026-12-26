@@ -59,7 +59,7 @@ import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
 import { usePlugins } from './plugins/info'
 import { isPdfPath, pdfName } from '../../shared/pdfs'
-import { onOpenPdfReference } from './pdfSession'
+import { onOpenPdfReference, pdfsChanged } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
 import { splitAfterMove, type OpenPane } from './splitView'
@@ -326,16 +326,18 @@ export function App() {
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    let waiting = { cards: false, tree: false, written: false }
+    let waiting: { cards: boolean; tree: boolean; written: string[] } = { cards: false, tree: false, written: [] }
     const off = window.api.onDataChanged((change = EVERYTHING) => {
       clearTimeout(timer)
       if (change.settings) void reloadSettings()
-      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: waiting.written || change.written.length > 0 }
+      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: [...waiting.written, ...change.written] }
       timer = setTimeout(() => {
         const { cards, tree, written } = waiting
-        waiting = { cards: false, tree: false, written: false }
+        waiting = { cards: false, tree: false, written: [] }
         if (cards) reload().catch(() => {})
-        if (tree || written) notesChangedElsewhere(!tree)
+        if (tree || written.length) notesChangedElsewhere(!tree)
+        const pdfs = written.filter(isPdfPath)
+        if (pdfs.length) pdfsChanged(pdfs)
       }, 300)
     })
     return () => {
@@ -937,6 +939,8 @@ export function App() {
         onDeleteDeck={askDelete}
         onExportDeck={setExporting}
         onForgetAll={(list) => forgetMany(route.path, list)}
+        onSyncSettings={() => openSettings('sync')}
+        onShowSharedDeck={showSharedDeck}
         onFavorite={(on) => favorite(route.path, on)}
       />
     )

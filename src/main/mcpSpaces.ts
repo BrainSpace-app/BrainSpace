@@ -188,6 +188,7 @@ export function registerSpaceTools(
     name: nameOf(m, path),
     width: m.w,
     collapsed: m.collapsed,
+    ...(m.private && { only_for_me: true }),
     ...(m.kind === 'deck' && { deck_id: m.deckId }),
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
@@ -204,7 +205,7 @@ export function registerSpaceTools(
     background: space.background ?? null,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
-    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
+    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, ...(g.private && { only_for_me: true }), modules: g.modules.map((m) => describeModule(m, path)) }))
   })
 
   const linkUrl = (input: string): string => {
@@ -913,9 +914,10 @@ export function registerSpaceTools(
       const found = source.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
       if (!found) throw new Error(`There is no module ${module_id}`)
       const undoToken = undoPoint()
-      const { id: _id, w, collapsed, ...kind } = found
+      const { id: _id, w, collapsed, private: _private, ...kind } = found
+      const isPrivate = found.private === true || source.groups.some((g) => g.private && g.modules.includes(found))
       const exam = found.kind === 'exam' ? examOf(from, found) : null
-      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed, ...(isPrivate && { private: true }) }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]

@@ -80,7 +80,7 @@ const contentKey = (kind: SpaceModuleKind): string | null => (kind.kind === 'dec
 const normalized = (title: string): string => title.trim().toLowerCase()
 
 const findGroup = (groups: readonly SpaceGroup[], { title, alsoNamed = [] }: TemplateGroup): SpaceGroup | undefined =>
-  [title, ...alsoNamed].map((name) => groups.find((g) => normalized(g.title) === normalized(name))).find((g) => g !== undefined)
+  [title, ...alsoNamed].map((name) => groups.find((g) => !g.private && normalized(g.title) === normalized(name))).find((g) => g !== undefined)
 
 function notShown(space: Space, content: readonly SpaceModuleKind[]): SpaceModuleKind[] {
   const seen = new Set(space.groups.flatMap((g) => g.modules).map(contentKey))

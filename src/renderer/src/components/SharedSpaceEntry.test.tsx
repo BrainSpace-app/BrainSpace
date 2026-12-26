@@ -14,7 +14,7 @@ const open = vi.fn(() => Promise.resolve())
 const show = (path: string | null, beside: string | null = null, spaces = [space('Algebra'), space('Physics')]): void =>
   act(() =>
     root.render(
-      <SharedSpacesContext.Provider value={{ spaces, dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }}>
+      <SharedSpacesContext.Provider value={{ spaces, dialog: null, watch: () => () => {}, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }}>
         <SharedPlace path={path} beside={beside} />
       </SharedSpacesContext.Provider>
     )

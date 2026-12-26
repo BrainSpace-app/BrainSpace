@@ -60,7 +60,7 @@ const loadParts = async (): Promise<void> => {
 const show = async (children: ReactNode, { spaces = [summary()], place = 'Algebra', open = [] }: { spaces?: SharedSpaceSummary[]; place?: string | null; open?: OpenItem[] } = {}): Promise<void> => {
   act(() =>
     root.render(
-      <SharedSpacesContext.Provider value={{ spaces, dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }}>
+      <SharedSpacesContext.Provider value={{ spaces, dialog: null, watch: () => () => {}, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }}>
         {children}
         <SpaceActivity place={place} open={open} decks={[{ id: 1, name: 'Rings' } as DeckInfo]} onOpen={onOpen} />
       </SharedSpacesContext.Provider>

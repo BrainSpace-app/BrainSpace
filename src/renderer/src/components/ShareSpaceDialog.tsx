@@ -1,5 +1,5 @@
 import { Check, Copy, Ellipsis, Link2, MessageSquareText, ShieldCheck, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { MemberRole, SharedSpaceInfo, SharedSpaceLink, SharedSpaceMember, SharedSpaceObstacle } from '../../../shared/sharedSpaces'
 import { progressOf, type SyncPerson } from '../../../shared/sync'
 import styles from '../css/ShareSpaceDialog.module.css'
@@ -12,6 +12,7 @@ import { HintButton } from './HintButton'
 import { MemberAvatar } from './MemberAvatars'
 import { Modal } from './Modal'
 import { Step, TurnFilesOn, UnlockServer } from './ServerAccess'
+import { SettingsSection } from './SettingsFields'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -22,6 +23,17 @@ import { Spinner } from './shadcn/spinner'
 import { useSyncStatus } from './SyncProgressText'
 
 type Work = (action: () => Promise<unknown>) => void
+
+interface SharingPlace {
+  path: string
+  notify: Notify
+  onSettings: () => void
+  onShowSpace: (path: string) => void
+  onShowDeck: (deck: string) => void
+  onClose: () => void
+}
+
+const InSettings = createContext(false)
 
 const NEVER = 'never'
 const EXPIRY: [string, string][] = [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], [NEVER, 'Never']]
@@ -57,8 +69,23 @@ function obstacleText(obstacle: SharedSpaceObstacle): string {
   }
 }
 
-function Obstacle({ obstacle, onSettings, onShowDeck, onAgain }: { obstacle: SharedSpaceObstacle; onSettings: () => void; onShowDeck: (deck: string) => void; onAgain: () => void }) {
-  const { share } = useSharedSpaces()
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  if (useContext(InSettings))
+    return (
+      <SettingsSection title={title}>
+        <div className={styles.card}>{children}</div>
+      </SettingsSection>
+    )
+  return (
+    <section className={styles.section} aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function Obstacle({ obstacle, onSettings, onShowSpace, onShowDeck, onAgain }: Pick<SharingPlace, 'onSettings' | 'onShowSpace' | 'onShowDeck'> & { obstacle: SharedSpaceObstacle; onAgain: () => void }) {
   const status = useSyncStatus()
   if (status?.server.target && (status.server.locked || status.server.signedOut)) return <UnlockServer status={status} onUnlocked={onAgain} />
   if (obstacle.kind === 'files-off') return <TurnFilesOn onDone={onAgain} />
@@ -70,7 +97,7 @@ function Obstacle({ obstacle, onSettings, onShowDeck, onAgain }: { obstacle: Sha
       case 'inside-shared':
       case 'contains-shared':
         return (
-          <Button variant="outline" onClick={() => share(obstacle.path)}>
+          <Button variant="outline" onClick={() => onShowSpace(obstacle.path)}>
             Show “{spaceName(obstacle.path)}”
           </Button>
         )
@@ -236,8 +263,7 @@ function Links({ info, choice, onChoice, busy, work, onInfo, notify }: { info: S
   const cannotLink = info.reason === null && info.pendingRemovals.length === 0
   if (!info.canLink && !info.links.length && !cannotLink) return null
   return (
-    <section className={styles.section} aria-labelledby="share-space-link">
-      <h3 id="share-space-link">Invite with a link</h3>
+    <Part title="Invite with a link">
       {info.links.length > 0 && (
         <ul className={styles.list}>
           {info.links.map((link) => (
@@ -254,7 +280,7 @@ function Links({ info, choice, onChoice, busy, work, onInfo, notify }: { info: S
         </div>
       )}
       {!info.canLink && cannotLink && <p className={styles.hint}>Your sync server cannot make links yet. Add people by name.</p>}
-    </section>
+    </Part>
   )
 }
 
@@ -426,12 +452,11 @@ function Member({ member, info, busy, work, onInfo, notify }: { member: SharedSp
   )
 }
 
-export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose }: { path: string; notify: Notify; onSettings: () => void; onShowDeck: (deck: string) => void; onClose: () => void }) {
-  const { spaces } = useSharedSpaces()
+function useSpaceSharing({ path, notify, onClose, ...ways }: SharingPlace) {
+  const { spaces, watch } = useSharedSpaces()
   const [info, setInfo] = useState<SharedSpaceInfo | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [leaving, setLeaving] = useState(false)
   const [choice, setChoice] = useState(DEFAULT_LINK)
   const run = useRun(notify)
   const name = spaceName(path)
@@ -458,6 +483,7 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
     if (!isAsking.current) void read(false)
   }, [read])
   const signature = JSON.stringify(spaces.find((space) => space.path === path)?.members ?? null)
+  useEffect(watch, [watch])
   useEffect(ask, [ask])
   useEffect(load, [load, signature])
   useEffect(() => window.api.onSyncStatus((status) => {
@@ -483,15 +509,15 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
       if (next.canLink && !next.links.length) await makeLink(next, choice, notify, setInfo)
     })
   const obstacle = info?.reason ?? null
-  const body = (): ReactNode => {
-    if (!info && failure !== null) return <Obstacle obstacle={{ kind: 'error', message: failure }} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={ask} />
+  const content = (): ReactNode => {
+    if (!info && failure !== null) return <Obstacle obstacle={{ kind: 'error', message: failure }} {...ways} onAgain={ask} />
     if (!info)
       return (
         <p role="status" className={styles.loading}>
           <Spinner /> Loading…
         </p>
       )
-    const obstacleView = obstacle && <Obstacle obstacle={obstacle} onSettings={onSettings} onShowDeck={onShowDeck} onAgain={ask} />
+    const obstacleView = obstacle && <Obstacle obstacle={obstacle} {...ways} onAgain={ask} />
     if (!info.shared)
       return (
         obstacleView ?? (
@@ -523,8 +549,7 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
           </Alert>
         ))}
         {owner && <Links {...shared} choice={choice} onChoice={setChoice} />}
-        <section className={styles.section} aria-labelledby="share-space-members">
-          <h3 id="share-space-members">Members</h3>
+        <Part title="Members">
           <ul className={styles.list}>
             {info.members.map((member) => (
               <Member key={member.name} member={member} {...shared} />
@@ -532,26 +557,29 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
           </ul>
           {owner && <AddPerson {...shared} />}
           {info.role === 'read' && <p className={styles.hint}>You can only read. Your changes stay on this device.</p>}
-        </section>
+        </Part>
       </div>
     )
   }
 
+  return { info, busy, owner, leave, content: content() }
+}
+
+const leavingText = (owner: boolean): string => (owner ? 'Everyone keeps a copy. Changes no longer reach the others.' : 'The space stays on this device. You get nothing new.')
+const leavingAction = (owner: boolean): string => (owner ? 'Stop sharing' : 'Leave space')
+
+export function ShareSpaceDialog(place: SharingPlace) {
+  const { info, busy, owner, leave, content } = useSpaceSharing(place)
+  const [leaving, setLeaving] = useState(false)
   return (
     <Modal
-      title={`Share “${name}”`}
-      onClose={onClose}
+      title={`Share “${spaceName(place.path)}”`}
+      onClose={place.onClose}
       actions={<HelpLink to="shared-spaces" label="Help about shared spaces" />}
       notice={
         leaving && (
           <div className={styles.notice}>
-            <Question
-              text={owner ? 'Everyone keeps a copy. Changes no longer reach the others.' : 'The space stays on this device. You get nothing new.'}
-              action={owner ? 'Stop sharing' : 'Leave space'}
-              busy={busy}
-              onConfirm={leave}
-              onCancel={() => setLeaving(false)}
-            />
+            <Question text={leavingText(owner)} action={leavingAction(owner)} busy={busy} onConfirm={leave} onCancel={() => setLeaving(false)} />
           </div>
         )
       }
@@ -559,17 +587,41 @@ export function ShareSpaceDialog({ path, notify, onSettings, onShowDeck, onClose
         <>
           {info?.shared && !leaving && (
             <Button variant="ghost" className={styles.leave} disabled={busy} onClick={() => setLeaving(true)}>
-              {owner ? 'Stop sharing…' : 'Leave space…'}
+              {leavingAction(owner)}…
             </Button>
           )}
           <span className="spacer" />
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={place.onClose}>
             Done
           </Button>
         </>
       }
     >
-      {body()}
+      {content}
     </Modal>
+  )
+}
+
+export function SpaceSharingSettings(place: SharingPlace) {
+  const { info, busy, owner, leave, content } = useSpaceSharing(place)
+  const [leaving, setLeaving] = useState(false)
+  return (
+    <InSettings.Provider value>
+      {!info || info.shared ? content : <Part title="Share this space">{content}</Part>}
+      {info?.shared && (
+        <Part title={leavingAction(owner)}>
+          {leaving ? (
+            <Question text={leavingText(owner)} action={leavingAction(owner)} busy={busy} onConfirm={leave} onCancel={() => setLeaving(false)} />
+          ) : (
+            <div className={styles.end}>
+              <span className={styles.hint}>{leavingText(owner)}</span>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setLeaving(true)}>
+                {leavingAction(owner)}…
+              </Button>
+            </div>
+          )}
+        </Part>
+      )}
+    </InSettings.Provider>
   )
 }

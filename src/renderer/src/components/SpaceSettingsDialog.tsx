@@ -1,30 +1,41 @@
-import { Folder, GraduationCap, Network, Palette, RotateCcw, SquareDashedMousePointer, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { Folder, GraduationCap, Network, Palette, RotateCcw, SquareDashedMousePointer, Trash2, Users, X } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
 import { withLook, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
+import { isMobile } from '../platform'
+import { useSharedSpaces } from '../sharedSpaces'
+import type { Notify } from '../util'
+import { HelpLink } from './HelpLink'
 import { SettingRow as Row, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { SpaceLookFields } from './SpaceLookFields'
 import { SpaceIconPicker } from './SpaceIconPicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
+import { Spinner } from './shadcn/spinner'
+
+const SpaceSharingSettings = lazy(() => import('./ShareSpaceDialog').then((m) => ({ default: m.SpaceSharingSettings })))
 
 const SECTIONS = [
   { id: 'look', label: 'Look', icon: Palette, description: 'The icon of this space, and the background of it and every page in it.' },
   { id: 'study', label: 'Studying', icon: GraduationCap, description: 'All decks of the space together.' },
+  { id: 'sharing', label: 'Sharing', icon: Users, description: 'Who works in this space with you.' },
   { id: 'space', label: 'Space', icon: SquareDashedMousePointer, description: 'Where the space shows, and what becomes of it.' }
 ] as const
+const SHOWN_SECTIONS = SECTIONS.filter(({ id }) => id !== 'sharing' || !isMobile)
 type SectionId = (typeof SECTIONS)[number]['id']
 
 /** The settings of one space, in an overlay like the app's settings. */
 export function SpaceSettingsDialog({
   open,
+  path,
   name,
   space,
   defaults,
   cards,
   due,
   favorite,
+  notify,
   onChange,
   onFavorite,
   onStudy,
@@ -32,9 +43,12 @@ export function SpaceSettingsDialog({
   onForget,
   onUnspace,
   onDelete,
+  onSyncSettings,
+  onShowSharedDeck,
   onClose
 }: {
   open: boolean
+  path: string
   name: string
   space: Space
   defaults: SpaceDefaults
@@ -42,6 +56,7 @@ export function SpaceSettingsDialog({
   cards: number
   due: number
   favorite: boolean
+  notify: Notify
   onChange: (space: Space) => void
   onFavorite: (favorite: boolean) => void
   onStudy: () => void
@@ -49,8 +64,11 @@ export function SpaceSettingsDialog({
   onForget: () => void
   onUnspace: () => void
   onDelete: () => void
+  onSyncSettings: () => void
+  onShowSharedDeck: (space: string, deck: string) => void
   onClose: () => void
 }) {
+  const { share } = useSharedSpaces()
   const [section, setSection] = useState<SectionId>('look')
   const current = SECTIONS.find((s) => s.id === section)!
   const close = (): void => {
@@ -80,7 +98,7 @@ export function SpaceSettingsDialog({
         <div className={styles.layout}>
           <div className={styles.sidebar}>
             <div className={styles.sectionList} role="tablist" aria-label="Space settings sections" aria-orientation="vertical">
-              {SECTIONS.map(({ id, label, icon: Icon }) => (
+              {SHOWN_SECTIONS.map(({ id, label, icon: Icon }) => (
                 <Button
                   key={id}
                   variant="ghost"
@@ -98,7 +116,10 @@ export function SpaceSettingsDialog({
           </div>
           <div className={styles.content} key={section} role="tabpanel">
             <div className={styles.pageHeading}>
-              <h2>{current.label}</h2>
+              <h2>
+                {current.label}
+                {section === 'sharing' && <HelpLink to="shared-spaces" label="Help about shared spaces" />}
+              </h2>
               <p>{current.description}</p>
             </div>
             {section === 'look' && (
@@ -144,6 +165,18 @@ export function SpaceSettingsDialog({
                   </Button>
                 </Row>
               </SettingsSection>
+            )}
+            {section === 'sharing' && (
+              <Suspense fallback={<Spinner />}>
+                <SpaceSharingSettings
+                  path={path}
+                  notify={notify}
+                  onSettings={leave(onSyncSettings)}
+                  onShowSpace={(shared) => leave(() => share(shared))()}
+                  onShowDeck={(deck) => leave(() => onShowSharedDeck(path, deck))()}
+                  onClose={close}
+                />
+              </Suspense>
             )}
             {section === 'space' && (
               <>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeckInfo } from '../../shared/api'
 import type { NoteEntry } from '../../shared/notes'
 import type { SharedSpaceSummary } from '../../shared/sharedSpaces'
-import { isPrivateFolder, placeItems, placeOf, placePath, sharedLabel, spaceToShare, withoutPrivate, withPlaceNames, type PlacedItem } from './sharedSpaces'
+import { crossingMessage, isPrivateFolder, placeItems, placeOf, placePath, placeSeveral, sharedLabel, spaceToShare, withoutPrivate, withPlaceNames, type PlacedItem } from './sharedSpaces'
 
 const space = (role: SharedSpaceSummary['role'] = 'write'): SharedSpaceSummary => ({
   doc: 's-00000000',
@@ -34,10 +34,10 @@ const choose = async (item: PlacedItem, moveTo: (folder: string) => void): Promi
 }
 
 it('offers to keep what is shared and to share what is kept', () => {
-  expect(labels(note('Uni/Algebra/Week 1.md'))).toEqual(['Move to “Only for me”'])
-  expect(labels({ kind: 'deck', folder: 'Uni/Algebra' })).toEqual(['Move to “Only for me”'])
-  expect(labels(note('Uni/Algebra/Private/Week 1.md'))).toEqual(['Share with this space'])
-  expect(labels({ kind: 'deck', folder: 'Uni/Algebra/Private' })).toEqual(['Share with this space'])
+  expect(labels(note('Uni/Algebra/Week 1.md'))).toEqual(['Only for me'])
+  expect(labels({ kind: 'deck', folder: 'Uni/Algebra' })).toEqual(['Only for me'])
+  expect(labels(note('Uni/Algebra/Private/Week 1.md'))).toEqual(['Share with everyone here'])
+  expect(labels({ kind: 'deck', folder: 'Uni/Algebra/Private' })).toEqual(['Share with everyone here'])
 })
 
 it('offers nothing for the space, its private folder, what is outside, and sharing by a reader', () => {
@@ -132,4 +132,26 @@ it('says what an export leaves out, except for a folder without a shared space',
   expect(withoutPrivate([space()], 'Uni/Algebra')).toBe(', without “Only for me”')
   expect(withoutPrivate([space()], 'Uni/Algebra/Private')).toBe('')
   expect(withoutPrivate([space()], 'Uni/Physics')).toBe('')
+})
+
+it('says in one line what the others lose or get, and nothing when neither changes', () => {
+  const here = 'Uni/Algebra/Week 1.md'
+  const kept = 'Uni/Algebra/Private/Week 1.md'
+  const say = (what: string | number, from: (string | null)[], to: string, role?: SharedSpaceSummary['role']): string | null => crossingMessage([space(role)], what, from, to)
+  expect(say('Week 1', [here], 'Uni/Algebra/Private')).toBe('“Week 1” is only for you now. The others no longer have it.')
+  expect(say(2, [here, here], 'Uni/Algebra/Private')).toBe('2 items are only for you now. The others no longer have them.')
+  expect(say('Week 1', [here], 'Uni/Algebra/Private', 'read')).toBe('“Week 1” is only for you now')
+  expect(say('Week 1', [kept], 'Uni/Algebra/Week 2')).toBe('“Week 1” is shared with everyone here')
+  expect(say('Week 1', [kept], 'Uni/Algebra', 'read')).toBeNull()
+  expect(say('Week 1', [here], 'Uni/Algebra/Week 2')).toBeNull()
+  expect(say('Plan', ['Uni/Plan.md'], 'Uni/Algebra/Private')).toBeNull()
+  expect(say(2, [here, kept], 'Uni/Algebra/Private')).toBeNull()
+  expect(say('Deck', [null], '')).toBeNull()
+})
+
+it('names the space for several items only when they are of more than one', () => {
+  const other = { ...space(), doc: 's-11111111', path: 'Uni/Physics' }
+  const several = (...paths: string[]): string[] => placeSeveral([space(), other], paths.map((path) => ({ item: note(path), is: path })), notify, () => {}).map(([label]) => label)
+  expect(several('Uni/Algebra/a.md', 'Uni/Algebra/b.md', 'Uni/Algebra/Private/c.md')).toEqual(['Keep 2 items only for me', 'Share 1 item with everyone here'])
+  expect(several('Uni/Algebra/a.md', 'Uni/Physics/b.md')).toEqual(['Keep 1 item only for me in “Algebra”', 'Keep 1 item only for me in “Physics”'])
 })

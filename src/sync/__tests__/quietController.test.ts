@@ -6,6 +6,7 @@ import { Store } from '../../main/db'
 import { DiskLibrary } from '../../main/library'
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
+import { PdfAnnotations } from '../../main/pdfAnnotations'
 import { Service } from '../../main/service'
 import { SyncController } from '../../main/sync'
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
@@ -171,6 +172,15 @@ it('sends an edit of an open space within a second or so', async () => {
   const { id } = service.createDeck('Rings', null)
   service.addCard({ deckId: id, front: 'q', back: 'a', tags: '' })
   await vi.waitFor(() => expect(server.requests.some(({ line }) => line.startsWith('POST') && line.endsWith('/updates'))).toBe(true), 2000)
+})
+
+it('sends the first comment on a PDF at once, also of a space that is not open', async () => {
+  write('Algebra/Slides.pdf', 'pdf')
+  await sync.now()
+  await quiet()
+  new PdfAnnotations(new Notes(join(dir, 'notes'))).add('Algebra/Slides.pdf', { page: 1, kind: 'note', color: 'yellow', rects: [], quote: '', comment: 'Test' })
+  sync.libraryTouched()
+  await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 1000)
 })
 
 it('reads the members again only when they changed', async () => {

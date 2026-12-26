@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { foldersIn } from '../../../shared/notes'
 import { findJoinLink, sharedSpaceOf, type LostSharedSpace, type SharedSpaceInvite, type SharedSpaceMount } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
@@ -103,19 +103,30 @@ function OtherServer({ invite, status, onLeft }: { invite: SharedSpaceInvite; st
   )
 }
 
-export function JoinSpaceDialog({
-  link,
-  notify,
-  onArrived,
-  onJoined,
-  onClose
-}: {
+interface JoinSpaceProps {
   link: string | null
   notify: Notify
   onArrived: (path: string) => Promise<void>
   onJoined: (path: string, folder: string) => Promise<void>
   onClose: () => void
-}) {
+}
+
+interface Progress {
+  link: string | null
+  held: boolean
+}
+
+export function JoinSpaceDialog({ link, ...props }: JoinSpaceProps) {
+  const [shown, setShown] = useState(link)
+  const progress = useRef<Progress>({ link: null, held: false })
+  useEffect(() => {
+    const { link: current, held } = progress.current
+    if (link !== null && link !== current && !held) setShown(link)
+  }, [link])
+  return <JoinSteps key={shown} link={shown} progress={progress} {...props} />
+}
+
+function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: JoinSpaceProps & { progress: RefObject<Progress> }) {
   const { spaces } = useSharedSpaces()
   const [url, setUrl] = useState(link ?? '')
   const [isFromClipboard, setFromClipboard] = useState(false)
@@ -124,19 +135,28 @@ export function JoinSpaceDialog({
   const [folder, setFolder] = useState('')
   const [joining, setJoining] = useState(false)
   const [held, setHeld] = useState(false)
+  const hold = useCallback(
+    (next: boolean): void => {
+      progress.current.held = next
+      setHeld(next)
+    },
+    [progress]
+  )
   const { busy, error, work } = useWork()
   const typed = useRef(link !== null)
 
   const look = useCallback(
     (address: string): void =>
       work(async () => {
+        progress.current.link = address.trim()
         setFound(null)
         setFound(await lookAt(address.trim()))
       }),
-    [work]
+    [work, progress]
   )
   const enter = (value: string): void => {
     typed.current = true
+    progress.current.link = null
     setUrl(value)
     setFromClipboard(false)
     setFound(null)
@@ -265,7 +285,7 @@ export function JoinSpaceDialog({
   }
   const serverStep = (): ReactNode => {
     if (!invite || !found) return null
-    if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} notify={notify} onHold={setHeld} onConnected={again} />
+    if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} signedIn={invite.signedIn ?? null} notify={notify} onHold={hold} onConnected={again} />
     if (invite.next === 'other-server') return <OtherServer invite={invite} status={found.status} onLeft={again} />
     return invite.next === 'unlock' ? <UnlockServer status={found.status} onUnlocked={again} /> : null
   }

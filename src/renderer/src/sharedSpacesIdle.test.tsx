@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DataChange } from '../../shared/dataChange'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
+import { onPdfsChanged } from './pdfSession'
 import { loadSettings } from './settings'
 
 const loaded = vi.hoisted(() => new Set<string>())
@@ -14,6 +15,10 @@ vi.mock('./components/SharedSpaceMarks', async (original) => {
 })
 vi.mock('./components/SharedSpaceDialogs', async (original) => {
   loaded.add('dialogs')
+  return original<object>()
+})
+vi.mock('./components/ShareSpaceDialog', async (original) => {
+  loaded.add('sharing')
   return original<object>()
 })
 vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>()), startPluginLoader: () => {} }))
@@ -104,6 +109,34 @@ it('reads only what a change names', async () => {
   expect(await reads({ ...nothing, tree: true })).toEqual(['noteTree'])
   expect(await reads({ ...nothing, cards: true })).toContain('decks')
   expect(await reads()).toEqual(['settings', 'decks', 'noteTree'])
+})
+
+it('tells an open PDF which marks came, once for a burst', async () => {
+  await start({ spaces: { Algebra: space } })
+  const told: unknown[] = []
+  const stop = onPdfsChanged((paths) => told.push(paths))
+  for (const path of ['Algebra/Slides.pdf', 'Algebra/Groups.md', 'Algebra/Script.pdf']) onDataChanged({ cards: false, settings: false, tree: false, written: [path] })
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 400)))
+  stop()
+  expect(told).toEqual([['Algebra/Slides.pdf', 'Algebra/Script.pdf']])
+})
+
+it('loads the sharing part of the space settings when it is opened, not with the settings', async () => {
+  await start({ spaces: { Algebra: space } })
+  await openSpace()
+  const button = (label: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('button, [role=menuitem]')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === label)
+  act(() => void button('More space actions')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+  await settle()
+  act(() => button('Space settings')!.click())
+  await settle()
+  expect(button('Sharing')).toBeDefined()
+  expect(ofSharedSpaces()).toEqual(LINK_THAT_OPENED_THE_APP)
+  expect([...loaded]).toEqual([])
+  act(() => button('Sharing')!.click())
+  await until(() => calls.includes('sharedSpaceInfo'))
+  expect([...loaded]).toContain('sharing')
+  expect(calls).toContain('sharedSpaceInfo')
 })
 
 it('loads the dialogs when one opens', async () => {

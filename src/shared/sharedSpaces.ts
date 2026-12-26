@@ -1,5 +1,5 @@
 import { isObject } from './objects'
-import type { SyncPerson, SyncRole } from './sync'
+import type { SyncInspect, SyncPerson, SyncRole } from './sync'
 
 export const SHARED_SPACES_SETTING = 'sharedSpaces'
 export const PRIVATE_FOLDER = 'Private'
@@ -73,6 +73,7 @@ export interface SharedSpaceInvite {
   serverUrl: string
   next: 'connect' | 'other-server' | 'unlock' | 'join' | 'open'
   connectedTo: string | null
+  signedIn?: SyncInspect | null
   name: string | null
   owner: string | null
   role: MemberRole | null

@@ -5,10 +5,11 @@ import { isWithin, movedPath, parentPath } from '../shared/notes'
 import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import { isExam, type ExamEvent } from '../shared/exam'
 import type { PdfAnnotation } from '../shared/pdfs'
-import { readSpaces } from '../shared/spaces'
-import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
+import { readSpaces, type Space } from '../shared/spaces'
+import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, mergeMark, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, isPath, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
 import { PRIVATE_FOLDER, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
+import { isOwnKey, OwnParts, spaceOfOwnKey } from './ownParts'
 import { insideOf, isPrivateIn, OwnFolder, SpaceFolder, SpaceMoved } from './libraryHosts'
 import { USER_SCOPE, type FileRow, type MountRow, type ScopedRows, type SyncRows } from './rows'
 import type { KeptSpace } from './sharedSpaceEngine'
@@ -200,9 +201,10 @@ export class Library {
 
   renameImages(scope: string, renamed: ReadonlyMap<string, string>): void {
     const { host } = this.deps
-    const pages = readSpaces(host.settings().spaces)
-    const own = Object.fromEntries(Object.entries(pages).filter(([path]) => (this.ownerOf(path) ?? USER_SCOPE) === scope))
-    host.setSetting('spaces', { ...pages, ...renameSpaceImages(own, renamed) })
+    host.setSetting('spaces', renameSpaceImages(host.settings().spaces, renamed, (path, group, module) => {
+      const owner = this.ownerOf(path) ?? USER_SCOPE
+      return (group.private || module.private ? USER_SCOPE : owner) === scope
+    }))
   }
 
   absentFiles(scope: string): ExpectedTransfer[] {
@@ -613,8 +615,18 @@ export class Library {
         const at = insideOf(space.path, path)
         return at === null || isPrivateIn(at) ? null : at
       }
+      const deckFolders = (this.deps.host.settings().deckFolders ?? {}) as Record<string, string>
+      const folderOfDeck = (id: number): string => {
+        let deck = rows.deckById(id)
+        while (deck?.parent_id != null) deck = rows.deckById(deck.parent_id)
+        return (deck && deckFolders[String(deck.id)]) ?? ''
+      }
       const everywhere = (mine: FilePlaces, settled: boolean): Places => ({
         shared: false,
+        isPrivate: (module) => {
+          const place = module.kind === 'deck' ? folderOfDeck(module.deckId) : 'path' in module ? module.path : ''
+          return spaces.some((space) => isPrivateIn(insideOf(space.path, place) ?? ''))
+        },
         deckUid: (id) => rows.deckById(id)?.uid ?? null,
         deckId: (uid) => rows.deck(uid)?.id ?? null,
         ref: (path) => {
@@ -639,6 +651,7 @@ export class Library {
             const json = values.get(key)
             return typeof json === 'string' ? json : undefined
           },
+          roundOf: (page, id) => ownParts.get(space.mount.doc)?.roundOf(page, id, settled) ?? 0,
           deckUid: (id) => {
             const uid = rows.deckById(id)?.uid
             return uid !== undefined && holder(uid) === space.mount.doc ? uid : null
@@ -659,18 +672,42 @@ export class Library {
         { scope: USER_SCOPE, fresh: false, live: true, places: (settled: boolean) => everywhere(ownPlaces, settled), path: '' },
         ...spaces.map((space) => ({ scope: space.mount.doc, fresh: space.mount.fresh, live: running.has(space.mount.doc), places: (settled: boolean) => within(space, settled), path: space.path }))
       ]
+      const valuesIn = (scope: string) => (): Values => new Map([...this.deps.doc(scope).getMap<unknown>(VALUES).entries()].filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      const userBase = spaces.length ? rows.scoped(USER_SCOPE).values() : new Map<string, never>()
+      const ownParts = new Map(
+        spaces
+          .filter(({ mount }) => running.has(mount.doc))
+          .map(({ mount }) => [
+            mount.doc,
+            new OwnParts(mount.doc, (settled) => everywhere(ownPlaces, settled), valuesIn(USER_SCOPE), valuesIn(mount.doc), userBase, rows.scoped(mount.doc).values(), mount.readOnly === true)
+          ])
+      )
+      const pagesIn = (local: LocalValues): Record<string, Space> => readSpaces(local.settings.spaces)
+      const withPages = (local: LocalValues, pages: Record<string, Space>): LocalValues => ({ ...local, settings: { ...local.settings, spaces: pages } })
+      const ownValues = (all: ReadonlyMap<string, LocalValues>, settled: boolean): Values => {
+        const own: Values = new Map()
+        for (const [doc, parts] of ownParts) for (const [key, json] of parts.encode(pagesIn(all.get(doc)!), settled)) own.set(key, json)
+        const isWaiting = (key: string): boolean => isOwnKey(key) && !ownParts.has(spaceOfOwnKey(key)) && spaces.some(({ mount }) => mount.doc === spaceOfOwnKey(key))
+        for (const [key, { local }] of userBase) if (local !== null && isWaiting(key)) own.set(key, local)
+        return own
+      }
       const before = this.local()
       const split = (local: LocalValues): Map<string, LocalValues> => this.split(local, parts.map((part) => part.scope), (path) => spaceAt(path)?.mount.doc ?? USER_SCOPE)
       const locals = split(before)
+      for (const [doc, parts] of ownParts) locals.set(doc, withPages(locals.get(doc)!, parts.marked(pagesIn(locals.get(doc)!))))
       const values = new Map<string, Values>()
       const results = parts.map((part): LocalValues => {
-        const mine = locals.get(part.scope)!
-        if (!part.live) return mine
+        const whole = locals.get(part.scope)!
+        if (!part.live) return whole
         const places = part.places(false)
+        const aside = ownParts.get(part.scope)
+        const mine = aside ? withPages(whole, aside.without(pagesIn(whole), false)) : whole
         const typed = encodeValues(mine, places)
+        if (part.scope === USER_SCOPE) for (const [key, json] of ownValues(locals, false)) typed.set(key, json)
         const here = renameValueImages(typed, this.deps.images.there(part.scope))
         this.deps.transact(() => {
-          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh)
+          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh, (key) => aside?.wasOwn(key) === true)
+          aside?.withdraw(this.deps.doc(part.scope).getMap<string>(VALUES))
           const log = sent.length ? this.logOf(part.scope) : null
           if (!log) return
           const known: Values = new Map([...rows.scoped(part.scope).values()].flatMap(([key, { local }]) => (local === null ? [] : [[key, local]])))
@@ -686,7 +723,7 @@ export class Library {
         const pages = after.settings.spaces as Record<string, unknown>
         const page = readSpaces(mine.settings.spaces)[part.path]
         if (page) pages[part.path] ??= page
-        return after
+        return aside ? withPages(after, aside.restored(pagesIn(after), pagesIn(whole))) : after
       })
       const after = this.combine(before, results)
       changed = this.applySettings(before, after)
@@ -696,7 +733,11 @@ export class Library {
       for (const part of parts) {
         if (!part.live) continue
         const remote = values.get(part.scope)!
-        const here = renameValueImages(encodeValues(settled.get(part.scope)!, part.places(true)), this.deps.images.there(part.scope))
+        const local = settled.get(part.scope)!
+        const aside = ownParts.get(part.scope)
+        const typed = encodeValues(aside ? withPages(local, aside.without(pagesIn(local), true)) : local, part.places(true))
+        if (part.scope === USER_SCOPE) for (const [key, json] of ownValues(settled, true)) typed.set(key, json)
+        const here = renameValueImages(typed, this.deps.images.there(part.scope))
         if (part.scope === USER_SCOPE) for (const key of unsent) here.set(key, remote.get(key) ?? '')
         rows.scoped(part.scope).setValues(here, remote)
         this.edited.delete(part.scope)
@@ -741,7 +782,7 @@ export class Library {
     }
   }
 
-  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean): SentValue[] {
+  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean, wasOwn: (key: string) => boolean): SentValue[] {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
     const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
@@ -771,7 +812,10 @@ export class Library {
           shared.delete(key)
           there.delete(key)
         }
-      } else if (known ? theirs !== mine : theirs === undefined && !isRepeatedBlock(key, mine, there)) send(key, mine)
+      } else if (known?.local && theirs && theirs !== known.remote && key.startsWith(MARK)) {
+        const merged = mergeMark(known.local, mine, theirs)
+        if (merged !== theirs) send(key, merged)
+      } else if (known ? theirs !== mine : theirs === undefined && (wasOwn(key) || !isRepeatedBlock(key, mine, there))) send(key, mine)
     }
     return sent
   }

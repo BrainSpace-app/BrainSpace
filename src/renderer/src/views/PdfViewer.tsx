@@ -26,17 +26,16 @@ import { cropAround, renderPageImage } from '../pdfPageImage'
 import { PDF_PANELS, readPdfPanels, roomFor, visibleSides, type PdfPanels, type PdfRoom, type PdfSide } from '../pdfPanels'
 import { boundsOf, isImageOnly, readTextSelection, type PdfAnchor, type PdfTextSelection } from '../pdfSelection'
 import { flowingText } from '../pdfQuote'
-import { onPdfsChanged, pdfsChanged } from '../pdfSession'
+import { pdfsChanged } from '../pdfSession'
 import { onPointerRelease } from '../pointerRelease'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { updateSetting, useSetting } from '../settings'
 import { inActivePane } from '../splitView'
+import { usePdfAnnotations } from '../usePdfAnnotations'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/PdfViewer.module.css'
 
 type OpenPopover = { kind: 'selection'; selection: PdfTextSelection } | { kind: 'annotation'; id: string; anchor: PdfAnchor }
-
-type AnnotationPatch = { comment?: string; color?: PdfAnnotationColor }
 
 interface Snippet {
   page: number
@@ -46,7 +45,6 @@ interface Snippet {
   rects: PdfRect[]
 }
 
-const COMMENT_SAVE_DELAY = 400
 const VIEW_SAVE_DELAY = 400
 const PULSE_TIME = 2800
 const SCAN_HINT_TIME = 8000
@@ -125,12 +123,11 @@ export function PdfViewer({
   const { page, numPages, zoom, layout, goToPage: showPage, rememberPlace } = pdf
 
   const [tool, setTool] = useState<PdfTool | null>(null)
-  const [annotations, setAnnotations] = useState<PdfAnnotation[]>([])
-  const [annotationsLoaded, setAnnotationsLoaded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(initialAnnotationId)
   const [pulseId, setPulseId] = useState<string | null>(null)
   const [scanHint, setScanHint] = useState(false)
   const [popover, setPopover] = useState<OpenPopover | null>(null)
+  const { annotations, isLoaded: annotationsLoaded, store } = usePdfAnnotations(path, popover?.kind === 'annotation' ? popover.id : null, notify)
   const [noteDialog, setNoteDialog] = useState<PdfSnippetPayload | null>(null)
   const [deckDialog, setDeckDialog] = useState<PdfSnippetPayload | null>(null)
   const highlightsForCard = useRef<string[]>([])
@@ -139,40 +136,9 @@ export function PdfViewer({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const splitNoteRef = useRef<PdfSplitNoteHandle>(null)
   const run = useRun(notify)
-  const pendingComments = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>())
-
-  useEffect(() => {
-    const pending = pendingComments.current
-    return () => {
-      for (const { timer, save } of pending.values()) {
-        clearTimeout(timer)
-        save()
-      }
-    }
-  }, [])
 
   useRevokedPreview(noteDialog)
   useRevokedPreview(deckDialog)
-
-  useEffect(() => {
-    let active = true
-    const load = (): void => {
-      window.api.pdfAnnotations(path).then(
-        (list) => {
-          if (!active) return
-          setAnnotations((prev) => [...prev, ...list.filter((a) => !prev.some((known) => known.id === a.id))])
-          setAnnotationsLoaded(true)
-        },
-        (e) => active && notify(errorMessage(e), 'error')
-      )
-    }
-    load()
-    const stop = onPdfsChanged(load)
-    return () => {
-      active = false
-      stop()
-    }
-  }, [path, notify])
 
   useEffect(() => {
     if (!numPages) return
@@ -267,45 +233,16 @@ export function PdfViewer({
       notify(image ? `Copied image & reference for ${label}. Paste it in any note or card.` : `Copied reference for ${label}`)
     })
 
-  const createAnnotation = async (pageNumber: number, kind: PdfAnnotation['kind'], rects: PdfRect[], quote: string, color = panels.color): Promise<PdfAnnotation> => {
-    const created = await window.api.addPdfAnnotation(path, { page: pageNumber, kind, color, rects, quote, comment: '' })
-    setAnnotations((prev) => [...prev, created])
-    return created
-  }
-
-  const persistAnnotation = (id: string, patch: AnnotationPatch): void => {
-    void window.api.updatePdfAnnotation(path, id, patch).catch((e) => notify(errorMessage(e), 'error'))
-  }
-
-  const updateAnnotation = (id: string, patch: AnnotationPatch): void => {
-    setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
-    if (patch.comment === undefined) {
-      persistAnnotation(id, patch)
-      return
-    }
-    const pending = pendingComments.current
-    clearTimeout(pending.get(id)?.timer)
-    const save = (): void => {
-      pending.delete(id)
-      persistAnnotation(id, patch)
-    }
-    pending.set(id, { timer: setTimeout(save, COMMENT_SAVE_DELAY), save })
-  }
-
-  const removeAnnotation = async (id: string): Promise<void> => {
-    clearTimeout(pendingComments.current.get(id)?.timer)
-    pendingComments.current.delete(id)
-    await window.api.deletePdfAnnotation(path, id)
-    setAnnotations((prev) => prev.filter((a) => a.id !== id))
-  }
+  const createAnnotation = (pageNumber: number, kind: PdfAnnotation['kind'], rects: PdfRect[], quote: string, color = panels.color): Promise<PdfAnnotation> =>
+    store.add({ page: pageNumber, kind, color, rects, quote, comment: '' })
 
   const deleteAnnotation = (ann: PdfAnnotation): void => {
     setPopover(null)
     void run(async () => {
-      await removeAnnotation(ann.id)
+      await store.remove(ann.id)
       notify('Deleted the annotation', 'ok', async () => {
         await window.api.restorePdfAnnotation(path, ann)
-        pdfsChanged()
+        pdfsChanged([path])
       })
     })
   }
@@ -323,8 +260,8 @@ export function PdfViewer({
       setPopover(null)
       void copySnippet(annotationSnippet(ann))
     },
-    onColor: (color) => updateAnnotation(ann.id, { color }),
-    onComment: (comment) => updateAnnotation(ann.id, { comment }),
+    onColor: (color) => store.recolor(ann.id, color),
+    onComment: (comment) => store.type(ann.id, comment),
     onDelete: () => deleteAnnotation(ann)
   })
 
@@ -666,7 +603,7 @@ export function PdfViewer({
               highlightsForCard.current = []
               setDeckDialog(null)
               void run(async () => {
-                for (const id of unused) await removeAnnotation(id)
+                for (const id of unused) await store.remove(id)
               })
             }}
             onAdded={() => {

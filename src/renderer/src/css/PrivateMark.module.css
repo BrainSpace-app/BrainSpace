@@ -1,0 +1,20 @@
+.mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+}
+
+.mark svg { width: 0.8667rem; height: 0.8667rem; }
+
+.corner {
+  position: absolute;
+  top: var(--mark-top, -0.6rem);
+  right: var(--mark-right, 0.8rem);
+  z-index: 2;
+  width: 1.4667rem;
+  height: 1.4667rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}

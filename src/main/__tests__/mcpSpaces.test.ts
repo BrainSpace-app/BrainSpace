@@ -333,6 +333,22 @@ it('counts what is due in a folder within its daily limits, as studying it does'
   expect(call('study_next_in_space', { path: 'Math' }).left_today).toEqual(due)
 })
 
+it('keeps a widget only for me when it goes to another space', () => {
+  for (const path of ['A', 'B']) {
+    notes.createFolder('', path)
+    call('create_space', { path, empty: true })
+  }
+  for (const html of ['own', 'inside']) call('add_space_module', { path: 'A', group_title: html, module: { kind: 'text', html } })
+  const spaces = readSpaces(service.settings().spaces)
+  const [own, inside] = spaces.A.groups
+  own.modules[0].private = true
+  inside.private = true
+  service.setSetting('spaces', spaces)
+  expect(groupsOf('A')).toMatchObject([{ modules: [{ only_for_me: true }] }, { only_for_me: true }])
+  for (const module of [own.modules[0], inside.modules[0]]) call('move_space_module', { path: 'A', module_id: module.id, to: 'B', group_title: 'G' })
+  expect(readSpaces(service.settings().spaces).B.groups.flatMap((g) => g.modules.map((m) => m.private))).toEqual([true, true])
+})
+
 it('moves or copies a module to another space, lists plug-in blocks, finds notes and makes a deck in a folder', () => {
   notes.createFolder('', 'A')
   notes.createFolder('', 'B')

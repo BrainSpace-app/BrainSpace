@@ -912,7 +912,7 @@ it('changes the look of a space in its settings overlay', async () => {
   await spaceAction('Space settings')
   await settle()
   const dialog = document.querySelector('[role="dialog"]')!
-  expect([...dialog.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Look', 'Studying', 'Space'])
+  expect([...dialog.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Look', 'Studying', 'Sharing', 'Space'])
   act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Mint"]')!.click())
   expect(space.get()?.color).toBe('mint')
 })

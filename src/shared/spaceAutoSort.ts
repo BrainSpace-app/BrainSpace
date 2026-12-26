@@ -24,10 +24,10 @@ function isTemplateGroup(group: SpaceGroup, kind: ItemKind): boolean {
   return items.length === 0 || items.some((m) => m.kind === kind)
 }
 
-export const groupForKind = (groups: readonly SpaceGroup[], kind: ItemKind): SpaceGroup | undefined =>
-  groups.find((g) => sameTitle(g.title, TITLES[kind])) ??
-  groups.find((g) => isTemplateGroup(g, kind)) ??
-  groups.find((g) => mostlyHolds(g, kind))
+export function groupForKind(all: readonly SpaceGroup[], kind: ItemKind): SpaceGroup | undefined {
+  const groups = all.filter((g) => !g.private)
+  return groups.find((g) => sameTitle(g.title, TITLES[kind])) ?? groups.find((g) => isTemplateGroup(g, kind)) ?? groups.find((g) => mostlyHolds(g, kind))
+}
 
 function freeId(space: Space, name: string): string {
   const taken = new Set(space.groups.flatMap((g) => [g.id, ...g.modules.map((m) => m.id)]))

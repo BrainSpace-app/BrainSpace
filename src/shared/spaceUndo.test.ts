@@ -134,3 +134,25 @@ describe('a background of a plug-in', () => {
     expect(changesLayout(own, withLook(own, own))).toBe(false)
   })
 })
+
+describe('what is only for me', () => {
+  it('takes back marking a widget and a group, and says so', () => {
+    const before = space(group('g', [text('a')]), group('h', []))
+    const widget: Space = { ...before, groups: [{ ...before.groups[0], modules: [{ ...text('a'), private: true }] }, before.groups[1]] }
+    expect(describeChange(before, widget, title)).toBe('Made “a” only for me')
+    expect(describeChange(widget, before, title)).toBe('Made “a” shared')
+    expect(revert(widget, before, widget)).toEqual(before)
+    expect(revert(before, widget, before)).toEqual(widget)
+    const marked: Space = { ...before, groups: [before.groups[0], { ...before.groups[1], private: true }] }
+    expect(describeChange(before, marked, title)).toBe('Made the group “h” only for me')
+    expect(revert(marked, before, marked)).toEqual(before)
+    expect(revert(before, marked, before)).toEqual(marked)
+  })
+
+  it('keeps a widget private that comes back after its private group is gone', () => {
+    const before: Space = space(group('g', []), { ...group('mine', [text('a')]), private: true })
+    const after: Space = { ...before, groups: [before.groups[0], { ...before.groups[1], modules: [] }] }
+    const undone = revert(space(group('g', [])), before, after)
+    expect(undone.groups).toEqual([group('g', [{ ...text('a'), private: true }])])
+  })
+})
