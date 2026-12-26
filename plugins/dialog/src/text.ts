@@ -18,13 +18,6 @@ export function plainText(html: string): string {
     .trim()
 }
 
-/** The name if it is a plain file name inside the media folder, otherwise null. */
-export function safeMediaName(name: string): string | null {
-  const clean = name.trim()
-  if (!clean || clean === '.' || clean === '..' || /[/\\:\0]/.test(clean)) return null
-  return clean
-}
-
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 /** The MIME type OpenAI accepts for an image file name, or null. */

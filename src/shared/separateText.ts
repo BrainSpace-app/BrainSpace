@@ -1,4 +1,4 @@
-import { diffLines, splitLines, type Hunk } from './mergeText'
+import { diffLines, inserts, sameHunk, splitLines, type Hunk } from './mergeText'
 
 export interface Separated {
   text: string
@@ -6,9 +6,7 @@ export interface Separated {
 }
 
 const touches = (a: Hunk, b: Hunk): boolean => a.from <= b.to && b.from <= a.to
-const inserts = (hunk: Hunk): boolean => hunk.from === hunk.to
 const lengthOf = (hunk: Hunk): number => hunk.to - hunk.from
-const same = (a: Hunk, b: Hunk): boolean => a.from === b.from && a.to === b.to && a.lines.join('') === b.lines.join('')
 
 function withoutOnce(text: string, part: string): string | null {
   const at = text.indexOf(part)
@@ -41,7 +39,7 @@ function separateLines(base: string, mine: string, merged: string): Separated {
   let text = ''
   for (const hunk of all) {
     const touching = own.filter((o) => touches(o, hunk))
-    const settled = touching.length === 1 && !same(touching[0], hunk) ? settle(touching[0], hunk) : { lines: hunk.lines.join(''), keepsMine: touching.every((o) => withoutOnce(hunk.lines.join(''), o.lines.join('')) !== null) }
+    const settled = touching.length === 1 && !sameHunk(touching[0], hunk) ? settle(touching[0], hunk) : { lines: hunk.lines.join(''), keepsMine: touching.every((o) => withoutOnce(hunk.lines.join(''), o.lines.join('')) !== null) }
     keepsMine &&= settled.keepsMine
     text += lines.slice(at, hunk.from).join('') + settled.lines
     at = hunk.to

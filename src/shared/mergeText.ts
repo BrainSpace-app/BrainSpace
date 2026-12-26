@@ -69,8 +69,8 @@ export function diffLines(a: readonly string[], b: readonly string[]): Hunk[] {
   return hunks
 }
 
-const sameHunk = (a: Hunk, b: Hunk): boolean => a.from === b.from && a.to === b.to && a.lines.join('') === b.lines.join('')
-const inserts = (h: Hunk): boolean => h.from === h.to
+export const sameHunk = (a: Hunk, b: Hunk): boolean => a.from === b.from && a.to === b.to && a.lines.join('') === b.lines.join('')
+export const inserts = (h: Hunk): boolean => h.from === h.to
 const overlap = (a: Hunk, b: Hunk): boolean => (a.from < b.to && b.from < a.to) || (a.from === b.from && inserts(a) !== inserts(b))
 
 const unixLines = (text: string): string => text.replaceAll('\r\n', '\n')

@@ -221,10 +221,6 @@ export class ServerClient {
     this.request = options.fetch ?? fetch
   }
 
-  get url(): string {
-    return this.options.url
-  }
-
   /** Renews the tokens; follows the renewals other clients made of the same sign-in until it holds the newest. */
   private async renew(): Promise<void> {
     for (;;) {
@@ -838,7 +834,6 @@ export const blockUser = async (client: ServerClient, name: string): Promise<voi
   await client.json('PUT', `/users/me/blocked/${encodeURIComponent(name.trim())}`)
 }
 
-/** Lifts a block. */
 export const unblockUser = async (client: ServerClient, name: string): Promise<void> => {
   await client.json('DELETE', `/users/me/blocked/${encodeURIComponent(name.trim())}`, undefined, [404])
 }

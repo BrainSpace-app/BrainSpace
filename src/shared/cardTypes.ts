@@ -146,8 +146,6 @@ export function readCardTypeSettings(stored: unknown): CardTypeSettings {
   }
 }
 
-// --- validating ---
-
 const MAX_TEXT = 2000
 const MAX_ITEMS = 12
 
@@ -170,10 +168,6 @@ function list<T>(value: unknown, what: string, min: number, item: (v: unknown, i
   return value.map(item)
 }
 
-/**
- * Common other ways AI assistants write a variant, turned into BrainSpace's: multiple choice options as plain texts
- * with `correct` as their indexes or texts, and true/false with `answer` or `value` instead of `correct`.
- */
 /** Type names assistants write instead of the exact ones. */
 const TYPE_ALIASES: Record<string, VariantType> = {
   choice: 'choice', multiplechoice: 'choice', mc: 'choice', quiz: 'choice',
@@ -385,8 +379,6 @@ export function pairFromLine(line: string): { left: string; right: string } {
   return { left: left.trim(), right: rest.join(' ').trim() }
 }
 
-// --- choosing ---
-
 /** How a card is shown while studying: as itself, or as one of its variants. */
 export type Presentation =
   | { type: 'basic' }
@@ -458,8 +450,6 @@ export function shuffled<T>(items: readonly T[], seed: string): T[] {
   return out
 }
 
-// --- other apps ---
-
 const ANKI_CLOZE = /\{\{c\d+::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g
 
 /**
@@ -479,8 +469,6 @@ export function fromAnkiCloze(front: string, back: string): { front: string; bac
   }
   return { front: shown, back: back.trim() ? `${solved}<br><br>${back}` : solved, variants }
 }
-
-// --- printing ---
 
 /** Which of a card's types a printed quiz uses: the first that is ticked on paper most easily. */
 const PRINT_ORDER: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'ordering', 'cloze', 'typed']
@@ -525,8 +513,6 @@ export function printedAnswer(variant: Variant, seed: string): string {
       return ''
   }
 }
-
-// --- checking ---
 
 export type Verdict = 'right' | 'partly' | 'wrong'
 
@@ -638,8 +624,6 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
   }
   throw new Error('The answer does not fit the card type')
 }
-
-// --- AI plug-ins ---
 
 /** An AI's judgement of a typed answer. */
 export interface TypedJudgement {

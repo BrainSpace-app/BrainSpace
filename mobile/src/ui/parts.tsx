@@ -49,8 +49,7 @@ export function Row({
   detail,
   end,
   indent = 0,
-  onClick,
-  chevron = !!onClick
+  onClick
 }: {
   icon?: ReactNode
   label: ReactNode
@@ -58,7 +57,6 @@ export function Row({
   end?: ReactNode
   indent?: number
   onClick?: () => void
-  chevron?: boolean
 }) {
   const content = (
     <>
@@ -68,7 +66,7 @@ export function Row({
         {detail && <span className={styles.rowDetail}>{detail}</span>}
       </span>
       {end && <span className={styles.rowEnd}>{end}</span>}
-      {chevron && <ChevronRight className={styles.chevron} size={18} />}
+      {onClick && <ChevronRight className={styles.chevron} size={18} />}
     </>
   )
   const style = indent ? { paddingLeft: `${1 + indent * 1.25}rem` } : undefined

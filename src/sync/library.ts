@@ -814,12 +814,12 @@ class Exchange {
       const after = decodeValues(values, places, before)
       this.applySettings(before, after)
       if (this.withFiles) this.applyAnnotations(before, after, places)
-      const settled: Places = { ...places, ref: this.settledRef(tree, paths) }
+      const settled: Places = { ...places, ref: this.settledRef(paths) }
       this.rows.setValues(encodeValues(this.local(), settled), values)
     })
   }
 
-  private settledRef(tree: Tree, paths: Map<string, string>): (path: string) => string {
+  private settledRef(paths: Map<string, string>): (path: string) => string {
     const byPath = new Map([...paths].map(([uid, path]) => [path, uid]))
     const ref = (path: string): string => (path === '' ? '' : (byPath.get(path) ?? `${ref(parentPath(path))}/${nameOf(path)}`))
     return ref

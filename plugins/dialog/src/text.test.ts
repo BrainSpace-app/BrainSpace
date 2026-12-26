@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { imageType, plainText, safeMediaName } from './text'
+import { safeMediaName } from '../../../src/shared/mediaNames'
+import { imageType, plainText } from './text'
 
 describe('plainText', () => {
   it('drops formatting, keeps line breaks and bullets', () => {
