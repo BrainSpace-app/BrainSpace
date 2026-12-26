@@ -43,6 +43,10 @@ const TICK_MS = 5_000
 /** How often the target is looked at when nothing changed here: a folder on this computer often, a server less so. */
 const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
+export const LIVE_INTERVAL_MS = 60 * 60_000
+export const WAKE_MS = 50
+export const LOCAL_CHECK_MS = 500
+const FILES_SETTLE_MS = 200
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
 const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
@@ -184,6 +188,7 @@ export interface SignInListener {
 }
 
 export interface SyncLibrary extends LibraryHost {
+  watchFolder?(path: string, changed: () => void): () => void
   cloudApp(): string | null
 }
 
@@ -860,6 +865,7 @@ export class SyncCore {
         return docs
       }
       live.transport = transport
+      this.followOpenSpaces()
     } else {
       const files = this.files(target, tracker)
       const format = await readFormat(files)
@@ -874,9 +880,17 @@ export class SyncCore {
     tracker.attach(live.transport, place)
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
-      if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
-      if (kind === 'doc' && data) this.spaces.documentChanged(data)
-      if (kind === 'presence' && data) this.receivedPresence(data)
+      if (kind === 'presence') {
+        if (data) this.receivedPresence(data)
+        return
+      }
+      live.poked = true
+      if (place !== 'server') return
+      if (data && (kind === 'changed' || (kind === 'doc' && !this.isLive()))) this.spaces.documentChanged(data)
+      if (this.isLive()) {
+        if (kind === 'open' || kind === 'behind') this.spaces.everythingChanged()
+        this.wakeSoon()
+      }
     })
     return live.transport
   }
@@ -990,6 +1004,8 @@ export class SyncCore {
       this.running = this.runMeasured(wanted).finally(() => {
         this.running = null
         this.tell()
+        this.followOpenSpaces()
+        if (this.live.server.poked && this.isLive()) this.wakeSoon()
       })
     }
     return this.running.then(() => this.status())
@@ -1054,6 +1070,7 @@ export class SyncCore {
     const stored = this.config[place]
     if (!stored || this.locked(place)) return false
     const live = this.live[place]
+    const wasPoked = live.poked
     live.poked = false
     live.lastAttempt = this.clock()
     live.syncing = true
@@ -1075,6 +1092,7 @@ export class SyncCore {
     } catch (e) {
       live.error = e instanceof Error ? e.message : String(e)
       live.signedOut = e instanceof SignedOutError
+      if (place === 'server' && wasPoked && this.isLive()) live.poked = true
       // wait longer after each failure, e.g. while offline
       live.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** live.failures++)
       return false
@@ -1769,6 +1787,7 @@ export class SyncCore {
       isKept: (server, files) => this.isKept(server, files),
       workingOn: (doc) => this.workingOn(doc),
       membersChanged: (doc) => void this.membersChanged.add(doc),
+      hearsOfMembers: () => this.isLive(),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
     }
   }
@@ -1835,6 +1854,84 @@ export class SyncCore {
   async sharedSpaceHere(path: string): Promise<void> {
     await this.secretsLoaded
     return this.spaces.here(path)
+  }
+
+  async sharedSpaceOpen(path: string | null, beside: string | null = null): Promise<void> {
+    await this.secretsLoaded
+    this.openPaths = [path, beside].filter((one) => one !== null)
+    this.followOpenSpaces()
+  }
+
+  private isStopped = false
+  private openPaths: string[] | null = null
+  private followed: { transport: ServerTransport | null; docs: string[] } = { transport: null, docs: [] }
+  private readonly watchedFolders = new Map<string, () => void>()
+  private localCheck: ReturnType<typeof setInterval> | null = null
+  private waking: ReturnType<typeof setTimeout> | null = null
+  private filesTouched = false
+
+  private isLive(): boolean {
+    const { transport } = this.live.server
+    return transport instanceof ServerTransport && transport.isLive
+  }
+
+  private followOpenSpaces(): void {
+    if (!this.openPaths || this.isStopped) return
+    const mounts = this.sharedMounts()
+    const open = [...new Set(this.openPaths.flatMap((path) => sharedSpaceOf(mounts, path) ?? []))]
+    const docs = open.map((mount) => mount.doc).sort()
+    this.watchFolders(open.map((mount) => mount.path))
+    const transport = this.live.server.transport instanceof ServerTransport ? this.live.server.transport : null
+    const isSame = transport === this.followed.transport && docs.join() === this.followed.docs.join()
+    if (isSame) return
+    const hasOpened = docs.some((doc) => !this.followed.docs.includes(doc))
+    this.followed = { transport, docs }
+    transport?.follow(docs)
+    if (!transport || !hasOpened) return
+    this.live.server.poked = true
+    this.wakeSoon(0)
+  }
+
+  private watchFolders(paths: readonly string[]): void {
+    for (const [path, stop] of this.watchedFolders) {
+      if (paths.includes(path)) continue
+      stop()
+      this.watchedFolders.delete(path)
+    }
+    for (const path of paths) {
+      if (this.watchedFolders.has(path)) continue
+      const stop = this.deps.platform.library?.watchFolder?.(path, () => {
+        this.filesTouched = true
+        if (this.isLive()) this.wakeSoon(FILES_SETTLE_MS)
+      })
+      if (stop) this.watchedFolders.set(path, stop)
+    }
+    if (paths.length) this.localCheck ??= setInterval(() => this.checkLocal(), LOCAL_CHECK_MS)
+    else if (this.localCheck) {
+      clearInterval(this.localCheck)
+      this.localCheck = null
+    }
+  }
+
+  private checkLocal(): void {
+    if (!this.isLive() || this.running || this.waking || this.clock() < this.live.server.nextAt) return
+    this.note()
+    if (this.engine.hasWork([this.target('server')])) this.wakeSoon(0)
+  }
+
+  private wakeSoon(after = WAKE_MS): void {
+    if (this.waking || !this.timer) return
+    this.waking = setTimeout(() => void this.wake(), after)
+  }
+
+  private async wake(): Promise<void> {
+    await this.running?.catch(() => {})
+    this.waking = null
+    const { server } = this.live
+    if (!this.timer || !this.connected().includes('server') || this.locked('server') || this.clock() < server.nextAt) return
+    const wasTouched = this.filesTouched
+    this.filesTouched = false
+    if (server.poked || (wasTouched && this.engine.libraryChanged()) || this.engine.hasWork([this.target('server')])) await this.now(['server'])
   }
 
   private workers: SpaceWorkers | null = null
@@ -1913,6 +2010,7 @@ export class SyncCore {
       },
       file: (path) => this.noteFile(path),
       isOpen: (doc) => this.presenceOf(doc) !== null,
+      isLive: () => this.isLive(),
       canWrite: (doc) => this.presenceOf(doc)?.canWrite(doc) ?? false,
       mayWrite: (doc, name) => this.spaces.mayWrite(doc, name),
       send: async (doc, uid, live) => {
@@ -2017,6 +2115,7 @@ export class SyncCore {
 
   /** Starts syncing in the background when a place is set up. */
   start(): void {
+    this.isStopped = false
     this.timer = setInterval(() => this.tick(), TICK_MS)
     if (this.connected().length) void this.retryPendingRekeys().then(() => this.now())
   }
@@ -2037,6 +2136,7 @@ export class SyncCore {
 
   private tick(): void {
     this.note()
+    this.followOpenSpaces()
     this.spaces.tell()
     this.tellOpened()
     this.tellActivity()
@@ -2052,8 +2152,9 @@ export class SyncCore {
       const live = this.live[place]
       const { kind } = this.config[place]!.target
       // a server is asked less often than a folder on this computer
-      if (now < live.nextAt || now - live.lastAttempt < SERVER_GAP_MS[kind]) return false
-      const interval = kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
+      const isLive = place === 'server' && live.error === null && this.isLive()
+      if (now < live.nextAt || (!isLive && now - live.lastAttempt < SERVER_GAP_MS[kind])) return false
+      const interval = isLive ? LIVE_INTERVAL_MS : kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
       if (this.locked(place)) return false
       return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
@@ -2064,6 +2165,9 @@ export class SyncCore {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.isStopped = true
+    if (this.waking) clearTimeout(this.waking)
+    this.watchFolders([])
     this.signInAttempt?.cancel()
     await this.running
     this.liveNotes?.stop()

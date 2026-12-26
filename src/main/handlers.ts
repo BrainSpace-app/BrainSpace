@@ -306,6 +306,7 @@ export function createHandlers(
   handle('sharedSpaces:join', (url: string) => sync.sharedSpaceJoin(url))
   handle('sharedSpaces:leave', (path: string) => sync.sharedSpaceLeave(path))
   handle('sharedSpaces:here', (path: string) => sync.sharedSpaceHere(path))
+  handle('sharedSpaces:open', (path: string | null, beside?: string | null) => sync.sharedSpaceOpen(path, beside))
   handle('spaceActivity:list', (space: string, query: ActivityQuery) => sync.spaceActivity(space, query))
   handle('spaceActivity:seen', (space: string) => sync.spaceActivitySeen(space))
   handle('spaceActivity:unseen', () => sync.spaceActivityUnseen())

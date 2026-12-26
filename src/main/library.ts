@@ -1,4 +1,4 @@
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import { CALENDAR_SETTING, readCalendarEvents, relocateCalendar } from '../shared/calendar'
@@ -71,6 +71,20 @@ export class DiskLibrary implements SyncLibrary {
   withFiles(): boolean {
     const chosen = this.deps.service.settings()[SYNC_FILES_SETTING]
     return typeof chosen === 'boolean' ? chosen : this.cloudApp() === null
+  }
+
+  watchFolder(path: string, changed: () => void): () => void {
+    const start = (folder: string, recursive: boolean): (() => void) => {
+      try {
+        const watcher = watch(join(this.root(), folder), { recursive, persistent: false }, changed)
+        watcher.on('error', () => watcher.close())
+        return () => watcher.close()
+      } catch {
+        return () => {}
+      }
+    }
+    const stops = [start(path, true), start('.pdf-annotations', false)]
+    return () => stops.forEach((stop) => stop())
   }
 
   signature(): string {

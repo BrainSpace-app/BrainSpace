@@ -5,6 +5,9 @@ import { LiveNote, readLiveMessage, type LiveMessage, type LiveSource } from './
 import { PresenceLimited } from './server'
 
 export const SEND_GAP_MS = 600
+export const LIVE_GAP_MS = 150
+const BURST = 80
+const REFILL_MS = 700
 const CHECK_EVERY_MS = 10_000
 const KEEP_MS = 60_000
 const RETRY_MS = 5_000
@@ -20,6 +23,7 @@ export interface LiveHost {
   source(doc: string, uid: string): LiveSource | null
   file(path: string): LiveFile | null
   isOpen(doc: string): boolean
+  isLive?(): boolean
   canWrite(doc: string): boolean
   mayWrite(doc: string, name: string): boolean
   send(doc: string, uid: string, message: LiveMessage): Promise<void>
@@ -40,6 +44,7 @@ export class LiveNotes implements LiveTexts {
   private readonly pumps = new Map<string, ReturnType<typeof setTimeout> | null>()
   private checks: ReturnType<typeof setInterval> | null = null
   private isStopped = false
+  private readonly spent = new Map<string, { count: number; at: number }>()
 
   constructor(private readonly host: LiveHost, private gapMs = SEND_GAP_MS) {}
 
@@ -162,7 +167,7 @@ export class LiveNotes implements LiveTexts {
   private async sendNext(doc: string): Promise<void> {
     const next = this.host.isOpen(doc) ? this.next(doc) : null
     if (!next) return void this.pumps.delete(doc)
-    let wait = this.gapMs
+    let wait = this.gapAfterSending(doc)
     try {
       await this.host.send(doc, next.uid, next.message)
     } catch (e) {
@@ -171,6 +176,14 @@ export class LiveNotes implements LiveTexts {
     }
     if (this.isStopped) return
     this.pumps.set(doc, setTimeout(() => void this.sendNext(doc), wait))
+  }
+
+  private gapAfterSending(doc: string): number {
+    const now = this.host.clock()
+    const before = this.spent.get(doc)
+    const count = Math.max(0, (before?.count ?? 0) - (now - (before?.at ?? now)) / REFILL_MS) + 1
+    this.spent.set(doc, { count, at: now })
+    return this.host.isLive?.() && count < BURST ? Math.min(LIVE_GAP_MS, this.gapMs) : Math.max(this.gapMs, this.host.isLive?.() ? REFILL_MS : 0)
   }
 
   exchange(scope: string, doc: Y.Doc): string[] {

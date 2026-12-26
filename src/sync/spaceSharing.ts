@@ -124,6 +124,7 @@ export interface SpaceSharingHost {
   isKept(server: SpaceServer, files: string[]): Promise<boolean>
   workingOn(doc: string): { item: string | null; tried: () => void }
   membersChanged(doc: string): void
+  hearsOfMembers(): boolean
   emit(spaces: SharedSpaceSummary[]): void
 }
 
@@ -137,6 +138,7 @@ const DAY_MS = 24 * 60 * 60_000
 const CHECKS_AT_ONCE = 8
 const MOST_EVENTS = 50
 const MEMBERS_FOR_MS = 5 * 60_000
+const MEMBERS_FOR_MS_WHEN_TOLD = 60 * 60_000
 
 const UNLOCK_FIRST = 'Unlock the sync server in Settings › Sync first.'
 const NOT_CONNECTED = 'Spaces are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
@@ -398,6 +400,10 @@ export class SpaceSharing {
     this.fresh.delete(doc)
   }
 
+  everythingChanged(): void {
+    this.fresh.clear()
+  }
+
   async beforeSync(): Promise<void> {
     const mounts = this.host.mounts()
     if (!mounts || !this.host.filesOn()) return
@@ -426,7 +432,8 @@ export class SpaceSharing {
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
     const { known, sharing } = this.host.state()
     for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
-    const stale = [...mounted].filter((doc) => this.host.clock() - (this.fresh.get(doc) ?? -Infinity) >= MEMBERS_FOR_MS)
+    const freshFor = this.host.hearsOfMembers() ? MEMBERS_FOR_MS_WHEN_TOLD : MEMBERS_FOR_MS
+    const stale = [...mounted].filter((doc) => this.host.clock() - (this.fresh.get(doc) ?? -Infinity) >= freshFor)
     if (stale.length) {
       try {
         const server = await this.host.open()

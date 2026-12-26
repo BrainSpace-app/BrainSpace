@@ -142,6 +142,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
     'sharedSpaces:leave': (path: string) => sync.sharedSpaceLeave(path),
     'sharedSpaces:here': (path: string) => sync.sharedSpaceHere(path),
+    'sharedSpaces:open': (path: string | null, beside?: string | null) => sync.sharedSpaceOpen(path, beside),
     'spaceActivity:list': (space: string, query: ActivityQuery) => sync.spaceActivity(space, query),
     'spaceActivity:seen': (space: string) => sync.spaceActivitySeen(space),
     'spaceActivity:unseen': () => sync.spaceActivityUnseen(),
