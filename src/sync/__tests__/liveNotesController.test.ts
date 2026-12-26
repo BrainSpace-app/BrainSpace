@@ -19,7 +19,7 @@ const COST = { memory: 64, iterations: 1, parallelism: 1 }
 const START = '# Groups\n\nA group is a set.\n'
 
 interface Inner {
-  liveNotes: { gapMs: number; notes: Map<string, unknown>; isStopped: boolean; checks: ReturnType<typeof setInterval> | null } | null
+  liveNotes: { gapMs: number; notes: Map<string, unknown>; isStopped: boolean; checks: ReturnType<typeof setInterval> | null; pumps: Map<string, ReturnType<typeof setTimeout> | null> } | null
   loadLiveNotes(): Promise<{ gapMs: number }>
   receivedPresence(data: string): void
   live: { server: { transport: { presenceEvent(data: string): Promise<string | null> } } }
@@ -204,6 +204,7 @@ describe('writing in a note of a shared space together', () => {
     const crashed = ada.inner.liveNotes!
     crashed.isStopped = true
     clearInterval(crashed.checks!)
+    crashed.pumps.forEach((pump) => clearTimeout(pump!))
     ada.inner.liveNotes = null
     const again = await restart(ada)
     await settle()

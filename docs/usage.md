@@ -322,8 +322,8 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 - If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
   With "Can edit" that new name is the deck's name for everyone.
 
-**Stop syncing** ends the sync with that place on this device (and signs it out of a sync server); its data and what
-is on the target stay, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
+**Stop syncing** ends the sync with that place on this device; for a sync server the button is **Sign out**, at the top
+of its section, and also ends the sign-in of this device. The data on this device and on the target stays, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
 a sync server and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the Credential Manager on
 Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them; the sync
 password itself is not stored. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME
