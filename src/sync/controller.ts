@@ -854,7 +854,7 @@ export class SyncCore {
       const old = tooOld(features)
       if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
-      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) })
+      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) }, features)
       // a document whose rekey after a removal is not finished is not written to until the rekey is done
       const roles = transport.canWrite.bind(transport)
       transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc] && !codec.lacksTrustedKey(doc)
@@ -1000,6 +1000,7 @@ export class SyncCore {
     const wanted = places ?? this.connected()
     if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
     if (!this.running) {
+      if (!places) this.readEverything()
       this.runningPlaces = wanted
       this.running = this.runMeasured(wanted).finally(() => {
         this.running = null
@@ -1009,6 +1010,11 @@ export class SyncCore {
       })
     }
     return this.running.then(() => this.status())
+  }
+
+  private readEverything(): void {
+    const { transport } = this.live.server
+    if (transport instanceof ServerTransport) transport.refresh()
   }
 
   private async tracking(): Promise<SyncTracker> {
@@ -2158,6 +2164,7 @@ export class SyncCore {
       if (this.locked(place)) return false
       return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
+    if (due.includes('server') && now - this.live.server.lastAttempt >= LIVE_INTERVAL_MS) this.readEverything()
     if (due.length) void this.now(due)
   }
 

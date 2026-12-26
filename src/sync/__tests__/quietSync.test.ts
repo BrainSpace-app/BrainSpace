@@ -138,6 +138,15 @@ it('asks only once an hour while the socket is open', async () => {
   expect(listed).toBe(1)
 })
 
+it('reads everything when asked to sync, not when told of a change', async () => {
+  const refresh = vi.spyOn(ServerTransport.prototype, 'refresh')
+  say('doc', space())
+  await sleep(300)
+  expect(refresh).not.toHaveBeenCalled()
+  await sync.now()
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
 it('follows the spaces the window shows, and reads one that was opened', async () => {
   expect(followed).toEqual([])
   await sync.sharedSpaceOpen('Algebra/Private/Diary.md')
