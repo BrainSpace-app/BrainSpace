@@ -26,6 +26,7 @@ import { zipSync } from 'fflate'
 import { appImageUpdateInformation } from './lib/appimage.mjs'
 import { extractTarZst } from './lib/archive.mjs'
 import { debianText, debianVersion } from './lib/debian.mjs'
+import { linuxLauncherScript } from './lib/linuxLauncher.mjs'
 import { FILE_TYPES, iconName, mimeXml } from './lib/mime.mjs'
 
 const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
@@ -109,7 +110,7 @@ function deb(app) {
   cpSync(app, join(pkg, 'opt/BrainSpace'), { recursive: true, verbatimSymlinks: true })
   mkdirSync(join(pkg, 'usr/bin'), { recursive: true })
   // a script, not a symlink: Electrobun's launcher finds the app from the path it was started as
-  writeFileSync(join(pkg, 'usr/bin/brainspace'), '#!/bin/sh\nexec /opt/BrainSpace/bin/launcher "$@"\n')
+  writeFileSync(join(pkg, 'usr/bin/brainspace'), linuxLauncherScript('/opt/BrainSpace/bin/launcher'))
   chmodSync(join(pkg, 'usr/bin/brainspace'), 0o755)
   mkdirSync(join(pkg, 'usr/share/applications'), { recursive: true })
   writeFileSync(join(pkg, 'usr/share/applications/brainspace.desktop'), desktopEntry('brainspace'))
@@ -157,10 +158,7 @@ function appImage(app) {
   const appDir = join(work, 'BrainSpace.AppDir')
   rmSync(appDir, { recursive: true, force: true })
   cpSync(app, join(appDir, 'usr/lib/BrainSpace'), { recursive: true, verbatimSymlinks: true })
-  writeFileSync(
-    join(appDir, 'AppRun'),
-    '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib/BrainSpace/bin/launcher" "$@"\n'
-  )
+  writeFileSync(join(appDir, 'AppRun'), linuxLauncherScript('$HERE/usr/lib/BrainSpace/bin/launcher'))
   chmodSync(join(appDir, 'AppRun'), 0o755)
   writeFileSync(join(appDir, 'brainspace.desktop'), desktopEntry('BrainSpace'))
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, 'brainspace.png'))
