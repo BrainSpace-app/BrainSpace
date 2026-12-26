@@ -313,6 +313,16 @@ describe('the plug-in manager', () => {
     expect(host.textContent).not.toContain('ordinary program')
   })
 
+  it('names the hosts a script in the sandbox can connect to', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, permissions: ['net:api.openai.com'] }])
+    await show()
+    expect(host.textContent).toContain('Its script runs in a sandbox: it cannot reach your files or other programs, and on the internet only the hosts listed here.')
+    expect(host.textContent).toContain('Connect to api.openai.com')
+    expect(host.textContent).not.toContain(SANDBOX_NOTE)
+    expect(host.textContent).not.toContain('Says it also')
+    expect(host.textContent).not.toContain('ordinary program')
+  })
+
   it('does not call a plug-in limited whose script runs in the sandbox but which has a window part', async () => {
     api.plugins.mockResolvedValue([{ ...failed, api: 2, permissions: ['cards.read'] }])
     await show()
@@ -375,6 +385,13 @@ describe('the plug-in manager', () => {
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
     })
 
+    it('shows the hosts before the install, and one that an update adds as new', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, api: 2, hasUi: false, permissions: ['net:api.openai.com', 'net:files.example.com'], newPermissions: ['net:files.example.com'] })
+      await choose()
+      expect(dialog().textContent).toContain('Connect to api.openai.com')
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Connect to files.example.com')
+    })
+
     it('says that an api 1 plug-in has full access to the decks, cards and notes', async () => {
       api.pluginStage.mockResolvedValue(preview)
       await choose()
@@ -392,6 +409,7 @@ describe('the plug-in manager', () => {
         return warned
       }
       expect(await warnsFor(sandboxed)).toBe(false)
+      expect(await warnsFor({ ...sandboxed, permissions: ['net:api.openai.com'] })).toBe(false)
       expect(await warnsFor({ ...sandboxed, hasUi: true })).toBe(true)
       expect(await warnsFor({ ...sandboxed, permissions: ['cards.read', 'network'] })).toBe(true)
       expect(await warnsFor({ ...sandboxed, api: 1, permissions: [] })).toBe(true)

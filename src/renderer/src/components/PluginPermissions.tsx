@@ -1,4 +1,4 @@
-import { isEnforcedPermission, PERMISSIONS, runsInSandbox, type Permission } from '../../../shared/plugins'
+import { isEnforcedPermission, permissionLabel, runsInSandbox, type Permission } from '../../../shared/plugins'
 import styles from '../css/PluginPermissions.module.css'
 
 export function PluginPermissions({
@@ -18,6 +18,7 @@ export function PluginPermissions({
   const stated = permissions.filter((permission) => !isEnforcedPermission(permission))
   const fullAccess = api < 2 || hasUi
   const limitsScript = api >= 2 && hasBackend
+  const hasHosts = permissions.some((permission) => permission.startsWith('net:'))
   const sandboxed = runsInSandbox(api, hasBackend, permissions)
 
   return (
@@ -33,14 +34,14 @@ export function PluginPermissions({
             {hasUi
               ? `${sandboxed ? 'Its script runs in a sandbox. ' : ''}Its window part is not limited yet. These permissions apply to its script only:`
               : sandboxed
-                ? 'Its script runs in a sandbox: it cannot reach your files, the internet or other programs. In BrainSpace it can do only what is listed here, and use what the plug-ins it needs offer it.'
+                ? `Its script runs in a sandbox: it cannot reach your files${hasHosts ? ' or other programs, and on the internet only the hosts listed here' : ', the internet or other programs'}. In BrainSpace it can do only what is listed here, and use what the plug-ins it needs offer it.`
                 : 'BrainSpace refuses other calls of its script, but the script could read BrainSpace’s files directly.'}
           </p>
         )}
         {limitsScript && enforced.length > 0 && (
           <ul className={styles.bullets}>
             {enforced.map((permission) => (
-              <li key={permission}>{PERMISSIONS[permission]}</li>
+              <li key={permission}>{permissionLabel(permission)}</li>
             ))}
           </ul>
         )}
@@ -55,7 +56,7 @@ export function PluginPermissions({
           ) : (
             <ul className={styles.bullets}>
               {stated.map((permission) => (
-                <li key={permission}>{PERMISSIONS[permission]}</li>
+                <li key={permission}>{permissionLabel(permission)}</li>
               ))}
             </ul>
           )}

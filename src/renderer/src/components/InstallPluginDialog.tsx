@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, PERMISSIONS, runsInSandbox, type InstallPreview, type InstallResult } from '../../../shared/plugins'
+import { EXTENSION_POINTS, permissionLabel, runsInSandbox, type InstallPreview, type InstallResult } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -88,7 +88,7 @@ export function InstallPluginDialog({
             <PluginPermissions api={preview.api} permissions={preview.permissions} hasUi={preview.hasUi} hasBackend={preview.hasBackend} />
           </div>
           {installed && newPermissions.length > 0 && (
-            <p className={styles.newlyDeclared}>Newly declared: {newPermissions.map((p) => PERMISSIONS[p] ?? p).join('; ')}</p>
+            <p className={styles.newlyDeclared}>Newly declared: {newPermissions.map((p) => permissionLabel(p)).join('; ')}</p>
           )}
         </div>
       </div>

@@ -23,9 +23,9 @@ From the user's request decide, and say in a few lines before writing code:
 - **`extends`**: only the points it really uses. A window module that registers an undeclared point fails to load; a
   declared script point without a handler fails the process check.
 - **`permissions`**: every one of `cards`, `network`, `files`, `programs` the plug-in uses. They are shown to the user
-  before install, so do not leave one out. With `api: 2` they are `cards.*`, `notes.*`, `mcp`, `network`, `files` and
-  `programs` (section 4.2), and a script that declares none of the last three runs in a sandbox without files, network,
-  programs, `Buffer` or `process.env` (section 4.5).
+  before install, so do not leave one out. With `api: 2` they are `cards.*`, `notes.*`, `mcp`, `net:<host>`, `network`,
+  `files` and `programs` (section 4.2), and a script that declares none of the last three runs in a sandbox without
+  files, network, programs, `Buffer` or `process.env` (section 4.5).
 - If the request needs something listed in section 3 of `docs/plugins.md` (for example deleting or renaming notes,
   being told about sync or undo, changing a card's difficulty), say so and propose what is possible instead. Do not change the app's plug-in host unless the
   user asks for that.

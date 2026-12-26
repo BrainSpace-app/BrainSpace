@@ -1,9 +1,12 @@
+import { createServer, request, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Permission } from '../../shared/plugins'
 import { runPluginChecks } from '../pluginChecks'
+import { PluginFetches } from '../pluginFetch'
 import { hostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
 import { parseManifest, PluginProcess, type PluginProcessOptions } from '../plugins'
@@ -121,6 +124,85 @@ describe('a script in the sandbox', () => {
     await expect(run({ code: 'const = 1' }).call('ping')).rejects.toThrow(/Demo ended \(code 1\): SyntaxError: .*main\.mjs:1/)
     await expect(run({ code: `${serving('')}\nthrow new TypeError('broken at start')` }).call('ping')).rejects.toThrow('TypeError: broken at start')
     await expect(run({ code: `${serving('')}\nawait null\nthrow new TypeError('broken later')` }).call('ping')).rejects.toThrow('TypeError: broken later')
+  })
+})
+
+describe('a script in the sandbox that names a host', () => {
+  const ASK = `ask: async (url, text) => {
+    const body = unescape(encodeURIComponent(text))
+    const { id, status } = await backend.host('fetch.open', { url, method: 'POST', headers: { 'content-type': 'text/plain' }, body })
+    let bytes = ''
+    for (let part; (part = await backend.host('fetch.read', id)) !== null; ) {
+      bytes += part
+      backend.emit('part', bytes.length)
+    }
+    return { status, text: decodeURIComponent(escape(bytes)) }
+  }`
+  const script = (more = ''): Script => ({ permissions: ['net:api.example.com'], code: serving(`${ASK}${more}`) })
+  const waiting: ServerResponse[] = []
+  const server = createServer((incoming, response) => {
+    incoming.pipe(response, { end: false })
+    waiting.push(response)
+  })
+
+  beforeEach(async () => {
+    waiting.length = 0
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  })
+  afterEach(async () => {
+    server.closeAllConnections()
+    await new Promise((done) => server.close(done))
+  })
+
+  const connected = (more = '') => {
+    const events: unknown[] = []
+    const fetches = new PluginFetches(
+      ['net:api.example.com'],
+      (url, { method, headers, body, signal }) =>
+        new Promise((resolve, reject) => {
+          request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: url.pathname, method, headers, signal }).on('error', reject).on('response', resolve).end(body ?? undefined)
+        })
+    )
+    const onHost = hostHandler('demo', { api: 2, permissions: [], handlers: () => ({}), settings: new PluginSettings(join(dir, 'plugin-data'), null), mediaDir: dir, mcp: () => null, changed: vi.fn(), callPlugin: vi.fn(), fetches })
+    return { events, p: run(script(more), { onHost, onEvent: (name, payload) => events.push([name, payload]), onGone: () => fetches.stop() }) }
+  }
+
+  it('sends text to it and reads the answer in parts while the server is still sending', async () => {
+    const { p, events } = connected()
+    const answer = p.call('ask', ['https://api.example.com/', 'Grüße 👋'])
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+    waiting[0].end(' Ende')
+    expect(await answer).toEqual({ status: 200, text: 'Grüße 👋 Ende' })
+    expect(events.length).toBeGreaterThan(1)
+    await expect(p.call('ask', ['https://other.example.com/', ''])).rejects.toThrow('needs the permission “net:other.example.com”')
+  })
+
+  it.each<[string, (p: PluginProcess) => void]>([
+    ['is stopped', (p) => p.stop()],
+    ['crashes', (p) => void p.call('crash').catch(() => {})]
+  ])('loses its connection when it %s', async (_what, end) => {
+    const { p, events } = connected(`, crash: () => { setTimeout(() => { throw new Error('boom') }, 1) }`)
+    const answer = expect(p.call('ask', ['https://api.example.com/', 'one'])).rejects.toThrow('Demo')
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+    const closed = new Promise((done) => waiting[0].on('close', done))
+    end(p)
+    await closed
+    await answer
+  })
+
+  it('starts no request that is still on its way when the script is stopped', async () => {
+    const onHost = vi.fn()
+    const lines = [{ event: 'now' }, { id: 1, host: 'fetch.open', args: [] }].map((line) => `${JSON.stringify(line)}\n`).join('')
+    const p = run({ code: serving(`both: () => process.stdout.write(${JSON.stringify(lines)})`) }, { onHost, onEvent: () => p.stop() })
+    await expect(p.call('both')).rejects.toThrow('was stopped')
+    await new Promise((done) => setTimeout(done, 50))
+    expect(onHost).not.toHaveBeenCalled()
+  })
+
+  it('reaches nothing while the plug-in is being checked', async () => {
+    const asking = { ...script(`, 'study.outcome': () => backend.host('fetch.open', { url: 'https://api.example.com/' })`), extends: ['study.outcome'] }
+    const check = await runPluginChecks(write(asking), { processMs: 10_000, scratchRoot: dir })
+    expect(check.error).toContain('cannot connect to the internet while BrainSpace checks it')
   })
 })
 

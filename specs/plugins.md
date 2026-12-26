@@ -7,7 +7,8 @@ See the issue "Plug-ins" for the requirements. This file holds the contract the 
 A folder (or a `.bsplugin` zip with `plugin.json` at its top) installed into `<data dir>/plugins/<id>/`. Its data (settings,
 files) is in `<data dir>/plugin-data/<id>/`, apart from its code: an update replaces the code, an uninstall may also remove
 the data. `plugin.json` is parsed by `parseManifest` in `src/shared/plugins.ts` (`extends` names what it hooks into,
-`permissions` what it may do (from api 2, the `cards.*`, `notes.*` and `mcp` calls of its script to the app are enforced;
+`permissions` what it may do (from api 2, the `cards.*`, `notes.*`, `mcp` and `net:<host>` calls of its script to
+the app are enforced;
 `network`, `files` and `programs` are statements the app shows but does not enforce; a script that declares none of them
 runs in the sandbox), `main` its script, `ui` its window
 module (not limited by the permissions yet), `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
@@ -41,8 +42,12 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   system variables, XDG_*, proxy and SSL certificate variables, DISPLAY and Wayland variables, and everything starting with
   `BRAINSPACE_`); other variables, such as API keys and tokens, are not passed on. The host API is an allowlist of what a
   script may ask the app, not a sandbox: a script outside the sandbox is an ordinary program with the user's rights. The host calls are
-  `invoke(channel, ...args)`, `settings.all`, `settings.set`, `paths`, `mcp`, `changed` and `plugin.call(pluginId, name,
-  ...args)`. `invoke` reaches the card, deck, study and stats channels, `undo:change`, `settings:get` and the notes
+  `invoke(channel, ...args)`, `settings.all`, `settings.set`, `paths`, `mcp`, `changed`, `plugin.call(pluginId, name,
+  ...args)`, `fetch.open(request)`, `fetch.read(id)` and `fetch.cancel(id)`. The last three make HTTPS requests to the
+  hosts of the `net:<host>` permissions (`src/main/pluginFetch.ts`): the app checks the host before each request and
+  redirect, refuses names that lead to a local address, and gives the answer in parts when the script asks for them, as
+  strings with one character per byte. The requests end with the process, and all of them fail during the checks.
+  `invoke` reaches the card, deck, study and stats channels, `undo:change`, `settings:get` and the notes
   channels `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write(path, text)`,
   `notes:createNote(folder, name)` and `notes:createFolder(parent, name)`; notes cannot be deleted, renamed or moved. For
   notes, a path is a string and no part of it may start with a dot; `notes:write` takes a `.md` path and at most 2 MiB of

@@ -7,6 +7,7 @@ import { sanitizeBackgroundGroups } from '../../shared/pluginBackgrounds'
 import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
+import { PluginFetches } from '../pluginFetch'
 import { packFolder } from '../pluginInstall'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
@@ -845,6 +846,27 @@ describe('installing after a look', () => {
     const preview = await manager.stage(folder)
     expect(preview).toMatchObject({ api: 2, installed: { version: '1.0.0', permissions: ['cards'] } })
     expect(preview.newPermissions).toEqual(['network'])
+  })
+
+  it('lists each host an update adds as new', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['network', 'net:api.example.com'] })
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', permissions: ['network', 'net:api.example.com', 'net:files.example.com'] })
+    expect((await manager.stage(folder)).newPermissions).toEqual(['net:files.example.com'])
+  })
+
+  it('checks the hosts of a running plug-in, and ends its requests when it is switched off', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['network', 'net:api.example.com'] })
+    const main = join(folder, 'main.mjs')
+    writeFileSync(main, readFileSync(main, 'utf8').replace('  forbidden:', "  connect: () => backend.host('fetch.open', { url: 'https://other.example.com/' }),\n  forbidden:"))
+    await manager.install(folder)
+    await expect(manager.call('fake-hooks', 'connect')).rejects.toThrow('needs the permission “net:other.example.com”')
+    const stop = vi.spyOn(PluginFetches.prototype, 'stop')
+    await manager.setEnabled('fake-hooks', false)
+    expect(stop).toHaveBeenCalledOnce()
+    stop.mockRestore()
   })
 
   it('lists the api 1 full access as new when an update goes back to api 1 from api 2', async () => {

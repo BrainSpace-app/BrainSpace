@@ -25,8 +25,8 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
   do in BrainSpace, what it says it does, and that BrainSpace has not checked it. Read it, and install the plug-in only
   if you trust where it comes from.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
-  version says it does that the old one did not. If the new version fails its checks, the old version is put back
-  and the manager says so.
+  version says it does that the old one did not, and each host it can newly connect to. If the new
+  version fails its checks, the old version is put back and the manager says so.
 - **Uninstall…** removes a plug-in. Tick **Also delete its data** to remove its settings and files too; without it
   they are kept in case you install the plug-in again. Your decks and cards are never removed with a plug-in.
 
@@ -34,9 +34,13 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 
 A plug-in can have a script, which works in the background, and a part in the window. These things are worth knowing:
 
-- **Some scripts run in a sandbox.** Such a script cannot reach your files, the internet or other programs. In
-  BrainSpace it can do only what the manager lists, and use what the plug-ins it needs offer it. A script runs in the
-  sandbox when the plug-in is made for this version and does not say that it uses the internet, files or other programs.
+- **Some scripts run in a sandbox.** Such a script cannot reach your files or other programs, nor the internet
+  except as the next point says. In BrainSpace it can do only what the manager lists, and use what the plug-ins it needs
+  offer it. A script runs in the sandbox when the plug-in is made for this version and does not say that it uses the
+  internet, files or other programs.
+- **A script in the sandbox can connect to the hosts the manager lists**, for example **Connect to api.example.com**,
+  and to no others. BrainSpace makes the encrypted connection for it. The script can send there whatever it can read,
+  such as your cards if it may read them, so install it only if you trust these hosts too.
 - **Every other script is an ordinary program**, started by BrainSpace with your rights. The manager and the
   confirmation say so.
 - **A plug-in's permissions limit only its script, not its window part.** For a plug-in made for this version,
@@ -68,8 +72,9 @@ Each plug-in is listed with its name, version, author and description, and with:
 
 - **Hooks into**: the parts of the app it extends, for example a page, a widget on the start page or an import
   format.
-- **What it can do**: **May do in BrainSpace** lists what BrainSpace checks for its script, such as reading your cards;
-  a plug-in with a window part is shown with full access, because that part is not limited yet. **Says it also** lists
+- **What it can do**: **May do in BrainSpace** lists what BrainSpace checks for its script, such as reading your cards
+  or connecting to a host; a plug-in with a window part is shown with full access, because that part is not limited
+  yet. **Says it also** lists
   what the plug-in says it does on your computer, which BrainSpace does not check; it is left out for a plug-in that is
   only a script in the sandbox. The manager also says whether the script runs in a sandbox. A plug-in made for an older version
   is shown with full access to your decks, cards and notes.
