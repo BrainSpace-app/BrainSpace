@@ -381,12 +381,12 @@ export class PluginManager implements Hooks {
       .map((t) => t.manifest)
   }
 
-  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void> {
-    return this.hooks.notify(point, payload, except)
+  notify(point: ExtensionPoint, payload: unknown, except?: string, timedOut?: Set<string>): Promise<void> {
+    return this.hooks.notify(point, payload, except, timedOut)
   }
 
-  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {
-    return this.hooks.filter(point, value, accept)
+  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null, timedOut?: Set<string>): Promise<T> {
+    return this.hooks.filter(point, value, accept, timedOut)
   }
 
   provide(point: ExtensionPoint, ...args: unknown[]): Promise<unknown> {

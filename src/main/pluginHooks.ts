@@ -1,5 +1,6 @@
 import type { ExtensionPoint, PluginManifest } from '../shared/plugins'
 import type { Hooks } from './hooks'
+import { PluginTimeout } from './plugins'
 
 // The hooks (hooks.ts) over plug-in processes. The manager (pluginManager.ts) runs it over every plug-in that is on and
 // forgives their failures; the checks (pluginChecks.ts) run it over the one plug-in being checked, strictly, so that
@@ -52,8 +53,8 @@ export class ProcessHooks implements Hooks {
     this.observer = observer
   }
 
-  private hooking(point: ExtensionPoint): HookTarget[] {
-    return this.targets().filter((t) => t.manifest.extends.includes(point))
+  private hooking(point: ExtensionPoint, timedOut?: Set<string>): HookTarget[] {
+    return this.targets().filter((t) => t.manifest.extends.includes(point) && !timedOut?.has(t.id))
   }
 
   private fail(target: HookTarget, point: string, message: string): Asked {
@@ -62,24 +63,25 @@ export class ProcessHooks implements Hooks {
     return { ok: false }
   }
 
-  private async ask(target: HookTarget, point: ExtensionPoint, args: unknown[], timeoutMs: number): Promise<Asked> {
+  private async ask(target: HookTarget, point: ExtensionPoint, args: unknown[], timeoutMs: number, timedOut?: Set<string>): Promise<Asked> {
     try {
       return { ok: true, value: await target.call(point, args, timeoutMs) }
     } catch (e) {
+      if (e instanceof PluginTimeout) timedOut?.add(target.id)
       return this.fail(target, point, reason(e))
     }
   }
 
-  private async tell(targets: HookTarget[], point: ExtensionPoint, payload: unknown): Promise<void> {
+  private async tell(targets: HookTarget[], point: ExtensionPoint, payload: unknown, timedOut?: Set<string>): Promise<void> {
     await Promise.all(
       targets.map(async (target) => {
-        if ((await this.ask(target, point, [payload], this.timeouts.notify)).ok) this.observer?.worked(target)
+        if ((await this.ask(target, point, [payload], this.timeouts.notify, timedOut)).ok) this.observer?.worked(target)
       })
     )
   }
 
-  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void> {
-    return this.tell(this.hooking(point).filter((t) => t.id !== except), point, payload)
+  notify(point: ExtensionPoint, payload: unknown, except?: string, timedOut?: Set<string>): Promise<void> {
+    return this.tell(this.hooking(point, timedOut).filter((t) => t.id !== except), point, payload, timedOut)
   }
 
   /** Like `notify`, to one plug-in only (when it hooks into `point`). */
@@ -87,10 +89,10 @@ export class ProcessHooks implements Hooks {
     return this.tell(this.hooking(point).filter((t) => t.id === id), point, payload)
   }
 
-  async filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {
+  async filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null, timedOut?: Set<string>): Promise<T> {
     let current = value
-    for (const target of this.hooking(point)) {
-      const answer = await this.ask(target, point, [current], this.timeouts.filter)
+    for (const target of this.hooking(point, timedOut)) {
+      const answer = await this.ask(target, point, [current], this.timeouts.filter, timedOut)
       if (!answer.ok) continue
       if (answer.value === null || answer.value === undefined) {
         this.observer?.worked(target)

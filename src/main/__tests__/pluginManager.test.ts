@@ -421,6 +421,22 @@ describe('hooks while the app runs', () => {
     expect(info('slow-when-live').status).toBe('ok')
   })
 
+  it('waits once per answer for a plug-in that hangs at every study point, asks it again at the next answer, and turns it off after five', async () => {
+    install('hangs-when-live')
+    await start()
+    const ids = Array.from({ length: 5 }, (_, i) => card(`Q${i}`))
+    const started = Date.now()
+    await answerCard(service, manager, ids[0], 3, 100)
+    expect(Date.now() - started).toBeLessThan(3 * timing.hooks.filter)
+    expect(info('hangs-when-live').runtimeErrors).toEqual(['study.rating: Hangs when live did not answer in time'])
+    for (const id of ids.slice(1, 4)) await answerCard(service, manager, id, 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(info('hangs-when-live').runtimeErrors).toHaveLength(4)
+    await answerCard(service, manager, ids[4], 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
+  })
+
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
     install('errors-when-live')
     await start()

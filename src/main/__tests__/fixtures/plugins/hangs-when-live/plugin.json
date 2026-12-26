@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "hangs-when-live",
+  "name": "Hangs when live",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.rating",
+    "study.beforeAnswer",
+    "study.outcome",
+    "study.afterAnswer"
+  ]
+}

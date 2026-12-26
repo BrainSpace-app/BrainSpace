@@ -643,9 +643,11 @@ checks):
    `originalRating`. Its `suspended` tells whether the card was suspended, by the app's own leech rule or by a plug-in
    in step 5.
 
-A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
-the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays
-suspended until the user unsuspends it.
+A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its
+answer is left out and the others carry on. One that is too slow is not asked again during the same answer, so it delays
+an answer once and earns one strike; at the next answer it is asked again. Undo takes back the answer (with the rating
+that was recorded) and the due date, but not a suspension by a plug-in: the card stays suspended until the user
+unsuspends it.
 
 **What an import may carry.** `import.format` answers with cards that all have a non-empty `front` and `back`
 (otherwise the import fails) and optionally `tags` (a string), `variants`, `progress`, and a list of `images`. What is

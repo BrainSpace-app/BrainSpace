@@ -110,6 +110,8 @@ const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
 
+export class PluginTimeout extends Error {}
+
 /** A running plug-in: started on the first request, stopped when idle, started again when it ended. */
 export class PluginProcess {
   private child: ChildProcess | null = null
@@ -208,7 +210,7 @@ export class PluginProcess {
       if (!p) return
       if (p.probe) return this.restartLater()
       this.pending.delete(id)
-      p.reject(new Error(`${this.plugin.manifest.name} did not answer in time`))
+      p.reject(new PluginTimeout(`${this.plugin.manifest.name} did not answer in time`))
       this.probe()
     }, ms)
   }
@@ -314,7 +316,7 @@ export class PluginProcess {
     const child = this.child
     this.child = null
     child?.kill()
-    this.failAll(new Error(`${this.plugin.manifest.name} did not answer in time`))
+    this.failAll(new PluginTimeout(`${this.plugin.manifest.name} did not answer in time`))
   }
 
   private failAll(error: Error): void {
