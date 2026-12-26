@@ -27,7 +27,7 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
-import { PluginRegistry } from './pluginRegistry'
+import type { PluginRegistry } from './pluginRegistry'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
@@ -158,7 +158,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
+  { service, store, media, mcp, hooks, plugins, registry, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -166,6 +166,7 @@ export function createHandlers(
     /** The plug-ins' part in studying and the card types: the plug-in manager, or NO_HOOKS. */
     hooks: Hooks
     plugins: PluginManager
+    registry: PluginRegistry
     sync: SyncController
     /** The ways to compare cards in the card graph, with the installed plug-ins. */
     graphMethods: GraphMethods
@@ -289,7 +290,6 @@ export function createHandlers(
   handle('sync:passwordLink', () => sync.serverPasswordLink())
   handle('sync:storage', () => sync.serverStorage())
 
-  const registry = new PluginRegistry({ appVersion, url: process.env.BRAINSPACE_PLUGIN_REGISTRY })
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
   handle('plugin:backgrounds', () => plugins.spaceBackgrounds())

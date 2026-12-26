@@ -147,12 +147,18 @@ plug-in is offered; one that needs a newer app or `api` is shown with the reason
 release, and is refused before unpacking when its size or SHA-256 differs from the registry's.
 `BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server.
 
+**Blocked plug-ins.** `registry.json` also has `blocked`: `{ id, versions, reason }`, with `versions: null` for all of
+them. `PluginManager.setBlocked` keeps the list in `plugins.json`, so that it holds offline and before the first start
+of a plug-in, turns off what is on it, and refuses to load, stage or install it from any source. The files stay. The app
+loads the list with every read of the registry, and once a day while a plug-in is installed. A plug-in is matched by the
+id and version of its own manifest, so this stops known plug-ins, not one that is renamed on purpose.
+
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings, with the tabs **Installed** and **Browse** (the registry,
 `src/renderer/src/components/PluginBrowser.tsx`). **Installed** lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
-Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+Turned off: failed its check, **Blocked**, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
 plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
 that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that

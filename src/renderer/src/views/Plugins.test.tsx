@@ -156,6 +156,14 @@ describe('the plug-in manager', () => {
     expect(api.pluginReload).toHaveBeenCalledWith('voice')
   })
 
+  it('shows a blocked plug-in with the reason, and does not let it be switched on', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, status: 'blocked', check: { at: 0, ok: false, steps: [], error: 'It uploads your notes.' } }])
+    await show()
+    expect(host.textContent).toContain('Blocked')
+    expect(host.textContent).toContain('It uploads your notes.')
+    expect(host.querySelector<HTMLInputElement>('input[role="switch"]')!.disabled).toBe(true)
+  })
+
   it('asks before uninstalling, and offers to delete the data too', async () => {
     await show()
     act(() => button('Uninstall…').click())

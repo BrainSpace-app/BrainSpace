@@ -57,6 +57,14 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
 
 If you are unsure about a plug-in, do not install it.
 
+## Blocked plug-ins
+
+If a plug-in turns out to be harmful, the maintainers of the registry can block it. BrainSpace then turns it off, shows
+**Blocked** with the reason, and does not install it or let you switch it on, also when it came from a file. Nothing is
+deleted: use **Uninstall…** to remove it, or install an update that is not blocked. While you have plug-ins installed,
+BrainSpace loads the list from GitHub once a day, and whenever you open **Browse**. Blocking stops a plug-in from
+running again; it cannot undo what it already did.
+
 ## The plug-in manager
 
 Each plug-in is listed with its name, version, author and description, and with:
@@ -65,8 +73,8 @@ Each plug-in is listed with its name, version, author and description, and with:
   format.
 - **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
   BrainSpace checks or enforces.
-- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
-  plug-in** (see below).
+- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, **Blocked**, or **Waiting for
+  another plug-in** (see below).
 - **Needs** and **Needed by**: shown when a plug-in works together with others (see below).
 - **Menu items**: the items the plug-in adds to the **Plug-ins** menu, with their shortcuts and a **Run** button (see
   below).

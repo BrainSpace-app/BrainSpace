@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { blockedReason, type BlockedPlugin } from '../../shared/pluginRegistry'
 import { PluginRegistry } from '../pluginRegistry'
 
 const INDEX = 'https://registry.test/registry.json'
@@ -22,9 +23,9 @@ const entry = {
 const withRelease = (change: object): object => ({ ...entry, versions: { '1.2.0': { ...release, ...change } } })
 const index = (...plugins: unknown[]): object => ({ schemaVersion: 2, plugins })
 
-function registry(json: unknown, file: () => Response = () => new Response(archive)): PluginRegistry {
+function registry(json: unknown, file: () => Response = () => new Response(archive), onBlocked: (blocked: BlockedPlugin[]) => void = () => {}): PluginRegistry {
   const fetchFile = ((url: string) => Promise.resolve(url === INDEX ? Response.json(json) : file())) as unknown as typeof fetch
-  return new PluginRegistry({ url: INDEX, fetchFile, appVersion: () => Promise.resolve('0.4.1') })
+  return new PluginRegistry({ url: INDEX, fetchFile, onBlocked, appVersion: () => Promise.resolve('0.4.1') })
 }
 
 describe('listing', () => {
@@ -67,9 +68,30 @@ describe('listing', () => {
 
   it('says so when the registry cannot be reached', async () => {
     const answering = (fetchFile: () => Promise<Response>): PluginRegistry =>
-      new PluginRegistry({ url: INDEX, fetchFile: fetchFile as unknown as typeof fetch, appVersion: () => Promise.resolve('0.4.1') })
+      new PluginRegistry({ url: INDEX, fetchFile: fetchFile as unknown as typeof fetch, onBlocked: () => {}, appVersion: () => Promise.resolve('0.4.1') })
     await expect(answering(() => Promise.reject(new Error('offline'))).list()).rejects.toThrow('Check your internet connection')
     await expect(answering(() => Promise.resolve(new Response('', { status: 404 }))).list()).rejects.toThrow('HTTP 404')
+  })
+})
+
+describe('the block list', () => {
+  const blocked = [{ id: 'voice', versions: ['1.0.0'], reason: 'It uploads your notes.' }, { id: 'evil', versions: null, reason: 'It deletes files.' }]
+  const received = async (json: object): Promise<BlockedPlugin[][]> => {
+    const lists: BlockedPlugin[][] = []
+    await registry(json, undefined, (list) => lists.push(list)).list()
+    return lists
+  }
+
+  it('is handed over with every load, without broken entries', async () => {
+    expect(await received({ ...index(), blocked: [...blocked, null, { id: 'x' }, { id: 'y', versions: 'all', reason: 'z' }] })).toEqual([blocked])
+    expect(await received(index())).toEqual([[]])
+  })
+
+  it('covers the named versions, or all of them', () => {
+    expect(blockedReason(blocked, { id: 'voice', version: '1.0.0' })).toContain('It uploads your notes.')
+    expect(blockedReason(blocked, { id: 'voice', version: '1.0.1' })).toBeNull()
+    expect(blockedReason(blocked, { id: 'evil', version: '7.0.0' })).toContain('It deletes files.')
+    expect(blockedReason(blocked, { id: 'other', version: '1.0.0' })).toBeNull()
   })
 })
 

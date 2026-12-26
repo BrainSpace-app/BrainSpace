@@ -24,6 +24,12 @@ export interface RegistryRelease {
   sha256: string
 }
 
+export interface BlockedPlugin {
+  id: string
+  versions: string[] | null
+  reason: string
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const isPermission = (value: unknown): value is Permission => typeof value === 'string' && Object.hasOwn(PERMISSIONS, value)
@@ -63,6 +69,22 @@ function parseEntry(entry: unknown, appVersion: string): RegistryRelease | null 
     downloadUrl,
     sha256
   }
+}
+
+function parseBlockedEntry(entry: unknown): BlockedPlugin | null {
+  if (!isObject(entry) || !isText(entry.id) || !isText(entry.reason)) return null
+  if (entry.versions !== null && !Array.isArray(entry.versions)) return null
+  return { id: entry.id, versions: entry.versions && texts(entry.versions), reason: entry.reason }
+}
+
+export function parseBlocked(json: unknown): BlockedPlugin[] {
+  if (!isObject(json) || !Array.isArray(json.blocked)) return []
+  return json.blocked.map(parseBlockedEntry).filter((entry) => entry !== null)
+}
+
+export function blockedReason(blocked: readonly BlockedPlugin[], { id, version }: { id: string; version: string }): string | null {
+  const entry = blocked.find((b) => b.id === id && (b.versions === null || b.versions.includes(version)))
+  return entry ? `The BrainSpace plug-in registry blocked it: ${entry.reason}` : null
 }
 
 export function parseRegistry(json: unknown, appVersion: string): RegistryRelease[] {

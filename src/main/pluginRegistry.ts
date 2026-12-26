@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { parseRegistry, type RegistryPlugin, type RegistryRelease } from '../shared/pluginRegistry'
+import { parseBlocked, parseRegistry, type BlockedPlugin, type RegistryPlugin, type RegistryRelease } from '../shared/pluginRegistry'
 
 const REGISTRY_URL = 'https://raw.githubusercontent.com/BrainSpace-labs/plugin-registry/main/registry.json'
 const REGISTRY_TIMEOUT_MS = 15_000
@@ -7,6 +7,7 @@ const DOWNLOAD_TIMEOUT_MS = 600_000
 
 export interface RegistryOptions {
   appVersion: () => Promise<string>
+  onBlocked: (blocked: BlockedPlugin[]) => void
   url?: string
   fetchFile?: typeof fetch
 }
@@ -55,7 +56,9 @@ export class PluginRegistry {
   private async releases(): Promise<RegistryRelease[]> {
     const response = await this.request(this.url, REGISTRY_TIMEOUT_MS, 'The plug-in registry could not be loaded')
     const json: unknown = await response.json().catch(() => null)
-    return parseRegistry(json, await this.options.appVersion())
+    const releases = parseRegistry(json, await this.options.appVersion())
+    this.options.onBlocked(parseBlocked(json))
+    return releases
   }
 
   private async request(url: string, timeoutMs: number, failed: string): Promise<Response> {
