@@ -88,7 +88,8 @@ connects you on the way.
 
 ## Sharing a space
 
-1. Open the space and click **Share** next to its name. You can also choose **Share space…** in its menu.
+1. Open the space and click **Share** next to its name. You can also choose **Share space…** in its menu,
+   or **Space settings › Sharing**. All three show the same.
 2. Click **Share and copy link**.
 3. Send the link to the others, for example in a chat.
 
@@ -223,7 +224,8 @@ copy…** does not contain **Only for me**. To export or copy it as well, use th
 - **Can read:** gets everything. What they change stays on their device, and the app says so.
   If you let them edit later, the others get those changes too.
 
-To change someone's role as the owner, open **Share** and choose `Can edit` or `Can read` in the menu next to their name.
+To change someone's role as the owner, open **Share** or **Space settings › Sharing** and choose
+`Can edit` or `Can read` in the menu next to their name.
 Changing it to `Can read` also ends the links with the role `Can edit`.
 
 ## Comparing words
@@ -239,8 +241,8 @@ remove them. Until then they get no new keys.
 
 ## Leaving and stopping
 
-- **Leaving:** click **Leave space…** in the **Share** window. The space stays on your device as your own. You get
-  nothing new.
+- **Leaving:** click **Leave space…** in the **Share** window or in **Space settings › Sharing**. The space stays on
+  your device as your own. You get nothing new.
 - **Removing someone:** choose **Remove…** next to their name. They keep what they have and get nothing new. All links
   stop working, so make a new one for the others.
 - **Stopping:** as the owner, click **Stop sharing…**. Everyone keeps a copy. BrainSpace then deletes the space on the

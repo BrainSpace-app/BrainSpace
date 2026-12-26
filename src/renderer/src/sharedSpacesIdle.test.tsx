@@ -16,6 +16,10 @@ vi.mock('./components/SharedSpaceDialogs', async (original) => {
   loaded.add('dialogs')
   return original<object>()
 })
+vi.mock('./components/ShareSpaceDialog', async (original) => {
+  loaded.add('sharing')
+  return original<object>()
+})
 vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>()), startPluginLoader: () => {} }))
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 
@@ -104,6 +108,24 @@ it('reads only what a change names', async () => {
   expect(await reads({ ...nothing, tree: true })).toEqual(['noteTree'])
   expect(await reads({ ...nothing, cards: true })).toContain('decks')
   expect(await reads()).toEqual(['settings', 'decks', 'noteTree'])
+})
+
+it('loads the sharing part of the space settings when it is opened, not with the settings', async () => {
+  await start({ spaces: { Algebra: space } })
+  await openSpace()
+  const button = (label: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('button, [role=menuitem]')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === label)
+  act(() => void button('More space actions')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+  await settle()
+  act(() => button('Space settings')!.click())
+  await settle()
+  expect(button('Sharing')).toBeDefined()
+  expect(ofSharedSpaces()).toEqual(LINK_THAT_OPENED_THE_APP)
+  expect([...loaded]).toEqual([])
+  act(() => button('Sharing')!.click())
+  await until(() => calls.includes('sharedSpaceInfo'))
+  expect([...loaded]).toContain('sharing')
+  expect(calls).toContain('sharedSpaceInfo')
 })
 
 it('loads the dialogs when one opens', async () => {

@@ -114,7 +114,7 @@ beforeEach(async () => {
         value={{
           spaces: [{ doc: 's-00000000', path: 'Algebra', role: 'write', owner: 'ada', members: [] }],
           dialog: null,
-          leaving: null,
+          watch: () => () => {}, leaving: null,
           mayLeave,
           share: () => {},
           join,
