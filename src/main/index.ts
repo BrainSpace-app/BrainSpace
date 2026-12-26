@@ -28,6 +28,7 @@ import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
+import { loadBlockList } from './pluginBlockList'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
@@ -107,7 +108,8 @@ const plugins = new PluginManager({
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath,
   secrets: systemSecrets('BrainSpace plug-ins'),
-  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
+  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version),
+  loadBlockList: () => loadBlockList(process.env.BRAINSPACE_PLUGIN_BLOCK_LIST)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
@@ -357,6 +359,11 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+if (!smokeTest) {
+  setTimeout(() => void plugins.refreshBlockList(), 5_000)
+  setInterval(() => void plugins.refreshBlockList(), 60 * 60_000)
+}
 
 const remind = (): void => {
   try {

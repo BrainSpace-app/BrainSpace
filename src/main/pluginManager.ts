@@ -73,6 +73,7 @@ export interface PluginManagerOptions {
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
   appVersion?: () => Promise<string | null>
+  loadBlockList?: () => Promise<BlockedPlugin[]>
   timing?: Partial<PluginTiming>
 }
 
@@ -202,6 +203,7 @@ export class PluginManager implements Hooks {
   private readonly arriving = new Map<string, string>()
   private readonly staged = new Map<string, Staged>()
   private appVersion: string | null = null
+  private refreshingBlockList: Promise<void> | null = null
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
@@ -609,6 +611,18 @@ export class PluginManager implements Hooks {
   }
 
   // --- checking and turning off ---
+
+  refreshBlockList(): Promise<void> {
+    const load = this.o.loadBlockList
+    if (!load || !this.blockListDue()) return Promise.resolve()
+    this.refreshingBlockList ??= load()
+      .then((blocked) => this.setBlocked(blocked))
+      .catch((error) => console.error('Loading the blocked plug-ins failed:', error))
+      .finally(() => {
+        this.refreshingBlockList = null
+      })
+    return this.refreshingBlockList
+  }
 
   blockListDue(now = Date.now()): boolean {
     return this.entries.size > 0 && now - this.state.blockList.checkedAt >= BLOCK_LIST_MAX_AGE

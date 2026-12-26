@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { PluginCheck } from '../shared/plugins'
-import type { BlockedPlugin } from '../shared/pluginBlockList'
+import { isBlockList, type BlockedPlugin } from '../shared/pluginBlockList'
 import type { SecretStore } from './secrets'
 
 // What the app remembers about plug-ins, apart from their code: the user's switch and the latest check in
@@ -43,7 +43,7 @@ export class PluginStateFile {
       return {
         plugins: raw.plugins && typeof raw.plugins === 'object' ? raw.plugins : {},
         loading: Array.isArray(raw.loading) ? raw.loading.filter((id): id is string => typeof id === 'string') : [],
-        ...(Array.isArray(raw.blockList?.blocked) ? { blockList: raw.blockList } : {})
+        ...(isBlockList(raw.blockList?.blocked) ? { blockList: raw.blockList } : {})
       }
     } catch {
       // missing or unreadable: as if no plug-in was ever set up

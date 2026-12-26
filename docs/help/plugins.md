@@ -56,8 +56,9 @@ If you are unsure about a plug-in, do not install it.
 
 If a plug-in turns out to be harmful, the maintainers of the registry can block it. BrainSpace then turns it off, shows
 **Blocked** with the reason, and does not install it or let you switch it on, also when it came from a file. Nothing is
-deleted: use **Uninstall…** to remove it, or install an update that is not blocked. Blocking stops a plug-in from
-running again; it cannot undo what it already did.
+deleted: use **Uninstall…** to remove it, or install an update that is not blocked. While you have plug-ins installed,
+BrainSpace loads the list from GitHub once a day. Blocking stops a plug-in from running again; it cannot undo what it
+already did.
 
 ## The plug-in manager
 
