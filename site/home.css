@@ -3,7 +3,7 @@
 @font-face { font-family: 'Playfair Display'; font-style: italic; font-weight: 500; font-display: swap; src: url(fonts/playfair-italic.woff2) format('woff2'); }
 
 :root {
-  --bg: #080c18; --deep: #060914; --chip: #19213b; --panel: #141b30;
+  --bg: #080c18; --deep: #060914; --panel: #141b30;
   --cream: #faf8f5; --text: #eeedf6; --body: #c8cde0; --muted: #a4adc7;
   --line: #1d253d; --edge: #252e4b; --frame: #414b71;
   --moon: #ffce6b; --moon-hover: #ffe3a3; --lavender: #a89cff;
@@ -27,7 +27,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
 .kicker { margin-bottom: 12px; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--moon); }
 .spark { width: 12px; height: 12px; flex: none; fill: var(--moon); }
 
-/* scroll progress bar */
 .scroll-progress {
   position: fixed;
   top: 0;
@@ -53,7 +52,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
   }
 }
 
-/* screenshots */
 .shot {
   width: 100%;
   border: 1px solid var(--edge);
@@ -72,7 +70,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
   transition-duration: 0.12s;
 }
 
-/* buttons */
 .btn {
   position: relative;
   overflow: hidden;
@@ -133,7 +130,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
 .btn:hover svg { transform: translateY(2px); }
 .row { display: flex; flex-wrap: wrap; gap: 16px; }
 
-/* click ripple */
 .ripple {
   position: absolute;
   left: var(--rx, 50%);
@@ -155,7 +151,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
   to { transform: scale(14); opacity: 0; }
 }
 
-/* sticky header */
 .topbar {
   position: sticky;
   top: 0;
@@ -323,7 +318,6 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
   }
 }
 
-/* hero entrance choreography */
 @keyframes hero-rise {
   from { opacity: 0; transform: translateY(18px); }
 }
@@ -616,7 +610,6 @@ html.js [data-reveal].is-visible {
   transform: none;
 }
 
-/* sections */
 .band { border-top: 1px solid var(--line); }
 .band.deep { border-bottom: 1px solid var(--line); background: var(--deep); }
 .title { font-size: clamp(32px, 4.14vw, 50px); }
@@ -681,7 +674,6 @@ html.js [data-reveal].is-visible {
 
 .foot { display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; padding-block: 32px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 
-/* roadmap */
 .road-head { padding-top: 96px; padding-bottom: 72px; }
 .road-head .kicker { animation: hero-rise 0.7s var(--ease-out) both; }
 .road-head h1 {
@@ -780,7 +772,6 @@ html.js [data-reveal].is-visible {
 }
 .tags a:active { transform: translateY(0) scale(0.95); }
 
-/* screenshot lightbox */
 .lightbox {
   position: fixed;
   inset: 0;

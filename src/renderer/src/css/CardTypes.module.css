@@ -1,12 +1,9 @@
 /* Card types: Settings › Card types, the variants editor, and the variants while studying (shared/cardTypes.ts) */
 
-/* --- Settings --- */
 .typeChecks { display: flex; flex-wrap: wrap; gap: 0.4rem 1.0667rem; }
 .check { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
 .check svg { color: var(--accent); }
-.modelSelect { width: auto; min-width: 14rem; }
 
-/* --- adding cards --- */
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 1.0667rem; }
 .segment { display: inline-flex; padding: 0.2rem; gap: 0.2rem; border-radius: 0.7333rem; background: var(--surface-2); }
 .segment button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3333rem 0.8rem; border: 0; border-radius: 0.5333rem; background: none; color: var(--muted); font-size: 0.88rem; }
@@ -31,7 +28,6 @@
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* --- the card editor --- */
 .disclosure {
   display: flex; align-items: center; gap: 0.4rem; justify-self: start; padding: 0.2667rem 0.4rem 0.2667rem 0.2rem;
   border: 0; background: none; font-weight: 600; font-size: 0.88rem;
@@ -41,7 +37,6 @@
 .disclosure .turned { transform: rotate(90deg); }
 .typeIcons { display: inline-flex; gap: 0.2667rem; margin-left: 0.2667rem; color: var(--accent); }
 
-/* --- the variants editor --- */
 .editor { display: grid; gap: 0.6667rem; }
 .empty { margin: 0; color: var(--muted); font-size: 0.88rem; }
 .tiles { display: grid; gap: 0.4rem; }
@@ -113,7 +108,6 @@
 .fieldHint { color: var(--muted); font-size: 0.82rem; }
 .error { margin: 0; scroll-margin: 1rem; color: var(--again); font-size: 0.88rem; }
 
-/* --- studying --- */
 .study { display: grid; gap: 0.8rem; justify-items: center; text-align: center; }
 .study /* bottom left of the card (or the viewer's preview box), out of the question's way */
 .cornerType { position: absolute; left: 1rem; bottom: 0.8667rem; display: inline-flex; color: var(--muted); opacity: 0.7; }
@@ -129,8 +123,8 @@
 .trueFalse .option { text-align: center; }
 .option.picked { border-color: var(--accent); background: var(--accent-soft); }
 .option:disabled { opacity: 1; }
-.option.right, .pair.right, .steps li.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
-.option.wrong, .pair.wrong, .steps li.wrong { border-color: var(--again); background: color-mix(in srgb, var(--again) 12%, transparent); }
+.option.right, .steps li.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+.option.wrong, .steps li.wrong { border-color: var(--again); background: color-mix(in srgb, var(--again) 12%, transparent); }
 /* matching: two columns facing each other, connected by curved lines drawn behind them */
 .matching {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(3rem, 12vw, 8rem);
@@ -185,7 +179,6 @@
 .otherRating:hover { color: var(--text); text-decoration: underline; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
-/* --- the card list and viewer --- */
 .rowIcons { display: inline-flex; align-items: center; gap: 0.2667rem; vertical-align: middle; color: var(--accent); }
 .preview { display: grid; gap: 0.8rem; justify-items: center; }
 .previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
