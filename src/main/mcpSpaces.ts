@@ -37,7 +37,7 @@ import {
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
-import { checkNewItems } from './newItems'
+import { planNewItems } from './newItems'
 import { undoOnly } from './mcpUndo'
 import type { Notes } from './notes'
 import type { Service } from './service'
@@ -660,24 +660,15 @@ export function registerSpaceTools(
         const { groups } = spaceAt(space)
         if (group_id && !groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
       }
-      checkNewItems(notes, base, items, skip_existing === true)
-      notes.ensureFolder(base)
-      for (const item of items) {
-        const parts = item.path.split('/').filter(Boolean)
-        const name = parts.at(-1)
-        if (!name) throw new Error(`Not a path: "${item.path}"`)
-        const folder = notes.ensureFolder([base, ...parts.slice(0, -1)].filter(Boolean).join('/'))
-        const wanted = `${folder ? `${folder}/` : ''}${name}${item.kind === 'folder' ? '' : '.md'}`
-        if (onDisk(wanted)) {
-          if (!skip_existing) throw new Error(`"${wanted}" exists already`)
-          skipped.push(wanted)
-        } else {
-          const path = item.kind === 'folder' ? notes.createFolder(folder, name) : notes.createNote(folder, name)
-          if (item.kind !== 'folder' && item.text) notes.write(path, item.text)
-          made.push(path)
+      for (const item of planNewItems(notes, base, items, skip_existing === true)) {
+        if (item.exists) skipped.push(item.path)
+        else {
+          if (item.kind === 'folder') notes.createFolder(item.folder, item.name)
+          else notes.createNote(item.folder, item.name)
+          if (item.kind === 'note' && item.text) notes.write(item.path, item.text)
+          made.push(item.path)
         }
-        // what lies directly below base is what the space shows
-        topLevel.add(parts.length === 1 ? wanted : `${[base, parts[0]].filter(Boolean).join('/')}`)
+        topLevel.add(item.topLevel)
       }
       let shown = 0
       let undoToken: number | null = null

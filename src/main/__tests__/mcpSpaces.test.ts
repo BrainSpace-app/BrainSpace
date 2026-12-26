@@ -601,3 +601,22 @@ it('makes no item when one of them cannot be made', () => {
   refused({ base: 'New', items: [{ path: 'ok' }], space: 'Gone' }, 'no space')
   expect(call('create_items', { base: 'New', items: [{ path: 'ok' }, { path: 'ok' }], skip_existing: true })).toMatchObject({ created: ['New/ok.md'], skipped: ['New/ok.md'] })
 })
+
+it('checks the names of new items as they are made, without spaces around them', () => {
+  notes.createFolder('', 'Uni')
+  call('create_space', { path: 'Uni', empty: true })
+  const before = notes.tree()
+  expect(() => call('create_items', { base: 'Uni', items: [{ path: 'ok' }, { path: 'ok ' }] })).toThrow('nothing was made')
+  expect(notes.tree()).toEqual(before)
+  expect(call('create_items', { base: 'Uni', items: [{ path: 'Week 1 / Intro ' }, { path: ' Plan ' }], space: 'Uni' })).toMatchObject({
+    created: ['Uni/Week 1/Intro.md', 'Uni/Plan.md'],
+    shown_in_space: 2
+  })
+})
+
+it('refuses new items that differ only in capitals, which are one file on macOS and Windows', () => {
+  const before = notes.tree()
+  expect(() => call('create_items', { base: '', items: [{ path: 'ok' }, { path: 'Intro' }, { path: 'intro' }] })).toThrow('nothing was made')
+  expect(() => call('create_items', { base: '', items: [{ path: 'Caf\u00e9' }, { path: 'Cafe\u0301' }] })).toThrow('nothing was made')
+  expect(notes.tree()).toEqual(before)
+})
