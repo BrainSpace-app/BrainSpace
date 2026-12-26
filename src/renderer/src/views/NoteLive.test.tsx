@@ -6,13 +6,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from '../components/codeMirrorTesting'
-import { notesChangedElsewhere } from '../noteSession'
+import { noteKey, notesChangedElsewhere, saveOpenNote, takeUnsaved } from '../noteSession'
 import { knowWorkers } from '../spaceActivityStore'
 import { Note } from './Note'
 
 const loaded = vi.hoisted((): string[] => [])
-const connection = vi.hoisted(() => ({ save: vi.fn<() => Promise<boolean>>(), leave: vi.fn<() => Promise<void>>() }))
-const joinLive = vi.hoisted(() => vi.fn<(path: string, view: unknown, onEnd: () => void) => Promise<typeof connection | null>>())
+const connection = vi.hoisted(() => ({ save: vi.fn<() => Promise<boolean>>(), leave: vi.fn<() => Promise<void>>(), baseFor: vi.fn<(onDisk: string) => string>() }))
+const joinLive = vi.hoisted(() => vi.fn<(path: string, view: unknown, base: string, onEnd: (ended: unknown) => void) => Promise<typeof connection | null>>())
 vi.mock('../liveNote', () => {
   loaded.push('live')
   return { joinLive }
@@ -42,6 +42,8 @@ async function show(): Promise<void> {
   await later()
 }
 
+const end = (): void => act(() => joinLive.mock.calls[0][3](connection))
+
 async function together(): Promise<void> {
   act(() => knowWorkers([{ name: 'bob', path: PATH, deckId: null }]))
   await vi.waitFor(() => expect(joinLive).toHaveBeenCalled())
@@ -56,6 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   connection.save.mockResolvedValue(true)
   connection.leave.mockResolvedValue()
+  connection.baseFor.mockReturnValue('first')
   joinLive.mockResolvedValue(connection)
   knowWorkers([])
   window.api = {
@@ -116,9 +119,11 @@ it('saves as usual again when the live note ends', async () => {
   type('mine ')
   onDisk = 'other first'
   connection.save.mockResolvedValue(false)
-  act(() => joinLive.mock.calls[0][2]())
+  end()
   await later()
-  expect(writeNote).toHaveBeenLastCalledWith(PATH, 'mine first', 'other first')
+  expect(joinLive.mock.calls[0][2]).toBe('first')
+  expect(connection.baseFor).toHaveBeenCalledWith('other first')
+  expect(writeNote).toHaveBeenLastCalledWith(PATH, 'mine first', 'first')
 })
 
 it('saves and then leaves when the note is closed', async () => {
@@ -148,4 +153,32 @@ it('tries again later when it cannot join', async () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('keeps typing for the next time when the live note ends while the note closes and saving fails', async () => {
+  await show()
+  await together()
+  type('last ')
+  connection.save.mockImplementation(() => {
+    joinLive.mock.calls[0][3](connection)
+    return Promise.resolve(false)
+  })
+  writeNote.mockRejectedValueOnce(new Error('The disk is full'))
+  act(() => root.render(<></>))
+  await later(50)
+  expect(takeUnsaved(noteKey('/Notes', PATH))).toEqual({ text: 'last first', base: 'first' })
+})
+
+it('stops a rename while the live note cannot save', async () => {
+  await show()
+  await together()
+  type('x')
+  connection.save.mockResolvedValue(false)
+  await act(async () => {
+    await expect(saveOpenNote()).rejects.toThrow(/could not be saved/)
+  })
+  connection.save.mockResolvedValue(true)
+  await act(async () => {
+    await expect(saveOpenNote()).resolves.toBeUndefined()
+  })
 })

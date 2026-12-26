@@ -104,6 +104,7 @@ export interface SharedImages {
 
 export interface LiveTexts {
   exchange(scope: string, doc: Y.Doc): string[]
+  give(scope: string, doc: Y.Doc): string[]
   holds(scope: string, uid: string, text: string): boolean
   takeBase(scope: string, uid: string, synced: string | null): string | null
 }
@@ -233,6 +234,33 @@ export class Library {
 
   fileHashes(scope: string): string[] {
     return [...new Tree(this.deps.doc(scope)).nodes.values()].flatMap((node) => (node.kind === 'file' ? [node.hash] : []))
+  }
+
+  keepLive(scope: string, ending: readonly string[]): void {
+    const live = this.deps.live?.()
+    const mount = this.deps.rows.mounts().find((row) => row.doc === scope)
+    if (!live || mount?.readOnly !== false) return
+    const typed = live.give(scope, this.deps.doc(scope)).filter((uid) => ending.includes(uid))
+    const tree = new Tree(this.deps.doc(scope))
+    for (const uid of typed) {
+      tree.noteEdit(uid, 'text', this.deps.device)
+      this.logOf(scope)?.edit(uid)
+    }
+    const { host, rows } = this.area(scope)
+    const files = rows.files()
+    const next = files.map((row) => {
+      const text = ending.includes(row.uid) ? this.textOf(host, row.path) : null
+      return text !== null && text !== row.text && live.holds(scope, row.uid, text) ? { ...row, text } : row
+    })
+    if (next.some((row, i) => row !== files[i])) rows.setFiles(next)
+  }
+
+  private textOf(host: LibraryHost, path: string): string | null {
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(host.read(path))
+    } catch {
+      return null
+    }
   }
 
   readFile(scope: string, hash: string): Uint8Array | null {

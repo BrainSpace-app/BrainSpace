@@ -311,7 +311,7 @@ export function createHandlers(
   handle('spaceActivity:unseen', () => sync.spaceActivityUnseen())
   handle('spaceActivity:workingOn', (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item))
   handle('spaceActivity:workers', (space: string) => sync.spaceWorkers(space))
-  handle('sharedSpaces:liveJoin', (path: string, text: string) => sync.liveNoteJoin(path, text))
+  handle('sharedSpaces:liveJoin', (path: string, text: string, base: string) => sync.liveNoteJoin(path, text, base))
   handle('sharedSpaces:liveSync', (session: string, step: LiveStep) => sync.liveNoteSync(session, step))
   handle('sharedSpaces:liveLeave', (session: string) => sync.liveNoteLeave(session))
   handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))

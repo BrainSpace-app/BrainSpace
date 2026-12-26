@@ -24,6 +24,7 @@ export interface LiveHost {
   mayWrite(doc: string, name: string): boolean
   send(doc: string, uid: string, message: LiveMessage): Promise<void>
   changed(session: string): void
+  keep(doc: string, ending: readonly string[]): void
 }
 
 interface Session {
@@ -43,7 +44,7 @@ export class LiveNotes implements LiveTexts {
 
   constructor(private readonly host: LiveHost, private gapMs = SEND_GAP_MS) {}
 
-  join(path: string, shown: string): string | null {
+  join(path: string, shown: string, base: string): string | null {
     const place = this.host.find(path)
     const file = place && this.host.file(path)
     if (!place || !file || this.isStopped) return null
@@ -53,7 +54,7 @@ export class LiveNotes implements LiveTexts {
     const known = this.notes.get(keyOf(doc, uid))
     const note = known && !known.isOver ? known : LiveNote.open(uid, source, this.host.clock)
     const session = crypto.randomUUID()
-    if (!note?.join(session, shown, file.text, source.synced, this.host.canWrite(doc))) return null
+    if (!note?.join(session, { shown, base, onDisk: file.text, synced: source.synced }, this.host.canWrite(doc))) return null
     this.notes.set(keyOf(doc, uid), note)
     this.sessions.set(session, { doc, uid, path })
     this.checks ??= setInterval(() => this.checkAll(), CHECK_EVERY_MS)
@@ -83,6 +84,7 @@ export class LiveNotes implements LiveTexts {
     if (text === null) return false
     if (text !== file.text && !file.write(text)) return false
     note.saved(text)
+    this.host.keep(doc, [])
     return true
   }
 
@@ -107,6 +109,7 @@ export class LiveNotes implements LiveTexts {
 
   private end(doc: string, uid: string): null {
     const key = keyOf(doc, uid)
+    if (this.notes.has(key)) this.host.keep(doc, [uid])
     this.tellOthers(doc, uid)
     for (const [session, at] of this.sessions) if (keyOf(at.doc, at.uid) === key) this.sessions.delete(session)
     this.notes.get(key)?.destroy()
@@ -181,6 +184,10 @@ export class LiveNotes implements LiveTexts {
     return typed
   }
 
+  give(scope: string, doc: Y.Doc): string[] {
+    return [...this.notes].flatMap(([key, note]) => (key.startsWith(`${scope}/`) && note.give(doc) ? [note.uid] : []))
+  }
+
   holds(scope: string, uid: string, text: string): boolean {
     return this.notes.get(keyOf(scope, uid))?.holds(text) ?? false
   }
@@ -194,6 +201,12 @@ export class LiveNotes implements LiveTexts {
     this.isStopped = true
     if (this.checks) clearInterval(this.checks)
     for (const timer of this.pumps.values()) if (timer) clearTimeout(timer)
+    const ending = new Map<string, string[]>()
+    for (const [key, { uid }] of this.notes) {
+      const doc = key.slice(0, -uid.length - 1)
+      ending.set(doc, [...(ending.get(doc) ?? []), uid])
+    }
+    for (const [doc, uids] of ending) this.host.keep(doc, uids)
     for (const note of this.notes.values()) note.destroy()
     this.notes.clear()
     this.sessions.clear()

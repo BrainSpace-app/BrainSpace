@@ -2575,6 +2575,12 @@ export class SyncEngine {
     return this.rows.scoped(doc).files().find((row) => row.uid === uid)?.text ?? null
   }
 
+  keepLive(doc: string, ending: readonly string[]): void {
+    if (!this.library || !this.rows.mounts().some((mount) => mount.doc === doc)) return
+    this.open()
+    this.guarded(() => this.rows.transaction(() => this.transact(LOCAL, () => this.library!.keepLive(doc, ending))))
+  }
+
   /** Whether this device has synced before. */
   started(): boolean {
     return this.rows.tracking()

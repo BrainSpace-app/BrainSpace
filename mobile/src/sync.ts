@@ -147,7 +147,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'spaceActivity:unseen': () => sync.spaceActivityUnseen(),
     'spaceActivity:workingOn': (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item),
     'spaceActivity:workers': (space: string) => sync.spaceWorkers(space),
-    'sharedSpaces:liveJoin': (path: string, text: string) => sync.liveNoteJoin(path, text),
+    'sharedSpaces:liveJoin': (path: string, text: string, base: string) => sync.liveNoteJoin(path, text, base),
     'sharedSpaces:liveSync': (session: string, step: LiveStep) => sync.liveNoteSync(session, step),
     'sharedSpaces:liveLeave': (session: string) => sync.liveNoteLeave(session),
     'sharedSpaces:clipboardLink': () => null,

@@ -75,6 +75,8 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
 
   const writing = useRef<Promise<void>>(Promise.resolve())
   const failed = useRef(false)
+  const liveFailed = useRef(false)
+  const isLeaving = useRef(false)
 
   /** The notes folder, so typing kept after a failed save stays with this folder's note. */
   const folder = useRef('')
@@ -88,7 +90,8 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     if (!hasOwnTyping.current) return
     const value = latest.current
     hasOwnTyping.current = false
-    if (!(await connection.save())) {
+    liveFailed.current = !(await connection.save())
+    if (liveFailed.current) {
       hasOwnTyping.current = true
       if (live.current === connection) timer.current = setTimeout(() => void save(), RETRY_SAVE_MS)
       return
@@ -112,6 +115,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       const written = await window.api.writeNote(path, value, failed.current ? undefined : saved.current)
       savedNote(key(), save)
       failed.current = false
+      liveFailed.current = false
       saved.current = value
       if (latest.current === value) hasOwnTyping.current = false
       if (written !== value && latest.current === value) {
@@ -181,6 +185,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
 
   useEffect(() => {
     let shown = true
+    isLeaving.current = false
     load(() => shown).catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setListed(allNotes(tree)), () => {})
@@ -204,12 +209,13 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     // a note that cannot be saved stops a move or rename, which would leave its typing at the old path
     const saveOrThrow = async (): Promise<void> => {
       await save()
-      if (failed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
+      if (failed.current || liveFailed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
     }
     const close = setOpenNote({ save: saveOrThrow, reread: async () => { await reread(); look() } })
     const stopListening = onNotesChanged(look)
     return () => {
       shown = false
+      isLeaving.current = true
       close()
       stopListening()
       window.removeEventListener('focus', onFocus)
@@ -218,12 +224,17 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     }
   }, [path])
 
-  const liveEnded = async (): Promise<void> => {
+  const liveEnded = async (connection: LiveConnection): Promise<void> => {
     live.current = null
     const value = await window.api.readNote(path).catch(() => null)
-    if (value === null || live.current) return
+    if (live.current) return
+    if (hasOwnTyping.current || liveFailed.current) {
+      hasOwnTyping.current = true
+      saved.current = connection.baseFor(value ?? '')
+      return save(isLeaving.current)
+    }
+    if (value === null) return
     saved.current = value
-    if (hasOwnTyping.current) return save()
     setText(value)
     setSaving('saved')
   }
@@ -237,7 +248,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       await save()
       writing.current = writing.current.then(async () => {
         if (!isHere || live.current) return
-        const connection = await joinLive(path, editor, () => void liveEnded())
+        const connection = await joinLive(path, editor, saved.current, (ended) => void liveEnded(ended))
         if (!connection) return
         if (isHere) live.current = connection
         else await connection.leave()

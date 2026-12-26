@@ -1918,7 +1918,8 @@ export class SyncCore {
       send: async (doc, uid, live) => {
         await this.presenceOf(doc)?.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ here: true, on: uid, live })))
       },
-      changed: (session) => this.deps.onLiveNote?.(session)
+      changed: (session) => this.deps.onLiveNote?.(session),
+      keep: (doc, ending) => this.engine.keepLive(doc, ending)
     }))
   }
 
@@ -1946,10 +1947,10 @@ export class SyncCore {
     }
   }
 
-  async liveNoteJoin(path: string, text: string): Promise<string | null> {
+  async liveNoteJoin(path: string, text: string, base: string): Promise<string | null> {
     if (!this.sharedMounts().length || !this.engine.sharedSpaces.mounts().length) return null
     await this.loadActivity()
-    return this.sharedNoteAt(path) ? (await this.loadLiveNotes()).join(path, text) : null
+    return this.sharedNoteAt(path) ? (await this.loadLiveNotes()).join(path, text, base) : null
   }
 
   liveNoteSync(session: string, step: LiveStep): LiveAnswer | null {
