@@ -414,6 +414,147 @@ describe('undo', () => {
   })
 })
 
+describe('when the next card fails to load', () => {
+  const nextSession = { ...session, item: { ...session.item!, card: { ...session.item!.card, id: 2, front: 'avere', back: 'to have' } } } as unknown as StudySession
+  const failure = () => Promise.reject(new Error('No connection'))
+  const press = async (key: string): Promise<void> => {
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+    await settle()
+  }
+  const start = async () => {
+    const api = {
+      study: vi.fn(() => Promise.resolve(session)),
+      answer: vi.fn(() => Promise.resolve({ reviewId: 41, leech: false, suspended: false })),
+      undo: vi.fn(() => Promise.resolve(true)),
+      setSuspended: vi.fn(() => Promise.resolve(7)),
+      undoChange: vi.fn(() => Promise.resolve({ relocated: 0 })),
+      appEvent: () => Promise.resolve()
+    }
+    Object.assign((window as unknown as { api: object }).api, api)
+    const props = { onDone: vi.fn(), onChanged: vi.fn(), notify: vi.fn() }
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} {...props} />))
+    await settle()
+    return { ...api, ...props }
+  }
+  const rateWithFailingLoad = async () => {
+    const mocks = await start()
+    await press(' ')
+    mocks.study.mockImplementation(failure)
+    await press('3')
+    return mocks
+  }
+
+  it('does not rate the answered card again, and still reports the change', async () => {
+    const { answer, onChanged } = await rateWithFailingLoad()
+    await press('3')
+    expect(answer).toHaveBeenCalledOnce()
+    expect(host.querySelector('.answer')).toBeNull()
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('No connection')
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the button', async () => {
+      act(() => buttonLabelled('Try again')!.click())
+      await settle()
+    }],
+    ['Enter', () => press('Enter')],
+    ['space', () => press(' ')]
+  ])('loads the next card again with %s', async (_name, retry) => {
+    const { study, answer } = await rateWithFailingLoad()
+    await retry()
+    expect(buttonLabelled('Try again')).toBeTruthy()
+    study.mockResolvedValue(nextSession)
+    await retry()
+    expect(host.textContent).toContain('avere')
+    expect(host.textContent).not.toContain('to have')
+    expect(buttonLabelled('Try again')).toBeUndefined()
+    await press(' ')
+    await press('3')
+    expect(answer.mock.calls).toEqual([
+      [1, 3, expect.any(Number)],
+      [2, 3, expect.any(Number)]
+    ])
+  })
+
+  it('keeps the card to rate again when the answer was not saved', async () => {
+    const { answer, notify } = await start()
+    answer.mockImplementationOnce(failure)
+    await press(' ')
+    await press('3')
+    expect(notify).toHaveBeenCalledWith('No connection', 'error')
+    expect(host.textContent).toContain('to be')
+    await press('3')
+    expect(answer).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes back the saved answer', async () => {
+    const { study, undo } = await rateWithFailingLoad()
+    study.mockResolvedValue(session)
+    await press('z')
+    expect(undo).toHaveBeenCalledExactlyOnceWith(41)
+    expect(host.textContent).toContain('essere')
+    expect(buttonLabelled('Show answer space')).toBeTruthy()
+  })
+
+  it('ends the session with its summary on Esc', async () => {
+    const { onDone } = await rateWithFailingLoad()
+    await press('Escape')
+    expect(host.textContent).toContain('Session ended')
+    await press('Escape')
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a suspended card away, and brings it back with undo', async () => {
+    const { study, setSuspended, undoChange, notify, onChanged } = await start()
+    study.mockImplementation(failure)
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Suspend card"]')!.click())
+    await settle()
+    expect(setSuspended).toHaveBeenCalledOnce()
+    expect(host.textContent).not.toContain('essere')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('Card suspended'), 'ok', expect.any(Function))
+    expect(onChanged).toHaveBeenCalled()
+    study.mockResolvedValue(session)
+    await press('z')
+    expect(undoChange).toHaveBeenCalledExactlyOnceWith(7)
+    expect(host.textContent).toContain('essere')
+  })
+
+  it('offers to try again when the first card fails to load', async () => {
+    const study = vi.fn(failure as () => Promise<StudySession>)
+    Object.assign((window as unknown as { api: object }).api, { study })
+    act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+    await settle()
+    study.mockResolvedValue(session)
+    act(() => buttonLabelled('Try again')!.click())
+    await settle()
+    expect(host.textContent).toContain('essere')
+  })
+
+  it('keeps looking for a learning card without a message each time', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const study = vi.fn(() => Promise.resolve({ ...session, item: null, nextLearningAt: Date.now() + 60_000 } as unknown as StudySession))
+      const notify = vi.fn()
+      Object.assign((window as unknown as { api: object }).api, { study })
+      act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={notify} />))
+      await settle()
+      study.mockImplementation(failure)
+      act(() => void vi.advanceTimersByTime(10_000))
+      await settle()
+      expect(study).toHaveBeenCalledTimes(3)
+      expect(notify).not.toHaveBeenCalled()
+      expect(host.textContent).toContain('Short break')
+      study.mockResolvedValue(nextSession)
+      act(() => void vi.advanceTimersByTime(5_000))
+      await settle()
+      expect(host.textContent).toContain('avere')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 it('leaves its keys to a shadcn dialog open over the study, and keeps them with a popover open', async () => {
   const onDone = vi.fn()
   const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))

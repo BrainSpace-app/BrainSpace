@@ -21,6 +21,9 @@ through today's cards, and the timer next to the buttons shows how long this ses
 The sidebar is hidden while you study. Press [[⌘\]] to end the session and show it.
 
 
+If the next card cannot be loaded, your last answer is still saved. Click **Try again**, or press [[Space]] or
+[[Enter]], to go on.
+
 When you save an edited card, it is asked again from the question, with your changes.
 
 ![An Algorithms card with its answer revealed. The counts, progress bar and study controls are above the card, and the four ratings and their intervals are below it.](screenshots/study.webp)

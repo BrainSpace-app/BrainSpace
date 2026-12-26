@@ -1,6 +1,6 @@
 import { CardContent } from '../components/CardContent'
 import { CardEditor } from '../components/Cards'
-import { Bookmark, BookmarkCheck, EyeOff, Pencil, Undo2 } from 'lucide-react'
+import { Bookmark, BookmarkCheck, EyeOff, Pencil, RotateCw, Undo2 } from 'lucide-react'
 import { BookmarkMark } from '../components/Bookmark'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
@@ -10,6 +10,7 @@ import { CountChips } from '../components/CountChips'
 import { StudyTimer } from '../components/StudyTimer'
 import { SessionSummary } from '../components/SessionSummary'
 import { HintButton } from '../components/HintButton'
+import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
@@ -64,6 +65,7 @@ export function Study({
   notify: Notify
 }) {
   const [session, setSession] = useState<StudySession | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [revealed, setRevealed] = useState(false)
   /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -116,6 +118,7 @@ export function Study({
   const load = useCallback(async () => {
     const next = await window.api.study(JSON.parse(scope) as number | number[], folder)
     setSession(next)
+    setLoadError(null)
     setEmptyAt((at) => (next.item ? null : (at ?? Date.now())))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
@@ -127,15 +130,17 @@ export function Study({
     clearTimeout(draftTimer.current)
   }, [scope, folder])
 
+  const loadOrOfferRetry = useCallback(() => load().catch((e) => setLoadError(errorMessage(e))), [load])
+
   useEffect(() => {
-    load().catch((e) => notify(errorMessage(e), 'error'))
-  }, [load, notify])
+    void loadOrOfferRetry()
+  }, [loadOrOfferRetry])
 
   // a learning card becomes due within minutes: check again while waiting
   const waiting = !ended && session !== null && session.item === null && session.nextLearningAt !== null
   useEffect(() => {
     if (!waiting) return
-    const timer = setInterval(() => load(), 5_000)
+    const timer = setInterval(() => void load().catch(() => {}), 5_000)
     return () => clearInterval(timer)
   }, [waiting, load])
 
@@ -145,7 +150,7 @@ export function Study({
       busy.current = true
       try {
         await fn()
-        await load()
+        await loadOrOfferRetry()
         onChanged()
       } catch (e) {
         notify(errorMessage(e), 'error')
@@ -153,10 +158,11 @@ export function Study({
         busy.current = false
       }
     },
-    [load, notify, onChanged]
+    [loadOrOfferRetry, notify, onChanged]
   )
+  const retryLoad = (): void => void act(() => Promise.resolve())
 
-  const item = ended ? null : (session?.item ?? null)
+  const item = ended || loadError !== null ? null : (session?.item ?? null)
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
   const reversed = item?.presentation.type === 'reversed'
   const shown =
@@ -289,7 +295,7 @@ export function Study({
         'Card suspended: it no longer comes up until you unsuspend it',
         notify,
         async () => {
-          await load()
+          await loadOrOfferRetry()
           onChanged()
         }
       )
@@ -361,6 +367,12 @@ export function Study({
       // a key still held from closing a dialog does not end the session too
       if (e.key === 'Escape' && e.repeat) return
       if (e.key === 'Escape') return ended ? onDone() : end()
+      if ((e.key === ' ' || e.key === 'Enter') && loadError !== null && !ended) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) retryLoad()
+        return
+      }
       if (e.key === 'Enter' && stoppedAt !== null && !waiting) {
         e.preventDefault()
         e.stopPropagation()
@@ -391,7 +403,18 @@ export function Study({
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  if (!session) return <div className="page" />
+  const loadFailure = loadError !== null && !ended && (
+    <Alert variant="destructive">
+      <AlertDescription>
+        <p>The next card could not be loaded: {loadError}</p>
+        <Button variant="outline" onClick={retryLoad}>
+          <RotateCw /> Try again
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+
+  if (!session) return <div className="page study">{loadFailure}</div>
 
   const { counts } = session
   const left = counts.new + counts.learning + counts.review
@@ -552,6 +575,8 @@ export function Study({
             </div>
           )}
         </>
+      ) : loadFailure ? (
+        loadFailure
       ) : (
         <SessionSummary
           ratings={ratings.current}
@@ -570,7 +595,7 @@ export function Study({
           onClose={() => setEditing(null)}
           onChanged={async () => {
             setEditing(null)
-            await load()
+            await loadOrOfferRetry()
             onChanged()
           }}
         />
