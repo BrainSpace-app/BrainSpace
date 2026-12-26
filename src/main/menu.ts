@@ -46,13 +46,13 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
 /** Shows the spaces in the Spaces menu: the favorites, then all, by the folders they are in. */
 export function setMenuSpaces(list: readonly MenuSpace[]): void {
   spaces = list.slice(0, 300).map((s) => ({ path: String(s.path), name: String(s.name), favorite: s.favorite === true }))
-  if (built !== null && process.platform !== 'linux') setMenu()
+  if (built !== null) setMenu()
 }
 
 /** Shows the Plug-ins menu of the plug-ins that are working; called again when they change. */
 export function setMenuPlugins(list: readonly PluginInfo[]): void {
   plugins = list
-  if (built !== null && process.platform !== 'linux') setMenu()
+  if (built !== null) setMenu()
 }
 
 const toItem = (entry: SpaceMenuItem): Item =>

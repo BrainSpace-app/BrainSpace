@@ -5,10 +5,15 @@ import { zstdCompressSync } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
 import Database from 'better-sqlite3'
 import { strFromU8, zipSync, strToU8 } from 'fflate'
-import { AnkiPackageTooLargeError, NotAnAnkiPackageError, readApkg, readCollection, withoutWal } from '../apkg'
+import { AnkiPackageTooLargeError, NotAnAnkiPackageError, readCollection, readMediaFiles, withoutWal } from '../apkg'
 import type { Store } from '../db'
 import { importApkgFile } from '../importApkg'
 import type { MediaFiles } from '../media'
+
+const readApkg = (data: Uint8Array) => {
+  const { rows, skipped, media } = readCollection(data)
+  return { rows, skipped, media: [...readMediaFiles(data, media)] }
+}
 
 /** The parts of an Anki collection the importer reads (a new card unless the columns are set). */
 const ANKI_SCHEMA = `

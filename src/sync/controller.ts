@@ -1373,7 +1373,7 @@ export class SyncCore {
     const found = await this.sharing(deckId)
     if (typeof found === 'string') throw new Error(found)
     const { transport } = this.live.server
-    if (!(transport instanceof ServerTransport) || !transport.deleteUpdate) throw new Error('Only a sync server deletes single updates.')
+    if (!(transport instanceof ServerTransport)) throw new Error('Only a sync server deletes single updates.')
     await transport.deleteUpdate(found.doc, seq)
     await this.now(['server'])
   }

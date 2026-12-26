@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { bundledPath, centres, linkMiddles, pathPoint, strandWidth, type Point } from './edgeBundles'
+import { bundledPath, centres, linkMiddles, strandWidth, type Point, type Segment } from './edgeBundles'
 
 const distanceToSegment = (p: Point, a: Point, b: Point): number => {
   const [dx, dy] = [b.x - a.x, b.y - a.y]
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+/** A point on a path, for t from 0 to 1 (each segment an equal share). */
+function pathPoint(path: readonly Segment[], t: number): Point {
+  const scaled = Math.min(path.length - 1e-9, Math.max(0, t * path.length))
+  const { from, control, to } = path[Math.floor(scaled)]
+  const s = scaled - Math.floor(scaled)
+  const u = 1 - s
+  return { x: u * u * from.x + 2 * u * s * control.x + s * s * to.x, y: u * u * from.y + 2 * u * s * control.y + s * s * to.y }
 }
 
 describe('centres', () => {

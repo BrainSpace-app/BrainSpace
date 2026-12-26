@@ -138,8 +138,7 @@ export interface GraphView<L = unknown> {
 export const nodeKey = (hit: NodeHit): string => hit.kind === 'card' ? `card:${hit.id}` : `note:${hit.path}`
 
 export function graphCounts(total: number, notes: number): string {
-  const cards = total - notes
-  return `${cards} ${cards === 1 ? 'card' : 'cards'} · ${notes} ${notes === 1 ? 'note' : 'notes'}`
+  return `${plural(total - notes, 'card')} · ${plural(notes, 'note')}`
 }
 
 export function sceneNodes(graph: CardGraph, layout: GraphLayout) {

@@ -179,19 +179,13 @@ interface DuplicateOptions {
   limit?: number
 }
 
-/** Pairs of cards that say almost the same (at least `minSimilarity`), most alike first. */
-export function duplicatePairs(cards: readonly TextCard[], { minSimilarity = 0.8, limit = 100 }: DuplicateOptions = {}): DuplicatePair[] {
-  const steps = duplicateSteps(cards, minSimilarity, limit)
-  for (;;) {
-    const step = steps.next()
-    if (step.done) return step.value
-  }
-}
-
 /** Pauses at most this often (ms), so that the main process keeps answering the window. */
 const PAUSE_EVERY = 25
 
-/** The same as `duplicatePairs`, pausing now and then: a whole collection can take seconds. */
+/**
+ * Pairs of cards that say almost the same (at least `minSimilarity`), most alike first. Pauses now and then: a whole
+ * collection can take seconds.
+ */
 export async function duplicatePairsAsync(cards: readonly TextCard[], { minSimilarity = 0.8, limit = 100 }: DuplicateOptions = {}): Promise<DuplicatePair[]> {
   const steps = duplicateSteps(cards, minSimilarity, limit)
   let since = performance.now()

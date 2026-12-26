@@ -293,7 +293,7 @@ describe('ContentTree', () => {
     const onGraphFolder = vi.fn()
     await showTree({ onGraphFolder, spaceFolders: new Set(['Neuroscience']) })
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Neuroscience"]')!.click())
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === ' Card graph' || b.textContent?.trim() === 'Card graph')!.click())
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === 'Card graph')!.click())
     expect(onGraphFolder).toHaveBeenCalledWith('Neuroscience', [1])
   })
 
@@ -305,7 +305,7 @@ describe('ContentTree', () => {
       act(() => {
         row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
       })
-      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.textContent ?? '')
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.textContent)
     }
     expect(menuOf('Spanish')).not.toContain('Print as PDF…')
     act(() => {

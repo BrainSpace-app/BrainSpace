@@ -3,7 +3,7 @@ import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
 import { notesChanged } from './noteSession'
 import { removeCopies } from './undoFiles'
-import { plural, type Notify } from './util'
+import { errorMessage, plural, type Notify } from './util'
 
 export interface CopyTracker {
   start(name: string, files: number): { step(n: number): void; end(): void }
@@ -40,7 +40,7 @@ export async function copyDroppedFiles(
   try {
     items = await readDropped(dropped)
   } catch (e) {
-    opts.notify(e instanceof Error ? e.message : String(e), 'error')
+    opts.notify(errorMessage(e), 'error')
     return []
   }
   if (!items.length) return []

@@ -67,7 +67,6 @@
   min-height: 2rem;
 }
 
-.counts,
 .footer {
   display: flex;
   flex-wrap: wrap;

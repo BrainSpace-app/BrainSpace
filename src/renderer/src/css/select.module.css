@@ -10,7 +10,6 @@
   gap: 0.5rem;
   border-radius: .6rem;
   border: 1px solid var(--border);
-  border-color: var(--border);
   background-color: transparent;
   padding-inline: 0.75rem;
   padding-block: 0.5rem;
@@ -25,7 +24,7 @@
   &[data-placeholder] { color: var(--muted); }
   &[data-size=default] { height: 2.25rem; }
   &[data-size=sm] { height: 2rem; }
-  & > *[data-slot=select-value] { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; display: flex; align-items: center; gap: 0.5rem; }
+  & > *[data-slot=select-value] { overflow: hidden; display: flex; align-items: center; gap: 0.5rem; }
   & svg { pointer-events: none; flex-shrink: 0; }
   :where(& svg) { width: 1rem; height: 1rem; color: var(--muted); }
 }

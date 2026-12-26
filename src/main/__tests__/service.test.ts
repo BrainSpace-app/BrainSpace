@@ -1829,7 +1829,7 @@ describe('card types', () => {
     now += 30 * DAY
     service.setSetting('cardTypes', { pluginTypes: false })
     expect([...asked()]).toEqual(['basic'])
-    expect(service.getCard(1)?.variants).toEqual([spell])
+    expect(service.getCard(1).variants).toEqual([spell])
   })
 
   it('asks the plug-in card types when a list of decks is studied, as when one deck is', () => {
@@ -1916,8 +1916,8 @@ describe('shared content folders', () => {
     const card = service.addCard({ deckId: 1, front: 'Q', back: chip('Chemistry/Week 1.pdf'), tags: '' })
     const other = service.addCard({ deckId: 1, front: 'Q', back: chip('Physics/Week 1.pdf'), tags: '' })
     service.relocatePdfRefs('Chemistry', 'Archive/Chemistry')
-    expect(service.getCard(card.id)?.back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
-    expect(service.getCard(other.id)?.back).toBe(chip('Physics/Week 1.pdf'))
+    expect(service.getCard(card.id).back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
+    expect(service.getCard(other.id).back).toBe(chip('Physics/Week 1.pdf'))
   })
 
   it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
@@ -1927,7 +1927,6 @@ describe('shared content folders', () => {
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Week 1/Basics')
     service.relocateDeckFolders('Chemistry/Week 1', null)
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
-    expect(service.decks().find((d) => d.id === deck.id)).toBeDefined()
   })
 
   it('clears old folder placement when moving into another deck', () => {

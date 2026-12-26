@@ -26,7 +26,6 @@
   font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
 }
 
-/* --- cover page --- */
 .print-cover {
   position: relative; overflow: hidden; break-after: page;
   height: 270mm; box-sizing: border-box; padding: 26mm 18mm 18mm; border-radius: 10mm;
@@ -70,7 +69,6 @@
 }
 .cover-how b { display: block; color: var(--ink); margin-bottom: 1mm; }
 
-/* --- one topic per deck --- */
 .print-topic { margin-bottom: 5mm; }
 .topic-head {
   display: flex; align-items: center; gap: 3mm; padding: 2.5mm 4mm; margin-bottom: 2.5mm; border-radius: 3.5mm;
@@ -108,7 +106,6 @@
 .print-sheet .face pre { font-size: 7pt; line-height: 1.4; padding: 1.5mm 2.5mm; margin: 1mm 0; border-radius: 1.5mm; white-space: pre-wrap; overflow: visible; break-inside: avoid; }
 .print-sheet .face table { margin-inline: 0; }
 
-/* --- answers at the end of a topic --- */
 .answer-key { margin-top: 3mm; padding: 2.5mm 4mm; border-radius: 3mm; background: color-mix(in srgb, var(--c) 9%, #fff); }
 .answer-key h3 { margin: 0 0 1.5mm; font-size: 10.5pt; color: var(--c); }
 .key-row { display: flex; gap: 2.5mm; align-items: flex-start; padding: 1.2mm 0; border-top: 0.3mm dashed color-mix(in srgb, var(--c) 40%, #fff); break-inside: avoid; }

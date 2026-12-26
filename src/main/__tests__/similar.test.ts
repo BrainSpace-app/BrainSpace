@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicatePairs, duplicatePairsAsync, similarCards, terms } from '../similar'
+import { duplicatePairsAsync, similarCards, terms } from '../similar'
 
 const cards = [
   { id: 1, front: '<p>What makes <b>ATP</b> in the cell?</p>', back: '<p>The mitochondria</p>' },
@@ -24,15 +24,15 @@ describe('similar cards', () => {
     expect(similarCards(cards, 'nothing alike')).toEqual([])
   })
 
-  it('finds pairs that say almost the same', () => {
-    expect(duplicatePairs(cards)).toEqual([{ a: 1, b: 5, similarity: 1 }])
-    expect(duplicatePairs(cards, { minSimilarity: 0.3 }).map((p) => [p.a, p.b])).toContainEqual([1, 2])
+  it('finds pairs that say almost the same', async () => {
+    expect(await duplicatePairsAsync(cards)).toEqual([{ a: 1, b: 5, similarity: 1 }])
+    expect((await duplicatePairsAsync(cards, { minSimilarity: 0.3 })).map((p) => [p.a, p.b])).toContainEqual([1, 2])
   })
 
   it('keeps only the best pairs it was asked for, also among thousands of equal cards', async () => {
     const same = Array.from({ length: 3000 }, (_, i) => ({ id: i + 1, front: '<p>What makes ATP?</p>', back: '<p>Mitochondria</p>' }))
     const before = process.memoryUsage().heapUsed
-    const pairs = duplicatePairs(same, { limit: 1 })
+    const pairs = await duplicatePairsAsync(same, { limit: 1 })
     expect(pairs).toEqual([{ a: 1, b: 2, similarity: 1 }])
     // 4.5 million pairs as objects would take hundreds of MB
     expect(process.memoryUsage().heapUsed - before).toBeLessThan(64 * 1024 * 1024)

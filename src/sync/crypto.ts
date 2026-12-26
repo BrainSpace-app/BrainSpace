@@ -68,8 +68,6 @@ async function decrypt(key: CryptoKey, nonce: Uint8Array, data: Uint8Array, aad:
   }
 }
 
-// --- the vault key ---
-
 type Kdf = { name: 'Argon2id'; salt: string } & Argon2Cost
 
 interface KeysFile {
@@ -166,8 +164,6 @@ export function parseRecoveryKey(value: string): Uint8Array | null {
   return new Uint8Array(bits.slice(0, 256).match(/.{8}/g)!.map((b) => parseInt(b, 2)))
 }
 
-// --- the user's key pair (on a server) ---
-
 const ECDH = { name: 'ECDH', namedCurve: 'P-256' } as const
 const PRIVATE_AAD = text.encode('brainspace-private-key')
 
@@ -195,8 +191,6 @@ export async function readKeyPair(where: Files | VaultStore, vault: Uint8Array):
   if (!raw) throw new Error('The key pair on the sync target cannot be opened with this vault key.')
   return { publicKey: keys.publicKey, privateKey: await crypto.subtle.importKey('pkcs8', raw, ECDH, false, ['deriveBits']) }
 }
-
-// --- marking a member's key as verified ---
 
 const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
 const VERIFIED_AAD = text.encode('brainspace-verified')
@@ -303,8 +297,6 @@ export async function changePassword(where: Files | VaultStore, vault: Uint8Arra
   const { publicKey, privateKey, verified } = await readKeys(where)
   await writeKeys(where, { ...(await wrapVault(vault, password, cost)), ...(publicKey && privateKey ? { publicKey, privateKey } : {}), ...(verified ? { verified } : {}) })
 }
-
-// --- document keys ---
 
 interface DocKey {
   id: string

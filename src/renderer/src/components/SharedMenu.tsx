@@ -64,7 +64,6 @@ export function SharedMenuProvider({ children }: { children: ReactNode }) {
     }),
     []
   )
-  const box = opening?.box
   return (
     <SharedMenus.Provider value={menus}>
       {children}
@@ -77,7 +76,7 @@ export function SharedMenuProvider({ children }: { children: ReactNode }) {
           }}
         >
           <DropdownMenuTrigger asChild>
-            <span aria-hidden className={styles.anchor} style={{ left: box?.left, top: box?.top, width: box?.width, height: box?.height }} />
+            <span aria-hidden className={styles.anchor} style={{ left: opening.box.left, top: opening.box.top, width: opening.box.width, height: opening.box.height }} />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={opening.align}

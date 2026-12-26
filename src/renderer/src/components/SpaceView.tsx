@@ -12,7 +12,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  File,
   GraduationCap,
   Import,
   Upload,
@@ -83,7 +82,7 @@ import {
   type SpaceModuleKind
 } from '../../../shared/spaces'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
-import { plural, type Notify } from '../util'
+import { errorMessage, plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
 import linkStyles from '../css/LinkBlock.module.css'
@@ -395,7 +394,6 @@ export function SpaceView({
       stop()
     }
   }, [folder, filesVersion])
-  /** Whether what a module shows is still there; a module of something deleted or moved away is left out. */
   /** What was sent to the Trash: hidden at once, until the folder is read again without it. */
   const [leaving, setLeaving] = useState<readonly string[]>([])
   const isLeaving = (path: string): boolean => leaving.some((gone) => isWithin(path, gone))
@@ -540,8 +538,6 @@ export function SpaceView({
     setFresh(module.id)
     setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
   }
-  /** A module of the unsorted group, kept in a group. */
-  const keep = (module: SpaceModule, group: string): void => add(module, group)
   const moveGroup = (id: string, by: -1 | 1): void =>
     setGroups((all) => {
       const at = all.findIndex((g) => g.id === id)
@@ -555,11 +551,10 @@ export function SpaceView({
   // --- moving what is in the space: drag a deck, note, file or folder onto a folder to put it there, or onto
   // another deck, note or file to put both into a new folder, as apps on a phone
 
-  const CARRY = CARRY_TYPE
   const [over, setOver] = useState<string | null>(null)
   /** The module being carried, drawn faded where it was. */
   const [lifted, setLifted] = useState<string | null>(null)
-  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
+  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY_TYPE)
   const carry = (item: Carried) => ({
     draggable: true,
     onDragEnd: (): void => {
@@ -570,7 +565,7 @@ export function SpaceView({
       e.stopPropagation()
       setActiveCarried(item)
       e.dataTransfer.effectAllowed = 'copyMove'
-      e.dataTransfer.setData(CARRY, JSON.stringify(item))
+      e.dataTransfer.setData(CARRY_TYPE, JSON.stringify(item))
       // the whole module, not just its body, hangs under the pointer
       const module = e.currentTarget.closest<HTMLElement>('[data-module]') ?? e.currentTarget
       const box = module.getBoundingClientRect()
@@ -599,7 +594,7 @@ export function SpaceView({
       e.preventDefault()
       e.stopPropagation()
       setOver(null)
-      void land(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried)
+      void land(JSON.parse(e.dataTransfer.getData(CARRY_TYPE)) as Carried)
     }
   })
   const moved = (): void => {
@@ -671,7 +666,7 @@ export function SpaceView({
           }
         } catch (e) {
           undo()
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return null
         }
       }
@@ -732,7 +727,7 @@ export function SpaceView({
           notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
           return made
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return null
         }
       }
@@ -786,7 +781,7 @@ export function SpaceView({
           setCreating(null)
           return true
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return false
         }
       }
@@ -802,7 +797,7 @@ export function SpaceView({
           add(await makeThing(kind, name, folder, also), group)
           return true
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return false
         }
       }
@@ -835,7 +830,7 @@ export function SpaceView({
       )
       setFiles((now) => [...(now ?? []), ...paths])
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
 
@@ -902,7 +897,7 @@ export function SpaceView({
   }, [])
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
-  const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  const writeBytes = (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
     window.api.saveNoteFile(into, name, new Blob([bytes]))
   const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, file) => window.api.saveNoteFile(into, name, file) }
   const { copying, start: startCopy } = useCopyProgress()
@@ -931,7 +926,7 @@ export function SpaceView({
     try {
       items = await readDropped(dropped)
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
       return
     }
     if (!items.length) return
@@ -965,7 +960,7 @@ export function SpaceView({
             const image = await shrinkImage(await readImage(item.file), 2400)
             modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
           } catch (e) {
-            failed.push({ name: item.name, error: e instanceof Error ? e.message : String(e) })
+            failed.push({ name: item.name, error: errorMessage(e) })
           }
           copy.step(1)
           continue
@@ -1054,7 +1049,7 @@ export function SpaceView({
       notesChanged()
       notify(`Put the link into “${nameOf(into)}”`)
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
 
@@ -1189,9 +1184,7 @@ export function SpaceView({
 
   /** The folders folded open inside folder modules. */
   // kept in the settings, so a space opens as it was left
-  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', (stored: unknown): string[] =>
-    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
-  )
+  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', readStrings)
   const openFolders = new Set(openFolderList)
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
@@ -1301,7 +1294,6 @@ export function SpaceView({
     </>
   )
 
-  /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
   /**
    * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
    * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
@@ -1333,7 +1325,7 @@ export function SpaceView({
       )
     } catch (e) {
       setLeaving((now) => now.filter((gone) => gone !== path))
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
   const trashItem = (path: string, kind: 'note' | 'file' | 'folder'): MenuItem => [`Delete ${kind}…`, () => setTrashing({ path, kind }), true]
@@ -1350,7 +1342,7 @@ export function SpaceView({
   const saveCopy = (path: string): void =>
     void window.api.saveNoteCopy(path).then(
       (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const openFile = (path: string): void => (isLinkFile(path) ? openLinkFile(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
   const fileMenu = (path: string): MenuItem[] => [
@@ -1363,12 +1355,12 @@ export function SpaceView({
   const exportFolder = (path: string): void =>
     void window.api.exportFolder(path).then(
       (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const importInto = (path: string): void =>
     void window.api.importIntoFolder(path).then(
       (result) => result && onImported(result),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
 
@@ -1694,7 +1686,7 @@ export function SpaceView({
           e.preventDefault()
           setFilesAt(null)
           const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
-          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried, place)
+          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY_TYPE)) as Carried, place)
           return
         }
         if (!carriesFiles(e)) return
@@ -1860,11 +1852,11 @@ export function SpaceView({
                       }
                     >
                       {space.groups.map((g) => (
-                        <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                        <DropdownMenuItem key={g.id} onSelect={() => add(m, g.id)}>
                           {g.title || 'Untitled group'}
                         </DropdownMenuItem>
                       ))}
-                      <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => add(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
                     </MenuButton>
                   )
                   return (
@@ -1907,9 +1899,9 @@ export function SpaceView({
                             <>
                               <DropdownMenuLabel>Sort into</DropdownMenuLabel>
                               {space.groups.map((g) => (
-                                <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>{g.title || 'Untitled group'}</DropdownMenuItem>
+                                <DropdownMenuItem key={g.id} onSelect={() => add(m, g.id)}>{g.title || 'Untitled group'}</DropdownMenuItem>
                               ))}
-                              <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => add(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
                             </>
                           )
                         }

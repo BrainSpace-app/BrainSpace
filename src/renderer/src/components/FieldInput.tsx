@@ -149,7 +149,7 @@ function $exportField(editor: LexicalEditor): string {
       el.replaceWith(span)
     }
   }
-  if (!body.textContent?.trim() && !body.querySelector('img')) return ''
+  if (!body.textContent.trim() && !body.querySelector('img')) return ''
   const only = body.children.length === 1 && body.firstElementChild
   // a single paragraph is stored as its content, unless it is aligned
   return (only && only.tagName === 'P' && !only.hasAttribute('style') ? only.innerHTML : body.innerHTML).trim()

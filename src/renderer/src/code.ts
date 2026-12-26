@@ -68,7 +68,7 @@ export function normalizeCode(html: string): string {
       outer.parentElement &&
       ['PRE', 'CODE', 'CENTER', 'DIV'].includes(outer.parentElement.tagName) &&
       outer.parentElement !== doc.body &&
-      outer.parentElement.textContent?.trim() === outer.textContent?.trim()
+      outer.parentElement.textContent.trim() === outer.textContent.trim()
     )
       outer = outer.parentElement
     outer.outerHTML = codeBlockHtml(code.replace(/\n$/, ''), '')
@@ -77,7 +77,7 @@ export function normalizeCode(html: string): string {
     if (pre.querySelector('pre')) continue
     const language = languageOf(pre)
     const block = pre.parentElement?.matches('div.highlight') ? pre.parentElement : pre
-    block.outerHTML = codeBlockHtml((pre.textContent ?? '').replace(/\n$/, ''), language)
+    block.outerHTML = codeBlockHtml(pre.textContent.replace(/\n$/, ''), language)
   }
   return doc.body.innerHTML
 }

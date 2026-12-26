@@ -546,7 +546,6 @@ export function registerSpaceTools(
       )
   )
 
-  // the folders and notes the spaces are made of
   const relocate = (from: string, to: string | null): void => {
     service.relocateDeckFolders(from, to)
     saveSpaces(relocateSpaces(spaces(), from, to))
@@ -790,7 +789,6 @@ export function registerSpaceTools(
       }
     )
 
-  // studying and statistics for the decks of a folder, a space or one of its groups
   const decksIn = (path: string, groupId?: string): DeckInfo[] => {
     const nodes = tree()
     if (groupId) {

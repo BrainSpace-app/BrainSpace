@@ -2,8 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { imageRefs } from '../../../src/shared/cardHtml'
+import { safeMediaName } from '../../../src/shared/mediaNames'
 import { GRADE_PROMPT, QUESTION_PROMPT, VOICE_INSTRUCTIONS } from './prompts'
-import { imageType, MAX_IMAGE_BYTES, MAX_IMAGES, plainText, safeMediaName } from './text'
+import { imageType, MAX_IMAGE_BYTES, MAX_IMAGES, plainText } from './text'
 import {
   DEFAULT_DIALOG,
   LANGUAGE_NAMES,
@@ -148,9 +149,8 @@ export class DialogController {
     return `Front:\n${plainText(card.front)}\n\nBack:\n${plainText(card.back)}`
   }
 
-  /** The images of a card field as data URLs, when the user lets them be sent; at most four. */
-  private imageUrls(html: string, mediaDir: string, config: DialogConfig): string[] {
-    if (!config.sendImages) return []
+  /** The images of a card field as data URLs; at most four. */
+  private imageUrls(html: string, mediaDir: string): string[] {
     const urls: string[] = []
     for (const name of imageRefs(html).slice(0, MAX_IMAGES)) {
       const clean = safeMediaName(name)
@@ -165,7 +165,7 @@ export class DialogController {
   private async cardImages(card: Card, config: DialogConfig): Promise<string[]> {
     if (!config.sendImages) return []
     const { media } = await this.deps.host<{ media: string }>('paths')
-    return [...this.imageUrls(card.front, media, config), ...this.imageUrls(card.back, media, config)]
+    return [...this.imageUrls(card.front, media), ...this.imageUrls(card.back, media)]
   }
 
   /** What to tell the model about the card's images. */

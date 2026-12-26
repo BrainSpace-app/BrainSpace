@@ -5,7 +5,6 @@ import {
   createCommand,
   DecoratorNode,
   type DOMExportOutput,
-  type EditorConfig,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
@@ -67,7 +66,7 @@ export class MathNode extends DecoratorNode<React.JSX.Element> {
     writable.__display = display
   }
 
-  createDOM(_config: EditorConfig): HTMLElement {
+  createDOM(): HTMLElement {
     const span = document.createElement('span')
     span.className = this.__display ? 'editor-math display' : 'editor-math'
     return span

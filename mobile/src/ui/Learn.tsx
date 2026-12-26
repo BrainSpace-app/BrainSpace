@@ -1,12 +1,11 @@
 import { CloudDownload, FileDown, Plus } from 'lucide-react'
 import type { Counts, DeckInfo } from '../../../src/shared/api'
+import { dueIn } from '../../../src/shared/folderLimits'
 import { Button } from '../../../src/renderer/src/components/shadcn/button'
 import { Spinner } from '../../../src/renderer/src/components/shadcn/spinner'
 import { Group, Page, Row } from './parts'
 import type { StudyTarget } from './Study'
 import styles from './css/Learn.module.css'
-
-const due = (c: Counts): number => c.new + c.learning + c.review
 
 const sum = (decks: DeckInfo[]): Counts =>
   decks.reduce((all, d) => ({ new: all.new + d.counts.new, learning: all.learning + d.counts.learning, review: all.review + d.counts.review }), {
@@ -83,10 +82,10 @@ export function Learn({
       ) : (
         <>
           <section className={styles.today}>
-            {due(today) > 0 ? (
+            {dueIn(today) > 0 ? (
               <>
                 <div className={styles.todayNumbers}>
-                  <span className={styles.todayDue}>{due(today)}</span>
+                  <span className={styles.todayDue}>{dueIn(today)}</span>
                   <span className={styles.todayLabel}>cards to study today</span>
                 </div>
                 <CountsLine counts={today} named />
@@ -109,7 +108,7 @@ export function Learn({
                 icon={d.icon ?? d.name.slice(0, 1).toUpperCase()}
                 label={d.name}
                 detail={`${d.total} ${d.total === 1 ? 'card' : 'cards'}`}
-                end={due(d.counts) > 0 ? <CountsLine counts={d.counts} /> : undefined}
+                end={dueIn(d.counts) > 0 ? <CountsLine counts={d.counts} /> : undefined}
                 onClick={() => onStudy({ ids: d.id, title: d.name })}
               />
             ))}

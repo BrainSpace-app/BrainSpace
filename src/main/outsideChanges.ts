@@ -17,6 +17,6 @@ export function watchOutsideChanges(store: Pick<Store, 'dataVersion'>, changed: 
     seen = now
     changed()
   }, every)
-  timer.unref?.()
+  timer.unref()
   return () => clearInterval(timer)
 }

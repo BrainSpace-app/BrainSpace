@@ -364,7 +364,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
           </span>
         ))}
       </p>
-      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'cloze', gaps: given })} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={check} />}
     </>
   )
 }

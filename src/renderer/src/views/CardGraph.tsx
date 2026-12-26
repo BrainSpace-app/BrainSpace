@@ -20,7 +20,7 @@ import { PluginNode, PluginView } from '../plugins/PluginBoundary'
 import { useHostFor } from '../plugins/host'
 import { useContributions } from '../plugins/registry'
 import { useSetting } from '../settings'
-import { plural, type Notify } from '../util'
+import { errorMessage, plural, type Notify } from '../util'
 import type { PluginGraphData } from '../../../shared/pluginUi'
 
 
@@ -174,7 +174,7 @@ export function CardGraph({
   }
 
   const editCard = (id: number): void => {
-    window.api.getCard(id).then(onEditCard, (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+    window.api.getCard(id).then(onEditCard, (e: unknown) => notify(errorMessage(e), 'error'))
   }
 
   const choose = (id: string): void => {

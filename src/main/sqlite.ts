@@ -49,7 +49,6 @@ interface BunStatement {
 
 interface BunDatabase {
   prepare(sql: string): BunStatement
-  query(sql: string): BunStatement
   exec(sql: string): void
   transaction<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R
   close(): void

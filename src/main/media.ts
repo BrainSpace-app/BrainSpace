@@ -13,7 +13,6 @@ export { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, safeMediaName } from '../shared/medi
 /** File names of the images a field refers to. */
 export const mediaRefs = imageRefs
 
-/** Image files that cards refer to by name, kept next to the database. */
 /** The image files cards refer to: the desktop's media folder (`MediaStore`) or the mobile app's (mobile/src). */
 export interface MediaFiles {
   /** The file's content, or null when there is none. */
@@ -24,6 +23,7 @@ export interface MediaFiles {
   saveImage(name: string, data: Uint8Array): string
 }
 
+/** Image files that cards refer to by name, kept next to the database. */
 export class MediaStore implements MediaFiles {
   constructor(readonly dir: string) {
     mkdirSync(dir, { recursive: true })

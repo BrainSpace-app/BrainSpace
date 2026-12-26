@@ -1,6 +1,7 @@
 import type { AppInfo } from '../../shared/api'
 import { isLinux, isMac } from './platform'
 import { useSetting } from './settings'
+import { errorMessage } from './util'
 
 /** The apps chosen to open things with, by type (`openWithType`), in the setting `openWith`. */
 export type OpenWithApps = Record<string, AppInfo>
@@ -51,7 +52,7 @@ export interface Opener {
 /** Opens files and folders of the notes folder with the apps the user chose for their types, and remembers them. */
 export function useOpener(onError: (message: string) => void): Opener {
   const [apps, setApps] = useSetting('openWith', readOpenWith)
-  const fail = (e: unknown): void => onError(e instanceof Error ? e.message : String(e))
+  const fail = (e: unknown): void => onError(errorMessage(e))
   const keep = (type: string, app: AppInfo | null): void =>
     setApps((now) => {
       const next = { ...now }

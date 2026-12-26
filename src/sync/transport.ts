@@ -32,14 +32,8 @@ export interface SyncTransport {
   hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]>
   getMedia(doc: string, hash: string): Promise<Uint8Array | null>
   putMedia(doc: string, hash: string, data: Uint8Array): Promise<void>
-  /** Deletes one image of the document by its id; an image that is not there counts as deleted (the owner, on a sync server). */
-  deleteMedia?(doc: string, id: string): Promise<void>
   /** Calls `onEvent` with the event's kind (`doc` when the target may have something new; `presence` carries data); returns how to stop. */
   watch?(onEvent: (kind: string, data?: string) => void): () => void
-  /** Tells the document's other members something about the caller, encrypted (a sync server's presence). */
-  sendPresence?(doc: string, data: Uint8Array): Promise<void>
-  /** Deletes one update of the document, e.g. one that does not apply for a member (the owner, on a sync server). */
-  deleteUpdate?(doc: string, seq: number): Promise<void>
 }
 
 /**

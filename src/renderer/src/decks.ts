@@ -35,8 +35,6 @@ export interface Summary {
   total: number
 }
 
-export const summaryOf = (d: DeckInfo): Summary => ({ counts: d.counts, progress: d.progress, due: dueOf(d), total: d.total })
-
 /** Counts and progress of all decks together; the top-level decks already include their subdecks. */
 export function totals(decks: DeckInfo[]): Summary {
   const counts: Counts = { new: 0, learning: 0, review: 0 }

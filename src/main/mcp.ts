@@ -413,8 +413,7 @@ export function registerTools(
     'delete_deck',
     { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
     ({ deck_id }) => {
-      const deck = service.decks().find((d) => d.id === deck_id)
-      if (!deck) throw new Error(`There is no deck ${deck_id}`)
+      const deck = deckById(deck_id)
       const token = changing(
         () => service.deleteDeck(deck_id),
         (undoToken) => ({ summary: `Deleted the deck ${deck.path} with ${cardWord(deck.total)}`, undoToken })

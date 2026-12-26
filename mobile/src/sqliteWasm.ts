@@ -41,7 +41,7 @@ export function wrapWasmDatabase(sqlite3: Sqlite3Static, db: Database): SqliteDa
     },
     run: (...params) => {
       query(sql, params)
-      return { changes: Number(db.changes()), lastInsertRowid: asNumber(sqlite3.capi.sqlite3_last_insert_rowid(db)) }
+      return { changes: db.changes(), lastInsertRowid: asNumber(sqlite3.capi.sqlite3_last_insert_rowid(db)) }
     },
     iterate: (...params) => {
       const rows: unknown[] = []

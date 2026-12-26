@@ -14,7 +14,7 @@ import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { SPACE_EXTENSION } from '../shared/spaceFile'
-import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { ankiImporter, appVersion, createHandlers, type Handlers } from './handlers'
 import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
@@ -146,13 +146,7 @@ const dataAccess: DataAccess = {
   importAnki,
   sync: { status: () => sync.status(), now: () => sync.now() },
   plugins: { list: () => plugins.list(), setEnabled: (id, on) => plugins.setEnabled(id, on) },
-  appVersion: async () => {
-    try {
-      return (await Updater.getLocalInfo()).version
-    } catch {
-      return ''
-    }
-  },
+  appVersion,
   backup: async (path) => {
     await store.backup(path)
     // without the sync's secrets and state: a restored copy sets sync up anew

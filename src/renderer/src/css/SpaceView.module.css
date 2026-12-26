@@ -153,32 +153,12 @@
   white-space: nowrap;
 }
 
-.folderHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.folderHead > :first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .folderDecks {
   display: grid;
   gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.folderDecks li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.4rem;
 }
 
 .folderDeck {
@@ -317,10 +297,6 @@
 }
 
 
-.folderDecks li {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-
 .dropping {
   outline: 2px dashed var(--accent);
   outline-offset: 0.6rem;
@@ -363,17 +339,6 @@
   height: 1.35rem;
 }
 
-.creating {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.creating input {
-  flex: 1;
-  min-width: 10rem;
-}
-
 /* a place something dragged would go into */
 .over {
   outline: 2px solid var(--accent);
@@ -396,13 +361,6 @@
 .namePop {
   display: grid;
   gap: 0.5rem;
-}
-
-.trail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.1rem;
 }
 
 .rowFileIcon {

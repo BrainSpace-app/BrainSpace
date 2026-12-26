@@ -25,9 +25,9 @@ export interface LoaderEnv {
   remove(pluginId: string): void
 }
 
-const withTimeout = <T>(work: Promise<T>, what: string, ms = LOAD_TIMEOUT_MS): Promise<T> =>
+const withTimeout = <T>(work: Promise<T>, what: string): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} seconds`)), ms)
+    const timer = setTimeout(() => reject(new Error(`${what} took longer than ${LOAD_TIMEOUT_MS / 1000} seconds`)), LOAD_TIMEOUT_MS)
     work.then(
       (value) => (clearTimeout(timer), resolve(value)),
       (error: unknown) => (clearTimeout(timer), reject(error instanceof Error ? error : new Error(errorMessage(error))))

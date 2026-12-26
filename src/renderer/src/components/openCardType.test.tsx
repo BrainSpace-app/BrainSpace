@@ -35,7 +35,7 @@ const render = async (view: React.ReactNode): Promise<void> => {
   act(() => root.render(view))
   await flush()
 }
-const button = (label: string): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
+const button = (label: string): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label)
 const click = async (label: string): Promise<void> => {
   act(() => button(label)!.click())
   await flush()
@@ -61,7 +61,7 @@ beforeEach(() => {
   }) as unknown as BrainSpaceApi
   scrolledTo = []
   vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
-    scrolledTo.push(this.textContent ?? '')
+    scrolledTo.push(this.textContent)
   })
   host = document.createElement('div')
   document.body.append(host)
@@ -166,7 +166,7 @@ describe('Add card while a card type is open', () => {
   it('neither saves an open AI suggestion nor offers it for the next card', async () => {
     api.suggestVariants = () => Promise.resolve([cloze])
     act(() => setPluginInfos([aiPlugin]))
-    act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Suggest card types'))!.click())
+    act(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Suggest card types'))!.click())
     await flush()
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="Open Cloze"]')!.click())
     expect(clozeField()!.value).toBe(CLOZE)

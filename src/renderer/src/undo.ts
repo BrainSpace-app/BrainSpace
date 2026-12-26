@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { errorMessage } from './util'
 
 // One history of what can be undone, for the whole window: the changes made in spaces, and what a toast offers to
 // undo (a deleted or forgotten deck, an assistant's change) while the toast shows, since those put cards back as
@@ -60,6 +61,6 @@ export async function undoLatest(notify: (message: string, kind?: 'ok' | 'error'
     const done = await runUndo()
     if (done) notify(`Undone: ${done.label}`)
   } catch (e) {
-    notify(e instanceof Error ? e.message : String(e), 'error')
+    notify(errorMessage(e), 'error')
   }
 }

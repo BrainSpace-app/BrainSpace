@@ -1,4 +1,4 @@
-import { Component, createElement, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
+import { Component, createElement, type ComponentType, type ReactNode } from 'react'
 import styles from '../css/PluginSlots.module.css'
 import { pluginName, reportPartError } from './report'
 
@@ -19,7 +19,7 @@ export class PluginBoundary extends Component<Props, { failed: boolean }> {
     return { failed: true }
   }
 
-  componentDidCatch(error: unknown, _info: ErrorInfo): void {
+  componentDidCatch(error: unknown): void {
     reportPartError(this.props.pluginId, error)
     this.props.onFail?.()
   }

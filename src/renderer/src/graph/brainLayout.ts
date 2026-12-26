@@ -306,7 +306,6 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
       unit.vy! += inward.y * over * strength
     }
   }
-  const back = { x: BACK_UNDERSIDE.x, y: BACK_UNDERSIDE.y }
   const simulation = forceSimulation(units)
     .stop()
     .alpha(settling ? 0.3 : 1)
@@ -323,8 +322,8 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     .force('back', (alpha: number) => {
       for (const unit of units) {
         if (degree.has(unit) || unit.fx != null) continue
-        unit.vx! += (back.x * scale - unit.x) * 0.05 * alpha
-        unit.vy! += (back.y * scale - unit.y) * 0.05 * alpha
+        unit.vx! += (BACK_UNDERSIDE.x * scale - unit.x) * 0.05 * alpha
+        unit.vy! += (BACK_UNDERSIDE.y * scale - unit.y) * 0.05 * alpha
       }
     })
   for (let i = 0; i < TICKS && simulation.alpha() >= simulation.alphaMin(); i++) {

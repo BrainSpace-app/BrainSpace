@@ -15,7 +15,7 @@ import { Button } from '../components/shadcn/button'
 import type { Space, SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { PluginStatsBlocks } from '../plugins/slots'
-import { plural, type Notify } from '../util'
+import { errorMessage, plural, type Notify } from '../util'
 import { useNoteContents } from '../noteContents'
 import styles from '../css/FolderPage.module.css'
 import dashboard from '../css/Dashboard.module.css'
@@ -150,12 +150,12 @@ export function FolderPage({
   const exportHere = (): void =>
     void window.api.exportFolder(path).then(
       (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const importHere = (): void =>
     void window.api.importIntoFolder(path).then(
       (result) => result && onImported(result),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const below = decksBelow(folder.children)
   const due = dueIn(cappedCounts(below, rooms))

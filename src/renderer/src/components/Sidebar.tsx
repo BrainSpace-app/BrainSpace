@@ -132,7 +132,6 @@ export function Sidebar({
   /** Whether the page of all spaces is open. */
   spacesOpen?: boolean
   onSpaces?: () => void
-  /** Whether the calendar is open. */
   calendarOpen?: boolean
   onCalendar?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */

@@ -5,7 +5,7 @@ const MIN_WIDTH = 320
 const MAX_WIDTH = 760
 const clamp = (width: number) => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width)))
 
-export function CompanionPanel({ label = 'Panel', children }: { label?: string; children: ReactNode }) {
+export function CompanionPanel({ label, children }: { label: string; children: ReactNode }) {
   const [width, setWidth] = useState(() => {
     try { const saved = Number(localStorage.getItem('brainspace.companionWidth')); return saved ? clamp(saved) : DEFAULT_WIDTH } catch { return DEFAULT_WIDTH }
   })

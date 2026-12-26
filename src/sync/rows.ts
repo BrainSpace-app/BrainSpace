@@ -68,8 +68,6 @@ export interface StoredDoc {
 /** What a target has not got of a document: updates, or (`whole`) the document as it is. */
 export interface Pending {
   whole: boolean
-  /** The last log entry the updates include. */
-  lastId: number
   /** The log entries, oldest first. */
   updates: { id: number; data: Uint8Array }[]
 }
@@ -137,8 +135,6 @@ export class SyncRows {
     }
   }
 
-  // --- what changed here ---
-
   tracking(): boolean {
     return (this.db.prepare(`SELECT tracking FROM sync_state`).get() as { tracking: number }).tracking === 1
   }
@@ -184,8 +180,6 @@ export class SyncRows {
     ]
   }
 
-  // --- decks ---
-
   decks(): DeckRow[] {
     return this.db.prepare(`SELECT ${DECK} FROM decks ORDER BY id`).all() as DeckRow[]
   }
@@ -206,10 +200,6 @@ export class SyncRows {
     return this.db.prepare(`SELECT ${DECK} FROM decks WHERE parent_id = ?`).all(id) as DeckRow[]
   }
 
-  firstDeck(): DeckRow | undefined {
-    return this.db.prepare(`SELECT ${DECK} FROM decks ORDER BY id LIMIT 1`).get() as DeckRow | undefined
-  }
-
   /** Whether nothing was ever put into or set on the deck, like the Default deck of a new installation. */
   untouched(deck: DeckRow): boolean {
     if (deck.config !== '{}' || deck.icon || deck.cover || deck.description || deck.dashboard) return false
@@ -219,11 +209,10 @@ export class SyncRows {
     return used.used === 0
   }
 
-  insertDeck(d: Omit<DeckRow, 'id'>): number {
-    const { lastInsertRowid } = this.db
+  insertDeck(d: Omit<DeckRow, 'id'>): void {
+    this.db
       .prepare(`INSERT INTO decks (uid, parent_id, name, config, created_at, icon, cover, description, dashboard) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(d.uid, d.parent_id, d.name, d.config, d.created_at, d.icon, d.cover, d.description, d.dashboard)
-    return Number(lastInsertRowid)
   }
 
   updateDeck(d: DeckRow): void {
@@ -241,8 +230,6 @@ export class SyncRows {
     return (this.db.prepare(`SELECT COUNT(*) AS n FROM decks`).get() as { n: number }).n
   }
 
-  // --- cards ---
-
   card(uid: string): CardRow | undefined {
     return this.db.prepare(`SELECT ${CARD} FROM cards c WHERE c.uid = ?`).get(uid) as CardRow | undefined
   }
@@ -257,12 +244,11 @@ export class SyncRows {
   }
 
   /** A new card as another device made it; its schedule follows with its progress. */
-  insertCard(c: { uid: string; deck_id: number; front: string; back: string; tags: string; variants: string | null; created_at: number }): number {
+  insertCard(c: { uid: string; deck_id: number; front: string; back: string; tags: string; variants: string | null; created_at: number }): void {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
-    const { lastInsertRowid } = this.db
+    this.db
       .prepare(`INSERT INTO cards (uid, deck_id, front, back, tags, variants, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, JSON.stringify({ kind: 'new', position: n }), c.created_at, c.created_at)
-    return Number(lastInsertRowid)
   }
 
   updateCard(id: number, c: { deck_id: number; front: string; back: string; tags: string; variants: string | null; created_at: number }): void {
@@ -294,14 +280,8 @@ export class SyncRows {
       .run(p.state, p.due, p.reps, p.last_review, p.suspended, p.bookmarked, p.reset_uid, p.reset_at, p.reset_uid, id)
   }
 
-  // --- reviews ---
-
   review(uid: string): ReviewRow | undefined {
     return this.db.prepare(`SELECT ${REVIEW} FROM revlog r JOIN cards c ON c.id = r.card_id WHERE r.uid = ?`).get(uid) as ReviewRow | undefined
-  }
-
-  reviewUidsOf(cardId: number): string[] {
-    return (this.db.prepare(`SELECT uid FROM revlog WHERE card_id = ?`).all(cardId) as { uid: string }[]).map((r) => r.uid)
   }
 
   insertReview(cardId: number, r: ReviewRow): void {
@@ -316,8 +296,6 @@ export class SyncRows {
   deleteReview(uid: string): void {
     this.db.prepare(`DELETE FROM revlog WHERE uid = ?`).run(uid)
   }
-
-  // --- the library ---
 
   filesRoot(): string | null {
     return (this.db.prepare(`SELECT files_root AS root FROM sync_state`).get() as { root: string | null }).root
@@ -402,8 +380,6 @@ export class SyncRows {
     this.db.prepare(`DELETE FROM sync_values WHERE substr(key, 1, ?) = ?`).run(prefix.length, prefix)
   }
 
-  // --- the stored documents ---
-
   docs(): StoredDoc[] {
     const docs = this.db.prepare(`SELECT doc_id AS docId, state FROM sync_docs ORDER BY doc_id`).all() as { docId: string; state: unknown }[]
     const log = this.db.prepare(`SELECT id, data FROM sync_log WHERE doc_id = ? ORDER BY id`)
@@ -440,8 +416,6 @@ export class SyncRows {
       .run(docId, lastId)
   }
 
-  // --- the targets ---
-
   /** How far the target has been read, by document; without loading the documents. */
   cursors(target: string): Map<string, string | null> {
     const rows = this.db.prepare(`SELECT doc_id, cursor FROM sync_cursors WHERE target = ?`).all(target) as { doc_id: string; cursor: string | null }[]
@@ -476,7 +450,7 @@ export class SyncRows {
     const whole = this.db
       .prepare(`SELECT doc_id FROM sync_docs WHERE doc_id NOT IN (SELECT doc_id FROM sync_sent WHERE target = ?) ORDER BY doc_id`)
       .all(target) as { doc_id: string }[]
-    for (const row of whole) out.set(row.doc_id, { whole: true, lastId: 0, updates: [] })
+    for (const row of whole) out.set(row.doc_id, { whole: true, updates: [] })
     const rows = this.db
       .prepare(
         `SELECT l.id, l.doc_id, l.data FROM sync_log l JOIN sync_sent s ON s.doc_id = l.doc_id AND s.target = ?
@@ -484,8 +458,7 @@ export class SyncRows {
       )
       .all(target) as { id: number; doc_id: string; data: unknown }[]
     for (const row of rows) {
-      const entry = out.get(row.doc_id) ?? { whole: false, lastId: 0, updates: [] }
-      entry.lastId = row.id
+      const entry = out.get(row.doc_id) ?? { whole: false, updates: [] }
       entry.updates.push({ id: row.id, data: bytes(row.data) })
       out.set(row.doc_id, entry)
     }
@@ -522,7 +495,6 @@ export class SyncRows {
     this.db.prepare(`UPDATE sync_log SET source = NULL WHERE source = ?`).run(target)
   }
 
-  /** Gives a target another name. */
   renameTarget(from: string, to: string): void {
     this.dropTarget(to)
     for (const table of ['sync_cursors', 'sync_sent']) this.db.prepare(`UPDATE ${table} SET target = ? WHERE target = ?`).run(to, from)

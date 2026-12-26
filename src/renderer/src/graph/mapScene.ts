@@ -1,5 +1,5 @@
 import type { CardGraph, CardGraphEdge } from '../../../shared/api'
-import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
+import { BUNDLE_STRENGTH, bundledPath, lerp, linkMiddles, strandWidth, type Point } from '../edgeBundles'
 import {
   CARD_RADIUS,
   discPositions,
@@ -33,12 +33,12 @@ const LINKS = 4000
 // passes to another process one by one.
 const STRENGTHS = 4
 
-function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
+export function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
   const parts: CardGraphEdge[][] = Array.from({ length: STRENGTHS }, () => [])
   for (const e of edges) parts[Math.min(STRENGTHS - 1, Math.max(0, Math.floor(e.similarity * STRENGTHS)))].push(e)
   return parts
 }
-const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
+export const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
 
 /** Hues spread by the golden angle, so neighbouring topic ids differ clearly. */
 const topicFill = (topic: number | null, lightness: string, alpha: number): string =>
@@ -51,7 +51,6 @@ const groupColor = (group: number, alpha: number): string => `hsla(${(group * 13
 /** Room around a group's discs in its area, in world units. */
 const AREA_PAD = 14
 
-const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 export const meets = (a: Box, b: Box): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOptions): Scene {
@@ -269,7 +268,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
       }
       const half = wide / 2 + 4
       const box = { left: x - half, top: y - 10, right: x + half, bottom: y + 10 }
-      if (alpha <= 0.05 || box.right < 0 || box.left > width || box.bottom < 0 || box.top > height) return
+      if (box.right < 0 || box.left > width || box.bottom < 0 || box.top > height) return
       if (placed.some((p) => meets(box, p))) return
       placed.push(box)
       context.globalAlpha = alpha

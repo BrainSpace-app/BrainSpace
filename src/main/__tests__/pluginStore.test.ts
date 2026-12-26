@@ -63,7 +63,7 @@ describe('PluginSettings', () => {
     for (const key of ['', '1a', '__x', 'a b', 'a'.repeat(65)]) {
       expect(() => settings.setWithSecrets('dialog', key, 1)).toThrow('invalid setting')
     }
-    expect(settings.exists('dialog')).toBe(false)
+    expect(existsSync(settings.dir('dialog'))).toBe(false)
   })
 
   it('leaves no temporary file behind', async () => {
@@ -359,7 +359,7 @@ describe('PluginSettings with a keychain', () => {
       await withKeychain.remove('dialog')
       expect([...keychain.values.keys()].sort()).toEqual(['dialog/_a', 'other/_a'])
       expect(existsSync(folder())).toBe(false)
-      expect(withKeychain.exists('other')).toBe(true)
+      expect(existsSync(withKeychain.dir('other'))).toBe(true)
     })
 
     it("is not held back by a failure of another plug-in's removal", async () => {
