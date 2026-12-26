@@ -32,7 +32,8 @@ const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
-const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
+const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 2_000 }
+const SOON_MS = 200
 /** The engine's documents leave the memory after this long without anything to sync. */
 const RELEASE_MS = 2 * 60_000
 /** How long a sign-in may take before the app stops waiting for it. */
@@ -248,6 +249,7 @@ export class SyncCore {
   private config: Stored
   private readonly live: Record<SyncPlace, Live> = { cloud: idle(), server: idle() }
   private timer: ReturnType<typeof setInterval> | null = null
+  private soon: ReturnType<typeof setTimeout> | null = null
   private running: Promise<void> | null = null
   /** The places the running sync covers. */
   private runningPlaces: readonly SyncPlace[] = []
@@ -820,10 +822,23 @@ export class SyncCore {
     }
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
-      if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'open' || kind === 'doc' || kind === 'invitations') {
+        live.poked = true
+        this.syncSoon(live)
+      }
       if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport
+  }
+
+  private syncSoon(live: Live): void {
+    if (this.soon || !this.timer) return
+    const wait = Math.max(SOON_MS, live.lastAttempt + SERVER_GAP_MS.server - this.clock())
+    this.soon = setTimeout(() => {
+      this.soon = null
+      if (this.running) void this.running.then(() => live.poked && this.syncSoon(live))
+      else this.tick()
+    }, wait)
   }
 
   private close(place: SyncPlace): void {
@@ -1481,7 +1496,9 @@ export class SyncCore {
   /** Stops the background sync; waits for a running one to end. */
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
+    if (this.soon) clearTimeout(this.soon)
     this.timer = null
+    this.soon = null
     this.signInAttempt?.cancel()
     await this.running
     this.note()
