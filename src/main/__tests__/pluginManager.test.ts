@@ -8,6 +8,7 @@ import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { packFolder } from '../pluginInstall'
+import type { BlockedPlugin } from '../../shared/pluginBlockList'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
@@ -26,6 +27,8 @@ const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hook
 
 const slowRunnerTiming = { ...timing, checks: { ...timing.checks, processMs: 15_000 }, windowMs: 15_000 }
 
+let loadBlockList: () => Promise<BlockedPlugin[]>
+
 const create = (change: Partial<PluginTiming> = {}): PluginManager =>
   new PluginManager({
     pluginsDir: pluginsDir(),
@@ -35,11 +38,13 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
     appVersion: () => Promise.resolve(appVersion),
+    loadBlockList: () => loadBlockList(),
     timing: { ...timing, ...change }
   })
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-manager-'))
+  loadBlockList = () => Promise.resolve([])
   store = new Store(join(root, 'test.db'))
   service = new Service(store)
   events = []
@@ -1153,6 +1158,7 @@ describe('sync targets', () => {
 })
 
 describe('blocked plug-ins', () => {
+  const DAY = 24 * 60 * 60 * 1000
   const block = (versions: string[] | null = null): Promise<void> => manager.setBlocked([{ id: 'fake-hooks', versions, reason: 'It uploads your notes.' }])
   const withVersion = (version: string): string => {
     const folder = copyFixture('fake-hooks', join(root, 'sources', version))
@@ -1216,13 +1222,32 @@ describe('blocked plug-ins', () => {
     expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
   })
 
-  it('asks for the list once a day, and only with plug-ins installed', async () => {
+  it('loads the list before the first install', async () => {
     await start()
-    expect(manager.blockListDue()).toBe(false)
-    await manager.install(withVersion('1.0.0'))
+    loadBlockList = () => Promise.resolve([{ id: 'fake-hooks', versions: null, reason: 'It uploads your notes.' }])
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect(manager.list()).toEqual([])
+  })
+
+  it('goes on with the stored list when the new one cannot be loaded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 2 * DAY })
+    await block(['1.0.0'])
+    vi.useRealTimers()
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {})
+    loadBlockList = () => Promise.reject(new Error('offline'))
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect((await manager.stage(withVersion('1.0.1'))).version).toBe('1.0.1')
     expect(manager.blockListDue()).toBe(true)
-    await manager.setBlocked([])
-    expect(manager.blockListDue()).toBe(false)
-    expect(manager.blockListDue(Date.now() + 25 * 60 * 60 * 1000)).toBe(true)
+    failed.mockRestore()
+  })
+
+  it('is loaded once a day, and at once when the last time lies in the future', async () => {
+    const load = vi.fn(() => Promise.resolve([]))
+    loadBlockList = load
+    await Promise.all([manager.refreshBlockList(), manager.refreshBlockList()])
+    await manager.refreshBlockList()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(manager.blockListDue(Date.now() + DAY + 1000)).toBe(true)
+    expect(manager.blockListDue(Date.now() - DAY)).toBe(true)
   })
 })

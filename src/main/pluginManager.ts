@@ -561,7 +561,7 @@ export class PluginManager implements Hooks {
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
   stage(source: string | Uint8Array): Promise<InstallPreview> {
-    return Promise.resolve().then(() => {
+    return this.refreshBlockList().then(() => {
       const plugin = this.unpack(source)
       this.refuseBlocked(plugin)
       const token = randomUUID()
@@ -625,7 +625,8 @@ export class PluginManager implements Hooks {
   }
 
   blockListDue(now = Date.now()): boolean {
-    return this.entries.size > 0 && now - this.state.blockList.checkedAt >= BLOCK_LIST_MAX_AGE
+    const age = now - this.state.blockList.checkedAt
+    return !(age >= 0 && age < BLOCK_LIST_MAX_AGE)
   }
 
   setBlocked(blocked: BlockedPlugin[]): Promise<void> {

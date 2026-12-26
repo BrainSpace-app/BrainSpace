@@ -361,8 +361,11 @@ void plugins.start()
 plugins.watch()
 
 if (!smokeTest) {
-  setTimeout(() => void plugins.refreshBlockList(), 5_000)
-  setInterval(() => void plugins.refreshBlockList(), 60 * 60_000)
+  const refreshBlockList = (): void => {
+    if (plugins.list().length > 0) void plugins.refreshBlockList()
+  }
+  setTimeout(refreshBlockList, 5_000)
+  setInterval(refreshBlockList, 60 * 60_000)
 }
 
 const remind = (): void => {
