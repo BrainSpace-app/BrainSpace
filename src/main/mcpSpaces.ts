@@ -833,7 +833,7 @@ export function registerSpaceTools(
     'study_next_in_space',
     {
       description:
-        'The next card to study across all decks of a folder, a space or one of its groups, as study_next gives it for a deck: learning cards first, then reviews, then new ones, each deck with its own daily limits. Answer it with answer_card.',
+        'The next card to study across all decks of a folder, a space or one of its groups, as study_next gives it for a deck: learning cards that are due first, then reviews and new cards, the decks taking turns, each deck with its own daily limits. Answer it with answer_card.',
       inputSchema: scope,
       annotations: { readOnlyHint: true }
     },

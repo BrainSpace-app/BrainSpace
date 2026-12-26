@@ -37,7 +37,20 @@ import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { allocateFolderLimits, folderRooms, type FolderAnswers, type FolderRoom } from '../shared/folderLimits'
-import { PATH_SEPARATOR, Store, byDeckName, kindOf, limitCounts, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import {
+  LEARN_AHEAD_MS,
+  PATH_SEPARATOR,
+  Store,
+  byDeckName,
+  kindOf,
+  limitCounts,
+  lapsesOf,
+  type CardsSnapshot,
+  type DeckRow,
+  type DeckSnapshot,
+  type QueueData,
+  type StoredCard
+} from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphDocument, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
@@ -158,6 +171,23 @@ interface StoredFit {
   fittedAt: number
   defaultLoss: number
   fittedLoss: number
+}
+
+type DeckTree = ReturnType<Store['deckTree']>
+
+interface DeckQueue {
+  id: number
+  config: DeckConfig
+  todayStart: number
+  decks: ReadonlySet<number>
+  done: number
+  counts: Counts
+}
+
+function nextTurn(queues: readonly DeckQueue[]): DeckQueue | null {
+  const today = (q: DeckQueue): number => q.done + q.counts.review + q.counts.new
+  const smallerShare = (a: DeckQueue, b: DeckQueue): DeckQueue => ((b.done + 1) * today(a) < (a.done + 1) * today(b) ? b : a)
+  return queues.filter((q) => q.counts.review + q.counts.new > 0).reduce<DeckQueue | null>((best, q) => (best ? smallerShare(best, q) : q), null)
 }
 
 /** The app's operations, independent of Electrobun so they can be tested. */
@@ -909,11 +939,12 @@ export class Service {
 
   /**
    * The next card and what is left, of one deck or of several (a folder or a space). With several, their counts
-   * add up, and the next card is the first learning card that is due, else the first review, else the first new
-   * card, deck by deck in the order given; each deck keeps its own daily limits.
+   * add up, and the next card is the learning card that has been due the longest, else a review or new card of the
+   * deck with the smallest share of today's cards done, else a learning card that is due soon; each deck keeps its
+   * own daily limits.
    */
   study(deckId: number | readonly number[], folder?: string): StudySession {
-    if (typeof deckId === 'number') return this.studyDeck(deckId, true)
+    if (typeof deckId === 'number') return this.studyDeck(deckId)
     if (deckId.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
     return this.studyDecks(deckId, folder === undefined ? null : this.limitsOver(deckId)) ?? this.studyEach(deckId)
   }
@@ -932,7 +963,7 @@ export class Service {
   }
 
   /** What the daily limits of the folders leave for today, from what was answered in them since `todayStart`. */
-  private folderRoom(limits: Record<string, FolderOptions>, tree: ReturnType<Store['deckTree']>, todayStart: number): Record<string, FolderRoom> {
+  private folderRoom(limits: Record<string, FolderOptions>, tree: DeckTree, todayStart: number): Record<string, FolderRoom> {
     const placed = this.deckFolders()
     const topOf = (id: number): number => {
       let top = id
@@ -961,9 +992,9 @@ export class Service {
   }
 
   /**
-   * Many decks with one read of the decks and of their cards, and the card to show worked out once: the same as
-   * `studyEach`, which asks for every deck on its own and takes a quarter of a second for eighteen decks, on every
-   * answer. Null when the decks do not share the hour the day starts at, which only `studyEach` handles.
+   * Many decks with one read of the decks and of their cards: the same as `studyEach`, which reads the cards of
+   * every deck on its own, on every answer. Null when the decks do not share the hour the day starts at, which only
+   * `studyEach` handles.
    */
   private studyDecks(ids: readonly number[], limits: Record<string, FolderOptions> | null): StudySession | null {
     const now = this.clock()
@@ -974,51 +1005,47 @@ export class Service {
     const tree = this.store.deckTree()
     const scope = [...new Set(ids.flatMap((id) => tree.subtree(id)))]
     const data = this.store.queueData(JSON.stringify(scope), now, todayStart)
-    // the counts of all decks come from the one read; a card is only looked for in the decks that can have one
-    const queues = ids.map((id, i) => ({ id, config: configs[i], counts: this.store.studyQueue(id, now, todayStart, tree, data).counts }))
+    const queues = ids.map((id, i) => this.deckQueue(id, configs[i], now, todayStart, tree, data))
     const folderCut = limits ? this.withinFolderLimits(ids, queues.map((q) => q.counts), this.folderRoom(limits, tree, this.folderDayStart())) : null
     if (folderCut) for (const q of queues) q.counts = { ...q.counts, ...folderCut.allowed.get(q.id) }
-    const kindOf = (card: StoredCard): 'new' | 'review' | 'learning' => (card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning')
-    let pick: { id: number; config: DeckConfig; card: StoredCard | null } = { id: ids[0], config: configs[0], card: null }
-    search: for (const queue of ['learning', 'review', 'new'] as const) {
-      for (const q of queues) {
-        if (q.counts[queue] === 0) continue
-        const card = this.store.studyQueue(q.id, now, todayStart, tree, undefined, folderCut ? { review: q.counts.review > 0, new: q.counts.new > 0 } : undefined).card
-        if (card && kindOf(card) === queue) {
-          pick = { id: q.id, config: q.config, card }
-          break search
-        }
-      }
-    }
-    if (pick.card) this.noteStudied(pick.card.deckId, now)
-    return {
-      item: pick.card ? this.studyItem(pick.card, pick.id, pick.config, now) : null,
-      counts: queues.reduce((sum, q) => ({ new: sum.new + q.counts.new, learning: sum.learning + q.counts.learning, review: sum.review + q.counts.review }), {
-        new: 0,
-        learning: 0,
-        review: 0
-      }),
-      nextLearningAt: this.store.nextLearningAtIn(scope, now),
-      showQuestionWithAnswer: pick.config.showQuestionWithAnswer,
-      ...(folderCut?.limitedBy.length && { limitedBy: folderCut.limitedBy })
-    }
+    return { ...this.studyQueues(queues, now, tree), ...(folderCut?.limitedBy.length && { limitedBy: folderCut.limitedBy }) }
   }
 
-  private studyEach(deckId: readonly number[]): StudySession {
-    const sessions = deckId.map((id) => this.studyDeck(id, false))
-    const pick = (['learning', 'review', 'new'] as const).map((queue) => sessions.find((s) => s.item?.queue === queue)).find(Boolean) ?? sessions[0]
-    const next = sessions.map((s) => s.nextLearningAt).filter((t): t is number => t !== null)
-    const chosen = pick.item ? this.store.getCard(pick.item.card.id)?.deckId : undefined
-    if (chosen !== undefined) this.noteStudied(chosen, this.clock())
+  private studyEach(ids: readonly number[]): StudySession {
+    const now = this.clock()
+    const tree = this.store.deckTree()
+    const queues = ids.map((id) => {
+      const config = this.schedulingConfig(id)
+      const todayStart = dayStart(now, config.rolloverHour)
+      return this.deckQueue(id, config, now, todayStart, tree, this.store.queueData(JSON.stringify(tree.subtree(id)), now, todayStart))
+    })
+    return this.studyQueues(queues, now, tree)
+  }
+
+  private deckQueue(id: number, config: DeckConfig, now: number, todayStart: number, tree: DeckTree, data: QueueData): DeckQueue {
+    const decks = new Set(tree.subtree(id))
+    const done = data.answered.reduce((sum, { deckId, kind, n }) => (decks.has(deckId) && (kind === 'new' || kind === 'review') ? sum + n : sum), 0)
+    return { id, config, todayStart, decks, done, counts: this.store.studyQueue(id, now, todayStart, tree, data).counts }
+  }
+
+  private studyQueues(queues: readonly DeckQueue[], now: number, tree: DeckTree): StudySession {
+    const scope = [...new Set(queues.flatMap((q) => [...q.decks]))]
+    const counts = queues.reduce(
+      (sum, q) => ({ new: sum.new + q.counts.new, learning: sum.learning + q.counts.learning, review: sum.review + q.counts.review }),
+      { new: 0, learning: 0, review: 0 }
+    )
+    const learning = (until: number): StoredCard | null => (counts.learning > 0 ? this.store.learningCard(scope, until) : null)
+    const turn = nextTurn(queues)
+    const inTurn = (): StoredCard | null =>
+      turn && this.store.studyQueue(turn.id, now, turn.todayStart, tree, undefined, { review: turn.counts.review > 0, new: turn.counts.new > 0 }).card
+    const card = learning(now) ?? inTurn() ?? learning(now + LEARN_AHEAD_MS)
+    const studied = (card && queues.find((q) => q.decks.has(card.deckId))) ?? queues[0]
+    if (card) this.noteStudied(card.deckId, now)
     return {
-      item: pick.item,
-      counts: sessions.reduce((sum, s) => ({ new: sum.new + s.counts.new, learning: sum.learning + s.counts.learning, review: sum.review + s.counts.review }), {
-        new: 0,
-        learning: 0,
-        review: 0
-      }),
-      nextLearningAt: next.length ? Math.min(...next) : null,
-      showQuestionWithAnswer: pick.showQuestionWithAnswer
+      item: card ? this.studyItem(card, studied.id, studied.config, now) : null,
+      counts,
+      nextLearningAt: this.store.nextLearningAtIn(scope, now),
+      showQuestionWithAnswer: studied.config.showQuestionWithAnswer
     }
   }
 
@@ -1038,9 +1065,9 @@ export class Service {
     }
   }
 
-  private studyDeck(deckId: number, remember: boolean): StudySession {
+  private studyDeck(deckId: number): StudySession {
     const now = this.clock()
-    if (remember) this.noteStudied(deckId, now)
+    this.noteStudied(deckId, now)
     const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
