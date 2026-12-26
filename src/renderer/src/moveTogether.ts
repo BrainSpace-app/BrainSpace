@@ -19,6 +19,7 @@ interface MoveTogether {
   onNoteMoved: (from: string, to: string) => void
   onRelocated?: (moves: readonly Relocation[]) => void
   notify: Notify
+  say?: (moved: number) => string | null
 }
 
 type Back = () => Promise<Relocation | null>
@@ -43,7 +44,7 @@ async function moveOne(item: Chosen, folder: string, decks: readonly DeckInfo[])
   }
 }
 
-export async function moveTogether({ items, folder, title, decks, reload, onNoteMoved, onRelocated, notify }: MoveTogether): Promise<void> {
+export async function moveTogether({ items, folder, title, decks, reload, onNoteMoved, onRelocated, notify, say }: MoveTogether): Promise<void> {
   const refresh = async (moves: readonly Relocation[]): Promise<void> => {
     if (moves.length) onRelocated?.(moves)
     await Promise.all([reloadNoteContents(), reload()])
@@ -79,7 +80,7 @@ export async function moveTogether({ items, folder, title, decks, reload, onNote
     if (problem !== null) throw new Error(errorMessage(problem))
   }
   const moved = plural(backs.length, 'item')
-  if (failure === null) return notify(`Moved ${moved} ${folder ? `into “${title}”` : 'to the top level'}`, 'ok', undo)
+  if (failure === null) return notify(say?.(backs.length) ?? `Moved ${moved} ${folder ? `into “${title}”` : 'to the top level'}`, 'ok', undo)
   if (backs.length) notify(`Moved only ${moved}: ${errorMessage(failure)}`, 'error', undo)
   else notify(errorMessage(failure), 'error')
 }

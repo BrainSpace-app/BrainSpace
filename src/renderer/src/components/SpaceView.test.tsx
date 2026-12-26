@@ -144,7 +144,7 @@ it.each([
   ['a folder in a folder', () => inside('week', 'Extra'), 'Algebra/Week 1/Extra']
 ])('moves %s to “Only for me” from its menu', async (_what, element, path) => {
   await menuOf(element())
-  await pick('Move to “Only for me”')
+  await pick('Only for me')
   expect(moveNote).toHaveBeenCalledWith(path, PRIVATE)
   expect(mayLeave).not.toHaveBeenCalled()
 })
@@ -155,14 +155,14 @@ it.each([
   ['a deck in a folder', () => inside('week', 'Fields'), 2]
 ])('moves %s to “Only for me” from its menu', async (_what, element, id) => {
   await menuOf(element())
-  await pick('Move to “Only for me”')
+  await pick('Only for me')
   expect(moveDeckToFolder).toHaveBeenCalledWith(id, PRIVATE)
 })
 
 it('shares a note, a folder and a deck again from their menus, without asking', async () => {
   for (const name of ['Diary', 'Exam', 'Hints']) {
     await menuOf(inside('private', name))
-    await pick('Share with this space')
+    await pick('Share with everyone here')
   }
   expect(moveNote.mock.calls).toEqual([[`${PRIVATE}/Diary.md`, 'Algebra'], [`${PRIVATE}/Exam`, 'Algebra']])
   expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Algebra')
@@ -172,8 +172,8 @@ it('shares a note, a folder and a deck again from their menus, without asking', 
 it('offers neither for “Only for me” itself', async () => {
   const labels = await menuOf(heading('private'))
   expect(labels.length).toBeGreaterThan(0)
-  expect(labels.filter((label) => label.includes('Only for me”') && label.startsWith('Move'))).toEqual([])
-  expect(labels).not.toContain('Share with this space')
+  expect(labels).not.toContain('Only for me')
+  expect(labels).not.toContain('Share with everyone here')
 })
 
 it.each([
