@@ -92,7 +92,7 @@ export function revert(current: Space, before: Space, after: Space): Space {
       if (fields.length) {
         const old = Object.fromEntries(fields.map((k) => [k, m[k as keyof SpaceModule]]))
         const isPrivate = (here: SpaceModule): boolean => (fields.includes('private') ? m.private : here.private) === true
-        for (const x of groups) x.modules = x.modules.map((here) => (here.id === m.id ? withPrivate({ ...here, ...old } as SpaceModule, isPrivate(here)) : here))
+        for (const x of groups) x.modules = x.modules.map((here) => (here.id === m.id ? withPrivate({ ...here, ...old }, isPrivate(here)) : here))
       }
     }
   }
