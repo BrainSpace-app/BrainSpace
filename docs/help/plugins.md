@@ -17,11 +17,14 @@ without them, nothing of them shows in the app.
 Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
 A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
-- **Install from file…** takes a `.bsplugin` file.
+- **Browse** lists the plug-ins of the BrainSpace plug-in registry. Search by name, author, description or tag, then click
+  **Install**, or **Update** when a newer version than yours is listed. BrainSpace loads the list from GitHub when you
+  open **Browse**, and downloads a plug-in only when you click. A plug-in that needs a newer BrainSpace says so instead.
+- **Installed** lists the plug-ins you have. There, **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
-- After you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
+- After the download, or after you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
   you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it says it
-  does, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
+  does, whether it comes from the registry or from this computer, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
   from.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
   version says it does that the old one did not. If the new version fails its checks, the old version is put back
@@ -48,7 +51,9 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
   The keychain protects copies of the folder and backups, but not against a plug-in or any other program running as
   you: the plug-in gets its own secrets when it asks. Uninstalling a plug-in with **Also delete its data** removes its
   secrets too, in the background; if the keychain does not answer, they may stay there.
-- BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
+- **The registry does not make a plug-in safe.** Its maintainers look at a plug-in before they list it, but cannot check
+  everything. BrainSpace checks that the file it downloads is exactly the one listed.
+- BrainSpace cannot tell who made a plug-in file. There is no signature, and the author's name is the plug-in's own claim.
 
 If you are unsure about a plug-in, do not install it.
 

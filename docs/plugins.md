@@ -126,13 +126,13 @@ safeguards:
 
 ### 1.4 Installing, updating and removing
 
-Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:install(token)`):
+Installing is two steps (`plugin:stage`, `plugin:stageFolder` or `plugin:stageFromRegistry`, then `plugin:install(token)`):
 
-1. After the user picks a `.bsplugin` file or a folder, the app unpacks it into a staging folder (refusing paths that
+1. After the user picks a `.bsplugin` file, a folder or a plug-in of the registry, the app unpacks it into a staging folder (refusing paths that
    lead outside it, and too many or too large files) and the plug-in manager shows a **confirmation**: name, version,
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
    installed from someone they trust, what it hooks into, what it **declares** that it does (its manifest's
-   permissions, which BrainSpace does not check), and that BrainSpace has not checked it. For an update, the newly
+   permissions, which BrainSpace does not check), that BrainSpace has not checked it, and whether it came from the registry or from this computer. For an update, the newly
    declared permissions are shown as well. Nothing of the plug-in has run at this point. If the user cancels,
    `plugin:discardStaged(token)` removes the staging folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
@@ -140,9 +140,17 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
 version aside first; if the new version fails its checks, the old one is put back and the user is told.
 
+**The registry.** `src/main/pluginRegistry.ts` reads `registry.json` (`schemaVersion` 2) of
+[plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) each time the user opens **Browse** and again when
+they install, so that a plug-in taken off the list is not installed from an old copy. Only the `latest` version of each
+plug-in is offered; one that needs a newer app or `api` is shown with the reason. The file comes from the plug-in's own
+release, and is refused before unpacking when its size or SHA-256 differs from the registry's.
+`BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server.
+
 ### 1.5 The plug-in manager
 
-`src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
+`src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings, with the tabs **Installed** and **Browse** (the registry,
+`src/renderer/src/components/PluginBrowser.tsx`). **Installed** lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
 Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
@@ -489,7 +497,9 @@ trust. These are the facts behind that sentence.
   cannot delete it, the call fails and the name stays listed.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
-- **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
+- **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file. For a plug-in from
+  the registry it checks that the download is the file the registry lists, so its safety rests on the registry
+  repository and its review, which cannot find everything.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
 declares and has been told to trust the source.
@@ -878,7 +888,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 | --- | --- |
 | build into `build/plugins/<id>/` and `<id>.bsplugin` | `node plugins/<id>/build.mjs --pack` (`pnpm plugins:build` does it for every plug-in that has a `build.mjs`) |
 | build straight into the running app's data folder | `node plugins/<id>/build.mjs data/plugins/<id>` |
-| install | plug-in manager › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
+| install | plug-in manager › **Installed** › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
 | update | install a newer build of the same id; if it fails its checks, the old version is put back |
 | reload after changing files | automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
 
