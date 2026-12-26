@@ -38,8 +38,6 @@ const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/
 const text = new TextEncoder()
 const own = (data: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(data)
 
-export { toBase64 }
-
 export const fromBase64 = (value: string): Uint8Array<ArrayBuffer> | null => {
   try {
     return decodeBase64(value)

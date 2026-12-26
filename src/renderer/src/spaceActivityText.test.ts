@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { ActivityEntry } from '../../shared/spaceActivity'
-import { agoLabel, byDay, lastEditLabel, plainSentence, sentence, workingLabel } from './spaceActivityText'
+import { agoLabel, byDay, lastEditParts, plainSentence, sentence, workingLabel } from './spaceActivityText'
 
 const NOW = new Date(2026, 4, 20, 14, 0).getTime()
 const MINUTE = 60_000
@@ -33,9 +33,9 @@ it('says how long ago the last edit was', () => {
   expect(agoLabel(NOW - 5 * MINUTE, NOW)).toBe('5 min ago')
   expect(agoLabel(NOW - 180 * MINUTE, NOW)).toBe('3 h ago')
   expect(agoLabel(NOW - 24 * 60 * MINUTE, NOW)).toMatch(/^yesterday, /)
-  expect(lastEditLabel(entry({ at: NOW - 5 * MINUTE }), NOW)).toBe('Last edited by bob, 5 min ago')
-  expect(lastEditLabel(entry({ me: true, kind: 'card', action: 'added' }), NOW)).toBe('Last edited by you, just now')
-  expect(lastEditLabel(entry({ action: 'renamed' }), NOW)).toBe('Renamed by bob, just now')
+  expect(lastEditParts(entry({ at: NOW - 5 * MINUTE }), NOW).join('')).toBe('Last edited by bob, 5 min ago')
+  expect(lastEditParts(entry({ me: true, kind: 'card', action: 'added' }), NOW).join('')).toBe('Last edited by you, just now')
+  expect(lastEditParts(entry({ action: 'renamed' }), NOW).join('')).toBe('Renamed by bob, just now')
 })
 
 it('names what someone has open, and nothing that is not known here', () => {

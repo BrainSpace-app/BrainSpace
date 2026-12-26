@@ -1,3 +1,4 @@
+import { isObject } from './objects'
 import type { SyncPerson, SyncRole } from './sync'
 
 export const SHARED_SPACES_SETTING = 'sharedSpaces'
@@ -110,7 +111,6 @@ const JOIN_LINK = /https?:\/\/[^\s<>"'#?]{1,500}\/join\/[0-9a-f]{32}\/?#[A-Za-z0
 
 export const findJoinLink = (text: string): string | null => JOIN_LINK.exec(text)?.[0] ?? null
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const DOC = /^s-[0-9a-f-]{8,64}$/
 

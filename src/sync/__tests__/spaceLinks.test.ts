@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fromBase64, linkKeys, linkUrl, newLinkId, newLinkSecret, openLink, parseLink, sealLink, spaceName, toBase64 } from '../spaceLinks'
+import { fromBase64, linkKeys, linkUrl, newLinkId, newLinkSecret, openLink, parseLink, sealLink, spaceName } from '../spaceLinks'
+import { toBase64 } from '../../shared/base64'
 
 const SECRET = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8'
 const ID = '00112233445566778899aabbccddeeff'

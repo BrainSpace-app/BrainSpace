@@ -1,9 +1,9 @@
 import { concatBytes } from '@noble/hashes/utils.js'
 import * as Y from 'yjs'
+import { fromBase64, toBase64 } from '../shared/base64'
 import { mergeText } from '../shared/mergeText'
 import { changedPart, type LiveAnswer, type LiveCursor, type LiveSelection, type LiveStep, type TextChange } from '../shared/liveNotes'
 import { FILES, setText } from './libraryTree'
-import { fromBase64, toBase64 } from './spaceLinks'
 
 const HERE = 'here'
 const PEER = 'peer'
@@ -290,7 +290,7 @@ export class LiveNote {
 
   private placeOf(encoded: string): number | null {
     try {
-      const place = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromBase64(encoded)!), this.doc)
+      const place = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromBase64(encoded)), this.doc)
       return place?.type === this.text ? place.index : null
     } catch {
       return null
@@ -317,7 +317,7 @@ export class LiveNote {
   private take(peer: Peer, encoded: string, part?: [string, number, number]): void {
     let update: Uint8Array | null
     try {
-      update = this.collect(peer, fromBase64(encoded)!, part)
+      update = this.collect(peer, fromBase64(encoded), part)
       if (!update) return
       for (const client of Y.decodeUpdate(update).structs.map((struct) => struct.id.client)) if (this.clients.size < MAX_CLIENTS) this.clients.add(client)
       Y.applyUpdate(this.doc, update, PEER)
