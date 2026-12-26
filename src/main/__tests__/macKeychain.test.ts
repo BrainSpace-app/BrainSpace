@@ -11,6 +11,8 @@ class FakeTool {
   readonly calls: string[][] = []
   refuse: (account: string) => boolean = () => false
   code: number | null = null
+  failedReadsAfterHead = 0
+  private failing = 0
 
   readonly run: SecurityTool = (args, input = '') => {
     this.calls.push(args)
@@ -19,7 +21,12 @@ class FakeTool {
       expect(input.length).toBeLessThan(4096)
       const [, service, account, value] = /-s "(.*)" -a "(.*)" -w "(.*)"\n$/.exec(input)!
       if (!this.refuse(account)) this.entries.set(`${service}|${account}`, value)
+      if (!account.includes('#')) this.failing = this.failedReadsAfterHead
       return Promise.resolve({ code: 0, stdout: '' })
+    }
+    if (this.failing > 0 && args[0] === 'find-generic-password') {
+      this.failing--
+      return Promise.resolve({ code: 36, stdout: '' })
     }
     const key = `${args[2]}|${args[4]}`
     const value = this.entries.get(key)
@@ -69,6 +76,37 @@ describe('the keychain on macOS', () => {
   it('keeps the value it had when a new one cannot be stored', async () => {
     await keychain.set('plug/_key', 'before')
     tool.refuse = (account) => account.endsWith('-2')
+    await expect(keychain.set('plug/_key', LONG)).rejects.toThrow(/did not keep/)
+    expect(await keychain.get('plug/_key')).toBe('before')
+    expect(tool.entries.size).toBe(1)
+  })
+
+  it('stores a long value although reading it back fails once', async () => {
+    await keychain.set('plug/_key', `ö${LONG.slice(1)}`)
+    const entries = tool.entries.size
+    tool.failedReadsAfterHead = 1
+    await keychain.set('plug/_key', LONG)
+    expect(await keychain.get('plug/_key')).toBe(LONG)
+    expect(tool.entries.size).toBe(entries)
+  })
+
+  it('keeps a long value readable when it stays unknown whether it was stored', async () => {
+    await keychain.set('plug/_key', 'before')
+    tool.failedReadsAfterHead = 2
+    await expect(keychain.set('plug/_key', LONG)).rejects.toThrow(/could not be read/)
+    expect(await keychain.get('plug/_key')).toBe(LONG)
+  })
+
+  it.each([1, 2])('moves a long old entry although reading it back fails %i times', async (failures) => {
+    legacy.values.set('plug/_key', LONG)
+    tool.failedReadsAfterHead = failures
+    expect(await keychain.get('plug/_key')).toBe(LONG)
+    expect(await keychain.get('plug/_key')).toBe(LONG)
+  })
+
+  it('leaves no parts behind when the entry that names them is refused', async () => {
+    await keychain.set('plug/_key', 'before')
+    tool.refuse = (account) => !account.includes('#')
     await expect(keychain.set('plug/_key', LONG)).rejects.toThrow(/did not keep/)
     expect(await keychain.get('plug/_key')).toBe('before')
     expect(tool.entries.size).toBe(1)

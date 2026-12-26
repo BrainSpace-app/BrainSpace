@@ -71,11 +71,11 @@ export class MacKeychain implements SecretStore {
     const accounts = partAccounts(name, head)
     try {
       for (const [i, part] of parts.entries()) await this.write(accounts[i], part)
-      await this.write(name, head)
     } catch (e) {
       await this.discard(accounts)
       throw e
     }
+    await this.writeHead(name, head, accounts)
     await this.discard(partAccounts(name, before))
     await this.legacy.delete(name).catch(() => {})
   }
@@ -105,6 +105,17 @@ export class MacKeychain implements SecretStore {
   private async write(account: string, text: string): Promise<void> {
     await this.tool(['-i'], `add-generic-password -U -s ${quoted(this.service)} -a ${quoted(account)} -w ${quoted(text)}\n`)
     if ((await this.read(account)) !== text) throw new Error('The keychain did not keep the value.')
+  }
+
+  private async writeHead(name: string, head: string, accounts: string[]): Promise<void> {
+    try {
+      await this.write(name, head)
+    } catch (e) {
+      const stored = await this.read(name).catch(() => undefined)
+      if (stored === head) return
+      if (stored !== undefined) await this.discard(accounts)
+      throw e
+    }
   }
 
   private async remove(account: string): Promise<void> {
