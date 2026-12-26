@@ -1530,8 +1530,12 @@ it('says in Add widget what a plug-in widget shows and which plug-in it is from'
   }
   const preview = document.querySelector<HTMLImageElement>('img[alt="Preview of Time"]')
   expect(preview?.getAttribute('src')).toBe('data:image/webp;base64,AAAA')
+  const focused = tile('Time')
+  expect(document.activeElement).toBe(focused)
   act(() => void preview!.dispatchEvent(new Event('error')))
   expect(document.querySelector('img[alt="Preview of Time"]')).toBeNull()
+  expect(tile('Time')).toBe(focused)
+  expect(document.activeElement).toBe(focused)
   expect(tile('Time').textContent).toContain('How long you studied.')
 })
 

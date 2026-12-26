@@ -77,13 +77,14 @@ function categoryOf(element: SpaceElement): Category {
 
 function WidgetPreview({ element, image, children }: { element: SpaceElement; image: string; children: ReactNode }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return children
   return (
     <HoverCard openDelay={300} closeDelay={100}>
       <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent side="right" collisionPadding={12} className={styles.preview}>
-        <img src={image} alt={`Preview of ${element.title}`} onError={() => setFailed(true)} />
-      </HoverCardContent>
+      {!failed && (
+        <HoverCardContent side="right" collisionPadding={12} className={styles.preview}>
+          <img src={image} alt={`Preview of ${element.title}`} onError={() => setFailed(true)} />
+        </HoverCardContent>
+      )}
     </HoverCard>
   )
 }
