@@ -66,14 +66,32 @@ export const PERMISSIONS = {
   programs: 'Says it runs other programs on this computer'
 } as const
 
-export type Permission = keyof typeof PERMISSIONS
+const NET_PREFIX = 'net:'
+
+export type NetPermission = `${typeof NET_PREFIX}${string}`
+
+export type Permission = keyof typeof PERMISSIONS | NetPermission
+
+const HOST_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+const NET_HOST = new RegExp(`^(?:${HOST_LABEL}\\.)+(?=[a-z])${HOST_LABEL}$`)
+const LOCAL_NAME = /\.(localhost|local|internal)$/
+const MAX_HOST = 253
+
+export const isNetHost = (host: string): boolean => host.length <= MAX_HOST && NET_HOST.test(host) && !LOCAL_NAME.test(host)
+
+export const netPermission = (host: string): NetPermission => `${NET_PREFIX}${host}`
+
+const isNetPermission = (permission: string): permission is NetPermission => permission.startsWith(NET_PREFIX)
+
+export const permissionLabel = (permission: Permission): string =>
+  isNetPermission(permission) ? `Connect to ${permission.slice(NET_PREFIX.length)}` : PERMISSIONS[permission]
 
 export const ENFORCED_PERMISSIONS = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp'] as const
 
 export type EnforcedPermission = (typeof ENFORCED_PERMISSIONS)[number]
 
-export const isEnforcedPermission = (permission: Permission): permission is EnforcedPermission =>
-  (ENFORCED_PERMISSIONS as readonly Permission[]).includes(permission)
+export const isEnforcedPermission = (permission: Permission): permission is EnforcedPermission | NetPermission =>
+  isNetPermission(permission) || (ENFORCED_PERMISSIONS as readonly Permission[]).includes(permission)
 
 export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
   1: ['cards', 'network', 'files', 'programs'],
@@ -280,7 +298,14 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
     return point
   })
-  const permissions = list(m.permissions, 'permissions').map((p) => {
+  const permissions = list(m.permissions, 'permissions').map((p): Permission => {
+    if (typeof p === 'string' && isNetPermission(p)) {
+      if (api < 2) throw new Error(`plugin.json: the permission “${p}” needs api 2`)
+      if (!isNetHost(p.slice(NET_PREFIX.length))) {
+        throw new Error(`plugin.json: the permission “${p}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`)
+      }
+      return p
+    }
     if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
     if (!PERMISSIONS_BY_API[api].includes(p as Permission)) {
       throw new Error(`plugin.json: the permission “${p}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`)

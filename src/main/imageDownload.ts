@@ -9,7 +9,7 @@ for (const [net, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10]
   local.addSubnet(net, prefix, 'ipv4')
 for (const [net, prefix] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10]] as const) local.addSubnet(net, prefix, 'ipv6')
 
-const isLocal = (address: string): boolean => local.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
+export const isLocal = (address: string): boolean => local.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
 /** Only the web: an assistant led by a page it read must not fetch this computer's files or the local network. */
 export async function checkImageAddress(url: URL): Promise<void> {

@@ -443,7 +443,12 @@ trust. These are the facts behind that sentence.
   `programs` runs in QuickJS, a JavaScript engine in WebAssembly, in a process of its own (`src/main/pluginSandbox.ts`).
   It reaches no files, no network, no programs and no environment variables. It has only the protocol, so it can ask the
   app for what its permissions allow, and call what the plug-ins it requires export (4.5 lists what it can use and its
-  limits). This covers the script only: a window module still has the whole app API.
+  limits). With a permission such as `net:api.example.com` the app makes HTTPS requests for it, to that host only.
+  This covers the script only: a window module still has the whole app API.
+- **A host in the permissions is a way out for data.** A script can send whatever it can read to the hosts it names.
+  The app checks each request and each redirect: HTTPS on the standard port, and a listed name. It resolves the name
+  itself, refuses it when one of its addresses is a loopback, private or link-local one, and connects to the addresses
+  it checked. It does not check what is sent or who runs the host.
 - **Every other script is an ordinary program**, that is one with api 1 or with `network`, `files` or `programs`. It is
   run by the app's Bun with all the user's rights: it can read and write the user's files, use the network and start
   other programs. Running in its own process protects the app from crashes, not the computer from the plug-in. Such a
@@ -476,12 +481,12 @@ trust. These are the facts behind that sentence.
 - **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
   object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
   reading the page.
-- **The `cards.*`, `notes.*` and `mcp` permissions are enforced, the others are not.** From api 2, a call of the script
-  to the app without its permission fails with an error that names it (4.2 and 4.5). `network`, `files` and `programs`
-  are what the plug-in says it does: BrainSpace shows them before installing. Declaring any one of them takes the script
-  out of the sandbox, and nothing stops it from doing more. A plug-in with api 1 has full access to the app's data, and
-  none of its permissions is checked. The window module is not covered yet: it gets the whole `api.app` whatever its
-  api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in exports, even if that plug-in
+- **The `cards.*`, `notes.*`, `mcp` and `net:<host>` permissions are enforced, the others are not.** From api 2, a call
+  of the script to the app without its permission fails with an error that names it (4.2 and 4.5). `network`, `files`
+  and `programs` are what the plug-in says it does: BrainSpace shows them before installing. Declaring any one of them
+  takes the script out of the sandbox, and nothing stops it from doing more. A plug-in with api 1 has full access to
+  the app's data, and none of its permissions is checked. The window module is not covered yet: it gets the whole
+  `api.app` whatever its api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in exports, even if that plug-in
   has more permissions.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
   1.3). A plug-in can recognize the scratch copy.
@@ -590,7 +595,15 @@ when the app changes; keep such use small and in one place.
 them), `cards.delete` (delete decks and cards), `notes.read`, `notes.write` (write notes, and create notes and folders)
 and `mcp` (use the MCP server). BrainSpace checks each of them on the calls of the script to the app (4.5). It also
 accepts `network`, `files` and `programs`. They are not checked one by one: a script that declares any of them runs as
-an ordinary program, and a script that declares none runs in the sandbox (section 2). Each permission stands alone: for
+an ordinary program, and a script that declares none runs in the sandbox (section 2).
+
+`net:<host>`, such as `net:api.example.com`, lets the script ask the app for HTTPS requests to that host (`fetch.open`
+in 4.5) and keeps it in the sandbox. Declare one for each host, also for those a request is redirected to. The user sees
+"Connect to api.example.com" before the install, and a host that an update adds is shown as new. The host is a full
+name in lower case with at least one dot; a name with other letters is written in its `xn--` form. A wildcard, a port, a
+path, an IP address, `localhost` and names ending in `.localhost`, `.local` or `.internal` make the manifest invalid.
+
+Each permission stands alone: for
 example `cards.write` does not allow reading. An `api: 1` plug-in declares `cards`, `network`, `files` or `programs`.
 `cards` means full access to the decks, cards and notes; nothing is checked, and the plug-in may call every channel of
 4.5. A name of the other api is refused when the manifest is read. The window module (`ui`) is not covered yet: it gets
@@ -845,6 +858,37 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     BrainSpace's tools; null if unavailable. It gives access to the whole tool set. A script needs `network` to connect
     to it, so it is of no use in the sandbox.
   - `changed()`: tells the window that cards or decks changed, so it reloads them.
+  - `fetch.open({ url, method?, headers?, body? })`: makes an HTTPS request to a host of a `net:<host>` permission (api
+    2, 4.2) and returns `{ id, status, headers }` once the answer begins. `fetch.read(id)` returns the next part of the
+    answer as soon as it is there, and null at the end. `fetch.cancel(id)` ends the request; nothing more arrives.
+    - **Bytes:** a body and each part is a string with one character from 0 to 255 for each byte. A part can end in the
+      middle of a UTF-8 character, so put the parts (or a whole line of them) together before you decode:
+      `decodeURIComponent(escape(bytes))` gives the text, `unescape(encodeURIComponent(text))` the bytes of a text, and
+      `Uint8Array.from(bytes, (c) => c.charCodeAt(0))` an array. All of them work in the sandbox.
+    - **Redirects** are followed, at most 5, and each must lead to a listed host. As in `fetch`, a POST becomes a GET
+      after 301 and 302, every method but HEAD after 303, and `authorization` and `cookie` are left out when the host
+      changes. Other headers, such as an `x-api-key`, are sent on. No cookies are kept.
+    - **Headers:** the names in the answer are in lower case. You cannot set `host`, `connection`, `content-length`,
+      `accept-encoding` and others that belong to the connection. The app asks for an answer without compression.
+    - **Limits:** 8 requests open at a time, 5 MB for a body, 50 MB for an answer, 64 KB for a part. A request fails
+      when the server sends nothing for 120 seconds, and ends when you do not read for 60 seconds. It also ends when the
+      script stops, so read a long answer inside a handler or set `keepAlive`. Until `fetch.open` returns there is no
+      id, so it cannot be cancelled before that.
+    - During the checks every request fails with an error. The app connects directly and does not use a proxy that is
+      set in the environment.
+
+    ```ts
+    const { id, status } = await backend.host<{ id: number; status: number }>('fetch.open', {
+      url: 'https://api.example.com/v1/ask',
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: unescape(encodeURIComponent(JSON.stringify({ question })))
+    })
+    let bytes = ''
+    for (let part; (part = await backend.host<string | null>('fetch.read', id)) !== null; ) bytes += part
+    if (status !== 200) throw new Error(`The service answered with ${status}`)
+    const answer = JSON.parse(decodeURIComponent(escape(bytes)))
+    ```
 - **Telling the window** with `backend.emit(name, payload)`; the window module listens with `api.on(name, handler)`.
   Both sides pass JSON only: send binary data as base64.
 - **Being told by the app:** list `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened` or `study.ended` in
@@ -853,8 +897,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 - **The sandbox:** a script with `api: 2` and none of `network`, `files` and `programs` runs in it (section 2).
   - It has the JavaScript language (ES modules, promises, typed arrays), `setTimeout` and `clearTimeout`, `console` (its
     output goes to stderr) and what `serve` needs: `node:readline`, `process.stdin` and `process.stdout`. There is no
-    `fetch`, `require`, `Buffer`, `atob`, `TextDecoder`, `URL`, `crypto`, `setInterval` or `process.env`, so bring your
-    own code to decode the base64 of an import, for example.
+    `fetch` (ask the app with `fetch.open`), `require`, `Buffer`, `atob`, `TextDecoder`, `URL`, `crypto`, `setInterval`
+    or `process.env`, so bring your own code to decode the base64 of an import, for example.
   - `main` must be one JavaScript file. Every other `import` is refused, also of the plug-in's own files, with a message
     that names the module; `plugins/lib/build.mjs` bundles everything into one file.
   - It may use 64 MB of memory, work for 2 seconds without a pause (`await` a `setTimeout` between the parts of longer
@@ -863,7 +907,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     process: the open requests fail with the reason, the plug-in gets a "strike" (1.3), and the next request starts the
     script again.
   - To leave the sandbox, declare the permission for what the script needs: `files`, `network` or `programs`. It then
-    runs as an ordinary program, and the user is told so before installing.
+    runs as an ordinary program, and the user is told so before installing. For known web services `net:<host>` is
+    enough, and the script stays in the sandbox.
 - **Environment:** the environment of a script outside the sandbox is reduced (section 2). It has
   `BRAINSPACE_PLUGIN_ID`, `BRAINSPACE_PLUGIN_DATA` (your data folder, the same as `paths().data`) and
   `BRAINSPACE_MEDIA_DIR`. Do not expect variables such as API keys to be there; ask the user and keep them in the
@@ -978,8 +1023,8 @@ To test your own plug-in:
 - Nothing writes to stdout in the script.
 - Secrets are stored under keys starting with `_`, so the window never sees them, and the plug-in's settings UI shows
   only what it needs (for example "key ends in …1234"). They are in the system's keychain, which any program running as the user can ask; handle a rejected `settings.set` and tell the user the key was not saved.
-- Permissions in the manifest say what the plug-in really does (network, programs, files, cards). Users decide on
-  them, but nothing enforces them.
+- Permissions in the manifest say what the plug-in really does. Users decide on them; `network`, `programs` and `files`
+  are not enforced, so prefer `net:<host>` when the script only needs known web services.
 - The version is raised for every release, so that the manager shows an update and the window loads the new module
   instead of a cached one.
 - Long work reports progress or runs in the background; a window request that takes more than 120 seconds fails.
