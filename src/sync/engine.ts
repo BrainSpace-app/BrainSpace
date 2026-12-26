@@ -301,6 +301,10 @@ function goneDeckFields(value: unknown): Fields {
   return fields
 }
 
+const LEECH = /(^|\s)leech(?=\s|$)/gi
+const isLeech = (tags: string): boolean => tags.search(LEECH) >= 0
+const withoutLeech = (tags: string): string => (isLeech(tags) ? tags.replace(LEECH, '').trim() : tags)
+
 const reviewValue = (r: ReviewRow): Review => ({
   c: r.card_uid,
   r: r.rating,
@@ -1087,7 +1091,7 @@ export class SyncEngine {
           deck: deck.uid,
           front: shown(row.front),
           back: shown(row.back),
-          tags: row.tags,
+          tags: isSharedDoc(target) ? withoutLeech(row.tags) : row.tags,
           variants: row.variants,
           createdAt: row.created_at
         }
@@ -1447,6 +1451,7 @@ export class SyncEngine {
       deck_id: deck.id,
       ...this.cardFields(found.entry)
     })
+    if (isSharedDoc(found.loaded.id)) fields.tags = `${withoutLeech(fields.tags)}${local && isLeech(local.tags) ? ' leech' : ''}`.trim()
     if (local) this.rows.updateCard(local.id, fields)
     else {
       this.rows.insertCard({ uid, ...fields })

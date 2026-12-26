@@ -309,6 +309,21 @@ describe('sharing a space', () => {
     expect(bob.trashed).toHaveLength(1)
   })
 
+  it('keeps the tag of a card one keeps forgetting to oneself', async () => {
+    const doc = await joined()
+    const cardOf = (d: PersonDevice): { id: number; tags: string } => d.service.searchCards('What is a ring?', null, 1)[0]
+    ada.store.addTag(cardOf(ada).id, 'algebra')
+    ada.store.addTag(cardOf(ada).id, 'leech')
+    await people.settle(ada, bob)
+    expect([cardOf(ada).tags, cardOf(bob).tags]).toEqual(['algebra leech', 'algebra'])
+    expect(everythingIn(doc)).not.toContain('leech')
+    editCard(bob, 'What is a ring?', 'What is a ring? Say it.')
+    bob.store.addTag(cardOf(bob).id, 'exam')
+    await people.settle(bob, ada)
+    expect(cardOf(ada).tags).toBe('exam leech')
+    expect(cardOf(bob).tags).toBe('exam')
+  })
+
   it('keeps every person\'s progress apart', async () => {
     await joined()
     const [card] = bob.service.searchCards('', null, 10)
