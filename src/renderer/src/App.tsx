@@ -7,6 +7,7 @@ import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XI
 import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { EVERYTHING } from '../../shared/dataChange'
 import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
@@ -325,12 +326,16 @@ export function App() {
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const off = window.api.onDataChanged(() => {
+    let waiting = { cards: false, tree: false, written: false }
+    const off = window.api.onDataChanged((change = EVERYTHING) => {
       clearTimeout(timer)
-      void reloadSettings()
+      if (change.settings) void reloadSettings()
+      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: waiting.written || change.written.length > 0 }
       timer = setTimeout(() => {
-        reload().catch(() => {})
-        notesChangedElsewhere()
+        const { cards, tree, written } = waiting
+        waiting = { cards: false, tree: false, written: false }
+        if (cards) reload().catch(() => {})
+        if (tree || written) notesChangedElsewhere(!tree)
       }, 300)
     })
     return () => {
