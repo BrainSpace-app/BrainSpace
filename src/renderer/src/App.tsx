@@ -171,7 +171,7 @@ export function App() {
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {
-    if (!shared.mayRemove(path)) return
+    if (shared.spaces.some((space) => space.path === path) && !shared.mayRemove(path)) return
     setSpaces((now) => {
       const next = { ...now }
       delete next[path]
