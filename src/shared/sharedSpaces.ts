@@ -101,6 +101,7 @@ export interface SharedSpacesApi {
   sharedSpaceTakeBack(doc: string): Promise<SharedSpaceMount>
   sharedSpaceLeave(path: string): Promise<void>
   sharedSpaceHere(path: string): Promise<void>
+  sharedSpaceOpen(path: string | null, beside?: string | null): Promise<void>
   sharedSpaceClipboardLink(): Promise<string | null>
   onSharedSpaces(handler: (spaces: SharedSpaceSummary[]) => void): () => void
 }

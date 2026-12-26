@@ -1200,6 +1200,10 @@ export class Service {
     return this.store.settings()
   }
 
+  setting(key: string): unknown {
+    return this.store.setting(key)
+  }
+
   setSetting(key: string, value: unknown): void {
     if (!/^[a-z][a-zA-Z]*$/.test(key)) throw new Error(`invalid setting ${key}`)
     this.store.setSetting(key, value)

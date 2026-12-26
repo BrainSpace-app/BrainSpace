@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import type { DataChange } from '../shared/dataChange'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -95,7 +96,7 @@ export interface SyncDeps {
   /** Tells the window the status. */
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
-  changed: () => void
+  changed: (change?: DataChange) => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void

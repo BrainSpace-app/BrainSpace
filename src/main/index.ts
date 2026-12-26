@@ -182,9 +182,9 @@ const sync = new SyncController({
   onSharedSpaces: (spaces) => emit('sharedSpaces:changed', spaces),
   onSpaceActivity: (space) => emit('spaceActivity:changed', space),
   onLiveNote: (session) => emit('sharedSpaces:liveChanged', session),
-  changed: () => {
-    emit('data:changed')
-    void settleSubdecks()
+  changed: (change) => {
+    emit('data:changed', change)
+    if (!change || change.cards) void settleSubdecks()
   },
   // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
   openLogin: (url, onClosed) => {

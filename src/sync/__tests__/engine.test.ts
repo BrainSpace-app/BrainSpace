@@ -1581,8 +1581,8 @@ describe('several targets', () => {
     }
     const sent = [pushes(cloud), pushes(server)]
     for (const d of [both, onCloud, onServer]) {
-      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
-      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, cards: false, pulled: 0, pushed: 0 })
+      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, cards: false, pulled: 0, pushed: 0 })
     }
     expect([pushes(cloud), pushes(server)]).toEqual(sent)
   })

@@ -146,8 +146,12 @@ the one of the space. Your data stays on this device, but what others shared wit
 | Folders and spaces inside the space | Daily limits and starred spaces |
 | The page with its groups and widgets | Everything in **Only for me** |
 
-Changes reach the others at the next sync, usually within seconds. When two people change the same place of a note, you
-find a second version next to it. What someone deletes goes to the Trash of the others.
+While a shared space is open, changes of the others appear within a second or two. A space that is not open gets what is
+new when you open it, or the next time BrainSpace starts. Your own changes are always sent. This saves data and battery.
+With an older sync server, changes take a little longer.
+
+When two people change the same place of a note, you find a second version next to it. What someone deletes goes to the
+Trash of the others.
 
 An exam countdown shows everyone the same date. If you linked it to an exam in your [calendar](help:calendar) that
 belongs to this space, that exam moves when someone changes the date. The rest of your calendar stays yours.

@@ -15,6 +15,9 @@ reached; changes wait and are sent later.
 
 You can use both at once. A device with both passes on what one brings to the other.
 
+With a sync server, changes from your other devices arrive within seconds. While nothing changes, almost nothing is sent.
+[Shared spaces](help:shared-spaces) update live while they are open.
+
 The bottom of the sidebar shows the state of the sync. When a sync takes longer, a ring there shows how far it is, and next
 to it about how long it still takes. Point at it to see how much is done.
 

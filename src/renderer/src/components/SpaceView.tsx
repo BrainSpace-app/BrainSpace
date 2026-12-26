@@ -39,7 +39,7 @@ import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
-import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
+import { notesChanged, onNotesMaybeChanged, onNotesWritten, unlessSame } from '../noteSession'
 import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
@@ -152,12 +152,16 @@ const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string;
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    window.api.readNote(path).then(
-      (t) => live && setText(t.slice(0, 1500)),
-      () => live && setText(null)
-    )
+    const read = (): void =>
+      void window.api.readNote(path).then(
+        (t) => live && setText(t.slice(0, 1500)),
+        () => live && setText(null)
+      )
+    read()
+    const off = onNotesWritten(read)
     return () => {
       live = false
+      off()
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>

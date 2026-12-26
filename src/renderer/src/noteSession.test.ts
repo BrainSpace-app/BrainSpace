@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChangedElsewhere, notesMoved, onNotesChanged, onNotesMaybeChanged, rereadOpenNote, saveOpenNote, savedNote, setOpenNote, takeSetAside, takeUnsaved } from './noteSession'
+import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChangedElsewhere, notesMoved, onNotesChanged, onNotesMaybeChanged, onNotesWritten, rereadOpenNote, saveOpenNote, savedNote, setOpenNote, takeSetAside, takeUnsaved } from './noteSession'
 
 let close = (): void => {}
 afterEach(() => close())
@@ -14,6 +14,15 @@ it('lists the notes again and reads the open note again when notes changed behin
   expect(listed).toHaveBeenCalledOnce()
   expect(reread).toHaveBeenCalledOnce()
   stop()
+})
+
+it('does not list the notes again when only their text changed', () => {
+  const [listed, written, reread] = [vi.fn(), vi.fn(), vi.fn(() => Promise.resolve())]
+  const stops = [onNotesChanged(listed), onNotesWritten(written)]
+  close = setOpenNote({ save: () => Promise.resolve(), reread })
+  notesChangedElsewhere(true)
+  expect([listed, written, reread].map((f) => f.mock.calls.length)).toEqual([0, 1, 1])
+  stops.forEach((stop) => stop())
 })
 
 it('works with no note open, and does not break when reading the open note fails', async () => {

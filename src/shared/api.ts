@@ -1,5 +1,6 @@
 import type { AppleRequest, AppleResult } from './appleCalendar'
 import type { Heatmap, Stats } from '../main/stats'
+import type { DataChange } from './dataChange'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
@@ -739,7 +740,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
-  onDataChanged(handler: () => void): () => void
+  onDataChanged(handler: (change?: DataChange) => void): () => void
   /** An AI assistant changed something through the MCP server (not the study assistant, which shows its own steps). */
   onExternalChange(handler: (change: ExternalChange) => void): () => void
   /** The progress of `importDeckFile`. Returns the unsubscribe function. */

@@ -120,7 +120,7 @@ class SyncRun {
   }
 
   answered(ms: number): void {
-    this.roundTrip = Math.min(this.roundTrip, ms)
+    if (ms >= 1) this.roundTrip = Math.min(this.roundTrip, ms)
   }
 
   start(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string, size: number | null): void {

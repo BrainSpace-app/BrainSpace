@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import type { Store } from '../main/db'
 import { storedConfig, storedLayout } from '../main/study'
+import { fromBase64, toBase64 } from '../shared/base64'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { isDeckUid, isSendableDoc } from '../shared/syncId'
@@ -103,18 +104,11 @@ export interface CardVersion {
   variants: string | null
 }
 
-const base64 = (data: Uint8Array): string => {
-  // in chunks: a whole deck's update can be larger than the arguments one call may take
-  let binary = ''
-  for (let at = 0; at < data.length; at += 0x8000) binary += String.fromCharCode(...data.subarray(at, at + 0x8000))
-  return btoa(binary)
-}
-const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => magic.every((b, i) => data[i] === b)
 
 /** Wraps a Yjs update with its author. */
 export const wrapUpdate = (author: UpdateAuthor, update: Uint8Array): Uint8Array => {
-  const body = new TextEncoder().encode(JSON.stringify({ u: author.user, d: author.device, t: author.at, x: base64(update) }))
+  const body = new TextEncoder().encode(JSON.stringify({ u: author.user, d: author.device, t: author.at, x: toBase64(update) }))
   const out = new Uint8Array(UPDATE_MAGIC.length + body.length)
   out.set(UPDATE_MAGIC)
   out.set(body, UPDATE_MAGIC.length)
@@ -255,6 +249,7 @@ const KIND_NAMES: Record<keyof Changed, string> = { decks: 'deck', cards: 'card'
 export interface SyncResult {
   /** Whether the database changed, so the window should reload. */
   changed: boolean
+  cards: boolean
   pulled: number
   pushed: number
 }
@@ -1510,7 +1505,7 @@ export class SyncEngine {
     const nothing = !this.doubled.size && !this.unclear.size && pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
     const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
     if (nothing && !retrying && !this.live && !this.mediaWaiting && !this.library?.needsExchange() && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
-      return { changed: false, pulled: 0, pushed: 0 }
+      return { changed: false, cards: false, pulled: 0, pushed: 0 }
     }
     this.open()
 
@@ -1611,7 +1606,7 @@ export class SyncEngine {
           const lastId = this.rows.lastLogId()
           const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
           if (update) {
-            await transport.push(docId, wrapUpdate(this.author, update))
+            this.pastOwn(target, docId, await transport.push(docId, wrapUpdate(this.author, update)))
             pushed++
           }
           this.rows.setSent(target, docId, lastId)
@@ -1622,7 +1617,7 @@ export class SyncEngine {
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
         // so a refusal of a later batch does not send this one again
         for (const batch of mergeEnvelopes(pending.updates)) {
-          await transport.push(docId, batch.data)
+          this.pastOwn(target, docId, await transport.push(docId, batch.data))
           this.rows.setSent(target, docId, batch.lastId)
           // what this batch covered is sent, also when a later batch is refused; an edit made while the push
           // waited has a later log entry and keeps its mark
@@ -1668,7 +1663,12 @@ export class SyncEngine {
       }
     }
     this.compact(false)
-    return { changed: changed || arranged || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+    const cards = changed || fetched || recovered
+    return { changed: cards || arranged, cards, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  private pastOwn(target: string, docId: string, seq: number | void): void {
+    if (seq && Number(this.rows.cursors(target).get(docId) ?? 0) === seq - 1) this.rows.setCursor(target, docId, String(seq))
   }
 
   private withoutNewer<R>(target: string, pulled: { id: string }[], fn: () => R): R {
