@@ -447,7 +447,7 @@ export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
 }
 
 /** Where a plug-in is: the manager's status column. */
-export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting'
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting' | 'blocked'
 
 /** What the window knows about an installed plug-in. */
 export interface PluginInfo {

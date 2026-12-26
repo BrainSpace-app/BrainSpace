@@ -140,11 +140,21 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
 version aside first; if the new version fails its checks, the old one is put back and the user is told.
 
+**Blocked plug-ins.** `src/main/pluginBlockList.ts` loads `blocked.json` of
+[plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) once a day while a plug-in is installed, and
+before an install when the last load is older than that. It is a file of its own, so that a new format of
+`registry.json` does not stop the blocks in older apps. When it cannot be loaded or read, the last list stays in place.
+`BRAINSPACE_PLUGIN_BLOCK_LIST` sets another address for development. The list holds entries `{ id, versions, reason }`,
+with `versions: null` for all of them. `PluginManager.setBlocked` keeps the list in `plugins.json`, so that it holds
+offline and before the first start of a plug-in, turns off what is on it, and refuses to load, stage or install it from
+any source. The files stay. A plug-in is matched by the id and version of its own manifest, so this stops known
+plug-ins, not one that is renamed on purpose.
+
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
-Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+Turned off: failed its check, **Blocked**, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
 plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
 that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that

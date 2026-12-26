@@ -8,6 +8,7 @@ import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { packFolder } from '../pluginInstall'
+import type { BlockedPlugin } from '../../shared/pluginBlockList'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
@@ -26,6 +27,8 @@ const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hook
 
 const slowRunnerTiming = { ...timing, checks: { ...timing.checks, processMs: 15_000 }, windowMs: 15_000 }
 
+let loadBlockList: () => Promise<BlockedPlugin[]>
+
 const create = (change: Partial<PluginTiming> = {}): PluginManager =>
   new PluginManager({
     pluginsDir: pluginsDir(),
@@ -35,11 +38,13 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
     appVersion: () => Promise.resolve(appVersion),
+    loadBlockList: () => loadBlockList(),
     timing: { ...timing, ...change }
   })
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-manager-'))
+  loadBlockList = () => Promise.resolve([])
   store = new Store(join(root, 'test.db'))
   service = new Service(store)
   events = []
@@ -1149,5 +1154,100 @@ describe('sync targets', () => {
     await manager.setEnabled('fake-sync-target', false)
     expect(manager.describeSyncTarget('fake-sync-target', 'disk')).toMatchObject({ live: false })
     await expect(manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'list', { prefix: '' })).rejects.toThrow('not on')
+  })
+})
+
+describe('blocked plug-ins', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const block = (versions: string[] | null = null): Promise<void> => manager.setBlocked([{ id: 'fake-hooks', versions, reason: 'It uploads your notes.' }])
+  const withVersion = (version: string): string => {
+    const folder = copyFixture('fake-hooks', join(root, 'sources', version))
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), version }))
+    return folder
+  }
+
+  it('turns off a running plug-in and says why, but keeps its files', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked', check: { ok: false, error: 'The BrainSpace plug-in registry blocked it: It uploads your notes.' } })
+    expect(notice('fake-hooks')!.reason).toContain('It uploads your notes.')
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(true)
+  })
+
+  it('does not run it when the user switches it on, nor after a restart', async () => {
+    install('fake-hooks')
+    await block()
+    await start()
+    expect(log('fake-hooks')).toBe('')
+    await manager.setEnabled('fake-hooks', true)
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked' })
+    manager.stop()
+    manager = create()
+    await start()
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(log('fake-hooks')).toBe('')
+  })
+
+  it('refuses to install it, also when it was blocked after the look', async () => {
+    const { token } = await manager.stage(withVersion('1.0.0'))
+    await block()
+    expect((await manager.installStaged(token)).error).toContain('It uploads your notes.')
+    await expect(manager.stage(withVersion('1.0.1'))).rejects.toThrow('It uploads your notes.')
+    expect(readdirSync(join(dataDir(), 'plugin-staging'))).toEqual([])
+    expect(manager.list()).toEqual([])
+  })
+
+  it('lets an update that is not blocked replace the blocked version and run', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block(['1.0.0'])
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(await manager.install(withVersion('1.0.1'))).toMatchObject({ ok: true, updated: true })
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok', version: '1.0.1' })
+  })
+
+  it('can be switched on again once it is no longer blocked', async () => {
+    install('fake-hooks')
+    await start()
+    await block()
+    await manager.setBlocked([])
+    await manager.setEnabled('fake-hooks', true)
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+  })
+
+  it('loads the list before the first install', async () => {
+    await start()
+    loadBlockList = () => Promise.resolve([{ id: 'fake-hooks', versions: null, reason: 'It uploads your notes.' }])
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect(manager.list()).toEqual([])
+  })
+
+  it('goes on with the stored list when the new one cannot be loaded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 2 * DAY })
+    await block(['1.0.0'])
+    vi.useRealTimers()
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {})
+    loadBlockList = () => Promise.reject(new Error('offline'))
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect((await manager.stage(withVersion('1.0.1'))).version).toBe('1.0.1')
+    expect(manager.blockListDue()).toBe(true)
+    failed.mockRestore()
+  })
+
+  it('is loaded once a day, and at once when the last time lies in the future', async () => {
+    const load = vi.fn(() => Promise.resolve([]))
+    loadBlockList = load
+    await Promise.all([manager.refreshBlockList(), manager.refreshBlockList()])
+    await manager.refreshBlockList()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(manager.blockListDue(Date.now() + DAY + 1000)).toBe(true)
+    expect(manager.blockListDue(Date.now() - DAY)).toBe(true)
   })
 })
