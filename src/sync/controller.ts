@@ -1,7 +1,7 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { fromBase64, toBase64 } from '../shared/base64'
-import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary, type LostSharedSpace } from '../shared/sharedSpaces'
+import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
@@ -276,6 +276,8 @@ interface Live {
 const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false, signedOut: false })
 
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
+
+type SpaceAction = 'info' | 'share' | 'add' | 'setRole' | 'verify' | 'remove' | 'createLink' | 'revokeLink' | 'openLink' | 'join' | 'lost' | 'takeBack' | 'leave' | 'here'
 
 export class SyncCore {
   private readonly changeLog = new ChangeLog()
@@ -1822,79 +1824,32 @@ export class SyncCore {
     }
   }
 
+  private withSecrets<K extends SpaceAction>(action: K): SpaceSharing[K] {
+    const run = async (...args: unknown[]): Promise<unknown> => {
+      await this.secretsLoaded
+      return (this.spaces[action] as (...given: unknown[]) => Promise<unknown>).apply(this.spaces, args)
+    }
+    return run as SpaceSharing[K]
+  }
+
   sharedSpaces(): SharedSpaceSummary[] {
     return this.spaces.summaries()
   }
 
-  async sharedSpaceInfo(path: string, maySync = false): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.info(path, maySync)
-  }
-
-  async shareSpace(path: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.share(path)
-  }
-
-  async sharedSpaceAdd(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.add(path, name, role, confirmed)
-  }
-
-  async sharedSpaceSetRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.setRole(path, name, role)
-  }
-
-  async sharedSpaceVerify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.verify(path, name, verified, shown)
-  }
-
-  async sharedSpaceRemove(path: string, name: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.remove(path, name)
-  }
-
-  async sharedSpaceCreateLink(path: string, input: SharedSpaceLinkInput): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.createLink(path, input)
-  }
-
-  async sharedSpaceRevokeLink(path: string, id: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.revokeLink(path, id)
-  }
-
-  async sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite> {
-    await this.secretsLoaded
-    return this.spaces.openLink(url)
-  }
-
-  async sharedSpaceJoin(url: string): Promise<SharedSpaceMount> {
-    await this.secretsLoaded
-    return this.spaces.join(url)
-  }
-
-  async sharedSpacesLost(): Promise<LostSharedSpace[]> {
-    await this.secretsLoaded
-    return this.spaces.lost()
-  }
-
-  async sharedSpaceTakeBack(doc: string): Promise<SharedSpaceMount> {
-    await this.secretsLoaded
-    return this.spaces.takeBack(doc)
-  }
-
-  async sharedSpaceLeave(path: string): Promise<void> {
-    await this.secretsLoaded
-    return this.spaces.leave(path)
-  }
-
-  async sharedSpaceHere(path: string): Promise<void> {
-    await this.secretsLoaded
-    return this.spaces.here(path)
-  }
+  readonly sharedSpaceInfo = this.withSecrets('info')
+  readonly shareSpace = this.withSecrets('share')
+  readonly sharedSpaceAdd = this.withSecrets('add')
+  readonly sharedSpaceSetRole = this.withSecrets('setRole')
+  readonly sharedSpaceVerify = this.withSecrets('verify')
+  readonly sharedSpaceRemove = this.withSecrets('remove')
+  readonly sharedSpaceCreateLink = this.withSecrets('createLink')
+  readonly sharedSpaceRevokeLink = this.withSecrets('revokeLink')
+  readonly sharedSpaceOpenLink = this.withSecrets('openLink')
+  readonly sharedSpaceJoin = this.withSecrets('join')
+  readonly sharedSpacesLost = this.withSecrets('lost')
+  readonly sharedSpaceTakeBack = this.withSecrets('takeBack')
+  readonly sharedSpaceLeave = this.withSecrets('leave')
+  readonly sharedSpaceHere = this.withSecrets('here')
 
   async sharedSpaceOpen(path: string | null, beside: string | null = null): Promise<void> {
     await this.secretsLoaded
