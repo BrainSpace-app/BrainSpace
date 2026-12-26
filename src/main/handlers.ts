@@ -160,7 +160,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, takeOpenedLink, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -174,6 +174,7 @@ export function createHandlers(
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
+    takeOpenedLink: () => string | null
     /** Imports an Anki package, one at a time (see `ankiImporter`). */
     importAnki: (file: string) => Promise<ImportResult>
     /** Imports a file into a folder: a deck file, a space file or an Anki package. */
@@ -315,6 +316,7 @@ export function createHandlers(
   handle('sharedSpaces:liveSync', (session: string, step: LiveStep) => sync.liveNoteSync(session, step))
   handle('sharedSpaces:liveLeave', (session: string) => sync.liveNoteLeave(session))
   handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))
+  handle('sharedSpaces:takeOpenedLink', () => takeOpenedLink())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())

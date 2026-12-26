@@ -28,6 +28,7 @@ export default {
     identifier: 'com.brainspace.app',
     version,
     description: 'Spaced-repetition flashcards',
+    urlSchemes: ['brainspace'],
     // deck files (src/main/deckFile.ts) open in the app; their icon is made by scripts/pre-build.ts (macOS only; Linux gets its icons from scripts/lib/mime.mjs)
     fileAssociations: [
       { ext: ['bsdeck'], name: 'BrainSpace Deck', role: 'Editor', icon: 'build/deck-file.icns' },

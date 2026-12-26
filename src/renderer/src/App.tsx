@@ -498,6 +498,18 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run, ankiImported, spaceImported])
 
+  const { join: joinShared } = shared
+  useEffect(() => {
+    const open = (): void => {
+      window.api.sharedSpaceTakeOpenedLink().then(
+        (link) => link && joinShared(link),
+        () => {}
+      )
+    }
+    open()
+    return window.api.onSharedSpaceLinkOpened(open)
+  }, [joinShared])
+
   // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
   const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
   pluginShortcuts.current = shortcutsOf(usePlugins())

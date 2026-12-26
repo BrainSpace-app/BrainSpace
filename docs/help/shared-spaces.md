@@ -111,6 +111,8 @@ To add someone without a link, enter their user name under **Members**, click **
 
 ## Joining a space
 
+On a Mac, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. Everywhere else:
+
 1. Copy the link, or the whole invitation.
 2. Open **All spaces** and click **Join a shared space…**. It is also under **New** in the sidebar.
 3. The link is there already. If not, paste it under **Link**. Click **Continue**.

@@ -151,6 +151,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sharedSpaces:liveSync': (session: string, step: LiveStep) => sync.liveNoteSync(session, step),
     'sharedSpaces:liveLeave': (session: string) => sync.liveNoteLeave(session),
     'sharedSpaces:clipboardLink': () => null,
+    'sharedSpaces:takeOpenedLink': () => null,
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]
