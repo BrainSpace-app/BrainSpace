@@ -86,6 +86,7 @@ export function notesHandlers(
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
     'notes:rename': (path: string, name: string) => {
+      service.checkRename(path)
       const store = notes()
       const ann = new PdfAnnotations(store)
       const before = ann.listPdfs('')

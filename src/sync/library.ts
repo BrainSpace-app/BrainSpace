@@ -106,6 +106,7 @@ export interface LiveTexts {
   readonly isOpen: boolean
   readonly isEdited: boolean
   exchange(scope: string, doc: Y.Doc): string[]
+  give(scope: string, doc: Y.Doc): string[]
   holds(scope: string, uid: string, text: string): boolean
   takeBase(scope: string, uid: string, synced: string | null): string | null
 }
@@ -240,6 +241,33 @@ export class Library {
     return [...new Tree(this.deps.doc(scope)).nodes.values()].flatMap((node) => (node.kind === 'file' ? [node.hash] : []))
   }
 
+  keepLive(scope: string, ending: readonly string[]): void {
+    const live = this.deps.live?.()
+    const mount = this.deps.rows.mounts().find((row) => row.doc === scope)
+    if (!live || mount?.readOnly !== false) return
+    const typed = live.give(scope, this.deps.doc(scope)).filter((uid) => ending.includes(uid))
+    const tree = new Tree(this.deps.doc(scope))
+    for (const uid of typed) {
+      tree.noteEdit(uid, 'text', this.deps.device)
+      this.logOf(scope)?.edit(uid)
+    }
+    const { host, rows } = this.area(scope)
+    const files = rows.files()
+    const next = files.map((row) => {
+      const text = ending.includes(row.uid) ? this.textOf(host, row.path) : null
+      return text !== null && text !== row.text && live.holds(scope, row.uid, text) ? { ...row, text } : row
+    })
+    if (next.some((row, i) => row !== files[i])) rows.setFiles(next)
+  }
+
+  private textOf(host: LibraryHost, path: string): string | null {
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(host.read(path))
+    } catch {
+      return null
+    }
+  }
+
   readFile(scope: string, hash: string): Uint8Array | null {
     const row = this.deps.rows.scoped(scope).files().find((file) => file.kind === 'file' && file.hash === hash)
     try {
@@ -317,7 +345,8 @@ export class Library {
       if (path === null) continue
       const now = host.item(path)
       const isIt = (item: LibraryItem | null): item is LibraryItem => item?.kind === 'folder' && item.fileId !== '' && item.fileId === mount.fileId
-      const elsewhere = isIt(now) || !mount.fileId ? null : (all().find(isIt) ?? null)
+      const found = mount.fileId ? all().find(isIt) : undefined
+      const elsewhere = found && found.path !== path && (!isIt(now) || same(found.path) === same(path)) ? found : null
       if (elsewhere) host.relocate(path, elsewhere.path)
       else if (now?.kind === 'folder' && now.fileId !== mount.fileId) rows.setMount({ ...mount, fileId: now.fileId, fresh: mount.fresh || mount.fileId !== '' })
       const before = userRows.files().find((row) => row.uid === mount.uid)?.path

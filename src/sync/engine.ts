@@ -285,6 +285,21 @@ const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
   createdAt: row.created_at
 })
 
+const DECK_TEXTS = ['name', 'parent', 'description', 'icon', 'cover', 'dashboard'] as const
+
+function goneDeckFields(value: unknown): Fields {
+  if (typeof value !== 'object' || value === null) return {}
+  const known = value as Record<string, unknown>
+  const fields: Fields = {}
+  for (const key of DECK_TEXTS) if (typeof known[key] === 'string' || known[key] === null) fields[key] = known[key]
+  if (isFiniteNumber(known.createdAt)) fields.createdAt = known.createdAt
+  return fields
+}
+
+const LEECH = /(^|\s)leech(?=\s|$)/gi
+const isLeech = (tags: string): boolean => tags.search(LEECH) >= 0
+const withoutLeech = (tags: string): string => (isLeech(tags) ? tags.replace(LEECH, '').trim() : tags)
+
 const reviewValue = (r: ReviewRow): Review => ({
   c: r.card_uid,
   r: r.rating,
@@ -1071,7 +1086,7 @@ export class SyncEngine {
           deck: deck.uid,
           front: shown(row.front),
           back: shown(row.back),
-          tags: row.tags,
+          tags: isSharedDoc(target) ? withoutLeech(row.tags) : row.tags,
           variants: row.variants,
           createdAt: row.created_at
         }
@@ -1431,6 +1446,7 @@ export class SyncEngine {
       deck_id: deck.id,
       ...this.cardFields(found.entry)
     })
+    if (isSharedDoc(found.loaded.id)) fields.tags = `${withoutLeech(fields.tags)}${local && isLeech(local.tags) ? ' leech' : ''}`.trim()
     if (local) this.rows.updateCard(local.id, fields)
     else {
       this.rows.insertCard({ uid, ...fields })
@@ -1988,11 +2004,13 @@ export class SyncEngine {
 
   private heldTwice(shared: Loaded, kind: 'decks' | 'cards'): string[] {
     const own = this.separable()
-    return [...this.entries(shared, kind).keys()].filter((uid) => own.some((loaded) => this.entries(loaded, kind).has(uid)))
+    const held: string[] = []
+    this.each(shared, kind, (_, uid) => void (own.some((loaded) => this.entries(loaded, kind).has(uid)) && held.push(uid)))
+    return held
   }
 
   private overlap(one: Loaded, other: Loaded): boolean {
-    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind).keys()].some((uid) => this.entries(other, kind).has(uid)))
+    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind)].some(([uid, entry]) => entry instanceof Y.Map && this.entries(other, kind).has(uid)))
   }
 
   private settleDoubles(): void {
@@ -2128,7 +2146,7 @@ export class SyncEngine {
 
   private keepDecksOfLeftCards(shared: Loaded): void {
     const decks = this.entries(shared, 'decks')
-    const gone = shared.doc.getMap<Record<string, string | number | null>>(GONE)
+    const gone = shared.doc.getMap(GONE)
     const kept = new Set<string>()
     this.each(shared, 'cards', (card) => {
       const uid = str(card.get('deck'))
@@ -2136,7 +2154,7 @@ export class SyncEngine {
     })
     if (!kept.size) return
     this.transact(LOCAL, () => {
-      for (const uid of kept) this.setFields(decks, uid, gone.get(DECK_GONE + uid)!)
+      for (const uid of kept) this.setFields(decks, uid, goneDeckFields(gone.get(DECK_GONE + uid)))
     })
     for (const uid of kept) this.changed.decks.add(uid)
     this.each(shared, 'cards', (card, uid) => {
@@ -2555,6 +2573,12 @@ export class SyncEngine {
 
   syncedNote(doc: string, uid: string): string | null {
     return this.rows.scoped(doc).files().find((row) => row.uid === uid)?.text ?? null
+  }
+
+  keepLive(doc: string, ending: readonly string[]): void {
+    if (!this.library || !this.rows.mounts().some((mount) => mount.doc === doc)) return
+    this.open()
+    this.guarded(() => this.rows.transaction(() => this.transact(LOCAL, () => this.library!.keepLive(doc, ending))))
   }
 
   /** Whether this device has synced before. */

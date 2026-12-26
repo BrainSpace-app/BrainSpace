@@ -172,7 +172,7 @@ export function App() {
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {
-    if (!shared.mayRemove(path)) return
+    if (shared.spaces.some((space) => space.path === path) && !shared.mayRemove(path)) return
     setSpaces((now) => {
       const next = { ...now }
       delete next[path]
@@ -636,10 +636,14 @@ export function App() {
   importedRef.current = imported
 
   const noteMoved = (from: string, to: string | null): void => {
-    if (favorites.some((path) => isWithin(path, from)))
-      setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || hasSeenWithin(spaces[path], from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
-      setSpaces((now) => relocateSpaces(now, from, to))
+    setFavorites((now) =>
+      now.some((path) => isWithin(path, from)) ? now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])) : now
+    )
+    setSpaces((now) =>
+      Object.keys(now).some((path) => isWithin(path, from) || hasSeenWithin(now[path], from) || now[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from))))
+        ? relocateSpaces(now, from, to)
+        : now
+    )
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     moveRememberedPlaces(from, to)

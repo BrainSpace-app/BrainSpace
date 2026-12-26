@@ -290,7 +290,7 @@ describe.skipIf(!available)('shared spaces with BrainSpace\'s server', () => {
     await settle()
     for (const one of [lena, mira]) await one.sync.sharedSpaceInfo('Algebra')
     const path = 'Algebra/Groups.md'
-    const windows = await Promise.all([lena, mira].map(async (d) => ({ d, session: (await d.sync.liveNoteJoin(path, d.read(path)!))!, text: d.read(path)!, version: -1 })))
+    const windows = await Promise.all([lena, mira].map(async (d) => ({ d, session: (await d.sync.liveNoteJoin(path, d.read(path)!, d.read(path)!))!, text: d.read(path)!, version: -1 })))
     const look = (window: (typeof windows)[number], typed = ''): string => {
       const at = window.text.length
       const answer = window.d.sync.liveNoteSync(window.session, { version: window.version, changes: typed ? [{ from: at, to: at, insert: typed }] : [], selection: { anchor: at, head: at }, save: typed !== '' })!

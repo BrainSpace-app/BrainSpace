@@ -10,6 +10,7 @@ const TOGETHER_MS = 40
 export interface LiveConnection {
   save(): Promise<boolean>
   leave(): Promise<void>
+  baseFor(onDisk: string): string
 }
 
 const setCursors = StateEffect.define<readonly LiveCursor[]>()
@@ -74,6 +75,7 @@ class Live {
   private again = false
   private wantsSave = false
   private saved = false
+  private agreed: string | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   isOver = false
 
@@ -82,9 +84,14 @@ class Live {
     private readonly view: EditorView,
     unsent: ChangeSet,
     private readonly mode: Compartment,
+    private onDisk: string,
     private readonly onEnd: () => void
   ) {
     this.unsent = unsent
+  }
+
+  baseFor(onDisk: string): string {
+    return onDisk === this.agreed ? onDisk : this.onDisk
   }
 
   noteUpdate(update: ViewUpdate): void {
@@ -120,6 +127,7 @@ class Live {
     while (this.again && !this.isOver) {
       this.again = false
       const sending = this.unsent
+      const sent = this.view.state.doc.toString()
       this.unsent = ChangeSet.empty(sending.newLength)
       const save = this.wantsSave
       const { anchor, head } = this.view.state.selection.main
@@ -129,7 +137,10 @@ class Live {
       if (this.isOver) return
       if (!answer) return this.end()
       this.take(answer, sending)
+      if (this.unsent.empty) this.agreed = this.view.state.doc.toString()
+      else if (answer.accepted) this.agreed = sent
       if (save && answer.saved) {
+        this.onDisk = sent
         this.wantsSave = false
         this.saved = true
       }
@@ -170,7 +181,7 @@ class Live {
   }
 }
 
-export async function joinLive(path: string, view: EditorView, onEnd: () => void): Promise<LiveConnection | null> {
+export async function joinLive(path: string, view: EditorView, base: string, onEnd: (ended: LiveConnection) => void): Promise<LiveConnection | null> {
   let live: Live | null = null
   let early = ChangeSet.empty(view.state.doc.length)
   const place = new Compartment()
@@ -183,22 +194,22 @@ export async function joinLive(path: string, view: EditorView, onEnd: () => void
   const remove = (): void => {
     if (view.dom.isConnected) view.dispatch({ effects: place.reconfigure([]) })
   }
-  const session = await window.api.liveNoteJoin(path, view.state.doc.toString()).catch(() => null)
+  const session = await window.api.liveNoteJoin(path, view.state.doc.toString(), base).catch(() => null)
   if (!session) {
     remove()
     return null
   }
-  live = new Live(session, view, early, mode, () => {
+  live = new Live(session, view, early, mode, base, () => {
     stopListening()
     remove()
-    onEnd()
+    onEnd(connection)
   })
   const stopListening = window.api.onLiveNote((changed) => {
     if (changed === session) live.soon()
   })
-  void live.run()
-  return {
+  const connection: LiveConnection = {
     save: () => live.save(),
+    baseFor: (onDisk) => live.baseFor(onDisk),
     leave: async () => {
       if (live.isOver) return
       await live.run()
@@ -208,4 +219,6 @@ export async function joinLive(path: string, view: EditorView, onEnd: () => void
       await window.api.liveNoteLeave(session).catch(() => {})
     }
   }
+  void live.run()
+  return connection
 }

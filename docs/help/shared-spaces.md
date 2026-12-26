@@ -249,8 +249,10 @@ encryption** in **Settings › Sync**.
 
 To delete a shared space, leave it or stop sharing it first.
 
-When you disconnect the sync server in **Settings › Sync**, shared spaces become ordinary ones on your devices. You stay a
-member on the server, so use the link again to get back in. To end the membership too, leave the space first.
+When you sign out of the sync server in **Settings › Sync server**, shared spaces become ordinary ones on this device. If you
+also sync to cloud storage, that holds for your other devices with the same cloud storage too. You stay a member on the server,
+and as the owner you stay the owner. To get a space back, connect the server again, click **All spaces › Join a shared space…**
+and **Get back** next to the space. To end the membership too, leave the space first.
 
 A deck you shared with people on its own keeps those people when you move it into a shared space: **Share…** on the deck
 still shows them. The space gets the deck once you removed them.

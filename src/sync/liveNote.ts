@@ -97,6 +97,13 @@ export interface LiveSource {
   synced: string | null
 }
 
+export interface Joining {
+  shown: string
+  base: string
+  onDisk: string
+  synced: string | null
+}
+
 export class LiveNote {
   readonly id: string
   private readonly doc: Y.Doc
@@ -198,8 +205,9 @@ export class LiveNote {
     this.start += gone
   }
 
-  join(view: string, shown: string, onDisk: string, synced: string | null, canEdit: boolean): boolean {
-    const merged = this.withTyping(shown, synced)
+  join(view: string, { shown, base, onDisk, synced }: Joining, canEdit: boolean): boolean {
+    const withDisk = this.merged(onDisk, synced, this.content())
+    const merged = withDisk === null ? null : this.merged(shown, base, withDisk)
     if (merged === null || (merged !== this.content() && !canEdit)) return false
     if (merged !== this.content()) this.write(merged)
     this.views.set(view, { version: this.version, first: changedPart(shown, merged) })
@@ -210,11 +218,10 @@ export class LiveNote {
     return true
   }
 
-  private withTyping(shown: string, synced: string | null): string | null {
-    const here = this.content()
-    if (shown.includes('\r')) return null
-    if (shown === here || shown === synced || this.holds(shown)) return here
-    return synced === null ? null : mergeText(synced, shown, here)
+  private merged(text: string, base: string | null, here: string): string | null {
+    if (text.includes('\r')) return null
+    if (text === here || text === base || this.holds(text)) return here
+    return base === null ? null : mergeText(base, text, here)
   }
 
   leave(view: string): void {
@@ -398,6 +405,12 @@ export class LiveNote {
       u: toBase64(update.subarray(index * PART_BYTES, (index + 1) * PART_BYTES)),
       ...(count > 1 ? { p: [id, index, count] as [string, number, number] } : {})
     }))
+  }
+
+  give(shared: Y.Doc): boolean {
+    if (this.isOver || !this.history.length || !textIn(shared, this.uid)) return false
+    Y.applyUpdate(shared, withoutPending(this.doc, Y.encodeStateVector(shared)))
+    return this.editedHere
   }
 
   exchange(shared: Y.Doc, mayWrite: boolean): boolean {

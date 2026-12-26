@@ -465,7 +465,7 @@ export function ContentTree({
         ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
         ['Import into this space…', () => importInto(entry.path)],
         ...printItem,
-        ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
+        ...(isAlone(node) ? [] : [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem]),
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]

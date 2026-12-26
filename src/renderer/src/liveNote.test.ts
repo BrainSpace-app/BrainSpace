@@ -29,10 +29,10 @@ beforeEach(() => {
   new Tree(doc).add(UID, 'note', '', 'Week 1.md', { text: START })
   state = Y.encodeStateAsUpdate(doc)
   window.api = {
-    liveNoteJoin: vi.fn(async (name: string, text: string) => {
+    liveNoteJoin: vi.fn(async (name: string, text: string, base: string) => {
       await pause()
       const note = LiveNote.open(UID, { state, synced: START }, () => 0)!
-      if (name === 'refused' || !note.join(name, text, text, START, name !== 'reader')) return null
+      if (name === 'refused' || !note.join(name, { shown: text, base, onDisk: START, synced: START }, name !== 'reader')) return null
       sessions.set(name, { note, mayWrite: name !== 'reader' })
       return name
     }),
@@ -83,7 +83,7 @@ const shown = (view: EditorView): string => view.state.doc.toString()
 
 it('brings two editors to the same text though both type all the time', async () => {
   const [ada, bob] = [editor(), editor()]
-  await Promise.all([joinLive('ada', ada, () => {}), joinLive('bob', bob, () => {})])
+  await Promise.all([joinLive('ada', ada, START, () => {}), joinLive('bob', bob, START, () => {})])
   for (let round = 0; round < 150; round++) {
     const view = Math.random() < 0.5 ? ada : bob
     const from = Math.floor(Math.random() * (view.state.doc.length + 1))
@@ -99,10 +99,10 @@ it('brings two editors to the same text though both type all the time', async ()
 
 it('keeps what is typed while it joins, and undoes only one’s own typing', async () => {
   const [ada, bob] = [editor(), editor()]
-  const joining = joinLive('ada', ada, () => {})
+  const joining = joinLive('ada', ada, START, () => {})
   ada.dispatch({ changes: { from: 0, insert: 'mine ' }, userEvent: 'input' })
   await joining
-  await joinLive('bob', bob, () => {})
+  await joinLive('bob', bob, START, () => {})
   await settled()
   bob.dispatch({ changes: { from: bob.state.doc.length, insert: 'theirs' }, userEvent: 'input' })
   await settled()
@@ -114,7 +114,7 @@ it('keeps what is typed while it joins, and undoes only one’s own typing', asy
 
 it('shows where the others are, and keeps the own caret in its place', async () => {
   const [ada, bob] = [editor(), editor()]
-  await Promise.all([joinLive('ada', ada, () => {}), joinLive('bob', bob, () => {})])
+  await Promise.all([joinLive('ada', ada, START, () => {}), joinLive('bob', bob, START, () => {})])
   await settled()
   ada.dispatch({ selection: { anchor: 9 } })
   vi.spyOn(bob, 'hasFocus', 'get').mockReturnValue(true)
@@ -128,7 +128,7 @@ it('shows where the others are, and keeps the own caret in its place', async () 
 
 it('saves only when everything typed has arrived', async () => {
   const ada = editor()
-  const live = (await joinLive('ada', ada, () => {})) as LiveConnection
+  const live = (await joinLive('ada', ada, START, () => {})) as LiveConnection
   ada.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input' })
   expect(await live.save()).toBe(true)
   expect(saves).toEqual([`new ${START}`])
@@ -141,7 +141,7 @@ it('saves only when everything typed has arrived', async () => {
 
 it('lets a reader follow without typing', async () => {
   const [ada, reader] = [editor(), editor()]
-  await Promise.all([joinLive('ada', ada, () => {}), joinLive('reader', reader, () => {})])
+  await Promise.all([joinLive('ada', ada, START, () => {}), joinLive('reader', reader, START, () => {})])
   await settled()
   expect(reader.state.readOnly).toBe(true)
   ada.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input' })
@@ -151,9 +151,9 @@ it('lets a reader follow without typing', async () => {
 
 it('leaves the editor as it was when it cannot join, or when the session ends', async () => {
   const [ada, bob] = [editor(), editor()]
-  expect(await joinLive('refused', bob, () => {})).toBeNull()
+  expect(await joinLive('refused', bob, START, () => {})).toBeNull()
   const ended = vi.fn()
-  const live = await joinLive('ada', ada, ended)
+  const live = await joinLive('ada', ada, START, ended)
   await settled()
   sessions.clear()
   ada.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input' })
@@ -162,4 +162,23 @@ it('leaves the editor as it was when it cannot join, or when the session ends', 
   expect(await live!.save()).toBe(false)
   expect(shown(ada)).toBe(`new ${START}`)
   expect(listeners).toEqual([])
+})
+
+it('names the text to merge with after the end: what was saved, or what it agreed on when that is on the disk', async () => {
+  const ada = editor()
+  const ended = vi.fn<(connection: LiveConnection) => void>()
+  const live = (await joinLive('ada', ada, START, ended))!
+  await settled()
+  expect(live.baseFor('elsewhere')).toBe(START)
+  ada.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input' })
+  await live.save()
+  expect(live.baseFor('elsewhere')).toBe(`new ${START}`)
+  ada.dispatch({ changes: { from: 0, insert: 'more ' }, userEvent: 'input' })
+  await settled()
+  expect(live.baseFor(`more new ${START}`)).toBe(`more new ${START}`)
+  expect(live.baseFor('elsewhere')).toBe(`new ${START}`)
+  sessions.clear()
+  ada.dispatch({ changes: { from: 0, insert: 'last ' }, userEvent: 'input' })
+  await pause(100)
+  expect(ended).toHaveBeenCalledExactlyOnceWith(live)
 })

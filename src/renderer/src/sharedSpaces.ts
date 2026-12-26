@@ -125,6 +125,9 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
 
 export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0
 
+export const SPACES_END_EVERYWHERE =
+  'Your shared spaces become ordinary ones, also on the other devices that use your cloud storage. Get them back with Join a shared space… when the server is connected again.'
+
 export { isPrivateFolder }
 
 export const placeName = (mounts: readonly SharedSpaceMount[], path: string): string | null =>

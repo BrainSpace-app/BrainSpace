@@ -31,7 +31,7 @@ export interface LiveAnswer {
 }
 
 export interface LiveNotesApi {
-  liveNoteJoin(path: string, text: string): Promise<string | null>
+  liveNoteJoin(path: string, text: string, base: string): Promise<string | null>
   liveNoteSync(session: string, step: LiveStep): Promise<LiveAnswer | null>
   liveNoteLeave(session: string): Promise<void>
   onLiveNote(handler: (session: string) => void): () => void

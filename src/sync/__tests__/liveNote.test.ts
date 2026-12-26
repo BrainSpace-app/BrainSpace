@@ -37,7 +37,7 @@ class Person {
   constructor(readonly name: string, readonly shared: Y.Doc, now: () => number, shown = textOf(shared), synced: string | null = textOf(shared), readonly mayWrite = true) {
     this.note = LiveNote.open(UID, { state: Y.encodeStateAsUpdate(shared), synced }, now)!
     this.shown = shown
-    expect(this.note.join('view', shown, shown, synced, mayWrite)).toBe(true)
+    expect(this.note.join('view', { shown, base: shown, onDisk: shown, synced }, mayWrite)).toBe(true)
     this.look()
   }
 
@@ -213,5 +213,27 @@ describe('a note several people write in at the same time', () => {
     for (const one of people) expect(one.shown).toBe(one.note.content())
     for (const one of people) one.note.exchange(one.shared, true)
     expect(new Set(people.map((one) => fingerprintOf(textOf(one.shared)))).size).toBe(1)
+  })
+})
+
+describe('joining with an editor or a file that is not up to date', () => {
+  const open = (synced: string): LiveNote => LiveNote.open(UID, { state: Y.encodeStateAsUpdate(sharedDoc(synced)), synced }, () => 0)!
+
+  it('keeps an edit saved on this device that the editor has not read yet', () => {
+    const note = open('one\ntwo\n')
+    expect(note.join('view', { shown: 'one\ntwo\n', base: 'one\ntwo\n', onDisk: 'one\ntwo\nthree\n', synced: 'one\ntwo\n' }, true)).toBe(true)
+    expect(note.content()).toBe('one\ntwo\nthree\n')
+  })
+
+  it('keeps an edit of another member that arrived after the editor read the file', () => {
+    const note = open('one\ntwo\ntheirs\n')
+    expect(note.join('view', { shown: 'mine\none\ntwo\n', base: 'one\ntwo\n', onDisk: 'one\ntwo\ntheirs\n', synced: 'one\ntwo\ntheirs\n' }, true)).toBe(true)
+    expect(note.content()).toBe('mine\none\ntwo\ntheirs\n')
+  })
+
+  it('does not join when the file and the copy cannot be merged', () => {
+    const note = open('copy\n')
+    expect(note.join('view', { shown: 'copy\n', base: 'copy\n', onDisk: 'disk\n', synced: 'before\n' }, true)).toBe(false)
+    expect(note.holds('disk\n')).toBe(false)
   })
 })

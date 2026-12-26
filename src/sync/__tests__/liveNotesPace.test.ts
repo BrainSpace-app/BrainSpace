@@ -19,7 +19,8 @@ async function sentTimes(isLive: boolean, ms: number): Promise<number[]> {
     canWrite: () => true,
     mayWrite: () => true,
     send: () => Promise.resolve(void times.push(Date.now())),
-    changed: () => {}
+    changed: () => {},
+    keep: () => {}
   })
   const inner = notes as unknown as { next(): unknown; pump(doc: string): void }
   inner.next = () => ({ uid: 'u', message: {} })

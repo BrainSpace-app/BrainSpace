@@ -46,6 +46,9 @@ another device, or when the device was away for very long. Settings then says th
 **Sign in again…** and sign in with the same account: your data, the sync password and your shared decks stay, and
 syncing goes on where it stopped. You do not need to disconnect.
 
+To sign this device out yourself, click **Sign out…** at the top of **Settings › Sync server**. It stops syncing with the
+server; your data here and on the server stays.
+
 ## The sync password
 
 With a sync password, everything is encrypted on your device before it leaves it. A sync server always encrypts.

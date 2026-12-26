@@ -684,6 +684,7 @@ export function registerSpaceTools(
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
     ({ path: given, name }) => {
       const p = existing(given)
+      service.checkRename(p)
       const to = access.notes().rename(p, name)
       relocate(p, to)
       changed({ summary: `Renamed "${p}" to "${to}"` })

@@ -194,7 +194,7 @@ it('tells the window nothing when nothing came', async () => {
 it('waits with the file of a note that is being typed in, and sends it when the note is left', async () => {
   await sync.sharedSpaceOpen('Algebra')
   await quiet()
-  const session = (await sync.liveNoteJoin(NOTE, '# Groups\n'))!
+  const session = (await sync.liveNoteJoin(NOTE, '# Groups\n', '# Groups\n'))!
   expect(session).not.toBeNull()
   await quiet()
   write(NOTE, '# Groups\nTyped.\n')
@@ -206,10 +206,25 @@ it('waits with the file of a note that is being typed in, and sends it when the 
   await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 2000)
 })
 
+it('does not sync at every save of a note that is being typed in', async () => {
+  await sync.sharedSpaceOpen('Algebra')
+  await quiet()
+  const session = (await sync.liveNoteJoin(NOTE, '# Groups\n', '# Groups\n'))!
+  const { version } = sync.liveNoteSync(session, { version: -1, changes: [], selection: null, save: false })!
+  await quiet()
+  sync.liveNoteSync(session, { version, changes: [{ from: 0, to: 0, insert: 'x' }], selection: null, save: true })
+  await sleep(1500)
+  tick()
+  await sleep(200)
+  expect(listed).toBe(0)
+  now += TYPING_GAP_MS
+  await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 3000)
+})
+
 it('sends the file of a note that is being typed in after the gap', async () => {
   await sync.sharedSpaceOpen('Algebra')
   await quiet()
-  await sync.liveNoteJoin(NOTE, '# Groups\n')
+  await sync.liveNoteJoin(NOTE, '# Groups\n', '# Groups\n')
   await quiet()
   write(NOTE, '# Groups\nTyped.\n')
   now += TYPING_GAP_MS
