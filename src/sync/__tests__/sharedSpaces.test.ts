@@ -324,6 +324,19 @@ describe('sharing a space', () => {
     expect(cardOf(bob).tags).toBe('exam')
   })
 
+  it('stays one space when its folder is renamed outside the app only in upper and lower case', async () => {
+    const doc = await joined()
+    renameSync(join(bob.root, 'Algebra'), join(bob.root, 'ALGEBRA'))
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['ALGEBRA'])
+    expect(tree(bob)).toContain('ALGEBRA/Groups.md')
+    people.bench.put(bob, 'ALGEBRA/Groups.md', 'still shared')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('still shared')
+    expect(everythingIn(doc)).toContain('still shared')
+    expect(tree(bob).filter((path) => /^algebra/i.test(path) && path.endsWith('Groups.md'))).toEqual(['ALGEBRA/Groups.md'])
+  })
+
   it('keeps every person\'s progress apart', async () => {
     await joined()
     const [card] = bob.service.searchCards('', null, 10)

@@ -312,7 +312,8 @@ export class Library {
       if (path === null) continue
       const now = host.item(path)
       const isIt = (item: LibraryItem | null): item is LibraryItem => item?.kind === 'folder' && item.fileId !== '' && item.fileId === mount.fileId
-      const elsewhere = isIt(now) || !mount.fileId ? null : (all().find(isIt) ?? null)
+      const found = mount.fileId ? all().find(isIt) : undefined
+      const elsewhere = found && found.path !== path && (!isIt(now) || same(found.path) === same(path)) ? found : null
       if (elsewhere) host.relocate(path, elsewhere.path)
       else if (now?.kind === 'folder' && now.fileId !== mount.fileId) rows.setMount({ ...mount, fileId: now.fileId, fresh: mount.fresh || mount.fileId !== '' })
       const before = userRows.files().find((row) => row.uid === mount.uid)?.path
