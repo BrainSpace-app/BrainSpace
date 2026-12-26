@@ -176,6 +176,28 @@ A plug-in's assistant does not get `add_image` (it reads files and the web), `an
 `study_next_in_space` or the `quiz_deck` prompt (they follow the learner's study session). The user's own MCP server
 keeps all of them.
 
+**The app asks the user before a tool of the internal server deletes or overwrites something**, in a dialog that
+names the plug-in and what would be lost. It asks before:
+
+- deleting decks, cards, notes, files, folders, calendar events, the page of a space or a group of it, and removing a
+  widget that holds a text, a to-do list, a link or an image;
+- replacing text or content that is there: the front, back or card types of a card, a note, the description of a deck,
+  what is in such a widget;
+- resetting progress (`forget_cards`, `forget_decks`, `forget_in_space`);
+- taking back an earlier change (`undo_change`, `undo_space_change`, `undo_calendar_change`).
+
+It does not ask for reading, adding, tags, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
+note's new text that still contains all of the old one, or for tools that plug-ins add. The user's own MCP server never
+asks.
+
+A call waits for the answer, for up to 2 minutes, so give your MCP client a longer timeout than that (many stop after
+60 seconds). One question shows at a time, and the wait for its turn counts. Without a yes the tool does not run and
+answers with an error (`isError`) that starts with "The user did not allow this". That is so for a no, no answer in
+time, no window, a closed request, and a plug-in or app that stops. If what the tool would change was changed during the
+question, the tool does not run either, and the error says so. `update_cards` asks once for all its cards.
+
+In the app's code, `annotations.destructiveHint: true` makes a tool ask, and `mcpQuestions.ts` holds its question.
+
 ### 1.8 Events to scripts
 
 A script is told what happens in the app by listing an event among its `extends` and handling it by name; what the
@@ -498,6 +520,9 @@ trust. These are the facts behind that sentence.
   while the plug-in is on (1.7). The token lets the plug-in (or a program it starts) read, change and delete cards, as
   the tools allow. The study tools are left out, but that limits what the app hands out, not what the plug-in's own
   process can do.
+- **The question before a deletion guards the MCP tools only** (1.7). It is there for an AI that a plug-in lets use
+  BrainSpace, not against a harmful plug-in: a script can still delete with `invoke`, and a window module runs in the
+  same window as the dialog and could answer it. A script cannot reach the channel that takes the answer.
 - **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
@@ -819,7 +844,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     with `_` are never given to the window.** They are kept in the system's keychain; if it cannot keep one, `settings.set` rejects with an error and nothing is stored (section 2). The plug-in always gets its own secrets back.
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
   - `mcp()`: address and token of the internal MCP server (loopback, random token) for a plug-in that lets an AI use
-    BrainSpace's tools; null if unavailable. It gives access to the whole tool set.
+    BrainSpace's tools; null if unavailable. It gives access to the tool set of 1.7. The app asks the user before a tool
+    deletes or overwrites something, so a call can take up to 2 minutes and can be refused.
   - `changed()`: tells the window that cards or decks changed, so it reloads them.
 - **Telling the window** with `backend.emit(name, payload)`; the window module listens with `api.on(name, handler)`.
   Both sides pass JSON only: send binary data as base64.

@@ -109,6 +109,32 @@ const moduleKind = z.discriminatedUnion('kind', [
 ])
 type ModuleInput = z.infer<typeof moduleKind>
 
+export function spaceIn(service: Service, path: string): Space {
+  const space = readSpaces(service.settings()[SPACES])[path]
+  if (!space) throw new Error(`There is no space at "${path}"; list_spaces shows them, create_space makes one`)
+  return space
+}
+
+export function existingItem(notes: Notes, path: string): string {
+  if (existsSync(notes.absolute(path))) return path
+  if (existsSync(notes.absolute(`${path}.md`))) return `${path}.md`
+  throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+}
+
+const treeOf = (service: Service, notes: Notes) => contentTree(service.decks(), notes.treeWithoutImageFolders(service.foldersInUse()))
+
+export function decksInScope(service: Service, notes: Notes, path: string, groupId?: string): DeckInfo[] {
+  const nodes = treeOf(service, notes)
+  if (groupId) {
+    const group = spaceIn(service, path).groups.find((g) => g.id === groupId)
+    if (!group) throw new Error(`There is no group ${groupId}`)
+    return decksOfGroup(group, findFolderNode(nodes, path)?.children ?? [], service.decks())
+  }
+  const folder = findFolderNode(nodes, path)
+  if (!folder) throw new Error(`There is no folder "${path}"`)
+  return decksBelow(folder.children)
+}
+
 export function registerSpaceTools(
   server: Pick<McpServer, 'registerTool'>,
   service: Service,
@@ -122,11 +148,7 @@ export function registerSpaceTools(
     const stored = service.settings()[FAVORITES]
     return Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
   }
-  const spaceAt = (path: string): Space => {
-    const space = spaces()[path]
-    if (!space) throw new Error(`There is no space at "${path}"; list_spaces shows them, create_space makes one`)
-    return space
-  }
+  const spaceAt = (path: string): Space => spaceIn(service, path)
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
   const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
   const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
@@ -136,15 +158,11 @@ export function registerSpaceTools(
     changed({ summary, undoToken })
     return describeSpace(path, next)
   }
-  const tree = () => contentTree(service.decks(), access.notes().treeWithoutImageFolders(service.foldersInUse()))
+  const tree = () => treeOf(service, access.notes())
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
   /** A note, file or folder that exists, also when a note's path is given without ".md". */
-  const existing = (path: string): string => {
-    if (onDisk(path)) return path
-    if (onDisk(`${path}.md`)) return `${path}.md`
-    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
-  }
+  const existing = (path: string): string => existingItem(access.notes(), path)
 
   const calendar = (): CalendarEvent[] => readCalendarEvents(service.settings()[CALENDAR_SETTING])
   const examOf = (path: string, m: ExamModule) => shownExam(m, path, calendar(), toLocalDate(new Date()))
@@ -289,7 +307,8 @@ export function registerSpaceTools(
     {
       description:
         'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings; giving either leaves out a plug-in background set there.',
-      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() }
+      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() },
+      annotations: { destructiveHint: false }
     },
     ({ path: p, color: c, pattern: pt, icon: ic, favorite, empty }) => {
       if (!folderExists(p)) throw new Error(`There is no folder "${p}"; create_folder makes one`)
@@ -310,7 +329,7 @@ export function registerSpaceTools(
     {
       description: "Change a space's color, pattern, icon or favorite mark; only what you give changes, but a color or pattern also removes a plug-in background, which would hide it. icon: null gives it the icon of every space again.",
       inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.nullable().optional(), favorite: z.boolean().optional() },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: false, idempotentHint: true }
     },
     ({ path: p, color: c, pattern: pt, icon: ic, favorite }) => {
       const undoToken = undoPoint()
@@ -335,7 +354,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'delete_space',
-    { description: 'Turn a space back into a plain folder. The folder and everything in it stay; only the page is gone.', inputSchema: { path } },
+    { description: 'Turn a space back into a plain folder. The folder and everything in it stay; only the page is gone.', inputSchema: { path }, annotations: { destructiveHint: true } },
     ({ path: p }) => {
       spaceAt(p)
       const undoToken = undoPoint()
@@ -352,7 +371,8 @@ export function registerSpaceTools(
     'add_space_group',
     {
       description: 'Add a group (a heading that folds, with modules below) to a space, at the end or before another group. Returns the new group_id and the space.',
-      inputSchema: { path, title: z.string(), before_group_id: group.optional() }
+      inputSchema: { path, title: z.string(), before_group_id: group.optional() },
+      annotations: { destructiveHint: false }
     },
     ({ path: p, title, before_group_id }) => {
       const made = newGroup(title)
@@ -372,7 +392,7 @@ export function registerSpaceTools(
     {
       description: "Rename a group, fold or unfold it, or move it before another group (or to the end with before_group_id: null).",
       inputSchema: { path, group_id: group, title: z.string().optional(), collapsed: z.boolean().optional(), before_group_id: group.nullable().optional() },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: false, idempotentHint: true }
     },
     ({ path: p, group_id, title, collapsed, before_group_id }) =>
       text(
@@ -393,7 +413,8 @@ export function registerSpaceTools(
     'delete_space_group',
     {
       description: 'Remove a group and its modules from the space. What the modules show (decks, notes, files) stays where it is.',
-      inputSchema: { path, group_id: group }
+      inputSchema: { path, group_id: group },
+      annotations: { destructiveHint: true }
     },
     ({ path: p, group_id }) =>
       text(
@@ -416,7 +437,8 @@ export function registerSpaceTools(
         group_title: z.string().optional().describe('Makes a new group of this title and puts the module in it'),
         before_module_id: z.string().optional(),
         width: z.number().int().min(1).max(4).optional().describe('How many of the 4 columns it spans')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ path: p, module, group_id, group_title, before_module_id, width }) => {
       const wanted: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
@@ -468,7 +490,7 @@ export function registerSpaceTools(
         group_id: group.optional().describe('Move it to this group'),
         before_module_id: z.string().optional().describe('Move it before this module, in that group')
       },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: true, idempotentHint: true }
     },
     ({ path: p, module_id, width, collapsed, html, title, url, embed, date, items, image, size, group_id, before_module_id }) => {
       if (title !== undefined || date !== undefined) keepExamLinks(service)
@@ -504,7 +526,8 @@ export function registerSpaceTools(
     'remove_space_module',
     {
       description: 'Take a module off a space. What it shows (a deck, note, file) stays; use the delete tools to remove that.',
-      inputSchema: { path, module_id: z.string() }
+      inputSchema: { path, module_id: z.string() },
+      annotations: { destructiveHint: true }
     },
     ({ path: p, module_id }) =>
       text(
@@ -519,7 +542,8 @@ export function registerSpaceTools(
     'show_unsorted_in_space',
     {
       description: 'Add a module for everything in the space\'s folder that no module shows yet (see not_shown_yet in get_space), in a group "New".',
-      inputSchema: { path }
+      inputSchema: { path },
+      annotations: { destructiveHint: false }
     },
     ({ path: p }) =>
       text(
@@ -582,7 +606,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'write_note',
-    { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { idempotentHint: true } },
+    { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { destructiveHint: true, idempotentHint: true } },
     ({ path: given, text: body }) => {
       const p = existing(given)
       access.notes().write(p, body)
@@ -593,7 +617,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'create_note',
-    { description: 'Create a note in a folder, with its text if you like. Returns its path.', inputSchema: { folder: folderPath, name: z.string().min(1), text: z.string().optional() } },
+    { description: 'Create a note in a folder, with its text if you like. Returns its path.', inputSchema: { folder: folderPath, name: z.string().min(1), text: z.string().optional() }, annotations: { destructiveHint: false } },
     ({ folder, name, text: body }) => {
       const made = access.notes().createNote(folder, name)
       if (body) access.notes().write(made, body)
@@ -604,7 +628,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'create_folder',
-    { description: 'Create a folder, inside another one or at the top level. Returns its path; make it a space with create_space.', inputSchema: { parent: folderPath, name: z.string().min(1) } },
+    { description: 'Create a folder, inside another one or at the top level. Returns its path; make it a space with create_space.', inputSchema: { parent: folderPath, name: z.string().min(1) }, annotations: { destructiveHint: false } },
     ({ parent, name }) => {
       const made = access.notes().createFolder(parent, name)
       changed({ summary: `Created the folder "${made}"` })
@@ -633,7 +657,8 @@ export function registerSpaceTools(
         space: z.string().optional().describe('A space whose modules should show what was made'),
         group_id: z.string().optional(),
         group_title: z.string().optional().describe('A new group of this name for the modules')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ base, items, skip_existing, space, group_id, group_title }) => {
       const notes = access.notes()
@@ -681,7 +706,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'rename_item',
-    { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
+    { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) }, annotations: { destructiveHint: false } },
     ({ path: given, name }) => {
       const p = existing(given)
       const to = access.notes().rename(p, name)
@@ -693,7 +718,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'move_item',
-    { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath } },
+    { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath }, annotations: { destructiveHint: false } },
     ({ path: given, folder }) => {
       const p = existing(given)
       const to = access.notes().move(p, folder)
@@ -721,7 +746,7 @@ export function registerSpaceTools(
 
   server.registerTool(
     'file_deck',
-    { description: 'File a deck in a folder, or take it out of its folder with folder: null.', inputSchema: { deck_id: z.number().int(), folder: z.string().nullable() }, annotations: { idempotentHint: true } },
+    { description: 'File a deck in a folder, or take it out of its folder with folder: null.', inputSchema: { deck_id: z.number().int(), folder: z.string().nullable() }, annotations: { destructiveHint: false, idempotentHint: true } },
     ({ deck_id, folder }) => {
       service.moveDeckToFolder(deck_id, folder, access.notes().tree())
       changed({ summary: folder ? `Filed deck ${deck_id} in "${folder}"` : `Took deck ${deck_id} out of its folder` })
@@ -740,7 +765,7 @@ export function registerSpaceTools(
     {
       description: 'Change what new spaces start with; spaces that exist keep theirs, but autoSort (new items of the folder go into a group by themselves) is for all spaces. Only what you give changes, but a color or pattern also removes a plug-in background.',
       inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional(), autoSort: z.boolean().optional() },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: false, idempotentHint: true }
     },
     ({ color: c, pattern: pt, playful, autoSort }) => {
       const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
@@ -758,7 +783,8 @@ export function registerSpaceTools(
       {
         description:
           'Copy files from this computer (absolute paths) into a folder of the notes folder; a taken name gets a number. With space: true the folder\'s space also gets a module for each file.',
-        inputSchema: { folder: z.string().min(1), sources: z.array(z.string()).min(1).max(50), space: z.boolean().optional() }
+        inputSchema: { folder: z.string().min(1), sources: z.array(z.string()).min(1).max(50), space: z.boolean().optional() },
+        annotations: { destructiveHint: false }
       },
       ({ folder, sources, space }) => {
         if (!folderExists(folder)) throw new Error(`There is no folder "${folder}"`)
@@ -777,17 +803,7 @@ export function registerSpaceTools(
     )
 
   // studying and statistics for the decks of a folder, a space or one of its groups
-  const decksIn = (path: string, groupId?: string): DeckInfo[] => {
-    const nodes = tree()
-    if (groupId) {
-      const group = spaceAt(path).groups.find((g) => g.id === groupId)
-      if (!group) throw new Error(`There is no group ${groupId}`)
-      return decksOfGroup(group, findFolderNode(nodes, path)?.children ?? [], service.decks())
-    }
-    const folder = findFolderNode(nodes, path)
-    if (!folder) throw new Error(`There is no folder "${path}"`)
-    return decksBelow(folder.children)
-  }
+  const decksIn = (path: string, groupId?: string): DeckInfo[] => decksInScope(service, access.notes(), path, groupId)
   const scope = {
     path: z.string().min(1).describe('A folder or a space (its folder path)'),
     group_id: z.string().optional().describe('Only the decks of this group of the space, from get_space')
@@ -882,7 +898,8 @@ export function registerSpaceTools(
     'undo_space_change',
     {
       description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay.',
-      inputSchema: { undo_token: z.number().int() }
+      inputSchema: { undo_token: z.number().int() },
+      annotations: { destructiveHint: true }
     },
     ({ undo_token }) => {
       service.undoChange(undo_token)
@@ -902,7 +919,8 @@ export function registerSpaceTools(
         group_id: z.string().optional(),
         group_title: z.string().optional(),
         copy: z.boolean().optional()
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ path: from, module_id, to, group_id, group_title, copy }) => {
       if (from === to) throw new Error('Use update_space_module to move a module within a space')
@@ -973,7 +991,8 @@ export function registerSpaceTools(
     'create_deck_in_folder',
     {
       description: 'Create a deck and file it in a folder (or a space\'s folder) at once. The name has no "::": there are no subdecks.',
-      inputSchema: { name: z.string().min(1), folder: z.string().min(1), description: z.string().max(5000).optional() }
+      inputSchema: { name: z.string().min(1), folder: z.string().min(1), description: z.string().max(5000).optional() },
+      annotations: { destructiveHint: false }
     },
     ({ name, folder, description: about }) => {
       if (name.includes('::')) throw new Error('A deck name has no "::"; file the deck in a folder instead')

@@ -20,6 +20,8 @@ import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './plugin
 import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
+import { mcpQuestions, type ToolQuestion } from './mcpQuestions'
+import { PluginQuestions, shortened } from './pluginQuestions'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -170,12 +172,35 @@ function leaveOut(server: McpServer, names: ReadonlySet<string>): McpServer {
   return server
 }
 
+type Confirm = (question: ToolQuestion, signal: AbortSignal) => Promise<boolean>
+
+const NOT_ALLOWED = 'The user did not allow this, so nothing was changed. Do not try it again unless the user asks for it.'
+const CHANGED_MEANWHILE = 'What this would change was changed while the user was asked, so nothing was done. Look at it again first.'
+
+function askFirst(server: McpServer, questions: ReturnType<typeof mcpQuestions>, confirm: Confirm): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const asking = (name: string, config: { annotations?: { destructiveHint?: boolean } }, callback: ToolCallback) => {
+    if (config.annotations?.destructiveHint !== true) return register(name, config, callback)
+    return register(name, config, async (args: unknown, extra: unknown) => {
+      const question = questions[name](args as never)
+      if (question) {
+        if (!(await confirm(question, (extra as { signal: AbortSignal }).signal))) throw new Error(NOT_ALLOWED)
+        if (questions[name](args as never)?.text !== question.text) throw new Error(CHANGED_MEANWHILE)
+      }
+      return callback(args, extra)
+    })
+  }
+  server.registerTool = asking as unknown as McpServer['registerTool']
+  return server
+}
+
 const PLUGIN_LEFT_OUT: ReadonlySet<string> = new Set(['answer_card', 'study_next', 'study_next_in_space', 'quiz_deck'])
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
+function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess, confirm?: Confirm): McpServer {
   const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
   if (!addImage) leaveOut(server, PLUGIN_LEFT_OUT)
+  if (confirm) askFirst(server, mcpQuestions(service, notes), confirm)
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
   registerCalendarTools(server, service, changed)
@@ -346,7 +371,8 @@ export function registerTools(
     'create_deck',
     {
       description: description('create_deck'),
-      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look }
+      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look },
+      annotations: { destructiveHint: false }
     },
     ({ name, parent_id, description: about, icon }) =>
       text(
@@ -389,7 +415,7 @@ export function registerTools(
           .optional()
           .describe('Study options; only the ones given change')
       },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: true, idempotentHint: true }
     },
     ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
       const deck = deckById(deck_id)
@@ -483,7 +509,8 @@ export function registerTools(
           )
           .min(1)
           .max(500)
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ deck, cards }) =>
       text(
@@ -508,7 +535,8 @@ export function registerTools(
         data: z.string().optional().describe('The image as base64 (no data: prefix); needs file_name'),
         file_name: z.string().optional().describe('Name to store it under, with extension, e.g. "krebs-zyklus.png"'),
         width: z.number().int().min(16).max(2000).optional().describe('Display width in pixels for the returned <img>')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     async ({ url, path, data, file_name, width }) => {
       if ([url, path, data].filter(Boolean).length !== 1) throw new Error('Give exactly one of url, path or data')
@@ -548,7 +576,8 @@ export function registerTools(
         tags: z.string().optional(),
         deck_id: deckId.optional(),
         variants: variants.optional().describe('Replaces all of the card\'s variants; [] removes them; leave out to keep them')
-      }
+      },
+      annotations: { destructiveHint: true }
     },
     ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
@@ -573,7 +602,8 @@ export function registerTools(
       description: `${description('update_cards')} Each entry changes one card like update_card; fields left out stay.`,
       // each entry is checked on its own in the handler, so one wrong entry does not refuse the others; the
       // assistant still sees the entry's fields
-      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) }
+      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) },
+      annotations: { destructiveHint: true }
     },
     ({ cards }) => {
       const checked = cards.map((raw) => ({ raw, entry: batchEntry.safeParse(raw) }))
@@ -654,7 +684,8 @@ export function registerTools(
         ids,
         add: z.array(z.string().min(1)).default([]).describe('Tags to add; a card keeps its others'),
         remove: z.array(z.string().min(1)).default([]).describe('Tags to remove')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ ids: cardIds, add, remove }) => {
       if (!add.length && !remove.length) throw new Error('Give tags to add or remove')
@@ -691,7 +722,7 @@ export function registerTools(
 
   server.registerTool(
     'suspend_cards',
-    { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
+    { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) }, annotations: { destructiveHint: false } },
     ({ ids: cardIds, suspended }) =>
       text({
         undo_token: changing(
@@ -703,7 +734,7 @@ export function registerTools(
 
   server.registerTool(
     'bookmark_cards',
-    { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) } },
+    { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) }, annotations: { destructiveHint: false } },
     ({ ids: cardIds, bookmarked }) =>
       text({
         undo_token: changing(
@@ -715,7 +746,7 @@ export function registerTools(
 
   server.registerTool(
     'move_cards',
-    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
+    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId }, annotations: { destructiveHint: false } },
     ({ ids: cardIds, deck_id }) => {
       const target = deckById(deck_id)
       const undoToken = changing(
@@ -741,7 +772,7 @@ export function registerTools(
 
   server.registerTool(
     'undo_change',
-    { description: description('undo_change'), inputSchema: { token: z.number().int() } },
+    { description: description('undo_change'), inputSchema: { token: z.number().int() }, annotations: { destructiveHint: true } },
     ({ token }) => {
       const { relocated } = changing(
         () => service.undoChange(token),
@@ -793,7 +824,8 @@ export function registerTools(
     'answer_card',
     {
       description: description('answer_card'),
-      inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) }
+      inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) },
+      annotations: { destructiveHint: false }
     },
     ({ card_id, rating }) => {
       const { leech } = changing(
@@ -937,7 +969,8 @@ export class InternalMcp {
     private readonly onChange: (change: ExternalChange) => void,
     private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
     private readonly notes?: NotesAccess,
-    private readonly data?: DataAccess
+    private readonly data?: DataAccess,
+    private readonly questions: PluginQuestions = new PluginQuestions(() => false)
   ) {}
 
   async endpoint(pluginId: string): Promise<McpEndpoint | null> {
@@ -953,14 +986,27 @@ export class InternalMcp {
 
   revoke(pluginId: string): void {
     this.tokens.delete(pluginId)
+    this.questions.denyPlugin(pluginId)
   }
 
-  private knows(request: IncomingMessage): boolean {
-    return [...this.tokens.values()].some((token) => tokenMatches(request, token))
+  private callerOf(request: IncomingMessage): { pluginId: string; token: string } | null {
+    const caller = [...this.tokens].find(([, token]) => tokenMatches(request, token))
+    return caller ? { pluginId: caller[0], token: caller[1] } : null
+  }
+
+  private async confirm({ pluginId, token }: { pluginId: string; token: string }, { wants, text, action }: ToolQuestion, signal: AbortSignal): Promise<boolean> {
+    if (this.tokens.get(pluginId) !== token) return false
+    const name = this.data?.plugins.list().find((plugin) => plugin.id === pluginId)?.name ?? pluginId
+    return this.questions.ask(pluginId, { title: `${shortened(name)} wants to ${wants}`, text, action }, signal)
   }
 
   private async start(): Promise<string | null> {
-    const started = await listenMcp(0, (request) => (this.knows(request) ? (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data) : null))
+    const started = await listenMcp(0, (request) => {
+      const caller = this.callerOf(request)
+      if (!caller) return null
+      const confirm: Confirm = (question, signal) => this.confirm(caller, question, signal)
+      return (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data, confirm)
+    })
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null
@@ -975,6 +1021,7 @@ export class InternalMcp {
     this.server = null
     this.started = null
     this.tokens.clear()
+    this.questions.denyAll()
     if (server) this.stopping = closeMcp(server)
     await this.stopping
   }

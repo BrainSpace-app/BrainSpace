@@ -515,6 +515,13 @@ export interface PluginNotice {
   at: number
 }
 
+export interface PluginQuestion {
+  id: string
+  title: string
+  text: string
+  action: string
+}
+
 /** The ways a window module and the app talk about plug-ins; event names of main → window. */
 export const PLUGIN_EVENTS = {
   changed: 'plugins:changed',
