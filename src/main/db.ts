@@ -1475,21 +1475,21 @@ export class Store {
     }
     if (!own) return { counts, card: null }
 
-    const scope = JSON.stringify(ids)
-    const learning = (until: number): StoredCard | null => {
-      const row = this.db
-        .prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due <= ? ORDER BY due, id LIMIT 1`)
-        .get(scope, until) as { id: number } | undefined
-      return row ? this.getCard(row.id) : null
-    }
     // the next new card comes when as large a share of today's new cards as of its reviews is done, so new
     // cards are spread over the reviews (Anki's "mix with reviews")
     const newTotal = newDone + fresh.length
     const reviewTotal = reviewDone + reviews.length
     const newTurn = fresh.length > 0 && (reviews.length === 0 || (newDone + 1) * reviewTotal < (reviewDone + 1) * newTotal)
     const pick = newTurn ? fresh[0] : (reviews[0] ?? fresh[0])
-    const card = learning(now) ?? (pick ? this.getCard(pick.id) : null) ?? learning(now + LEARN_AHEAD_MS)
+    const card = this.learningCard(ids, now) ?? (pick ? this.getCard(pick.id) : null) ?? this.learningCard(ids, now + LEARN_AHEAD_MS)
     return { counts, card }
+  }
+
+  learningCard(deckIds: readonly number[], until: number): StoredCard | null {
+    const row = this.db
+      .prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due <= ? ORDER BY due, id LIMIT 1`)
+      .get(JSON.stringify(deckIds), until) as { id: number } | undefined
+    return row ? this.getCard(row.id) : null
   }
 
   private count(scope: string, where: string, ...params: number[]): number {
