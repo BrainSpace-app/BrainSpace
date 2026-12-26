@@ -21,10 +21,11 @@
     "check:binaries": "node scripts/check-binaries.mjs",
     "lint": "electrobun prepare && eslint .",
     "licenses": "node scripts/licenses.mjs",
-    "mobile:build": "vite build -c mobile/vite.config.ts && cap sync",
+    "mobile:build": "vite build -c mobile/vite.config.ts && node scripts/mobile-identity.mjs && cap sync",
     "mobile:android": "cap open android",
     "mobile:ios": "cap open ios",
     "mobile:apk": "pnpm mobile:build && cd mobile/android && ./gradlew assembleDebug",
+    "mobile:apk:release": "pnpm mobile:build && cd mobile/android && ./gradlew assembleRelease",
     "prepare": "husky"
   },
   "dependencies": {

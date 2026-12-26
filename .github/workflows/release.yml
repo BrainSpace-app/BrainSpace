@@ -51,7 +51,10 @@ jobs:
           elif grep -q "release not found" "$lookup_error"; then
             prerelease=()
             [[ "$tag" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BrainSpace ${tag#v}" --generate-notes "${prerelease[@]}"
+            notes=()
+            [ -s .github/release-notes.md ] && notes=(--notes-file .github/release-notes.md)
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BrainSpace ${tag#v}" --generate-notes \
+              "${notes[@]}" "${prerelease[@]}"
           else
             echo "::error::cannot look up the release $tag: $(cat "$lookup_error")"
             exit 1
@@ -68,6 +71,8 @@ jobs:
       tag: ${{ needs.draft.outputs.tag }}
     secrets:
       SERVER_REPO_TOKEN: ${{ secrets.SERVER_REPO_TOKEN }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
 
   publish:
     name: Publish

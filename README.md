@@ -19,7 +19,10 @@ BrainSpace is a free study app for macOS, Windows and Linux.
 - **[Sync](docs/usage.md#sync-across-devices)** across your devices if you want to, end-to-end encrypted.
 - **[Plug-ins](docs/help/plugins.md)** add what you are missing. Install only those you trust.
 
-The app is not signed yet. If your system blocks it, see [Troubleshooting](docs/help/troubleshooting.md).
+On Android, [add BrainSpace to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/BrainSpace-labs/BrainSpace) to install the
+[mobile app](docs/mobile.md) and get its updates.
+
+The desktop app is not signed yet. If your system blocks it, see [Troubleshooting](docs/help/troubleshooting.md).
 
 ## Development
 
@@ -31,7 +34,7 @@ pnpm dev
 ```
 
 See [Contributing](CONTRIBUTING.md), the [development reference](docs/development.md), [writing plug-ins](docs/plugins.md)
-and the [mobile app](docs/mobile.md) for Android and iOS, which you build and install yourself.
+and the [mobile app](docs/mobile.md) for Android and iOS.
 
 ## License
 

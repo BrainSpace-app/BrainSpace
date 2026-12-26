@@ -1,4 +1,4 @@
-package io.github.brainspaceapp.brainspace;
+package io.github.brainspacelabs.brainspace;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

@@ -1,14 +1,23 @@
 apply plugin: 'com.android.application'
 
+def identityFile = file('identity.properties')
+if (!identityFile.exists()) {
+    throw new GradleException('identity.properties is missing, run pnpm mobile:build first')
+}
+def identity = new Properties()
+identityFile.withInputStream { identity.load(it) }
+
+def releaseKeystore = System.getenv('ANDROID_KEYSTORE_FILE')
+
 android {
-    namespace = "io.github.brainspaceapp.brainspace"
+    namespace = "io.github.brainspacelabs.brainspace"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "io.github.brainspaceapp.brainspace"
+        applicationId identity.getProperty('applicationId')
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode identity.getProperty('versionCode').toInteger()
+        versionName identity.getProperty('versionName')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +25,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'brainspace'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.findByName('release')
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

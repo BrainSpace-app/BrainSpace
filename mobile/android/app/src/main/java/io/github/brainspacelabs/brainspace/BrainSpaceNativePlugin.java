@@ -1,4 +1,4 @@
-package io.github.brainspaceapp.brainspace;
+package io.github.brainspacelabs.brainspace;
 
 import android.app.Activity;
 import android.content.Context;
