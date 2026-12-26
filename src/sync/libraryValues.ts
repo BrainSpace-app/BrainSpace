@@ -1,6 +1,7 @@
 import { isObject } from '../shared/objects'
 import { CALENDAR_SETTING, readCalendarEvents, type CalendarEvent } from '../shared/calendar'
 import type { ExamEvent, ExamModule } from '../shared/exam'
+import { mergeText } from '../shared/mergeText'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { readPdfAnnotations, type PdfAnnotation } from '../shared/pdfs'
 import { readSpaces, type Space, type SpaceGroup, type SpaceModule } from '../shared/spaces'
@@ -96,6 +97,21 @@ function localId(module: Json, places: Places): Json {
   if (!places.shared || !isAutomaticItem(id)) return module
   const key = itemKey(module as unknown as SpaceModule)
   return key === null ? module : { ...module, id: `${automaticId(key)}${REPEAT.exec(id)?.[0] ?? ''}` }
+}
+
+export function mergeMark(base: string, mine: string, theirs: string): string {
+  const [before, own, other] = [base, mine, theirs].map((json) => readPdfAnnotations([parse(json)])[0])
+  if (!before || !own || !other) return mine
+  const pick = <K extends keyof PdfAnnotation>(key: K): PdfAnnotation[K] => (JSON.stringify(own[key]) === JSON.stringify(before[key]) ? other[key] : own[key])
+  const later = other.updatedAt > own.updatedAt ? other : own
+  return JSON.stringify({
+    ...own,
+    color: pick('color'),
+    rects: pick('rects'),
+    quote: pick('quote'),
+    comment: mergeText(before.comment, own.comment, other.comment) ?? later.comment,
+    updatedAt: later.updatedAt
+  } satisfies PdfAnnotation)
 }
 
 export const isWithheld = (module: SpaceModule, places: Places): boolean => encodeModule(module, places) === null

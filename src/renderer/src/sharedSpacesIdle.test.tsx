@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DataChange } from '../../shared/dataChange'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
+import { onPdfsChanged } from './pdfSession'
 import { loadSettings } from './settings'
 
 const loaded = vi.hoisted(() => new Set<string>())
@@ -104,6 +105,16 @@ it('reads only what a change names', async () => {
   expect(await reads({ ...nothing, tree: true })).toEqual(['noteTree'])
   expect(await reads({ ...nothing, cards: true })).toContain('decks')
   expect(await reads()).toEqual(['settings', 'decks', 'noteTree'])
+})
+
+it('tells an open PDF which marks came, once for a burst', async () => {
+  await start({ spaces: { Algebra: space } })
+  const told: unknown[] = []
+  const stop = onPdfsChanged((paths) => told.push(paths))
+  for (const path of ['Algebra/Slides.pdf', 'Algebra/Groups.md', 'Algebra/Script.pdf']) onDataChanged({ cards: false, settings: false, tree: false, written: [path] })
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 400)))
+  stop()
+  expect(told).toEqual([['Algebra/Slides.pdf', 'Algebra/Script.pdf']])
 })
 
 it('loads the dialogs when one opens', async () => {

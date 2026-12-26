@@ -159,6 +159,9 @@ With an older sync server, changes take a little longer.
 When two people change the same place of a note, you find a second version next to it. What someone deletes goes to the
 Trash of the others.
 
+Highlights, regions, pins and comments on a PDF appear for the others while they have it open. When two people write
+another text on the same line of one comment, the later one stays.
+
 An exam countdown shows everyone the same date. If you linked it to an exam in your [calendar](help:calendar) that
 belongs to this space, that exam moves when someone changes the date. The rest of your calendar stays yours.
 
