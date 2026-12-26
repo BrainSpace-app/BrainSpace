@@ -527,3 +527,10 @@ it('undoes a change only with the tool for its kind', async () => {
   await call(client, 'undo_space_change', { undo_token })
   expect(await call(client, 'list_spaces')).toEqual([])
 })
+
+it('keeps a deck as it is when the deck to move it below does not exist', async () => {
+  const client = await connect((await mcp.configure({ enabled: true, port })).token)
+  const deck = service.createDeck('D')
+  await expect(call(client, 'update_deck', { deck_id: deck.id, name: 'E', parent_id: 999 })).rejects.toThrow('There is no deck 999')
+  expect(service.decks().find((d) => d.id === deck.id)?.name).toBe('D')
+})

@@ -380,6 +380,7 @@ export function registerTools(
     },
     ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
       const deck = deckById(deck_id)
+      service.knownDeck(parent_id)
       if (background_image && media.read(background_image) === null) throw new Error(`There is no image "${background_image}"; add_image stores one`)
       changing(() => {
         if (name !== undefined && name !== deck.name) service.renameDeck(deck_id, name)
