@@ -20,7 +20,7 @@ let host: HTMLElement
 
 const render = (card: Parameters<typeof ReviewTypes>[0]['card'], onSave: (v: Variant[]) => void): void =>
   act(() => root.render(<ReviewTypes card={card} notify={() => {}} onBack={() => {}} onSave={onSave} onClose={() => {}} writing={false} />))
-const click = (label: string): void => act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click())
+const click = (label: string): void => act(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes(label))!.click())
 const save = (): void => click('Save types')
 const edit = (variants: Variant[]): void => {
   edited = variants

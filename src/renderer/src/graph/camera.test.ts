@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { cameraOn, fitCamera, glideCamera, glideZoom, layerFor, layerPlace, MAX_ZOOM, MIN_ZOOM, screenAt, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
+import type { Point } from '../edgeBundles'
+import { cameraOn, fitCamera, glideZoom, layerFor, layerPlace, MAX_ZOOM, MIN_ZOOM, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
+import type { Camera, Size } from './scene'
 
 const view = { width: 800, height: 600 }
+
+const screenAt = (camera: Camera, view: Size, p: Point): Point => ({
+  x: p.x * camera.k + view.width / 2 + camera.x,
+  y: p.y * camera.k + view.height / 2 + camera.y
+})
 
 describe('fitCamera', () => {
   it('shows all of the bounds, in the middle, with room at the edges', () => {
@@ -26,8 +33,8 @@ describe('fitCamera', () => {
   })
 })
 
-describe('worldAt and screenAt', () => {
-  it('undo each other', () => {
+describe('worldAt', () => {
+  it('undoes the way a world point is shown on screen', () => {
     const camera = { x: 30, y: -12, k: 1.7 }
     const world = worldAt(camera, view, 123, 456)
     const back = screenAt(camera, view, world)
@@ -54,16 +61,16 @@ describe('zoomAt', () => {
   })
 })
 
-describe('glideCamera', () => {
+describe('tweenCamera to a target', () => {
   const from = { x: 100, y: 50, k: 0.5 }
   const target = { x: 300, y: -200, r: 40, most: 8 }
 
   it('starts where the camera is and ends on the target, filling most of the view', () => {
-    const start = glideCamera(from, target, view, 0)
+    const start = tweenCamera(from, cameraOn(target, view), 0)
     expect(start.x).toBeCloseTo(from.x)
     expect(start.y).toBeCloseTo(from.y)
     expect(start.k).toBeCloseTo(from.k)
-    const end = glideCamera(from, target, view, 1)
+    const end = tweenCamera(from, cameraOn(target, view), 1)
     // 80 % of the shorter side for the circle's diameter
     expect(end.k).toBeCloseTo((0.8 * 600) / 80)
     expect(end.k).toBeCloseTo(glideZoom(target, view))
@@ -73,11 +80,11 @@ describe('glideCamera', () => {
   })
 
   it('zooms in no further than the target allows', () => {
-    expect(glideCamera(from, { ...target, most: 2 }, view, 1).k).toBeCloseTo(2)
+    expect(tweenCamera(from, cameraOn({ ...target, most: 2 }, view), 1).k).toBeCloseTo(2)
   })
 
   it('moves steadily closer', () => {
-    const zooms = [0, 0.25, 0.5, 0.75, 1].map((t) => glideCamera(from, target, view, t).k)
+    const zooms = [0, 0.25, 0.5, 0.75, 1].map((t) => tweenCamera(from, cameraOn(target, view), t).k)
     expect([...zooms].sort((a, b) => a - b)).toEqual(zooms)
   })
 })

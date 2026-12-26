@@ -394,8 +394,8 @@ function decorate(state: EditorState, imageSrc: (address: string) => string, not
 /** `imageSrc` gives where an image's address in the note loads from ('' when it may not load). */
 export function livePreview(
   onOpenNote: (name: string) => void,
-  imageSrc: (address: string) => string = safeHref,
-  noteExists: (link: string) => boolean = () => true
+  imageSrc: (address: string) => string,
+  noteExists: (link: string) => boolean
 ): Extension {
   const preview = StateField.define<DecorationSet>({
     create: (state) => decorate(state, imageSrc, noteExists),

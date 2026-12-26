@@ -50,7 +50,7 @@ export function AppleCalendarSettings() {
           </SettingRow>
         ) : error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       </SettingsSection>
-      {connected && state && (
+      {connected && (
         <>
           <SettingsSection title="Show from Apple Calendar">
             <p className={styles.hint}>Selected calendars appear read-only on the calendar and start page. Study planning checks them for conflicts. These choices stay on this Mac.</p>

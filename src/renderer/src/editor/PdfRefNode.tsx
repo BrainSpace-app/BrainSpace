@@ -45,7 +45,7 @@ export class PdfRefNode extends DecoratorNode<React.JSX.Element> {
         return {
           conversion: (dom) => {
             const ref = dom.getAttribute('data-pdf-ref') ?? ''
-            const label = dom.textContent?.trim() || ref
+            const label = dom.textContent.trim() || ref
             return { node: parsePdfRef(ref) ? $createPdfRefNode(ref, label) : null }
           },
           priority: 2

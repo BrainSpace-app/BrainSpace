@@ -4,7 +4,6 @@ import {
   DecoratorNode,
   type DOMConversionMap,
   type DOMExportOutput,
-  type EditorConfig,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
@@ -58,7 +57,7 @@ export class CodeNode extends DecoratorNode<React.JSX.Element> {
   static importDOM(): DOMConversionMap {
     return {
       pre: () => ({
-        conversion: (pre) => ({ node: $createCodeNode((pre.textContent ?? '').replace(/\n$/, ''), languageOf(pre)) }),
+        conversion: (pre) => ({ node: $createCodeNode(pre.textContent.replace(/\n$/, ''), languageOf(pre)) }),
         priority: 3
       })
     }
@@ -83,7 +82,7 @@ export class CodeNode extends DecoratorNode<React.JSX.Element> {
     writable.__language = language
   }
 
-  createDOM(_config: EditorConfig): HTMLElement {
+  createDOM(): HTMLElement {
     const div = document.createElement('div')
     div.className = 'editor-code'
     return div

@@ -129,21 +129,6 @@ export function Modal({
   )
 }
 
-/** A destructive button that asks for a second click. */
-export function DangerButton({ label, onConfirm }: { label: string; onConfirm: () => void }) {
-  const [armed, setArmed] = useState(false)
-  useEffect(() => {
-    if (!armed) return
-    const timer = setTimeout(() => setArmed(false), 3000)
-    return () => clearTimeout(timer)
-  }, [armed])
-  return (
-    <button type="button" className="danger" onClick={() => (armed ? onConfirm() : setArmed(true))}>
-      {armed ? 'Click again to confirm' : label}
-    </button>
-  )
-}
-
 /**
  * Closing a form with unsaved input asks first (#90): `close` shows the question instead of closing, and closes at
  * once when nothing is unsaved; `question` goes into the modal's `notice`. `close(then)` asks the same before `then`

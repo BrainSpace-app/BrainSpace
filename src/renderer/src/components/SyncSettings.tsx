@@ -429,10 +429,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             Sync now
           </Button>
         </SettingRow>
-        {place === 'server' && status.target?.kind === 'server' && <SignIns unlocked={!status.locked} notify={notify} />}
-        {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
-        {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} unlocked={!status.locked} notify={notify} />}
-        {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} unlocked={!status.locked} notify={notify} />}
+        {place === 'server' && status.target.kind === 'server' && <SignIns unlocked={!status.locked} notify={notify} />}
+        {place === 'server' && status.target.kind === 'server' && <Invitations status={status} notify={notify} />}
+        {place === 'server' && status.target.kind === 'server' && <SignInMethods address={status.target.url} unlocked={!status.locked} notify={notify} />}
+        {place === 'server' && status.target.kind === 'server' && <ServerAccount address={status.target.url} unlocked={!status.locked} notify={notify} />}
         {status.error && !status.signedOut && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
@@ -465,7 +465,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         )}
         <div className={`${styles.actions} ${styles.footer}`}>
           {!signsOut && leave}
-          {place === 'server' && status.target?.kind === 'server' &&
+          {place === 'server' && status.target.kind === 'server' &&
             (signingOut ? (
               <>
                 <span className="muted small">
@@ -817,16 +817,13 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
                 </>
               }
             >
-              {list.length === 0 && blocked.length === 0 ? (
-                <span className="muted small">None waiting.</span>
-              ) : (
-                <ul className={styles.sessions}>
+              <ul className={styles.sessions}>
           {list.map((i) => (
             <li key={`${i.owner}/${i.doc}`} className={styles.session}>
               <span className={styles.sessionInfo}>
                 <span>{i.deckName ? `“${i.deckName}” from ${i.owner}` : `A deck from ${i.owner}`}</span>
                 <span className="muted small">
-                  {role(i.role)}, offered {when(new Date(i.invitedAt).toISOString())}
+                  {role(i.role)}, offered {time(i.invitedAt)}
                 </span>
               </span>
               <span className={styles.actions}>
@@ -881,8 +878,7 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
               </Button>
             </li>
           ))}
-                </ul>
-              )}
+              </ul>
             </Modal>
           )}
         </>

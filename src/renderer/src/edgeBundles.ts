@@ -41,7 +41,7 @@ export function centres<N extends { x?: number; y?: number }>(nodes: readonly N[
 /** The width of a strand of this many links, in screen pixels: about one link's line for one, up to 10. */
 export const strandWidth = (links: number): number => Math.min(10, 0.6 + 0.9 * Math.sqrt(links))
 
-const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+export const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
 /**
  * The curve of a link from `from` to `to` through these middles in order (its topics' and groups'), each pulled
@@ -76,13 +76,4 @@ export function linkMiddles(
   if (a.group !== null && b.group !== null && a.group !== b.group) middles.push(groupMiddle(a.group), groupMiddle(b.group))
   if (b.topic !== null) middles.push(topicMiddle(b.topic))
   return middles.filter((p) => p !== undefined)
-}
-
-/** A point on a path, for t from 0 to 1 (each segment an equal share). */
-export function pathPoint(path: readonly Segment[], t: number): Point {
-  const scaled = Math.min(path.length - 1e-9, Math.max(0, t * path.length))
-  const { from, control, to } = path[Math.floor(scaled)]
-  const s = scaled - Math.floor(scaled)
-  const u = 1 - s
-  return { x: u * u * from.x + 2 * u * s * control.x + s * s * to.x, y: u * u * from.y + 2 * u * s * control.y + s * s * to.y }
 }

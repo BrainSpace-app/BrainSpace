@@ -91,8 +91,7 @@ export function Dashboard({
   const [addingSub, setAddingSub] = useState(false)
   const [cardQuery, setCardQuery] = useState('')
   const [cardCount, setCardCount] = useState({ count: 0, more: false })
-  const [defaultBlocks, setDefaultBlocks] = useSetting('dashboard', readLayout)
-  const blocks = defaultBlocks
+  const [blocks, setBlocks] = useSetting('dashboard', readLayout)
   /** The text or image block whose content is being changed. */
   const [editingBlock, setEditingBlock] = useState<string | null>(null)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -104,9 +103,6 @@ export function Dashboard({
   const context = useContextMenu()
   const pluginFormats = usePluginFormatItems(null, notify, reload)
 
-  // --- layout changes ---
-
-  const setBlocks = (update: (all: Block[]) => Block[]): void => setDefaultBlocks(update)
   const change = (id: string, patch: Partial<Block>): void => setBlocks((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)))
   const remove = (block: Block): void =>
     setBlocks((all) => (isSection(block.kind) ? all.map((b) => (b.id === block.id ? { ...b, hidden: true } : b)) : all.filter((b) => b.id !== block.id)))
@@ -122,8 +118,8 @@ export function Dashboard({
   }
   const resetLayout = (): void => {
     const before = blocks
-    setDefaultBlocks(DEFAULT_LAYOUT)
-    notify('Layout reset', 'ok', () => Promise.resolve(setDefaultBlocks(before)))
+    setBlocks(DEFAULT_LAYOUT)
+    notify('Layout reset', 'ok', () => Promise.resolve(setBlocks(before)))
   }
   const move = (id: string, target: string, after: boolean): void =>
     setBlocks((all) => {
@@ -168,12 +164,9 @@ export function Dashboard({
     }
   })
 
-  // --- numbers summed over the top-level decks ---
-
   const { counts, progress, total, due } = totals(decks)
 
-
-  const pageItems: MenuItem[] = [
+  const menu: MenuItem[] = [
         ['New deck', openSubdeckForm],
         ['Import deck file…', onImportDeckFile],
         ['Import Anki package…', () => run(() => importApkg(notify, reload))],
@@ -181,7 +174,6 @@ export function Dashboard({
         ...pluginFormats.exports,
         ['Card graph', () => onGraph(null)]
   ]
-  const menu: MenuItem[] = pageItems
 
   const deckMenu = (d: DeckInfo): MenuItem[] => [
     ['Open', () => onOpen(d.id)],
@@ -254,11 +246,7 @@ export function Dashboard({
     progress: {
       extra: <span className="muted">{wellKnownShare(progress)}% well known</span>,
       // below the bar: in a half-width section the header has no room for a button
-      body: (
-        <>
-          <ProgressBar progress={progress} legend />
-        </>
-      )
+      body: <ProgressBar progress={progress} legend />
     },
     notes: { body: <DashboardNotes onOpen={onOpenNote} /> },
     heatmap: { body: <Heatmap deckId={null} version={version} notify={notify} /> },
@@ -269,34 +257,32 @@ export function Dashboard({
         </button>
       ),
       body: (
-        <>
-          <div className={`deck-tiles ${layout}`}>
-            {children.map((d) => (
-              <DeckTile
-                key={d.id}
-                deck={d}
-                decks={decks}
-                onOpen={onOpen}
-                onStudy={onStudy}
-                menu={deckMenu(d)}
-                onContextMenu={(e) => context.show(e, deckMenu(d))}
-              />
-            ))}
-            {addingSub && (
-              <NewDeckTile
-                parent={null}
-                onCancel={() => setAddingSub(false)}
-                onCreate={(name) =>
-                  run(async () => {
-                    await window.api.createDeck(name, null)
-                    setAddingSub(false)
-                    await reload()
-                  })
-                }
-              />
-            )}
-          </div>
-        </>
+        <div className={`deck-tiles ${layout}`}>
+          {children.map((d) => (
+            <DeckTile
+              key={d.id}
+              deck={d}
+              decks={decks}
+              onOpen={onOpen}
+              onStudy={onStudy}
+              menu={deckMenu(d)}
+              onContextMenu={(e) => context.show(e, deckMenu(d))}
+            />
+          ))}
+          {addingSub && (
+            <NewDeckTile
+              parent={null}
+              onCancel={() => setAddingSub(false)}
+              onCreate={(name) =>
+                run(async () => {
+                  await window.api.createDeck(name, null)
+                  setAddingSub(false)
+                  await reload()
+                })
+              }
+            />
+          )}
+        </div>
       )
     },
     stats: {

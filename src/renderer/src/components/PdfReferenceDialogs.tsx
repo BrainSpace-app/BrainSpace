@@ -256,7 +256,7 @@ export function SendToDeckDialog({
     defaultDeckId && decks.some((d) => d.id === defaultDeckId) ? defaultDeckId : (spaceDeck?.id ?? decks[0]?.id ?? 1)
   const [deckId, setDeckId] = useState<number>(initialDeck)
   const [placement, setPlacement] = useState<'front' | 'back'>('back')
-  const [frontText, setFrontText] = useState(() => (payload.comment.trim() ? payload.comment.trim() : ''))
+  const [frontText, setFrontText] = useState(() => payload.comment.trim())
   const [backText, setBackText] = useState(() => payload.quote.trim())
   const [start] = useState({ frontText, backText })
   const [tags, setTags] = useState(defaultTags)

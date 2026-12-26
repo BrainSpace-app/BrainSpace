@@ -3,8 +3,6 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { Hint } from './HintButton'
 
-// Small building blocks shared by the pages.
-
 /** A square button that shows only an icon; `title` is its tooltip, also on keyboard focus, and its accessible name. */
 export function IconButton({
   icon,

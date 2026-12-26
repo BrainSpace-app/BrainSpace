@@ -22,12 +22,6 @@ export const worldAt = (camera: Camera, view: Size, px: number, py: number): Poi
   y: (py - view.height / 2 - camera.y) / camera.k
 })
 
-/** In CSS pixels from the view's top left. */
-export const screenAt = (camera: Camera, view: Size, p: Point): Point => ({
-  x: p.x * camera.k + view.width / 2 + camera.x,
-  y: p.y * camera.k + view.height / 2 + camera.y
-})
-
 export const seenBox = (camera: Camera, size: Size): Box => ({
   left: (-size.width / 2 - camera.x) / camera.k,
   right: (size.width / 2 - camera.x) / camera.k,
@@ -55,8 +49,6 @@ export function tweenCamera(from: Camera, to: Camera, t: number): Camera {
   const [x, y] = [-from.x / from.k, -from.y / from.k]
   return { x: -(x + (-to.x / to.k - x) * e) * k, y: -(y + (-to.y / to.k - y) * e) * k, k }
 }
-
-export const glideCamera = (from: Camera, target: Target, view: Size, t: number): Camera => tweenCamera(from, cameraOn(target, view), t)
 
 /** The share of the view the scene's layer reaches beyond it on each side, at best and when memory is short. */
 const LAYER_MARGINS = [0.2, 0.1]

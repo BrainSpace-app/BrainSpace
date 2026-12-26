@@ -60,7 +60,7 @@ const renderList = async (): Promise<void> => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 250)))
 }
 const button = (name: string): HTMLButtonElement => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
-const buttonWithText = (text: string): HTMLButtonElement => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+const buttonWithText = (text: string): HTMLButtonElement => [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === text)!
 
 it('marks only the bookmarked cards in the list', async () => {
   await renderList()

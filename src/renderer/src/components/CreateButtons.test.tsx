@@ -26,7 +26,7 @@ async function choose(name: string) {
     button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-  act(() => items.find((item) => item.textContent?.trim() === name)!.click())
+  act(() => items.find((item) => item.textContent.trim() === name)!.click())
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 }
 

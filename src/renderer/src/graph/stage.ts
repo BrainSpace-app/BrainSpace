@@ -416,7 +416,6 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     drag = null
     putDown()
   }
-  const onEnter = (): void => measure()
   const onLeave = (): void => {
     pointer = null
     tip(null, null)
@@ -460,17 +459,16 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     theme = null
     redraw()
   }
-  const onSeen = (): void => wake()
   // the theme is set on the page's root (appearance.ts), or follows the system
   const themeWatch = new MutationObserver(onTheme)
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-tinted', 'data-custom-accent', 'style'] })
   const scheme = window.matchMedia('(prefers-color-scheme: dark)')
   scheme.addEventListener('change', onTheme)
-  document.addEventListener('visibilitychange', onSeen)
-  window.addEventListener('focus', onSeen)
+  document.addEventListener('visibilitychange', wake)
+  window.addEventListener('focus', wake)
   const stopWatchingMotion = watchReducedMotion(() => {
     reducedMotion = prefersReducedMotion()
-    onSeen()
+    wake()
   })
 
   const listeners: [string, EventListener, AddEventListenerOptions?][] = [
@@ -478,7 +476,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     ['pointermove', onMove as EventListener],
     ['pointerup', onUp as EventListener],
     ['pointercancel', onCancel],
-    ['pointerenter', onEnter],
+    ['pointerenter', measure],
     ['pointerleave', onLeave],
     ['wheel', onWheel as EventListener, { passive: false }],
     ['gesturestart', onGestureStart],
@@ -533,8 +531,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       observer.disconnect()
       themeWatch.disconnect()
       scheme.removeEventListener('change', onTheme)
-      document.removeEventListener('visibilitychange', onSeen)
-      window.removeEventListener('focus', onSeen)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('focus', wake)
       stopWatchingMotion()
       ratioQuery?.removeEventListener('change', onRatio)
       for (const [type, listener] of listeners) canvas.removeEventListener(type, listener)

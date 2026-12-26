@@ -54,7 +54,7 @@ const press = async (target: EventTarget, key: string): Promise<KeyboardEvent> =
   })
   return event
 }
-const button = (label: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!
+const button = (label: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent.includes(label))!
 
 it('leaves Enter and space to the focused button, and still rates with the number keys', async () => {
   await show('practice')

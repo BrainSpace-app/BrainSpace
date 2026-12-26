@@ -1,3 +1,5 @@
+import { errorMessage } from './util'
+
 /** A file or folder dragged in from the computer, read through before anything is written. */
 export type Dropped = { kind: 'file'; name: string; file: File } | { kind: 'folder'; name: string; children: Dropped[] }
 
@@ -16,15 +18,13 @@ export interface Writer {
   saveFile(folder: string, name: string, file: Blob): Promise<string>
 }
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-
 /** A dropped folder whose name is taken is made as "Name 2", "Name 3", like a file; any other failure stays one. */
 async function createNumbered(writer: Writer, parent: string, name: string): Promise<string> {
   for (let n = 1; ; n++) {
     try {
       return await writer.createFolder(parent, n === 1 ? name : `${name} ${n}`)
     } catch (e) {
-      if (n >= 100 || !/already exists/.test(message(e))) throw e
+      if (n >= 100 || !/already exists/.test(errorMessage(e))) throw e
     }
   }
 }
@@ -78,7 +78,7 @@ export async function writeDropped(item: Dropped, into: string, writer: Writer, 
     try {
       return await writer.saveFile(folder, file.name, file.file)
     } catch (e) {
-      failed.push({ name: file.name, error: message(e) })
+      failed.push({ name: file.name, error: errorMessage(e) })
       return null
     } finally {
       onFiles(1)
@@ -92,7 +92,7 @@ export async function writeDropped(item: Dropped, into: string, writer: Writer, 
     try {
       made = await createNumbered(writer, parent, folder.name)
     } catch (e) {
-      failed.push({ name: folder.name, error: message(e) })
+      failed.push({ name: folder.name, error: errorMessage(e) })
       onFiles(countFiles(folder.children))
       return null
     }

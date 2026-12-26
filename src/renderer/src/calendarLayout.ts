@@ -101,7 +101,7 @@ export function eventDurationMinutes(event: CalendarEvent): number {
 
 export function layoutTimedEvents(dayOccurrences: Occurrence[]): PlacedEvent[] {
   const items = dayOccurrences
-    .filter((o) => !isAllDayOccurrence(o.event) && o.event.time !== null)
+    .filter((o) => !isAllDayOccurrence(o.event))
     .map((occurrence) => {
       const startMin = timeToMinutes(occurrence.event.time!)
       const endMin = Math.min(DAY_MINUTES, startMin + eventDurationMinutes(occurrence.event))

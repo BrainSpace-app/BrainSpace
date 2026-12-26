@@ -1,9 +1,9 @@
 import type { CardGraph, CardGraphEdge } from '../../../shared/api'
-import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
+import { BUNDLE_STRENGTH, bundledPath, lerp, linkMiddles, strandWidth, type Point } from '../edgeBundles'
 import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, nodeOrder, openness, type Box, type Disc, type Pair } from '../graphLayout'
 import { brainPositions, brainSteps, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout, type Lobe } from './brainLayout'
 import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
-import { meets } from './mapScene'
+import { byStrength, meets, strengthOf } from './mapScene'
 import { inside, powerCell } from './powerCells'
 import { impulsesAt } from './pulses'
 import { foliaField, relief, waveField, WINDING_REACH, windingBorders, windingCell, type Wave } from './sulci'
@@ -20,8 +20,6 @@ const STRANDS = 30
 const NAMED_LOBE = 26
 const NAMED_FOLD = 15
 const LINKS = 4000
-// links are drawn in this many strengths, each as one path
-const STRENGTHS = 4
 // half a groove's width: `most` in world units, and for a small brain (shown larger) at most `share` of the outline's unit
 const LOBE_GROOVE = { most: 1.3, share: 0.4 }
 const FOLD_GROOVE = { most: 0.55, share: 0.18 }
@@ -89,7 +87,6 @@ const along = ({ a, c, b }: Route, t: number): Point => ({
   x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
   y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y
 })
-// the same bow as the fibres are drawn with
 const bowed = (a: Point, b: Point, turn: boolean): Route => {
   const aside = turn ? BOW : -BOW
   return { a, c: { x: (a.x + b.x) / 2 - (b.y - a.y) * aside, y: (a.y + b.y) / 2 + (b.x - a.x) * aside }, b }
@@ -223,12 +220,9 @@ const foldStep = (topic: number): number => ((mix(topic + 101) % 3) - 1) * 2.6
 
 const hsl = (h: number, s: number, l: number): string => `hsl(${((h % 360) + 360) % 360} ${Math.min(100, Math.max(0, s))}% ${Math.min(100, Math.max(0, l))}%)`
 
-function linePath(lines: readonly (readonly Point[])[], close: boolean): Path2D {
+function linePath(lines: readonly (readonly Point[])[]): Path2D {
   const path = new Path2D()
-  for (const line of lines) {
-    line.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)))
-    if (close) path.closePath()
-  }
+  for (const line of lines) line.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)))
   return path
 }
 
@@ -238,15 +232,6 @@ function polygonPath(polygon: readonly Point[]): Path2D {
   path.closePath()
   return path
 }
-
-function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
-  const parts: CardGraphEdge[][] = Array.from({ length: STRENGTHS }, () => [])
-  for (const e of edges) parts[Math.min(STRENGTHS - 1, Math.max(0, Math.floor(e.similarity * STRENGTHS)))].push(e)
-  return parts
-}
-const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
-
-const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
 export function brainTopicColor(layout: BrainLayout, colors: readonly LobeColor[], topic: number | null): string {
   const lobe = topic === null ? undefined : layout.lobeOf.get(topic)
@@ -315,7 +300,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   const lobePaths = new Map<number, Path2D>()
   const foldPaths = new Map<number, Path2D>()
   const groovePaths = new Map<string, Path2D>()
-  const lobePath = (i: number): Path2D => cached(lobePaths, i, () => linePath([windingCell(layout.lobes[i].cell, wave)], true))
+  const lobePath = (i: number): Path2D => cached(lobePaths, i, () => polygonPath(windingCell(layout.lobes[i].cell, wave)))
   // cut from the lobe's cell grown past its winding border, so that the folds, drawn within it, fill it to that border
   const foldCellsMade = new Map<number, Map<number, Point[]>>()
   const foldCells = (i: number): Map<number, Point[]> => {
@@ -332,10 +317,10 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     return cells
   }
   const foldPath = (key: number): Path2D =>
-    cached(foldPaths, key, () => linePath([windingCell(foldCells(layout.lobeOf.get(key)!).get(key) ?? [], wave)], true))
+    cached(foldPaths, key, () => polygonPath(windingCell(foldCells(layout.lobeOf.get(key)!).get(key) ?? [], wave)))
   const lobeGrooves = (): Path2D =>
-    cached(groovePaths, 'lobes', () => linePath(windingBorders(layout.lobes.map((l) => l.cell).filter((c) => c.length), wave), false))
-  const foldGrooves = (i: number): Path2D => cached(groovePaths, `folds ${i}`, () => linePath(windingBorders([...foldCells(i).values()], wave), false))
+    cached(groovePaths, 'lobes', () => linePath(windingBorders(layout.lobes.map((l) => l.cell).filter((c) => c.length), wave)))
+  const foldGrooves = (i: number): Path2D => cached(groovePaths, `folds ${i}`, () => linePath(windingBorders([...foldCells(i).values()], wave)))
   const furrowImages = new Map<'cerebrum' | 'cerebellum', { palette: Palette; canvas: HTMLCanvasElement }>()
   const furrowPicture = (palette: Palette, part: 'cerebrum' | 'cerebellum'): HTMLCanvasElement => {
     const made = furrowImages.get(part)
@@ -611,9 +596,9 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     }
     const fibre = (alpha: number): string => `rgb(${palette.fibre} / ${Math.min(1, Math.max(0, alpha)).toFixed(3)})`
     const bow = (a: Point, b: Point, turn: boolean): void => {
-      const aside = turn ? BOW : -BOW
+      const { c } = bowed(a, b, turn)
       context.moveTo(a.x, a.y)
-      context.quadraticCurveTo((a.x + b.x) / 2 - (b.y - a.y) * aside, (a.y + b.y) / 2 + (b.x - a.x) * aside, b.x, b.y)
+      context.quadraticCurveTo(c.x, c.y, b.x, b.y)
     }
     const fibreWidth = (count: number): number => Math.min(FIBRE_WIDTH, strandWidth(count)) / k
 

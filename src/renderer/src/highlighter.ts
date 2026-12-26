@@ -21,7 +21,7 @@ export function highlightCode(code: string, language: string): { html: string; l
 export function highlightHtml(html: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   for (const pre of doc.querySelectorAll('pre')) {
-    const { html: highlighted, language } = highlightCode(pre.textContent ?? '', languageOf(pre))
+    const { html: highlighted, language } = highlightCode(pre.textContent, languageOf(pre))
     pre.innerHTML = `<code class="hljs">${highlighted}</code>`
     if (language) pre.setAttribute('data-language', language)
   }

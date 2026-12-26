@@ -105,9 +105,9 @@ export function ExportDeckFileDialog({
 export async function openDeckFile(
   show: (preview: DeckFilePreview) => void,
   imported: (result: ImportResult) => void | Promise<void>,
-  fromFinder = false,
+  fromFinder: boolean,
   /** A space file chosen instead is imported at once, as a folder at the top level; this is told what it made. */
-  spaceImported: (result: ImportedIntoFolder) => void = () => {}
+  spaceImported: (result: ImportedIntoFolder) => void
 ): Promise<void> {
   const opened = await window.api.openDeckFile(fromFinder)
   if (!opened) return
@@ -120,13 +120,13 @@ export async function openDeckFile(
 function resultLines(r: DeckFileResult, update: boolean): string[] {
   const lines: string[] = []
   if (update) {
-    if (r.added) lines.push(`${plural(r.added, 'new card')}`)
+    if (r.added) lines.push(plural(r.added, 'new card'))
     if (r.updated) lines.push(`${plural(r.updated, 'card')} updated`)
     if (r.removed) lines.push(`${plural(r.removed, 'card')} deleted`)
-    if (r.decksAdded) lines.push(`${plural(r.decksAdded, 'new subdeck')}`)
+    if (r.decksAdded) lines.push(plural(r.decksAdded, 'new subdeck'))
     if (r.decksUpdated) lines.push(`New look or options for ${plural(r.decksUpdated, 'deck')}`)
-  } else if (r.decksAdded > 1) lines.push(`${plural(r.decksAdded - 1, 'subdeck')}`)
-  if (r.images) lines.push(`${plural(r.images, 'image')}`)
+  } else if (r.decksAdded > 1) lines.push(plural(r.decksAdded - 1, 'subdeck'))
+  if (r.images) lines.push(plural(r.images, 'image'))
   if (r.progress) lines.push(`Learning progress taken over for ${plural(r.progress, 'card')}`)
   return lines
 }
@@ -291,9 +291,9 @@ export function ImportDeckFileDialog({
   const updated = plan.deckId === null ? null : decks.find((d) => d.id === plan.deckId)
 
   const changes: string[] = []
-  if (plan.cards.add) changes.push(`${plural(plan.cards.add, 'new card')}`)
-  if (plan.cards.update) changes.push(`${plural(plan.cards.update, 'updated card')}`)
-  if (plan.decks.add && plan.update) changes.push(`${plural(plan.decks.add, 'new subdeck')}`)
+  if (plan.cards.add) changes.push(plural(plan.cards.add, 'new card'))
+  if (plan.cards.update) changes.push(plural(plan.cards.update, 'updated card'))
+  if (plan.decks.add && plan.update) changes.push(plural(plan.decks.add, 'new subdeck'))
   if (plan.decks.update) changes.push(`new look or options for ${plural(plan.decks.update, 'deck')}`)
 
   return (

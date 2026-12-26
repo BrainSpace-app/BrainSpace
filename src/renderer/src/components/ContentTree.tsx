@@ -252,9 +252,9 @@ export function ContentTree({
     for (const node of list) {
       const key = keyOf(node)
       const opensSpace = space === null && isSpace(node) && node.kind === 'folder' && isOpen(node) && node.children.length > 0
-      rows.push({ node, depth, parent, space: opensSpace && node.kind === 'folder' ? node.entry.path : space })
+      rows.push({ node, depth, parent, space: opensSpace ? node.entry.path : space })
       if ((node.kind === 'deck' || node.kind === 'folder') && isOpen(node))
-        flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
+        flatten(node.children, depth + 1, key, opensSpace ? node.entry.path : space)
     }
   }
   flatten(nodes, 0, null, null)
@@ -265,8 +265,6 @@ export function ContentTree({
   useEffect(() => {
     if (activeKey && activeShown) tree.current?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [activeKey, activeShown])
-
-  // --- creating, renaming, moving ---
 
   const startDeck = (parentId: number | null, folder?: string): void => {
     if (folder) toggleFolders([folder], true)
@@ -438,8 +436,6 @@ export function ContentTree({
     ]
   }
 
-  // --- drag and drop ---
-
   const folderOfDeck = (deck: DeckInfo): string => {
     let current: DeckInfo | undefined = deck
     while (current && current.parentId !== null) current = decks.find((d) => d.id === current!.parentId)
@@ -541,8 +537,7 @@ export function ContentTree({
   const handleDrop = (e: DragEvent, target: ContentNode | 'top'): void => {
     if (hasFavoriteDrag(e.dataTransfer)) return
     const folder = targetFolderOf(target)
-    const local = dragged
-    const carried = local ?? readCarried(e.dataTransfer)
+    const carried = dragged ?? readCarried(e.dataTransfer)
     const external = !carried && hasExternalFiles(e.dataTransfer)
     const dropped = external ? extractDroppedItems(e.dataTransfer) : []
     clearDrag()
@@ -613,8 +608,6 @@ export function ContentTree({
       handleDrop(e, target)
     }
   })
-
-  // --- keyboard navigation ---
 
   const focusRow = (key: string): void => {
     tree.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus()
@@ -705,7 +698,7 @@ export function ContentTree({
     },
     dragOver: (node, e) => dropProps(node, true).onDragOver(e),
     drop: (node, e) => dropProps(node, true).onDrop(e),
-    rename: (path, name) => rename(path, name),
+    rename,
     stopEditing: () => setEditing(null),
     studyDeck: (id) => onStudyDeck?.(id),
     studyFolder: (path, ids) => onStudyFolder?.(path, ids),

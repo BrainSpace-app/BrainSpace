@@ -174,7 +174,7 @@ export function usePdfDocumentViewer({
       viewer.currentPageNumber = Math.min(Math.max(1, initial.page), viewer.pagesCount)
       const hosts: PageHost[] = []
       for (let i = 0; i < viewer.pagesCount; i++) {
-        const pageDiv = (viewer.getPageView(i) as { div: HTMLDivElement }).div
+        const pageDiv = pageDivOf(viewer, i + 1)
         const overlay = document.createElement('div')
         overlay.className = overlayClass
         overlay.dataset.pdfOverlay = ''

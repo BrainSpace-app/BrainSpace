@@ -52,7 +52,7 @@ const showDeckOptions = (): Promise<void> =>
   show(<DeckOptionsModal deck={deck} decks={[deck]} notify={notify} onClose={() => {}} onSaved={onSaved} onDelete={() => {}} />)
 
 const field = (label: string): HTMLInputElement =>
-  [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === label)!.querySelector('input')!
+  [...document.querySelectorAll('label')].find((l) => l.textContent.trim() === label)!.querySelector('input')!
 
 const errorOf = (label: string): string | null => {
   const input = field(label)

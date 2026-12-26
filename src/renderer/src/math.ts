@@ -110,7 +110,7 @@ export function renderMath(html: string): string {
     const formulas = [...run.text.matchAll(MATH)].map((match) => ({
       from: match.index,
       to: match.index + match[0].length,
-      markup: typeset(match[1] ?? match[2] ?? '', match[2] !== undefined)
+      markup: typeset(match[1] ?? match[2], match[2] !== undefined)
     }))
     for (const { from, to, markup } of formulas.reverse()) {
       if (markup === null) continue

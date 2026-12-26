@@ -260,7 +260,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
                   let image: string | null = null
                   if (pdfSnippet.image && latest.current.onImage) {
                     const file = new File([new Uint8Array(pdfSnippet.image.bytes)], `pdf-p${pdfSnippet.page}.png`, { type: 'image/png' })
-                    image = (await latest.current.onImage(file)) ?? null
+                    image = await latest.current.onImage(file)
                   }
                   if (!v.dom.isConnected) return
                   const insert = `${pdfSnippetMarkdown({ path: pdfSnippet.pdfPath, page: pdfSnippet.page, annotationId: pdfSnippet.annotationId, image, quote: pdfSnippet.quote, comment: pdfSnippet.comment })}\n`

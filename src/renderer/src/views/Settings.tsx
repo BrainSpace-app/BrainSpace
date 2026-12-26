@@ -374,7 +374,7 @@ export function Settings({
                       {formats.imports.length > 0 && intoDeck !== null && (
                         <>
                           <span className={fieldStyles.description}>Import into</span>
-                          <DeckSelect decks={decks} value={intoDeck} onChange={(id) => setImportDeck(id)} />
+                          <DeckSelect decks={decks} value={intoDeck} onChange={setImportDeck} />
                           {formats.imports.map(({ pluginId, format }) => (
                             <Button
                               variant="outline"
