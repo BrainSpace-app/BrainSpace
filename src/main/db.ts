@@ -265,10 +265,10 @@ export interface CardSnapshot {
   variants: string | null
   bookmarked: number
 }
-/** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 /** The one sync target of databases from before there could be two. */
 export const LEGACY_SYNC_TARGET = 'legacy'
 
+/** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
@@ -870,8 +870,6 @@ export class Store {
     return { deck, created }
   }
 
-  // --- decks ---
-
   listDecks(): DeckRow[] {
     return this.db.prepare(`SELECT ${DECK_COLUMNS} FROM decks`).all() as DeckRow[]
   }
@@ -882,11 +880,11 @@ export class Store {
     return new Map(rows.map((r) => [r.id, r.n]))
   }
 
-  /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckDashboard(id: number, layout: string | null): void {
     this.db.prepare(`UPDATE decks SET dashboard = ? WHERE id = ?`).run(layout, id)
   }
 
+  /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckLook(id: number, icon: string | null, cover: string | null, description: string): void {
     this.db.prepare(`UPDATE decks SET icon = ?, cover = ?, description = ? WHERE id = ?`).run(icon, cover, description, id)
   }
@@ -1025,8 +1023,6 @@ export class Store {
   private rawConfig(id: number): string {
     return (this.db.prepare(`SELECT config FROM decks WHERE id = ?`).get(id) as { config: string }).config
   }
-
-  // --- cards ---
 
   addCard(fields: CardFields, now: number): StoredCard {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
@@ -1305,7 +1301,6 @@ export class Store {
     }
   }
 
-  /** Cards in the deck and its subdecks. */
   /** The decks of the latest answers made here (not imported), newest first, with the time of the last one. */
   recentlyReviewedDecks(limit: number): { deckId: number; at: number }[] {
     return this.db
@@ -1316,6 +1311,7 @@ export class Store {
       .all(limit) as { deckId: number; at: number }[]
   }
 
+  /** Cards in the deck and its subdecks. */
   cardCount(deckId: number): number {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE deck_id ${IN_SCOPE}`).get(this.scope(deckId)) as {
       n: number
@@ -1323,11 +1319,6 @@ export class Store {
     return n
   }
 
-  private scopeOrNull(deckId: number | null): string | null {
-    return deckId === null ? null : this.scope(deckId)
-  }
-
-  // --- studying ---
   // A deck is studied together with its subdecks. As in Anki's v3 scheduler, cards are gathered in order and a
   // card is only taken while its own deck and every deck above it, up to the one studied, have room left in
   // their daily limits; the review limit also caps new cards. Learning cards have no limit.
@@ -1339,7 +1330,7 @@ export class Store {
     subtree: (id: number) => number[]
     config: (id: number) => DeckConfig
   } {
-    const decks = [...this.listDecks()].sort((a, b) => byDeckName.compare(a.name, b.name))
+    const decks = this.listDecks().sort((a, b) => byDeckName.compare(a.name, b.name))
     const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
     const children = new Map<number, number[]>()
     for (const d of decks) if (d.parentId !== null) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id])
@@ -1492,14 +1483,6 @@ export class Store {
     return { counts, card }
   }
 
-  private count(scope: string, where: string, ...params: number[]): number {
-    const { n } = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM cards WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND ${where}`)
-      .get(scope, ...params) as { n: number }
-    return n
-  }
-
-  /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
   /** The soonest learning card that is not due yet in any of the decks (and the decks below them), in one query. */
   nextLearningAtIn(deckIds: readonly number[], now: number): number | null {
     const row = this.db
@@ -1511,14 +1494,9 @@ export class Store {
     return row.due
   }
 
+  /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
   nextLearningAt(deckId: number, now: number): number | null {
-    const row = this.db
-      .prepare(
-        `SELECT MIN(due) AS due FROM cards
-         WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due > ?`
-      )
-      .get(this.scope(deckId), now + LEARN_AHEAD_MS) as { due: number | null }
-    return row.due
+    return this.nextLearningAtIn(this.subtree(deckId), now)
   }
 
   /**
@@ -1673,11 +1651,10 @@ export class Store {
     return newest.id !== review.id
   }
 
-  // --- stats ---
-
   /** The ids of a deck and its subdecks, of several decks each with its subdecks, as JSON; null for all decks. */
   private scopeOfDecks(deckId: number | readonly number[] | null): string | null {
-    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
+    if (deckId === null) return null
+    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => this.subtree(id))) : this.scope(deckId as number)
   }
 
   cardStatRows(deckId: number | readonly number[] | null): CardStatRow[] {
@@ -1693,7 +1670,7 @@ export class Store {
 
   reviewStatRows(deckId: number | readonly number[] | null, since: number): ReviewStatRow[] {
     const scope = this.scopeOfDecks(deckId)
-    const rows = this.db
+    return this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
@@ -1703,7 +1680,6 @@ export class Store {
          WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ?`
       )
       .all(scope, scope, since, scope, scope, since) as ReviewStatRow[]
-    return rows
   }
 
   /** Every answer ever given in the deck and its subdecks, or in all decks. */
@@ -1721,8 +1697,6 @@ export class Store {
       .all(scope, scope, scope, scope) as HeatmapRow[]
   }
 
-  // --- the card graph's memory ---
-
   graphMemory(key: string): GraphMemory | null {
     const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
     // as it is used now, also when an earlier version stored it
@@ -1734,7 +1708,7 @@ export class Store {
     const { changes } = this.db
       .prepare(`DELETE FROM graph_memory WHERE key NOT LIKE 'decks %' AND substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
       .run()
-    return Number(changes)
+    return changes
   }
 
   /** The ids of all cards. */
@@ -1748,8 +1722,6 @@ export class Store {
       .run(key, JSON.stringify(memory))
   }
 
-  // --- settings ---
-
   settings(): Record<string, unknown> {
     const rows = this.db.prepare(`SELECT key, value FROM settings`).all() as { key: string; value: string }[]
     return Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value) as unknown]))
@@ -1760,11 +1732,6 @@ export class Store {
       .prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`)
       .run(key, JSON.stringify(value))
   }
-
-  // --- data ---
-
-  /** Copy the whole database to `file` (consistent even while the app is running). */
-  // --- deck files (see deckFile.ts) ---
 
   /** Runs `fn` in one transaction. */
   transaction<R>(fn: () => R): R {
@@ -1910,6 +1877,7 @@ export class Store {
     })()
   }
 
+  /** Copy the whole database to `file` (consistent even while the app is running). */
   backup(file: string): Promise<void> {
     // a backup first removes its target, which must not be the database itself
     if (this.file !== null && canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))

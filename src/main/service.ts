@@ -16,7 +16,6 @@ import type {
   Counts,
   DeckOptions,
   FolderOptions,
-  ExportResult,
   FsrsFitStatus,
   GraphPositions,
   ImportProgress,
@@ -60,7 +59,6 @@ import {
   type PastAnswer
 } from './study'
 
-/** Cards per search; the list asks for more as it scrolls. */
 /** The decks studying was started in, newest first. */
 const RECENT_SETTING = 'recentDecks'
 /** The FSRS parameters fitted to the user's answers (see `personalize`). */
@@ -73,6 +71,7 @@ const MAX_FIT_ANSWERS = 20_000
 const FIT_ENABLED_SETTING = 'fsrsFitEnabled'
 /** How much better (relative log loss) the fit has to predict held-out answers to replace the defaults: less is noise. */
 const MIN_GAIN = 0.005
+/** Cards per search; the list asks for more as it scrolls. */
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -101,7 +100,6 @@ export interface CardChange {
   variants?: Variant[]
 }
 
-/** A card's tags as a list. */
 const tagList = (tags: string): string[] => tags.split(/\s+/).filter(Boolean)
 
 function cleanCard(input: CardInput): CardInput {
@@ -173,8 +171,6 @@ export class Service {
     private readonly store: Store,
     private readonly clock: () => number = Date.now
   ) {}
-
-  // --- decks ---
 
   /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
@@ -487,8 +483,6 @@ export class Service {
     }
   }
 
-  // --- cards ---
-
   addCard(input: CardInput): CardView {
     return view(this.store.addCard(cleanCard(input), this.clock()))
   }
@@ -658,7 +652,6 @@ export class Service {
     })
   }
 
-  /** Undoes a change to cards, or deleting a deck. */
   moveCards(ids: number[], deckId: number): number {
     if (!this.store.listDecks().some((d) => d.id === deckId)) throw new Error('That deck does not exist')
     return this.undoable(ids, () => this.store.moveCards(ids, deckId))
@@ -757,8 +750,6 @@ export class Service {
     const same = key && this.store.cardsForExport(deckId).find((card) => card.id !== exceptId && frontKey(card.front) === key)
     return same ? record(same) : null
   }
-
-  // --- studying ---
 
   /**
    * The decks studied last, newest first: the decks studying was started in (a parent deck stands for its
@@ -1028,7 +1019,7 @@ export class Service {
     // the intervals shown must come from the same options
     const own = card.deckId === studied ? config : this.schedulingConfig(card.deckId)
     const states = schedulingStates(this.remembered(card, own), now, own)
-    const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
+    const label = (key: keyof typeof states): string => describeInterval(states[key])
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
@@ -1093,7 +1084,7 @@ export class Service {
     if (!card) throw new Error(`card ${cardId} not found`)
     const config = this.store.deckConfig(card.deckId)
     const states = schedulingStates(card, now, config)
-    const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
+    const label = (key: keyof typeof states): string => describeInterval(states[key])
     return [label('again'), label('hard'), label('good'), label('easy')]
   }
 
@@ -1190,8 +1181,6 @@ export class Service {
     return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 
-  // --- settings ---
-
   knownDeck(deckId: number | null | undefined): number | null {
     if (deckId === null || deckId === undefined) return null
     if (!this.store.deckExists(deckId)) throw new Error(`There is no deck ${deckId}`)
@@ -1214,8 +1203,6 @@ export class Service {
     this.store.setSetting(key, value)
     if (key === CALENDAR_SETTING) this.onCalendarChange?.()
   }
-
-  // --- import / export ---
 
   importText(text: string, deckId: number): ImportResult {
     this.knownDeck(deckId)
@@ -1297,5 +1284,3 @@ export class Service {
     return { text: toCsv(rows), count: cards.length }
   }
 }
-
-export type { ExportResult }

@@ -106,8 +106,6 @@ export interface DeckFile {
   images: Map<string, Uint8Array>
 }
 
-// --- hashes ---
-
 const sha = (data: Uint8Array | string, length: number): string => createHash('sha256').update(data).digest('hex').slice(0, length)
 
 /** The name an image has in a deck file: its content hash and its type. */
@@ -132,8 +130,6 @@ export const deckHash = (d: Omit<FileDeck, 'uid' | 'parent'>): string =>
   sha(JSON.stringify([d.name, d.description, d.icon, d.cover, d.dashboard, sortedKeys(d.options)]), 16)
 
 const sortedKeys = (o: Record<string, unknown>): [string, unknown][] => Object.entries(o).sort(([a], [b]) => a.localeCompare(b))
-
-// --- images in a deck's texts ---
 
 /** The images of a dashboard layout: image blocks' files and the images in text blocks. */
 export function layoutImages(layout: unknown): string[] {
@@ -233,8 +229,6 @@ function fileProgress(card: CardSnapshot, reviews: Record<string, unknown>[]): F
   }
 }
 
-// --- export ---
-
 /** The deck with its subdecks (or only `cardIds` of the deck) as a deck file. */
 export function packDeck(store: Store, media: MediaFiles, deckId: number, options: DeckFileOptions, app: string, now: number): DeckFile {
   const single = !!options.cardIds?.length
@@ -304,8 +298,6 @@ export const fileInfo = (file: DeckFile, bytes: number): DeckFileInfo => ({
   cards: file.cards.length,
   images: file.images.size
 })
-
-// --- reading ---
 
 /** Fields a reader of this version knows; others come from a newer BrainSpace and are skipped. */
 const KNOWN = {
@@ -482,8 +474,6 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
   return { file: { manifest, decks: ordered, cards, progress, images }, skipped: [...skipped].sort() }
 }
 
-// --- import ---
-
 /** Study options of a deck file that this version knows and that have the right type. */
 function knownOptions(options: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -623,17 +613,15 @@ function freeName(store: Store, parentId: number | null, name: string): string {
   return candidate
 }
 
-/**
- * Imports a deck file: new decks and cards are added, decks and cards from an earlier version are updated unless
- * they were edited here (conflicts only with `choices.takeTheirs`), and the learning progress here is never changed.
- */
 const IMAGE_BATCH = 50
 const CARD_BATCH = 300
 /** Lets the main process send the progress and answer other requests between batches. */
 const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
 /**
- * Imports a deck file in batches, telling `onProgress` how far it is. Should a batch fail, it takes back what the
+ * Imports a deck file: new decks and cards are added, decks and cards from an earlier version are updated unless
+ * they were edited here (conflicts only with `choices.takeTheirs`), and the learning progress here is never changed.
+ * It runs in batches, telling `onProgress` how far it is. Should a batch fail, it takes back what the
  * batches before did, so an import happens as a whole or not at all.
  */
 export async function applyImport(

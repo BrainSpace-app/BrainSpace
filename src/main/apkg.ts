@@ -148,12 +148,6 @@ function mediaEntries(raw: Uint8Array | undefined): Map<string, string> {
   return jsonMediaEntries(bytes) ?? orNotAnAnkiPackage(() => protobufMediaEntries(bytes))
 }
 
-/** Import text fields as cards with their learning progress and the images they show; Anki templates are not executed. */
-export function readApkg(data: Uint8Array, open: OpenCollection = openFromTempFile): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
-  const { rows, skipped, media } = readCollection(data, open)
-  return { rows, skipped, media: [...readMediaFiles(data, media)] }
-}
-
 /**
  * The collection with its header set to the rollback journal. Anki saves collections in WAL mode, and SQLite cannot
  * open a WAL database read-only without its -shm file ("unable to open database file", #74); this copy is only read.
@@ -206,7 +200,7 @@ function unzipPackage(data: Uint8Array, maxCollection: number): { collection: Ui
 }
 
 /**
- * The notes of a package as rows, and the images they show: zip entry -> file name.
+ * The notes of a package as rows, and the images they show: zip entry -> file name. Anki templates are not executed.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
 export function readCollection(

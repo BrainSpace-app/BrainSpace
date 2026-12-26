@@ -484,7 +484,7 @@ describe('sync in the app', () => {
     const versions = a.sync.cardVersions(card.id)
     expect(versions.map((v) => v.variants === null)).toEqual([true, false])
     a.sync.restoreCardVersion(card.id, versions[0])
-    expect(a.service.getCard(card.id).variants ?? []).toEqual([])
+    expect(a.service.getCard(card.id).variants).toEqual([])
   })
 
   it('stays connected and says so when the server does not sign out the other devices', async () => {

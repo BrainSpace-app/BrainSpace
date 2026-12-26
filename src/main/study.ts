@@ -129,7 +129,6 @@ export interface ScheduledCard {
   lastReview: number | null
 }
 
-/** An answer in a card's history. */
 export interface PastAnswer {
   rating: Rating
   /** Epoch ms. */
@@ -272,7 +271,7 @@ export function dueAt(state: CardState, now: number, config: DeckConfig): number
 }
 
 /** Short label for an answer button, e.g. "10m" or "3d". */
-export function describeInterval(state: CardState, _now: number, _config: DeckConfig): string {
+export function describeInterval(state: CardState): string {
   const kind = intervalKind(state)
   if ('inSecs' in kind) {
     const secs = kind.inSecs

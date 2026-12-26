@@ -90,7 +90,7 @@ export class EmbeddingCache {
       `DELETE FROM note_embeddings WHERE method NOT IN (SELECT value FROM json_each(?))
         OR (? AND hash NOT IN (SELECT value FROM json_each(?)))`
     ).run(JSON.stringify(methods), Number(hashes !== undefined), JSON.stringify(hashes ?? []))
-    const total = Number(changes) + Number(notes.changes)
+    const total = changes + notes.changes
     if (total >= COMPACT_AFTER) this.db.exec('VACUUM')
     return total
   }

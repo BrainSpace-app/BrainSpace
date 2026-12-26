@@ -108,13 +108,13 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   }
   walk('')
 
-  const imageKeys = new Map<string, string>()
+  const packedImages = new Set<string>()
   const imageKey = (image: string): string | null => {
-    if (imageKeys.has(image)) return imageKeys.get(image)!
+    if (packedImages.has(image)) return image
     const path = media.path(image)
     if (!path || !existsSync(path)) return null
     zip[`media/${image}`] = readFileSync(path)
-    imageKeys.set(image, image)
+    packedImages.add(image)
     return image
   }
   const deckIndex = new Map(decks.map((d, i) => [d.id, i]))

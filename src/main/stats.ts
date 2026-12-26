@@ -1,3 +1,4 @@
+import { toLocalDate } from '../shared/calendar'
 import { dayStart } from './study'
 
 export interface CardStatRow {
@@ -62,9 +63,6 @@ export const MATURE_DAYS = 21
 const DAY_MS = 86_400_000
 const DAYS = 30
 
-const pad = (n: number): string => String(n).padStart(2, '0')
-const localDate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-
 export function computeStats(
   cards: readonly CardStatRow[],
   reviews: readonly ReviewStatRow[],
@@ -72,7 +70,7 @@ export function computeStats(
   rolloverHour: number
 ): Stats {
   const todayStart = dayStart(now, rolloverHour)
-  const dayKey = (ms: number): string => localDate(new Date(dayStart(ms, rolloverHour)))
+  const dayKey = (ms: number): string => toLocalDate(new Date(dayStart(ms, rolloverHour)))
 
   const stats: Stats = {
     total: cards.length,
@@ -105,7 +103,7 @@ export function computeStats(
   for (let i = DAYS - 1; i >= 0; i--) {
     const d = new Date(todayStart)
     d.setDate(d.getDate() - i)
-    const entry = { day: localDate(d), count: 0, correct: 0 }
+    const entry = { day: toLocalDate(d), count: 0, correct: 0 }
     byDay.set(entry.day, entry)
     stats.history.push(entry)
   }
@@ -136,7 +134,7 @@ const dayNumber = (key: string): number => {
 
 /** Answers per study day, with streaks, like Anki's Review Heatmap add-on. */
 export function computeHeatmap(rows: readonly HeatmapRow[], now: number, rolloverHour: number): Heatmap {
-  const dayKey = (ms: number): string => localDate(new Date(dayStart(ms, rolloverHour)))
+  const dayKey = (ms: number): string => toLocalDate(new Date(dayStart(ms, rolloverHour)))
   const byDay = new Map<string, DayCount>()
   for (const r of rows) {
     const key = dayKey(r.reviewedAt)
