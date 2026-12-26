@@ -153,3 +153,11 @@ export function leftOutOf(mounts: readonly SharedSpaceMount[], root: string): (p
 export function sharedWith(mounts: readonly SharedSpaceMount[], path: string): SharedSpaceMount | null {
   return isPrivatePath(mounts, path) ? null : sharedSpaceOf(mounts, path)
 }
+
+const evenly = (path: string): string => path.normalize('NFC').toLowerCase()
+
+export function sharedByMove(mounts: readonly SharedSpaceMount[], from: string, folder: string): SharedSpaceMount | null {
+  const even = mounts.map((mount) => ({ ...mount, path: evenly(mount.path) }))
+  const into = isPrivatePath(even, evenly(from)) ? sharedWith(even, evenly(folder)) : null
+  return mounts.find((mount) => mount.doc === into?.doc) ?? null
+}

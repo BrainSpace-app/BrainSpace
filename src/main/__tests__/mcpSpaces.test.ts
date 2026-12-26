@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { sortNewIn } from '../../shared/spaceAutoSort'
 import { readCalendarEvents } from '../../shared/calendar'
+import { SHARED_SPACES_SETTING } from '../../shared/sharedSpaces'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -619,4 +620,39 @@ it('refuses new items that differ only in capitals, which are one file on macOS 
   expect(() => call('create_items', { base: '', items: [{ path: 'ok' }, { path: 'Intro' }, { path: 'intro' }] })).toThrow('nothing was made')
   expect(() => call('create_items', { base: '', items: [{ path: 'Caf\u00e9' }, { path: 'Cafe\u0301' }] })).toThrow('nothing was made')
   expect(notes.tree()).toEqual(before)
+})
+
+describe('something in "Only for me" of a shared space', () => {
+  const space = { doc: 's-11111111-2222-4333-8444-555555555555', path: 'Algebra' }
+  let deck: number
+
+  beforeEach(() => {
+    notes.createFolder('', 'Algebra')
+    notes.createFolder('Algebra', 'Private')
+    notes.createFolder('Algebra', 'Week 1')
+    notes.createFolder('', 'Mine')
+    notes.createNote('Algebra/Private', 'Diary')
+    service.createDeck('Doubts')
+    deck = service.decks()[0].id
+    call('file_deck', { deck_id: deck, folder: 'Algebra/Private' })
+    service.setSetting(SHARED_SPACES_SETTING, { [space.doc]: space.path })
+  })
+
+  it.each(['Algebra', 'Algebra/Week 1'])('is not shared by a move to %s unless the call says so', (folder) => {
+    expect(() => call('move_item', { path: 'Algebra/Private/Diary', folder })).toThrow('share_with_others')
+    expect(() => call('file_deck', { deck_id: deck, folder })).toThrow('share_with_others')
+    expect(notes.read('Algebra/Private/Diary.md')).toBe('')
+    expect(service.folderOfDeck(deck)).toBe('Algebra/Private')
+    expect(call('move_item', { path: 'Algebra/Private/Diary', folder, share_with_others: true })).toEqual({ path: `${folder}/Diary.md`, shared_with_members_of: 'Algebra' })
+    expect(call('file_deck', { deck_id: deck, folder, share_with_others: true })).toEqual({ deck_id: deck, folder, shared_with_members_of: 'Algebra' })
+  })
+
+  it('is not shared either when the path is written in other letters', () => {
+    expect(service.spaceThatWouldGet('algebra/private/Diary.md', 'ALGEBRA')).toBe('Algebra')
+  })
+
+  it('moves without a question to where nobody else gets it', () => {
+    expect(call('file_deck', { deck_id: deck, folder: null })).toEqual({ deck_id: deck, folder: null })
+    expect(call('move_item', { path: 'Algebra/Private/Diary', folder: 'Mine' })).toEqual({ path: 'Mine/Diary.md' })
+  })
 })
