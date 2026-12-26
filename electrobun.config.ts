@@ -20,7 +20,7 @@ function macIcon(): string {
 }
 
 // one version for the app, its packages and the release tag: package.json's
-const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+const { version, repository } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string; repository: string }
 
 export default {
   app: {
@@ -56,6 +56,10 @@ export default {
     // Windows makes an .ico from it, whose PNG images may be at most 256 px
     win: { icon: 'resources/icon-256.png' },
     linux: { icon: 'resources/icon.png' }
+  },
+  release: {
+    baseUrl: `https://github.com/${repository}/releases/latest/download`,
+    generatePatch: false
   },
   scripts: {
     preBuild: 'scripts/pre-build.ts',

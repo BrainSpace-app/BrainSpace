@@ -1,3 +1,5 @@
-.notice { width: auto; margin: 0.6667rem 1.0667rem 0; border-color: var(--accent); }
-.description { color: var(--text); }
-.actions { display: flex; gap: 0.5333rem; }
+.notice { width: auto; margin: 0.6667rem 1.0667rem 0; padding-block: 0.5333rem; grid-template-columns: auto 1fr; align-items: center; border-color: var(--accent); }
+.notice > svg { transform: none; }
+.description { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; justify-self: stretch; gap: 0.5333rem 1.0667rem; color: var(--text); }
+.description p { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5333rem; }

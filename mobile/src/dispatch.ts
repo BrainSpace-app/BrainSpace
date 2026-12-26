@@ -43,6 +43,8 @@ const DESKTOP_ONLY = [
   'fsrs:',
   'decks:moveToFolder',
   'app:checkForUpdate',
+  'app:checkForUpdateNow',
+  'app:installUpdate',
   'app:event',
   'app:menuSpaces',
   'app:pluginBlocks',

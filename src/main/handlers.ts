@@ -32,7 +32,8 @@ import { pathInFolder } from './savePath'
 import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
-import { checkForUpdateIfOn } from './updateCheck'
+import { prepareUpdate } from './selfUpdate'
+import { checkForUpdateIfOn, checkForUpdateNow } from './updateCheck'
 import { sampleReminder } from './reminders'
 import { confirmationText, readReminder } from '../shared/reminders'
 
@@ -191,10 +192,12 @@ export function createHandlers(
     Utils.openExternal(url)
   })
 
+  const prepareRelease = (version: string): Promise<boolean> => prepareUpdate(Updater, version)
   handle('app:checkForUpdate', async () => {
     const current = await appVersion()
-    return current ? checkForUpdateIfOn(current, service) : null
+    return current ? checkForUpdateIfOn(current, service, { prepare: prepareRelease }) : null
   })
+  handle('app:checkForUpdateNow', async () => checkForUpdateNow(await appVersion(), service, { prepare: prepareRelease }))
 
   handle('reminders:confirm', (time: string) => void Utils.showNotification(confirmationText(readReminder({ time }).time)))
   handle('reminders:test', () => void Utils.showNotification(sampleReminder(service.decks())))
