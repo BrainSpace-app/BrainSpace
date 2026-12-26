@@ -48,6 +48,8 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
   The keychain protects copies of the folder and backups, but not against a plug-in or any other program running as
   you: the plug-in gets its own secrets when it asks. Uninstalling a plug-in with **Also delete its data** removes its
   secrets too, in the background; if the keychain does not answer, they may stay there.
+  After updating from an older version on macOS, you may be asked for your keychain password once more for each saved
+  secret, while BrainSpace moves it. Choose **Allow**; it is not asked again after that.
 - BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
 
 If you are unsure about a plug-in, do not install it.

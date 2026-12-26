@@ -196,7 +196,7 @@ it('copies files from this computer into a folder and shows them in its space', 
   call('create_space', { path: 'Math', empty: true })
   const source = join(dir, 'slides.pdf')
   writeFileSync(source, 'pdf')
-  expect(call('add_files_to_folder', { folder: 'Math', sources: [source], space: true })).toEqual({ paths: ['Math/slides.pdf'] })
+  expect(call('add_files_to_folder', { folder: 'Math', sources: [source], space: true })).toEqual({ paths: ['Math/slides.pdf'], undo_token: reported.at(-1)!.undoToken })
   expect(groupsOf('Math')[0]).toMatchObject({ title: 'Files', modules: [{ kind: 'file' }] })
   expect(() => call('add_files_to_folder', { folder: 'Math', sources: ['relative.pdf'] })).toThrow('Not a file')
   expect(() => call('add_files_to_folder', { folder: 'Nope', sources: [source] })).toThrow('no folder')
@@ -502,4 +502,121 @@ describe('a background of a plug-in', () => {
     call('update_space_defaults', { color: 'sun' })
     expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
   })
+})
+
+it('reads and writes only notes, so that a PDF is never overwritten', () => {
+  notes.createFolder('', 'Uni')
+  notes.createNote('', 'Uni')
+  writeFileSync(join(dir, 'Notes', 'Uni', 'a.pdf'), 'pdf bytes')
+  for (const path of ['Uni/a.pdf', 'Uni/a']) {
+    expect(() => call('write_note', { path, text: 'gone' })).toThrow('note')
+    expect(() => call('read_note', { path })).toThrow('note')
+  }
+  expect(notes.read('Uni/a.pdf')).toBe('pdf bytes')
+  call('write_note', { path: 'Uni', text: 'hello' })
+  expect(call('read_note', { path: 'Uni.md' })).toEqual({ path: 'Uni.md', text: 'hello' })
+})
+
+it('returns with every change of a space the token that takes it back', () => {
+  notes.createFolder('', 'Math')
+  notes.createFolder('', 'Art')
+  const source = join(dir, 'slides.pdf')
+  writeFileSync(source, 'x')
+  call('create_space', { path: 'Art', empty: true })
+  const undoable = (name: string, args: Record<string, unknown>): Record<string, unknown> => {
+    const before = service.settings().spaces
+    const result = call(name, args)
+    const after = service.settings().spaces
+    expect(after, name).not.toEqual(before)
+    expect(result.undo_token, name).toBe(reported.at(-1)!.undoToken)
+    call('undo_space_change', { undo_token: result.undo_token })
+    expect(service.settings().spaces, name).toEqual(before)
+    service.setSetting('spaces', after)
+    return result
+  }
+  undoable('create_space', { path: 'Math', empty: true })
+  const group_id = undoable('add_space_group', { path: 'Math', title: 'A' }).group_id
+  const module_id = undoable('add_space_module', { path: 'Math', module: { kind: 'text', html: 'x' }, group_id }).module_id
+  undoable('update_space', { path: 'Math', color: 'rose' })
+  undoable('update_space_group', { path: 'Math', group_id, title: 'B' })
+  undoable('update_space_module', { path: 'Math', module_id, html: 'y' })
+  undoable('move_space_module', { path: 'Math', module_id, to: 'Art' })
+  undoable('create_items', { base: 'Math', items: [{ path: 'One' }], space: 'Math' })
+  undoable('add_files_to_folder', { folder: 'Math', sources: [source], space: true })
+  notes.createNote('Math', 'Two')
+  undoable('show_unsorted_in_space', { path: 'Math' })
+  undoable('remove_space_module', { path: 'Art', module_id: groupsOf('Art')[0].modules[0].id })
+  undoable('delete_space_group', { path: 'Math', group_id })
+  undoable('delete_space', { path: 'Math' })
+})
+
+it('does not take back a change of cards or of the calendar as a change of spaces', () => {
+  const calendar = service.rememberSettings(['calendar'])
+  expect(() => call('undo_space_change', { undo_token: calendar })).toThrow('undo_calendar_change')
+  const card = service.addCard({ deckId: service.createDeck('D').id, front: 'a', back: 'b', tags: '' })
+  const deleted = service.deleteCards([card.id])
+  expect(() => call('undo_space_change', { undo_token: deleted })).toThrow('undo_change')
+  expect(() => call('undo_space_change', { undo_token: 999 })).toThrow('no longer')
+  service.undoChange(deleted)
+  expect(service.getCard(card.id).front).toBe('a')
+})
+
+it('puts only plug-in widgets on offer and stored images in a space', () => {
+  notes.createFolder('', 'Math')
+  const seen: Record<string, Handler> = {}
+  registerSpaceTools(
+    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
+    service,
+    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }] },
+    () => {},
+    { hasImage: (name) => name === 'there.png' }
+  )
+  seen.create_space({ path: 'Math', empty: true })
+  const add = (module: Record<string, unknown>) => seen.add_space_module({ path: 'Math', module }).structuredContent!
+  expect(() => add({ kind: 'plugin', plugin_id: 'clock', block_id: 'gone' })).toThrow('list_plugin_blocks')
+  expect(() => add({ kind: 'image', image: 'gone.png' })).toThrow('no image')
+  expect(groupsOf('Math')).toEqual([])
+  add({ kind: 'plugin', plugin_id: 'clock', block_id: 'time' })
+  add({ kind: 'image' })
+  const { module_id } = add({ kind: 'image', image: 'there.png' })
+  expect(() => seen.update_space_module({ path: 'Math', module_id, image: 'gone.png' })).toThrow('no image')
+  expect(groupsOf('Math')[0].modules).toHaveLength(3)
+})
+
+it('makes no item when one of them cannot be made', () => {
+  notes.createFolder('', 'Uni')
+  call('create_space', { path: 'Uni', empty: true })
+  notes.createNote('', 'Taken')
+  const before = notes.tree()
+  const refused = (args: Record<string, unknown>, message: string): void => {
+    expect(() => call('create_items', args)).toThrow(message)
+    expect(notes.tree()).toEqual(before)
+  }
+  refused({ base: 'New', items: [{ path: 'ok' }, { path: 'ok' }] }, 'New/ok.md')
+  refused({ base: 'New', items: [{ path: 'ok' }, { path: 'a?b' }] }, 'cannot contain')
+  refused({ base: 'New', items: [{ path: 'W/1' }, { path: 'W', kind: 'folder' }] }, 'New/W')
+  refused({ base: '', items: [{ path: 'ok' }, { path: 'Taken.md/x' }] }, 'not a folder')
+  refused({ base: '', items: [{ path: 'ok' }, { path: '../x' }] }, 'Not a path')
+  refused({ base: 'New', items: [{ path: 'ok' }], space: 'Uni', group_id: 'gone' }, 'no group')
+  refused({ base: 'New', items: [{ path: 'ok' }], space: 'Gone' }, 'no space')
+  expect(call('create_items', { base: 'New', items: [{ path: 'ok' }, { path: 'ok' }], skip_existing: true })).toMatchObject({ created: ['New/ok.md'], skipped: ['New/ok.md'] })
+})
+
+it('checks the names of new items as they are made, without spaces around them', () => {
+  notes.createFolder('', 'Uni')
+  call('create_space', { path: 'Uni', empty: true })
+  const before = notes.tree()
+  expect(() => call('create_items', { base: 'Uni', items: [{ path: 'ok' }, { path: 'ok ' }] })).toThrow('nothing was made')
+  expect(notes.tree()).toEqual(before)
+  expect(call('create_items', { base: 'Uni', items: [{ path: 'Week 1 / Intro ' }, { path: ' Plan ' }], space: 'Uni' })).toMatchObject({
+    created: ['Uni/Week 1/Intro.md', 'Uni/Plan.md'],
+    shown_in_space: 2
+  })
+})
+
+it('refuses new items that differ only in capitals, which are one file on macOS and Windows', () => {
+  const before = notes.tree()
+  expect(() => call('create_items', { base: '', items: [{ path: 'ok' }, { path: 'Intro' }, { path: 'intro' }] })).toThrow('nothing was made')
+  expect(() => call('create_items', { base: '', items: [{ path: 'Caf\u00e9' }, { path: 'Cafe\u0301' }] })).toThrow('nothing was made')
+  expect(notes.tree()).toEqual(before)
 })
