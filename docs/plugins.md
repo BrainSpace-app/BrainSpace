@@ -510,7 +510,10 @@ trust. These are the facts behind that sentence.
   or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
   with `_` are secrets, an API key for example. They are kept in the system's keychain (the Keychain on macOS, the
   Credential Manager on Windows, the Secret Service on Linux), service `BrainSpace plug-ins`, name `<id>/<key>`, and the
-  file only lists their names under `$keychain`. **When the keychain cannot keep a secret (locked, no Secret Service,
+  file only lists their names under `$keychain`. On macOS the app reads and writes them with the system's
+  `/usr/bin/security` under the service `BrainSpace plug-ins 2`: an app signed ad hoc is another program to the keychain
+  after every build, and macOS would ask for the password each time. Entries under the old name are moved when they are
+  first read. macOS then no longer asks when another program of the same user reads them with that tool. **When the keychain cannot keep a secret (locked, no Secret Service,
   no answer within a minute), `settings.set` fails with an error and nothing is stored**: a secret is never written to
   the file instead. A secret an older version left in the file stays there, and is still given to the plug-in, until the
   plug-in reads its settings and the app has moved it to the keychain and read it back; if that fails it is tried

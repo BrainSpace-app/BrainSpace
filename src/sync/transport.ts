@@ -16,6 +16,7 @@ export interface Pulled {
 }
 
 export interface SyncTransport {
+  readonly atOnce?: number
   /** The ids of the documents the target holds. */
   listDocs(): Promise<string[]>
   /** What the target got for the document since `cursor` (null: everything). */

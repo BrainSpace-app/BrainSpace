@@ -168,3 +168,10 @@ it('refuses a backup over the database it copies', async () => {
   expect(existsSync(join(dir, 'copy.db'))).toBe(true)
   store.close()
 })
+
+it('imports nothing into a deck that does not exist, and says so when asked about one', async () => {
+  await expect(call('import_csv', { csv: 'front,back\nf,b', deck_id: 999 })).rejects.toThrow('There is no deck 999')
+  expect(service.listCards(null, 0, 10)).toEqual({ total: 0, cards: [] })
+  for (const name of ['export_csv', 'list_tags', 'card_topics']) await expect(call(name, { deck_id: 999 }), name).rejects.toThrow('There is no deck 999')
+  expect(() => service.importRows([{ front: 'f', back: 'b', tags: '', deck: null }], 999)).toThrow('There is no deck 999')
+})
