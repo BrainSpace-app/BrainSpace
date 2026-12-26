@@ -24,7 +24,8 @@ the parent deck's own cards. No cards or progress are lost, only the grouping. S
 [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244); syncing notes, PDFs and other files is
 [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
 
-The app is not in an app store, so you install it yourself (see below). Publishing it in a store has not been decided
+The app is not in an app store. On Android, [Obtainium](https://obtainium.imranr.dev) installs it from the GitHub releases
+and keeps it up to date; on iOS you build and install it yourself (see below). Publishing it in a store has not been decided
 yet. The Play Store would be possible as far as the license is concerned. Apple's App Store would be a problem:
 BrainSpace is licensed under the AGPL, its scheduler is ported from Anki, which is AGPL too, and the App Store terms
 add restrictions that the AGPL does not allow.
@@ -45,8 +46,10 @@ pnpm mobile:android   # opens the Android project in Android Studio
 pnpm mobile:ios       # opens the iOS project in Xcode
 ```
 
-CI builds the debug APK too. A pull request only checks that it builds; a manual run or a release keeps it as the
-artifact `apk-android` for 7 days. Each run signs it with a new debug key, so uninstall the app before you install an
+`pnpm mobile:apk:release` builds the release APK (see [Releases](#releases)).
+
+CI builds the debug APK too. A pull request only checks that it builds; a manual run keeps it as the artifact
+`apk-android` for 7 days. Each run signs it with a new debug key, so uninstall the app before you install an
 APK from another run (this deletes its data).
 
 The app icon and the splash screens are made from `resources/icon.svg` by `scripts/mobile-icons.mjs`, which draws
@@ -59,6 +62,22 @@ BRAINSPACE_CHROMIUM=/path/to/chrome node scripts/mobile-icons.mjs
 ## Installing
 
 ### Android
+
+Releases carry a signed `BrainSpace-<version>-android.apk`. To install it and get updates:
+
+1. Install [Obtainium](https://obtainium.imranr.dev).
+2. On the phone, open [Add BrainSpace to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/BrainSpace-labs/BrainSpace),
+   or add `https://github.com/BrainSpace-labs/BrainSpace` in Obtainium by hand.
+3. Install BrainSpace from Obtainium. It reports every new release from then on.
+
+The APK can also be downloaded from the [releases](https://github.com/BrainSpace-labs/BrainSpace/releases) and opened
+directly, without update notices.
+
+A debug build is signed with another key, and builds from before the first signed release have another app ID
+(`io.github.brainspaceapp.brainspace`), so neither can be updated to a release: sync, uninstall the old app, install
+the release and sync again.
+
+#### Debug builds
 
 Copy `app-debug.apk` to the phone and open it. Android asks you to allow installing apps from this source once.
 Alternatively, with USB or wireless debugging turned on in the developer options, run `adb install app-debug.apk`.
@@ -77,6 +96,34 @@ iPhone and run the app.
 
 - With a free Apple ID, the app runs for 7 days. After that, install it again from Xcode; the data is kept.
 - With a paid Apple Developer account, the app runs for one year.
+
+## Releases
+
+`pnpm mobile:build` writes `mobile/android/app/identity.properties`, which the Gradle build reads
+(`scripts/lib/mobileIdentity.ts`):
+
+- **App ID:** made from `repository` in package.json, `BrainSpace-labs/BrainSpace` becomes
+  `io.github.brainspacelabs.brainspace`. Android and iOS treat another ID as another app that starts without the old
+  one's data, so a test fails when the ID changes. If the repository moves after the first signed release, keep the old
+  ID. The iOS project holds the ID itself, and the same test compares it.
+- **Version:** `versionName` is `version` in package.json, and `versionCode` is a number that rises with it. Supported are
+  `x.y.z` and `x.y.z-<alpha|beta|rc>.<1 to 29>`.
+
+The release workflow signs the APK and attaches it to the GitHub release. It needs two repository secrets, and without
+`ANDROID_KEYSTORE_BASE64` it publishes the release without an APK and leaves a warning in the run. Create the key once:
+
+```sh
+keytool -genkeypair -keystore brainspace-release.keystore -storetype PKCS12 -alias brainspace \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=BrainSpace"
+base64 < brainspace-release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+Keep the keystore and its password in a safe place outside GitHub and never commit them. Android only installs an update
+signed with the same key, so without it nobody can update an installed app.
+
+To build a signed APK locally, set `ANDROID_KEYSTORE_FILE` (an absolute path) and `ANDROID_KEYSTORE_PASSWORD` and run
+`pnpm mobile:apk:release`. Without them the APK is unsigned and cannot be installed.
 
 ## How it works
 
