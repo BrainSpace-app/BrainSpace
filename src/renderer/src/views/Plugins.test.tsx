@@ -88,7 +88,10 @@ beforeEach(() => {
     pluginStage: vi.fn(() => Promise.resolve(null)),
     pluginStageFolder: vi.fn(() => Promise.resolve(null)),
     pluginInstall: vi.fn(() => Promise.resolve(installed)),
-    pluginDiscardStaged: vi.fn(() => Promise.resolve())
+    pluginDiscardStaged: vi.fn(() => Promise.resolve()),
+    pluginReview: vi.fn(() => Promise.resolve({ ...preview, inPlace: true })),
+    pluginDeveloperMode: vi.fn(() => Promise.resolve(false)),
+    pluginSetDeveloperMode: vi.fn(() => Promise.resolve())
   }
   window.api = api as unknown as BrainSpaceApi
   setPluginInfos([])
@@ -163,6 +166,42 @@ describe('the plug-in manager', () => {
     act(() => dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
     await act(() => Promise.resolve([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Uninstall')!.click()))
     expect(api.pluginUninstall).toHaveBeenCalledWith('voice', true)
+  })
+
+  it('asks before it runs a plug-in that was changed outside the app, with the new permissions marked', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, enabled: true, status: 'unconfirmed', check: null }])
+    await show()
+    expect(host.textContent).toContain('Needs your agreement')
+    expect(host.textContent).toContain('It does not run until you agree.')
+    await act(() => Promise.resolve(button('Review…').click()))
+    expect(api.pluginReview).toHaveBeenCalledWith('voice')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Run Voice quiz 1.3.0?')
+    expect(dialog.textContent).toContain('changed outside BrainSpace since you agreed to version 1.2.0')
+    expect(dialog.textContent).toContain('Newly declared: Says it connects to the internet')
+    expect(api.pluginInstall).not.toHaveBeenCalled()
+    await act(() => Promise.resolve(button('Agree and run').click()))
+    expect(api.pluginInstall).toHaveBeenCalledWith('abc123')
+  })
+
+  it('offers no review for a plug-in that needs none', async () => {
+    await show()
+    expect(button('Review…')).toBeUndefined()
+  })
+
+  it('switches developer mode, and switches back when that fails', async () => {
+    await show()
+    const toggle = [...host.querySelectorAll<HTMLButtonElement>('button[role="switch"]')].at(-1)!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    await act(() => Promise.resolve(toggle.click()))
+    expect(api.pluginSetDeveloperMode).toHaveBeenCalledWith(true)
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    api.pluginSetDeveloperMode.mockRejectedValue(new Error('disk full'))
+    await act(async () => {
+      toggle.click()
+      await new Promise((r) => setTimeout(r))
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
   })
 
   describe('plug-ins that need each other', () => {

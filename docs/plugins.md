@@ -17,7 +17,7 @@ as described below.
 A folder, or a `.bsplugin` file (a zip with `plugin.json` at its top), installed into `<data dir>/plugins/<id>/`. Its
 settings and files are kept apart from its code in `<data dir>/plugin-data/<id>/`, so an update replaces code only and
 uninstalling can optionally delete the data too. `<data dir>/plugins.json` stores the user's on/off switch, the latest
-check result and a crash marker.
+check result, a crash marker, what the user agreed to (1.6) and the developer mode switch.
 
 `plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` and `spaceBackgrounds` alone, which are plain data):
 
@@ -144,7 +144,8 @@ version aside first; if the new version fails its checks, the old one is put bac
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
-Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+Turned off: failed its check, **Waiting for another plug-in**, or **Needs your agreement**, see 1.6),
+an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
 plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
 that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that
@@ -156,11 +157,30 @@ update notice and can be dismissed; the page updates live.
 
 - `PluginManager.reload(id)` reads the plug-in's files again, stops the old process, runs the checks and starts it
   anew. The window reloads the module because a rebuilt plug-in's `revision` (a hash of its files) changes.
+- **Developer mode** (a switch below the list of plug-ins, off by default) decides whether files that did not come
+  through the install dialog are loaded without a question. When it is on, changes are loaded as the point about
+  `watch()` below says.
+- When it is off, a plug-in runs only while its files are the ones the user agreed to. `plugins.json` keeps a SHA-256
+  hash over the names and contents of all files in its folder, with the version and permissions. Installing or updating
+  through the dialog records it; uninstalling, or removing the folder, forgets it. A plug-in that was copied in or
+  changed is stopped, also when it changed while the app was closed. It gets the status `unconfirmed`, and nothing of
+  it is used: no script, window module, theme or menu item. **Review…** (`plugin:review(id)`) opens the install dialog
+  with the permissions that are new since the user last agreed; `plugin:install(token)` then records the hash and loads
+  the plug-in in place. If its files change again while the dialog is open, the user is asked to look again.
+- The hash is compared when the files are read, before every start of the script (also after it was idle) and when the
+  window gets the module or styles. `watch()` itself looks only at the files the manifest names; a change to another
+  file is noticed at the next start of the script.
+- Turning developer mode off stops the plug-ins that changed meanwhile until the user agrees.
+- The first start with a version that has this rule takes the installed plug-ins as agreed. `agreementRequired` in
+  `plugins.json` marks that this has happened. Without a readable `plugins.json` nothing is taken as agreed.
+- Not part of the hash: `.DS_Store`, `Thumbs.db` and `desktop.ini`, the `models` folder of a plug-in with `methods`
+  (4.11), and what a link to a folder points to. A plug-in that writes into its own folder has to be agreed to again:
+  write to the folder in `BRAINSPACE_PLUGIN_DATA` instead.
 - `PluginManager.watch()` looks every 1.5 seconds at the size and modification time of each plug-in's `plugin.json`,
   script, module and styles. A change that holds still for **two looks** (so a build that is still writing is not
   loaded half done) reloads that plug-in; a removed folder drops the plug-in; a folder copied in is taken in. A plug-in
   the user switched off is not touched.
-- During development, `node plugins/<id>/build.mjs data/plugins/<id>` is enough.
+- During development, turn developer mode on once; `node plugins/<id>/build.mjs data/plugins/<id>` is then enough.
 
 ### 1.7 Plug-in MCP tools and the internal MCP server
 
@@ -471,7 +491,11 @@ trust. These are the facts behind that sentence.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
   1.3). A plug-in can recognize the scratch copy.
 - **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
-  folder, and the app reloads a plug-in when its files change.
+  folder. With developer mode off the app asks before it runs the changed files (1.6), but this is no protection
+  against a script: it can write `plugins.json` or the app's own files too. A few milliseconds also remain between
+  comparing the files and the script's start, and files the script loads later are not compared again.
+- **A window module can turn developer mode on**, because it has the whole app API. A script cannot: the channel is not
+  on its allowlist. The switch is kept in `plugins.json`, so it is neither synced nor part of a backup.
 - **Plug-in settings are stored as plain JSON** in `<data dir>/plugin-data/<id>/settings.json`. On macOS and Linux only
   the user can read the file (mode 0600, folder 0700; an older, more open file is tightened the next time the app reads
   or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
@@ -771,7 +795,8 @@ await buildPlugin({
 })
 ```
 
-Build it into the data folder of `pnpm dev` and it is picked up by the running app (see 4.7):
+Turn on **Developer mode** in the plug-in manager, build it into the data folder of `pnpm dev` and it is picked up by
+the running app (see 4.7):
 
 ```sh
 node plugins/answer-counter/build.mjs data/plugins/answer-counter
@@ -878,10 +903,10 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 | Goal | Command |
 | --- | --- |
 | build into `build/plugins/<id>/` and `<id>.bsplugin` | `node plugins/<id>/build.mjs --pack` (`pnpm plugins:build` does it for every plug-in that has a `build.mjs`) |
-| build straight into the running app's data folder | `node plugins/<id>/build.mjs data/plugins/<id>` |
+| build straight into the running app's data folder (with **Developer mode** on) | `node plugins/<id>/build.mjs data/plugins/<id>` |
 | install | plug-in manager › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
 | update | install a newer build of the same id; if it fails its checks, the old version is put back |
-| reload after changing files | automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
+| reload after changing files | with **Developer mode** on, automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
 
 A `.bsplugin` is a zip with `plugin.json` at its top (or inside one single top-level folder). `zip -r ../my-plugin.bsplugin .`
 inside the folder works too. Archives with paths that lead out of the folder are refused, and the number of files and

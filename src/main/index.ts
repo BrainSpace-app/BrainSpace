@@ -122,7 +122,7 @@ const mediaServer = await startMediaServer(
   windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), { mayStart: (plugin) => plugins.mayRun(plugin.manifest.id) }, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 

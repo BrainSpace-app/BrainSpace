@@ -58,7 +58,8 @@ existed are upgraded: deck names containing `::` (from earlier Anki imports) bec
 
 The dialog mode is a plug-in (`plugins/dialog/`, see its README, `docs/plugins.md` and `specs/plugins.md`); without it nothing of it
 appears in the app. Build it with `pnpm plugins:build` (→ `build/plugins/dialog.bsplugin`) and install it in the plug-in
-manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder.
+manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder
+(with **Developer mode** on in the plug-in manager).
 With it, "Talk" on a deck quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
 each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
 voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and

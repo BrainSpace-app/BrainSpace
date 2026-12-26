@@ -1,4 +1,5 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
 import { parseManifest, type PluginManifest } from '../shared/plugins'
@@ -11,6 +12,8 @@ export const PLUGIN_EXTENSION = 'bsplugin'
 /** What an unpacked plug-in may take: the Meaning plug-in with its libraries is about 200 MB. */
 const MAX_BYTES = 600_000_000
 const MAX_FILES = 20_000
+const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
+const DOWNLOADED_MODELS = 'models'
 
 export interface ArchiveLimits {
   maxBytes: number
@@ -115,6 +118,27 @@ export function readManifest(dir: string): PluginManifest {
     if (!path.startsWith(resolve(dir) + sep) || !existsSync(path) || !statSync(path).isFile()) throw new Error(`The ${what} ${file} is missing`)
   }
   return manifest
+}
+
+export function contentHash(folder: string, manifest: PluginManifest): string {
+  const hash = createHash('sha256')
+  const walk = (relative: string): void => {
+    const entries = readdirSync(join(folder, relative), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
+    for (const entry of entries) {
+      const path = relative ? `${relative}/${entry.name}` : entry.name
+      if (SYSTEM_FILES.has(entry.name) || (path === DOWNLOADED_MODELS && manifest.methods.length > 0)) continue
+      if (entry.isDirectory()) {
+        walk(path)
+        continue
+      }
+      const file = join(folder, path)
+      const isFile = statSync(file, { throwIfNoEntry: false })?.isFile() === true
+      const content = createHash('sha256').update(isFile ? readFileSync(file) : readlinkSync(file)).digest('hex')
+      hash.update(JSON.stringify([path, isFile, content]))
+    }
+  }
+  walk('')
+  return hash.digest('hex')
 }
 
 /** Packs a plug-in's folder as a .bsplugin file's bytes (plugin.json at its top). */

@@ -149,7 +149,7 @@ The checks find plug-ins that crash, hang or break core features, not harmful on
 died at the last start is turned off at the next start (crash marker in `plugins.json`).
 
 A plug-in is checked and started only when all it requires is running; until then its `PluginInfo.status` is `waiting`
-(the other values are `ok`, `checking`, `failed`, `disabled`), the user's switch is untouched, and `waitingFor` and
+(the other values are `ok`, `checking`, `failed`, `disabled`, and `unconfirmed` while its files are not the ones the user agreed to), the user's switch is untouched, and `waitingFor` and
 `waitingReason` say what is missing (`Needs <name>, which is not installed | is off | failed its checks | is still loading
 | is waiting for what it needs`, joined by `; `). When a required plug-in stops (off, reload, update, uninstall, failed),
 the plug-ins that require it stop and come back by themselves (`app.ready` reason `reload`). Plug-ins that are on and
@@ -166,7 +166,7 @@ and `themes` (`{ id, label }`).
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its
 confirmation (name, version, author, description, what it hooks into, what it declares, for an update the newly declared
 permissions) with a `token`, or null when the user cancelled; nothing of the plug-in runs yet. Then `plugin:install(token)` installs, checks and starts it →
-`InstallResult`, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
+`InstallResult`, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:review(id)` returns the same information, with `inPlace: true`, for an installed plug-in whose status is `unconfirmed`; its token goes to the same two channels. `plugin:developerMode()` and `plugin:setDeveloperMode(on)` read and set the switch that turns this question off. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
 `data:exportPlugin(pluginId, formatId, deckId | null)` → `ImportResult | ExportResult | null`. `app:event(name, payload)`
 reports `deck.opened`, `folder.opened` or `study.ended` to the plug-ins; any other name or an invalid payload is an error, and the channel
 is not on the host API's allowlist, so scripts cannot call it.

@@ -23,3 +23,8 @@ export function copyFixture(name: string, parent: string, as: string = name): st
   writeFileSync(join(dir, 'backend.mjs'), backendModule())
   return dir
 }
+
+export function turnOnDeveloperMode(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'plugins.json'), JSON.stringify({ developerMode: true }))
+}

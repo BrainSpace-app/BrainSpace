@@ -1,27 +1,37 @@
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { PluginCheck } from '../shared/plugins'
+import type { Permission, PluginCheck } from '../shared/plugins'
 import type { SecretStore } from './secrets'
 
 // What the app remembers about plug-ins, apart from their code: the user's switch and the latest check in
 // <data dir>/plugins.json, and each plug-in's own settings in <data dir>/plugin-data/<id>/. Updating a plug-in
 // replaces its code only; uninstalling can remove its data too. No Electrobun import.
 
+export interface PluginAgreement {
+  hash: string
+  api: number
+  version: string
+  permissions: Permission[]
+}
+
 export interface StoredPlugin {
   enabled: boolean
   check: PluginCheck | null
   switchedOff?: boolean
+  agreed?: PluginAgreement
 }
 
 export interface StoredPluginState {
   plugins: Record<string, StoredPlugin>
   /** Plug-ins being loaded right now. One still here at the next start crashed the app while loading. */
   loading: string[]
+  developerMode: boolean
+  agreementRequired: boolean
 }
 
 const DEFAULT_PLUGIN: StoredPlugin = { enabled: true, check: null }
 
-const EMPTY: StoredPluginState = { plugins: {}, loading: [] }
+const EMPTY: StoredPluginState = { plugins: {}, loading: [], developerMode: false, agreementRequired: true }
 
 export class PluginStateFile {
   private state: StoredPluginState
@@ -35,7 +45,9 @@ export class PluginStateFile {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<StoredPluginState>
       return {
         plugins: raw.plugins && typeof raw.plugins === 'object' ? raw.plugins : {},
-        loading: Array.isArray(raw.loading) ? raw.loading.filter((id): id is string => typeof id === 'string') : []
+        loading: Array.isArray(raw.loading) ? raw.loading.filter((id): id is string => typeof id === 'string') : [],
+        developerMode: raw.developerMode === true,
+        agreementRequired: raw.agreementRequired === true || !raw.plugins
       }
     } catch {
       // missing or unreadable: as if no plug-in was ever set up
@@ -60,6 +72,25 @@ export class PluginStateFile {
     this.state.plugins[id] = next
     this.write()
     return next
+  }
+
+  get developerMode(): boolean {
+    return this.state.developerMode
+  }
+
+  setDeveloperMode(on: boolean): void {
+    this.state.developerMode = on
+    this.write()
+  }
+
+  get agreementRequired(): boolean {
+    return this.state.agreementRequired
+  }
+
+  requireAgreement(agreed: Map<string, PluginAgreement>): void {
+    for (const [id, agreement] of agreed) this.state.plugins[id] = { ...DEFAULT_PLUGIN, ...this.state.plugins[id], agreed: agreement }
+    this.state.agreementRequired = true
+    this.write()
   }
 
   forget(id: string): void {

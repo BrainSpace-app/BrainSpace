@@ -27,7 +27,7 @@ pnpm plugins:build                              # build/plugins/dialog/ and buil
 node plugins/dialog/build.mjs data/plugins/dialog   # straight into the data folder of pnpm dev
 ```
 
-While the app runs, building into its data folder is enough: the app notices that the plug-in's files changed (once they stop changing) and reloads the plug-in, so it need not be uninstalled and installed again. **Reload** in the plug-in manager does the same by hand.
+While the app runs with **Developer mode** on (in the plug-in manager), building into its data folder is enough: the app notices that the plug-in's files changed (once they stop changing) and reloads the plug-in, so it need not be uninstalled and installed again. **Reload** in the plug-in manager does the same by hand.
 
 Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the manager shows what the plug-in says it does and asks for confirmation first. The build uses `plugins/lib/build.mjs`.
 

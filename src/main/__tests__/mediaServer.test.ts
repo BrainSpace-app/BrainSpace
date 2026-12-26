@@ -7,7 +7,7 @@ import { MediaStore } from '../media'
 import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../mediaServer'
 import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
-import { copyFixture } from './pluginFixtures'
+import { copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 import { setMediaBase, youTubePlayerUrl } from '../../shared/api'
 
 const opened = vi.hoisted(() => [] as ReadStream[])
@@ -110,6 +110,7 @@ it('has no plug-in routes without plug-ins', async () => {
 
 it('serves what a plug-in manager offers: what its script stores, and not its window module', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  turnOnDeveloperMode(dir)
   const manager = new PluginManager({
     pluginsDir: join(dir, 'plugins'),
     dataDir: dir,
