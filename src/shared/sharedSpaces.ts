@@ -1,3 +1,4 @@
+import { isObject } from './objects'
 import type { SyncPerson, SyncRole } from './sync'
 
 export const SHARED_SPACES_SETTING = 'sharedSpaces'
@@ -78,6 +79,12 @@ export interface SharedSpaceInvite {
   path: string | null
 }
 
+export interface LostSharedSpace {
+  doc: string
+  name: string | null
+  owner: string
+}
+
 export interface SharedSpacesApi {
   sharedSpaces(): Promise<SharedSpaceSummary[]>
   sharedSpaceInfo(path: string, maySync?: boolean): Promise<SharedSpaceInfo>
@@ -91,8 +98,11 @@ export interface SharedSpacesApi {
   sharedSpaceRevokeLink(path: string, id: string): Promise<SharedSpaceInfo>
   sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite>
   sharedSpaceJoin(url: string): Promise<SharedSpaceMount>
+  sharedSpacesLost(): Promise<LostSharedSpace[]>
+  sharedSpaceTakeBack(doc: string): Promise<SharedSpaceMount>
   sharedSpaceLeave(path: string): Promise<void>
   sharedSpaceHere(path: string): Promise<void>
+  sharedSpaceOpen(path: string | null, beside?: string | null): Promise<void>
   sharedSpaceClipboardLink(): Promise<string | null>
   sharedSpaceTakeOpenedLink(): Promise<string | null>
   onSharedSpaceLinkOpened(handler: () => void): () => void
@@ -109,8 +119,6 @@ export function joinLinkOf(address: string): string | null {
   const link = url.searchParams.get('link') ?? ''
   return findJoinLink(link) === link ? link : null
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const DOC = /^s-[0-9a-f-]{8,64}$/
 

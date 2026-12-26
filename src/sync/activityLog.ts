@@ -1,3 +1,4 @@
+import { isObject } from '../shared/objects'
 import * as Y from 'yjs'
 import type { ActivityAction, ActivityKind } from '../shared/spaceActivity'
 import { isPdfPath, relinkPdfCardRefs } from '../shared/pdfs'
@@ -35,7 +36,6 @@ const AUTOMATIC = automaticId('')
 const DECK_LOOK = ['description', 'icon', 'cover', 'dashboard'] as const
 const CARD_TEXTS = ['front', 'back', 'tags', 'variants'] as const
 
-const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value)
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
 const withoutPdfPlaces = (value: unknown): string => (typeof value === 'string' && value.includes('data-pdf-ref') ? relinkPdfCardRefs(value, () => 'x') : textOf(value))
 

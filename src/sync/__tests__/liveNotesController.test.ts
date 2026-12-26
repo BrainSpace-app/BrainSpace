@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +19,7 @@ const COST = { memory: 64, iterations: 1, parallelism: 1 }
 const START = '# Groups\n\nA group is a set.\n'
 
 interface Inner {
-  liveNotes: { gapMs: number; notes: Map<string, unknown> } | null
+  liveNotes: { gapMs: number; notes: Map<string, unknown>; isStopped: boolean; checks: ReturnType<typeof setInterval> | null; pumps: Map<string, ReturnType<typeof setTimeout> | null> } | null
   loadLiveNotes(): Promise<{ gapMs: number }>
   receivedPresence(data: string): void
   live: { server: { transport: { presenceEvent(data: string): Promise<string | null> } } }
@@ -40,8 +40,10 @@ let server: FakeSpaceServer
 let devices: Device[]
 let sent: { from: string; bytes: number }[]
 let isOffline = false
+let secrets: Map<string, string>
 
 async function device(user: string): Promise<Device> {
+  const isRestart = existsSync(join(dir, `${user}.db`))
   const store = new Store(join(dir, `${user}.db`))
   const service = new Service(store)
   const notes = new Notes(join(dir, `${user}-notes`))
@@ -60,9 +62,11 @@ async function device(user: string): Promise<Device> {
     }
     return response
   }) as typeof fetch
-  const tokens = { access: user, refresh: `renew ${user}` }
-  const vault = Buffer.from(await createVault(serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch })), 'a sync password', COST, { keyPair: true })).toString('base64')
-  service.setSetting(SYNC_SETTING, { device: `${user}-device`, cloud: null, server: { target: { kind: 'server', url: server.url, user }, vault, tokens, lastSync: null, encrypted: true } })
+  if (!isRestart) {
+    const tokens = { access: user, refresh: `renew ${user}` }
+    const vault = Buffer.from(await createVault(serverVault(new ServerClient({ url: server.url, tokens, onTokens: () => {}, fetch: server.fetch })), 'a sync password', COST, { keyPair: true })).toString('base64')
+    service.setSetting(SYNC_SETTING, { device: `${user}-device`, cloud: null, server: { target: { kind: 'server', url: server.url, user }, vault, tokens, lastSync: null, encrypted: true } })
+  }
   const sync = new SyncController({
     store,
     service,
@@ -72,6 +76,11 @@ async function device(user: string): Promise<Device> {
     changed: () => {},
     onLiveNote: (session) => told.push(session),
     fetch: fetched,
+    secrets: {
+      get: (name) => Promise.resolve(secrets.get(`${user}/${name}`) ?? null),
+      set: (name, value) => Promise.resolve(void secrets.set(`${user}/${name}`, value)),
+      delete: (name) => Promise.resolve(void secrets.delete(`${user}/${name}`))
+    },
     library: new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
   })
   const write = (path: string, text: string): void => {
@@ -115,7 +124,7 @@ class Window {
   }
 
   static async open(on: Device, path = 'Algebra/Groups.md'): Promise<Window> {
-    const session = await on.sync.liveNoteJoin(path, on.read(path))
+    const session = await on.sync.liveNoteJoin(path, on.read(path), on.read(path))
     expect(session).not.toBeNull()
     ;(await on.inner.loadLiveNotes()).gapMs = 5
     const window = new Window(on, path, session!)
@@ -152,6 +161,7 @@ beforeEach(() => {
   devices = []
   sent = []
   isOffline = false
+  secrets = new Map()
 })
 
 afterEach(async () => {
@@ -162,7 +172,47 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+async function restart(d: Device): Promise<Device> {
+  await d.sync.stop()
+  d.store.close()
+  devices = devices.filter((one) => one !== d)
+  return device(d.user)
+}
+
 describe('writing in a note of a shared space together', () => {
+  it('has nothing twice after a restart, whether or not the typing was saved', async () => {
+    const { ada, bob } = await people()
+    const [left, right] = [await Window.open(ada), await Window.open(bob)]
+    left.add('from ada\n')
+    await arrives(right, `${START}from ada\n`)
+    expect(left.look([], true)).toBe(true)
+    expect(right.look([], true)).toBe(true)
+    left.add('not saved\n')
+    const again = await restart(ada)
+    bob.sync.liveNoteLeave(right.session)
+    await settle()
+    expect(again.read('Algebra/Groups.md')).toBe(`${START}from ada\nnot saved\n`)
+    expect(bob.read('Algebra/Groups.md')).toBe(`${START}from ada\nnot saved\n`)
+  })
+
+  it('has nothing twice after a crash that followed a save', async () => {
+    const { ada, bob } = await people()
+    const [left, right] = [await Window.open(ada), await Window.open(bob)]
+    left.add('from ada\n')
+    await arrives(right, `${START}from ada\n`)
+    expect(left.look([], true)).toBe(true)
+    const crashed = ada.inner.liveNotes!
+    crashed.isStopped = true
+    clearInterval(crashed.checks!)
+    crashed.pumps.forEach((pump) => clearTimeout(pump!))
+    ada.inner.liveNotes = null
+    const again = await restart(ada)
+    await settle()
+    expect(right.look([], true)).toBe(true)
+    await settle()
+    for (const one of [again, bob]) expect(one.read('Algebra/Groups.md')).toBe(`${START}from ada\n`)
+  })
+
   it('brings typing across before any sync, and the sync adds nothing twice', async () => {
     const { ada, bob } = await people()
     const [left, right] = [await Window.open(ada), await Window.open(bob)]
@@ -277,7 +327,7 @@ describe('writing in a note of a shared space together', () => {
     const { ada, bob } = await people()
     ada.write('Diary.md', 'mine')
     await settle()
-    for (const path of ['Algebra/Private/Secret.md', 'Diary.md', 'Algebra/None.md', '../x.md']) expect(await ada.sync.liveNoteJoin(path, 'mine')).toBeNull()
+    for (const path of ['Algebra/Private/Secret.md', 'Diary.md', 'Algebra/None.md', '../x.md']) expect(await ada.sync.liveNoteJoin(path, 'mine', 'mine')).toBeNull()
     expect(ada.inner.liveNotes).toBeNull()
     const [left, right] = [await Window.open(ada), await Window.open(bob)]
     left.add('ä'.repeat(9000))
@@ -290,7 +340,7 @@ it('loads nothing without a shared space', async () => {
   const ada = await device('ada')
   ada.write('Algebra/Groups.md', START)
   await ada.sync.now()
-  expect(await ada.sync.liveNoteJoin('Algebra/Groups.md', START)).toBeNull()
+  expect(await ada.sync.liveNoteJoin('Algebra/Groups.md', START, START)).toBeNull()
   expect(ada.sync.liveNoteSync('x', { version: 0, changes: [], selection: null })).toBeNull()
   expect(ada.inner.liveNotes).toBeNull()
   expect(sent).toEqual([])

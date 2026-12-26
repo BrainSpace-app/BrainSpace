@@ -17,3 +17,13 @@ it('numbers thousands of notes of one name in one pass, the same on every device
   expect(names.slice(0, 4)).toEqual(['Note.md', 'Note 2.md', 'Note 4.md', 'Note 5.md'])
   expect(settle()).toEqual(names)
 })
+
+it('gives paths to folders that contain each other', () => {
+  const doc = new Y.Doc()
+  const tree = new Tree(doc)
+  tree.add('uid-a', 'folder', '', 'A')
+  tree.add('uid-b', 'folder', 'uid-a', 'B')
+  tree.set('uid-a', { parent: 'uid-b' })
+  const paths = new Tree(doc).paths()
+  expect([...paths.keys()].sort()).toEqual(['uid-a', 'uid-b'])
+})

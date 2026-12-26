@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils.js'
+
 // Where the sync keeps the documents: a folder, a WebDAV server, later BrainSpace's own server. A target only stores
 // and returns bytes; merging happens in the app (engine.ts).
 
@@ -30,7 +32,7 @@ export interface SyncTransport {
   listDocs(): Promise<string[]>
   /** What the target got for the document since `cursor` (null: everything). */
   pull(doc: string, cursor: string | null): Promise<Pulled>
-  push(doc: string, update: Uint8Array): Promise<void>
+  push(doc: string, update: Uint8Array): Promise<number | void>
   /** Whether the user may change the document; false for one that is shared with them for reading only. */
   canWrite?(doc: string): boolean
   decidesAccess?: boolean
@@ -65,9 +67,7 @@ export interface SyncMedia {
   refresh?(): Promise<void>
 }
 
-const hex = (data: ArrayBuffer): string => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, '0')).join('')
-
-export const sha256 = async (data: Uint8Array): Promise<string> => hex(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>))
+export const sha256 = async (data: Uint8Array): Promise<string> => bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>)))
 
 /** A target in memory, for tests: what one engine pushes, the others pull. */
 export class MemoryTransport implements SyncTransport {

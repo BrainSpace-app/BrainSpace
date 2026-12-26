@@ -322,8 +322,8 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 - If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
   With "Can edit" that new name is the deck's name for everyone.
 
-**Stop syncing** ends the sync with that place on this device (and signs it out of a sync server); its data and what
-is on the target stay, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
+**Stop syncing** ends the sync with that place on this device; for a sync server the button is **Sign out**, at the top
+of its section, and also ends the sign-in of this device. The data on this device and on the target stays, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
 a sync server and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the Credential Manager on
 Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them; the sync
 password itself is not stored. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME
@@ -343,6 +343,6 @@ ends the links for editing.
 
 **Only for me** is a folder in each shared space that the others do not get (`Private` on the disk). **Move to “Only for
 me”** and **Share with this space** in the menu of a deck, note, file or folder move it in and out; dragging something out
-asks first. An exported space does not contain the folder; **Save a copy…** does.
+asks first. Neither an exported space nor a copy made with **Save a copy…** contains the folder.
 
 [Shared spaces](help/shared-spaces.md) describes everything step by step, from setting up the server.

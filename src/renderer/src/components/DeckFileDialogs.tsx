@@ -16,7 +16,8 @@ import { DialogButtons } from './ui'
 /** "840 KB", "1.2 MB". */
 export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(Math.ceil(bytes / 1024), 1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
 
 const readAuthor = (stored: unknown): string => (typeof stored === 'string' ? stored : '')

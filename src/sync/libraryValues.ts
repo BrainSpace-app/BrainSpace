@@ -1,3 +1,4 @@
+import { isObject } from '../shared/objects'
 import { CALENDAR_SETTING, readCalendarEvents, type CalendarEvent } from '../shared/calendar'
 import type { ExamEvent, ExamModule } from '../shared/exam'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
@@ -41,7 +42,6 @@ interface Page {
 
 type Json = Record<string, unknown>
 
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 const objectOf = (value: unknown): Json => (isObject(value) ? value : {})
 const isEntry = (ref: string | null): ref is string => !!ref && !ref.includes('/')
 const isPage = (ref: string | null, places: Places): ref is string => isEntry(ref) || (places.shared && ref === '')

@@ -1,8 +1,9 @@
+import { concatBytes } from '@noble/hashes/utils.js'
 import * as Y from 'yjs'
+import { fromBase64, toBase64 } from '../shared/base64'
 import { mergeText } from '../shared/mergeText'
 import { changedPart, type LiveAnswer, type LiveCursor, type LiveSelection, type LiveStep, type TextChange } from '../shared/liveNotes'
 import { FILES, setText } from './libraryTree'
-import { fromBase64, toBase64 } from './spaceLinks'
 
 const HERE = 'here'
 const PEER = 'peer'
@@ -93,6 +94,13 @@ export const JOINED = -1
 
 export interface LiveSource {
   state: Uint8Array
+  synced: string | null
+}
+
+export interface Joining {
+  shown: string
+  base: string
+  onDisk: string
   synced: string | null
 }
 
@@ -197,8 +205,9 @@ export class LiveNote {
     this.start += gone
   }
 
-  join(view: string, shown: string, onDisk: string, synced: string | null, canEdit: boolean): boolean {
-    const merged = this.withTyping(shown, synced)
+  join(view: string, { shown, base, onDisk, synced }: Joining, canEdit: boolean): boolean {
+    const withDisk = this.merged(onDisk, synced, this.content())
+    const merged = withDisk === null ? null : this.merged(shown, base, withDisk)
     if (merged === null || (merged !== this.content() && !canEdit)) return false
     if (merged !== this.content()) this.write(merged)
     this.views.set(view, { version: this.version, first: changedPart(shown, merged) })
@@ -209,11 +218,10 @@ export class LiveNote {
     return true
   }
 
-  private withTyping(shown: string, synced: string | null): string | null {
-    const here = this.content()
-    if (shown.includes('\r')) return null
-    if (shown === here || shown === synced || this.holds(shown)) return here
-    return synced === null ? null : mergeText(synced, shown, here)
+  private merged(text: string, base: string | null, here: string): string | null {
+    if (text.includes('\r')) return null
+    if (text === here || text === base || this.holds(text)) return here
+    return base === null ? null : mergeText(base, text, here)
   }
 
   leave(view: string): void {
@@ -282,7 +290,7 @@ export class LiveNote {
 
   private placeOf(encoded: string): number | null {
     try {
-      const place = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromBase64(encoded)!), this.doc)
+      const place = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromBase64(encoded)), this.doc)
       return place?.type === this.text ? place.index : null
     } catch {
       return null
@@ -309,7 +317,7 @@ export class LiveNote {
   private take(peer: Peer, encoded: string, part?: [string, number, number]): void {
     let update: Uint8Array | null
     try {
-      update = this.collect(peer, fromBase64(encoded)!, part)
+      update = this.collect(peer, fromBase64(encoded), part)
       if (!update) return
       for (const client of Y.decodeUpdate(update).structs.map((struct) => struct.id.client)) if (this.clients.size < MAX_CLIENTS) this.clients.add(client)
       Y.applyUpdate(this.doc, update, PEER)
@@ -328,13 +336,7 @@ export class LiveNote {
     const all = peer.parts.data
     if (all.some((one) => one === null)) return null
     peer.parts = null
-    const whole = new Uint8Array(all.reduce((sum, one) => sum + one!.length, 0))
-    let at = 0
-    for (const one of all) {
-      whole.set(one!, at)
-      at += one!.length
-    }
-    return whole
+    return concatBytes(...all.map((one) => one!))
   }
 
   private check(): void {
@@ -403,6 +405,12 @@ export class LiveNote {
       u: toBase64(update.subarray(index * PART_BYTES, (index + 1) * PART_BYTES)),
       ...(count > 1 ? { p: [id, index, count] as [string, number, number] } : {})
     }))
+  }
+
+  give(shared: Y.Doc): boolean {
+    if (this.isOver || !this.history.length || !textIn(shared, this.uid)) return false
+    Y.applyUpdate(shared, withoutPending(this.doc, Y.encodeStateVector(shared)))
+    return this.editedHere
   }
 
   exchange(shared: Y.Doc, mayWrite: boolean): boolean {

@@ -202,6 +202,16 @@ it('moves everything that was selected in the sidebar onto a folder', async () =
   expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Algebra/Week 1')
 })
 
+it('moves everything that was selected in the sidebar into the space, with one question', async () => {
+  const note: CarriedItem = { kind: 'note', path: `${PRIVATE}/Diary.md` }
+  setCarriedTogether([note, { kind: 'deck', id: 3 }])
+  await drop(host.querySelector('[data-group]')!, note)
+  setCarriedTogether([])
+  expect(mayLeave).toHaveBeenCalledExactlyOnceWith({ name: 'Diary', count: 2, from: `${PRIVATE}/Diary.md`, to: 'Algebra' })
+  expect(moveNote).toHaveBeenCalledWith(`${PRIVATE}/Diary.md`, 'Algebra')
+  expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Algebra')
+})
+
 it('opens the join window for a pasted join link instead of adding it to the page', async () => {
   const link = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3Y'.repeat(14)}A`
   const data = new DataTransfer()

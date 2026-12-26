@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react'
+import { Info, LogOut } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import type { PluginInfo } from '../../../shared/plugins'
@@ -7,6 +7,7 @@ import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import { isMobile } from '../platform'
+import { SPACES_END_EVERYWHERE, useSharedSpaces } from '../sharedSpaces'
 import type { Notify } from '../util'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
@@ -169,6 +170,8 @@ interface PlaceProps {
 
 /** One of the two places: set it up, see its status, disconnect it. */
 function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: PlaceProps) {
+  const { spaces } = useSharedSpaces()
+  const spacesWarning = both && spaces.length ? ` ${SPACES_END_EVERYWHERE}` : ''
   const title = place === 'server' ? 'Sync server' : 'Sync'
   const [kind, setKind] = useState<Kind>('folder')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
@@ -282,8 +285,45 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
 
   if (status.target) {
     const { text, look } = summary(status)
+    const signsOut = place === 'server' && !status.signedOut
+    const leaveLabel = signsOut ? 'Sign out' : 'Stop syncing'
+    const confirmLeave = (
+      <>
+        <span className="muted small">
+          {place === 'server'
+            ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.${spacesWarning}`
+            : `This device stops syncing here${both ? ' and keeps syncing with the server' : ''}. Your data here and on the sync target stays.`}
+        </span>
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={busy}
+          onClick={() =>
+            work(async () => {
+              setStatus(await window.api.syncDisconnect(place))
+              setLeaving(false)
+              setRecoveryKey(null)
+              reset()
+            })
+          }
+        >
+          {leaveLabel}
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
+          Cancel
+        </Button>
+      </>
+    )
+    const askToLeave = (
+      <Button className={signsOut ? styles.headerAction : undefined} variant="outline" size="sm" disabled={busy || leaving} onClick={() => setLeaving(true)}>
+        {signsOut && <LogOut aria-hidden="true" />}
+        {leaveLabel}…
+      </Button>
+    )
+    const leave = leaving ? confirmLeave : askToLeave
     return (
-      <SettingsSection title={title}>
+      <SettingsSection title={title} actions={signsOut && askToLeave}>
+        {signsOut && leaving && <div className={`${styles.actions} ${styles.footer}`}>{confirmLeave}</div>}
         {recovery}
         {status.locked && (
           <Alert className={styles.locked}>
@@ -462,43 +502,13 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </details>
         )}
         <div className={`${styles.actions} ${styles.footer}`}>
-          {leaving ? (
-            <>
-              <span className="muted small">
-                {place === 'server'
-                  ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.`
-                  : `This device stops syncing here${both ? ' and keeps syncing with the server' : ''}. Your data here and on the sync target stays.`}
-              </span>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  work(async () => {
-                    setStatus(await window.api.syncDisconnect(place))
-                    setLeaving(false)
-                    setRecoveryKey(null)
-                    reset()
-                  })
-                }
-              >
-                Stop syncing
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
-              Stop syncing…
-            </Button>
-          )}
+          {!signsOut && leave}
           {place === 'server' && status.target?.kind === 'server' &&
             (signingOut ? (
               <>
                 <span className="muted small">
                   Signs you out of the server on every device, this one too, and stops the sync with it here. Your data here and on the server
-                  stays.
+                  stays.{spacesWarning}
                 </span>
                 <Button
                   variant="destructive"

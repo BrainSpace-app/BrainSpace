@@ -15,6 +15,9 @@ reached; changes wait and are sent later.
 
 You can use both at once. A device with both passes on what one brings to the other.
 
+With a sync server, changes from your other devices arrive within seconds. While nothing changes, almost nothing is sent.
+[Shared spaces](help:shared-spaces) update live while they are open.
+
 The bottom of the sidebar shows the state of the sync. When a sync takes longer, a ring there shows how far it is, and next
 to it about how long it still takes. Point at it to see how much is done.
 
@@ -42,6 +45,9 @@ The server can end a device's sign-in: when you sign it out under **Settings ›
 another device, or when the device was away for very long. Settings then says that the device is signed out. Click
 **Sign in again…** and sign in with the same account: your data, the sync password and your shared decks stay, and
 syncing goes on where it stopped. You do not need to disconnect.
+
+To sign this device out yourself, click **Sign out…** at the top of **Settings › Sync server**. It stops syncing with the
+server; your data here and on the server stays.
 
 ## The sync password
 

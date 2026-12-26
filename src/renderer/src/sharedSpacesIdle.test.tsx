@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { DataChange } from '../../shared/dataChange'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
 import { loadSettings } from './settings'
@@ -20,11 +21,12 @@ vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const OF_SHARED_SPACES = /shared|clipboard|spaceActivity|spaceWork|onSpace/i
+const LINK_THAT_OPENED_THE_APP = ['sharedSpaceTakeOpenedLink', 'onSharedSpaceLinkOpened']
 
 let root: Root
 let host: HTMLElement
 let calls: string[]
-let onDataChanged: () => void
+let onDataChanged: (change?: DataChange) => void
 
 const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
 const until = async (isDone: () => boolean): Promise<void> => {
@@ -41,7 +43,7 @@ const start = async (settings: Record<string, unknown>): Promise<void> => {
     heatmap: () => Promise.resolve([]),
     getFolderRooms: () => Promise.resolve({}),
     notesFolder: () => Promise.resolve('/Notes'),
-    onDataChanged: (handler: () => void) => {
+    onDataChanged: (handler: (change?: DataChange) => void) => {
       onDataChanged = handler
       return () => {}
     },
@@ -79,14 +81,29 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it('calls nothing and loads nothing of shared spaces without one, also while a space is open', async () => {
+it('only asks for a link that opened the app and loads nothing of shared spaces without one, also while a space is open', async () => {
   await start({ spaces: { Algebra: space } })
   await openSpace()
   onDataChanged()
   await settle()
   expect([...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Share')).toBe(true)
-  expect(ofSharedSpaces()).toEqual([])
+  expect(ofSharedSpaces()).toEqual(LINK_THAT_OPENED_THE_APP)
   expect([...loaded]).toEqual([])
+})
+
+it('reads only what a change names', async () => {
+  await start({ spaces: { Algebra: space } })
+  const reads = async (change?: DataChange): Promise<string[]> => {
+    calls.length = 0
+    onDataChanged(change)
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 400)))
+    return ['settings', 'decks', 'noteTree'].filter((name) => calls.includes(name))
+  }
+  const nothing: DataChange = { cards: false, settings: false, tree: false, written: [] }
+  expect(await reads({ ...nothing, written: ['Algebra/Groups.md'] })).toEqual([])
+  expect(await reads({ ...nothing, tree: true })).toEqual(['noteTree'])
+  expect(await reads({ ...nothing, cards: true })).toContain('decks')
+  expect(await reads()).toEqual(['settings', 'decks', 'noteTree'])
 })
 
 it('loads the dialogs when one opens', async () => {

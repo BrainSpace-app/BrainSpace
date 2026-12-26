@@ -143,6 +143,54 @@ describe('a member who writes nonsense', () => {
     expect(decksOf(bob)['Algebra/Rings']).toEqual(['What is a ring?'])
   })
 
+  it('ends the space though its folders contain each other', async () => {
+    const doc = await joined()
+    push(doc, (space) => {
+      for (const [uid, parent] of [['loop-a', 'loop-b'], ['loop-b', 'loop-a']]) {
+        const node = new Y.Map<unknown>()
+        for (const [key, value] of Object.entries({ kind: 'folder', name: uid, parent })) node.set(key, value)
+        space.getMap('files').set(uid, node)
+      }
+    })
+    people.server.members.get(doc)!.delete('bob')
+    await people.settle(ada, bob)
+    expect(spacesOf(bob.engine)).toEqual([])
+    expect(text(bob, 'Algebra/Groups.md')).toBe('# Groups\n')
+  })
+
+  it('goes on with cards whose deck is gone and was noted as nonsense', async () => {
+    const doc = await joined()
+    for (const [round, junk] of [null, 7, 'x', [1], { name: { a: 1 }, parent: 3, extra: 'no' }].entries()) {
+      push(doc, (space) => {
+        const card = new Y.Map<unknown>()
+        for (const [key, value] of Object.entries({ deck: `lost-deck-${round}`, front: `Left ${round}`, back: 'x', tags: '', variants: null, createdAt: 1 })) card.set(key, value)
+        space.getMap('cards').set(`left-card-${round}`, card)
+        space.getMap<unknown>('gone').set(`deck/lost-deck-${round}`, junk)
+      })
+      people.bench.put(bob, 'Algebra/Groups.md', `round ${round}`)
+      await people.settle(ada, bob)
+      expect(text(ada, 'Uni/Algebra/Groups.md'), JSON.stringify(junk)).toBe(`round ${round}`)
+    }
+  })
+
+  it('goes on when an id of an own deck or card stands for something else in the space', async () => {
+    const doc = await joined()
+    addDeck(ada, 'Mine', null, ['My card'])
+    await people.settle(ada, bob)
+    const deck = ada.store.listDecks().find((d) => d.name === 'Mine')!
+    const db = (ada.store as unknown as { db: { prepare(sql: string): { get(id: number): { uid: string } } } }).db
+    const { uid } = db.prepare('SELECT uid FROM decks WHERE id = ?').get(deck.id)
+    const card = db.prepare('SELECT uid FROM cards WHERE deck_id = ?').get(deck.id)
+    push(doc, (space) => {
+      space.getMap<unknown>('decks').set(uid, 'nonsense')
+      space.getMap<unknown>('cards').set(card.uid, 7)
+    })
+    people.bench.put(bob, 'Algebra/Groups.md', 'later')
+    await people.settle(ada, bob)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('later')
+    expect(decksOf(ada)['/Mine']).toEqual(['My card'])
+  })
+
   it('breaks neither the space nor the own sync with names and paths no disk can hold, also after leaving', async () => {
     const doc = await joined()
     push(doc, (space) => {
@@ -259,6 +307,34 @@ describe('sharing a space', () => {
     expect(modulesOf(ada, 'Uni/Algebra').map((m) => m.kind)).toEqual(['text'])
     expect(tree(bob)).not.toContain('Algebra/Week 1/Slides.pdf')
     expect(bob.trashed).toHaveLength(1)
+  })
+
+  it('keeps the tag of a card one keeps forgetting to oneself', async () => {
+    const doc = await joined()
+    const cardOf = (d: PersonDevice): { id: number; tags: string } => d.service.searchCards('What is a ring?', null, 1)[0]
+    ada.store.addTag(cardOf(ada).id, 'algebra')
+    ada.store.addTag(cardOf(ada).id, 'leech')
+    await people.settle(ada, bob)
+    expect([cardOf(ada).tags, cardOf(bob).tags]).toEqual(['algebra leech', 'algebra'])
+    expect(everythingIn(doc)).not.toContain('leech')
+    editCard(bob, 'What is a ring?', 'What is a ring? Say it.')
+    bob.store.addTag(cardOf(bob).id, 'exam')
+    await people.settle(bob, ada)
+    expect(cardOf(ada).tags).toBe('exam leech')
+    expect(cardOf(bob).tags).toBe('exam')
+  })
+
+  it('stays one space when its folder is renamed outside the app only in upper and lower case', async () => {
+    const doc = await joined()
+    renameSync(join(bob.root, 'Algebra'), join(bob.root, 'ALGEBRA'))
+    await people.settle(bob, ada)
+    expect(spacesOf(bob.engine)).toEqual(['ALGEBRA'])
+    expect(tree(bob)).toContain('ALGEBRA/Groups.md')
+    people.bench.put(bob, 'ALGEBRA/Groups.md', 'still shared')
+    await people.settle(bob, ada)
+    expect(text(ada, 'Uni/Algebra/Groups.md')).toBe('still shared')
+    expect(everythingIn(doc)).toContain('still shared')
+    expect(tree(bob).filter((path) => /^algebra/i.test(path) && path.endsWith('Groups.md'))).toEqual(['ALGEBRA/Groups.md'])
   })
 
   it('keeps every person\'s progress apart', async () => {

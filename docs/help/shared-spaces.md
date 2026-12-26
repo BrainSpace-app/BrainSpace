@@ -148,8 +148,12 @@ the one of the space. Your data stays on this device, but what others shared wit
 | Folders and spaces inside the space | Daily limits and starred spaces |
 | The page with its groups and widgets | Everything in **Only for me** |
 
-Changes reach the others at the next sync, usually within seconds. When two people change the same place of a note, you
-find a second version next to it. What someone deletes goes to the Trash of the others.
+While a shared space is open, changes of the others appear within a second or two. A space that is not open gets what is
+new when you open it, or the next time BrainSpace starts. Your own changes are always sent. This saves data and battery.
+With an older sync server, changes take a little longer.
+
+When two people change the same place of a note, you find a second version next to it. What someone deletes goes to the
+Trash of the others.
 
 An exam countdown shows everyone the same date. If you linked it to an exam in your [calendar](help:calendar) that
 belongs to this space, that exam moves when someone changes the date. The rest of your calendar stays yours.
@@ -247,8 +251,10 @@ encryption** in **Settings › Sync**.
 
 To delete a shared space, leave it or stop sharing it first.
 
-When you disconnect the sync server in **Settings › Sync**, shared spaces become ordinary ones on your devices. You stay a
-member on the server, so use the link again to get back in. To end the membership too, leave the space first.
+When you sign out of the sync server in **Settings › Sync server**, shared spaces become ordinary ones on this device. If you
+also sync to cloud storage, that holds for your other devices with the same cloud storage too. You stay a member on the server,
+and as the owner you stay the owner. To get a space back, connect the server again, click **All spaces › Join a shared space…**
+and **Get back** next to the space. To end the membership too, leave the space first.
 
 A deck you shared with people on its own keeps those people when you move it into a shared space: **Share…** on the deck
 still shows them. The space gets the deck once you removed them.

@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { fromBase64 as decodeBase64, toBase64 } from '../shared/base64'
 import { isReservedName } from '../shared/notes'
 import { refuseCredentials, serverUrl } from './address'
 import { sha256 } from './transport'
@@ -35,17 +37,10 @@ const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/
 
 const text = new TextEncoder()
 const own = (data: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(data)
-const hex = (data: Uint8Array): string => [...data].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-
-export const toBase64 = (data: Uint8Array): string => {
-  let binary = ''
-  for (const byte of data) binary += String.fromCharCode(byte)
-  return btoa(binary)
-}
 
 export const fromBase64 = (value: string): Uint8Array<ArrayBuffer> | null => {
   try {
-    return Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
+    return decodeBase64(value)
   } catch {
     return null
   }
@@ -56,7 +51,7 @@ const fromBase64Url = (value: string): Uint8Array | null => fromBase64(value.rep
 
 export const isSharedDoc = (doc: unknown): doc is string => typeof doc === 'string' && SHARED_DOC.test(doc)
 
-export const newLinkId = (): string => hex(crypto.getRandomValues(new Uint8Array(ID_BYTES)))
+export const newLinkId = (): string => bytesToHex(crypto.getRandomValues(new Uint8Array(ID_BYTES)))
 export const newLinkSecret = (): Uint8Array => crypto.getRandomValues(new Uint8Array(SECRET_BYTES))
 
 export const linkUrl = (link: ParsedLink): string => `${link.serverUrl}/join/${link.id}#${toBase64Url(link.secret)}`

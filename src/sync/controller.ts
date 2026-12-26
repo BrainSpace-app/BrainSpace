@@ -1,6 +1,7 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
-import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
+import { fromBase64, toBase64 } from '../shared/base64'
+import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
@@ -9,6 +10,8 @@ import type { SecretStore } from '../main/secrets'
 import type { Service } from '../main/service'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, KeysNotTrusted, openWithVault, readKeyPair, readOwners, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeOwners, writeVerified, type KeyTrust, type KnownKeys, type VerifiedUser } from './crypto'
 import { SyncEngine, type KeepDeck, type SyncResult } from './engine'
+import type { DataChange } from '../shared/dataChange'
+import { ChangeLog } from './changeLog'
 import type { LibraryHost } from './library'
 import { isWithin } from '../shared/notes'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from './files'
@@ -43,6 +46,11 @@ const TICK_MS = 5_000
 /** How often the target is looked at when nothing changed here: a folder on this computer often, a server less so. */
 const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
+export const LIVE_INTERVAL_MS = 60 * 60_000
+export const WAKE_MS = 50
+export const LOCAL_CHECK_MS = 1_000
+export const TYPING_GAP_MS = 5_000
+const FILES_SETTLE_MS = 200
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
 const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
@@ -103,6 +111,7 @@ interface Stored {
    * also after the server is disconnected. A deck leaves the list only when the server says this user owns it.
    */
   othersDocs?: string[]
+  spaceNames?: Record<string, string>
 }
 
 /** What of a place must not be readable from a copy of the database. */
@@ -156,13 +165,6 @@ const unusable = (problem: string): Files => {
 const sameTarget = (a: SyncTarget, b: SyncTarget): boolean => JSON.stringify(publicPart(a)) === JSON.stringify(publicPart(b))
 const publicPart = (target: SyncTarget): SyncTarget => (target.kind === 'webdav' ? { ...target, password: '' } : target)
 
-const base64 = (data: Uint8Array): string => {
-  let text = ''
-  for (const byte of data) text += String.fromCharCode(byte)
-  return btoa(text)
-}
-const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
-
 /** A target's keys.json kept on this device, to open the vault key without reaching the target. */
 const keysOnly = (keys: string): Files => ({
   list: () => Promise.resolve([]),
@@ -184,6 +186,7 @@ export interface SignInListener {
 }
 
 export interface SyncLibrary extends LibraryHost {
+  watchFolder?(path: string, changed: () => void): () => void
   cloudApp(): string | null
 }
 
@@ -220,7 +223,7 @@ export interface SyncCoreDeps {
   /** Tells the window the status. */
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
-  changed: () => void
+  changed: (change?: DataChange) => void
   /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
   onPresence?: (presence: SyncPresence) => void
   onSharedSpaces?: (spaces: SharedSpaceSummary[]) => void
@@ -274,7 +277,11 @@ const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncin
 
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
+type SpaceAction = 'info' | 'share' | 'add' | 'setRole' | 'verify' | 'remove' | 'createLink' | 'revokeLink' | 'openLink' | 'join' | 'lost' | 'takeBack' | 'leave' | 'here'
+
 export class SyncCore {
+  private readonly changeLog = new ChangeLog()
+  private readonly watchedLibrary: LibraryHost | undefined
   private engine: SyncEngine
   private readonly clock: () => number
   private config: Stored
@@ -304,6 +311,7 @@ export class SyncCore {
 
   constructor(private readonly deps: SyncCoreDeps) {
     this.clock = deps.clock ?? Date.now
+    this.watchedLibrary = deps.platform.library && this.changeLog.watching(deps.platform.library)
     this.spaces = new SpaceSharing(this.spaceHost())
     const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
     this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {}, othersDocs: stored?.othersDocs ?? stored?.server?.othersDocs ?? [] }
@@ -334,7 +342,7 @@ export class SyncCore {
 
   private makeEngine(): SyncEngine {
     const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.deps.platform.library, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck, live: () => this.liveNotes })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: this.deps.platform.media, layoutImages, renameLayoutImages, clock: this.clock, library: this.watchedLibrary, isSharedAlone: (doc) => this.isSharedAlone(doc), keepDeck: this.deps.platform.keepDeck, live: () => this.liveNotes })
   }
 
   /**
@@ -459,7 +467,7 @@ export class SyncCore {
     if (stored.encrypted && !vault) {
       if (!input.password) throw new Error('Enter the sync password or the recovery key.')
       const { key, fromTarget } = await this.openVault(stored, target, input.password)
-      vault = base64(key)
+      vault = toBase64(key)
       // sealed with the vault key, which a new sync password keeps
       const opened = stored.local?.secrets ? await openWithVault(key, stored.local.secrets) : null
       const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null; links?: Record<string, LinkAddress> }) : null
@@ -804,7 +812,7 @@ export class SyncCore {
     this.engine.drop(place)
     this.close(place)
     this.live[place] = idle()
-    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
+    this.save(place, { target, vault: vault ? toBase64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
     if (place === 'server') this.signedIn = null
     await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
@@ -849,7 +857,7 @@ export class SyncCore {
       const old = tooOld(features)
       if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
-      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) })
+      const transport = new ServerTransport(client, codec, { user: target.user, ownerOf: (doc) => this.spaces.ownerOf(doc), mayCreate: (doc) => this.spaces.mayCreate(doc) }, features)
       // a document whose rekey after a removal is not finished is not written to until the rekey is done
       const roles = transport.canWrite.bind(transport)
       transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc] && !codec.lacksTrustedKey(doc)
@@ -860,6 +868,7 @@ export class SyncCore {
         return docs
       }
       live.transport = transport
+      this.followOpenSpaces()
     } else {
       const files = this.files(target, tracker)
       const format = await readFormat(files)
@@ -874,9 +883,17 @@ export class SyncCore {
     tracker.attach(live.transport, place)
     live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
-      if (kind === 'open' || kind === 'doc' || kind === 'invitations') live.poked = true
-      if (kind === 'doc' && data) this.spaces.documentChanged(data)
-      if (kind === 'presence' && data) this.receivedPresence(data)
+      if (kind === 'presence') {
+        if (data) this.receivedPresence(data)
+        return
+      }
+      live.poked = true
+      if (place !== 'server') return
+      if (data && (kind === 'changed' || (kind === 'doc' && !this.isLive()))) this.spaces.documentChanged(data)
+      if (this.isLive()) {
+        if (kind === 'open' || kind === 'behind') this.spaces.everythingChanged()
+        this.wakeSoon()
+      }
     })
     return live.transport
   }
@@ -982,17 +999,28 @@ export class SyncCore {
    * Syncs now (with the given places, else with every one set up), or waits for the sync that is running when it
    * covers them; a place it does not cover is synced after it. Errors show in the status.
    */
-  now(places?: readonly SyncPlace[]): Promise<SyncStatus> {
-    const wanted = places ?? this.connected()
+  now(places: readonly SyncPlace[] = this.connected()): Promise<SyncStatus> {
+    if (!this.running) this.readEverything()
+    return this.syncChanges(places)
+  }
+
+  private syncChanges(wanted: readonly SyncPlace[]): Promise<SyncStatus> {
     if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
     if (!this.running) {
       this.runningPlaces = wanted
       this.running = this.runMeasured(wanted).finally(() => {
         this.running = null
         this.tell()
+        this.followOpenSpaces()
+        if (this.live.server.poked && this.isLive()) this.wakeSoon()
       })
     }
     return this.running.then(() => this.status())
+  }
+
+  private readEverything(): void {
+    const { transport } = this.live.server
+    if (transport instanceof ServerTransport) transport.refresh()
   }
 
   private async tracking(): Promise<SyncTracker> {
@@ -1020,7 +1048,9 @@ export class SyncCore {
     // a rekey that did not finish is retried before anything is written to the document
     if (places.includes('server')) {
       await this.retryPendingRekeys()
+      const before = JSON.stringify(this.sharedMounts())
       await this.spaces.beforeSync()
+      if (JSON.stringify(this.sharedMounts()) !== before) this.readEverything()
     }
     for (const place of places) changed = (await this.syncWith(place)) || changed
     if (places.includes('server') && this.config.server) await this.decideDecks()
@@ -1033,7 +1063,7 @@ export class SyncCore {
       await this.spaces.afterSync()
       if (!this.live.server.error && this.live.server.server?.codec.withoutTrustedKey().length) this.live.server.error = new KeysNotTrusted().message
     }
-    if (changed) this.deps.changed()
+    if (changed) this.tellChange()
     this.tellActivity()
   }
 
@@ -1054,6 +1084,7 @@ export class SyncCore {
     const stored = this.config[place]
     if (!stored || this.locked(place)) return false
     const live = this.live[place]
+    const wasPoked = live.poked
     live.poked = false
     live.lastAttempt = this.clock()
     live.syncing = true
@@ -1075,6 +1106,7 @@ export class SyncCore {
     } catch (e) {
       live.error = e instanceof Error ? e.message : String(e)
       live.signedOut = e instanceof SignedOutError
+      if (place === 'server' && wasPoked && this.isLive()) live.poked = true
       // wait longer after each failure, e.g. while offline
       live.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** live.failures++)
       return false
@@ -1095,14 +1127,26 @@ export class SyncCore {
     this.writeSettings()
   }
 
+  private async engineSync(transport: Transport, place: SyncPlace): Promise<SyncResult> {
+    const result = await this.engine.sync(transport, place)
+    if (result.cards) this.changeLog.noteCards()
+    return result
+  }
+
+  private tellChange(): void {
+    const change = this.changeLog.take()
+    if (change) this.deps.changed(change)
+  }
+
   private async syncOnce(place: SyncPlace): Promise<SyncResult> {
     try {
-      return await this.engine.sync((await this.open(place))!, place)
+      return await this.engineSync((await this.open(place))!, place)
     } catch (e) {
       if (!(e instanceof DeviceIdTaken)) throw e
       this.newDevice()
+      this.changeLog.noteCards()
       // the first sync may have written what it pulled into the database before the id was found taken
-      return { ...(await this.engine.sync((await this.open(place))!, place)), changed: true }
+      return { ...(await this.engineSync((await this.open(place))!, place)), changed: true }
     }
   }
 
@@ -1494,11 +1538,11 @@ export class SyncCore {
         this.note()
         const transport = await this.open('server')
         if (transport) {
-          const result = await this.engine.sync(transport, 'server')
+          const result = await this.engineSync(transport, 'server')
           // as in syncWith: a deck shared with this user may have arrived, and stays out of unencrypted storage
           if (transport instanceof ServerTransport && transport.listed) this.rememberShared(transport)
           // the window is told now, so a change the retry read is not lost when the snapshot below fails
-          if (result.changed) this.deps.changed()
+          if (result.changed) this.tellChange()
         }
       }
       const state = this.engine.state(doc)
@@ -1638,7 +1682,7 @@ export class SyncCore {
   }
 
   private sharedMounts(): SharedSpaceMount[] {
-    return readSharedSpaces(this.deps.service.settings()[SHARED_SPACES_SETTING])
+    return readSharedSpaces(this.deps.service.setting(SHARED_SPACES_SETTING))
   }
 
   private readonly sharedAlone = new Map<string, boolean>()
@@ -1684,6 +1728,7 @@ export class SyncCore {
     const result = Promise.resolve().then(work)
     this.runningPlaces = []
     this.running = result.then(() => {}, () => {}).finally(() => {
+      this.readEverything()
       this.running = null
     })
     return result
@@ -1745,6 +1790,11 @@ export class SyncCore {
       saveAddresses: (links) => {
         if (this.config.server) this.save('server', { links })
       },
+      names: () => this.config.spaceNames ?? {},
+      saveNames: (spaceNames) => {
+        this.config = { ...this.config, spaceNames }
+        this.writeSettings()
+      },
       keepOutOfOpenStorage: (doc) => this.keepOutOfOpenStorage(doc),
       describeKeys: async (_server, list) => this.describeKeys(await this.serverSide(), list),
       invite: (server, doc, name, role, confirmed, title) => share(server.client, server.codec, doc, name, role, this.confirmedKey(confirmed), true, title),
@@ -1769,72 +1819,126 @@ export class SyncCore {
       isKept: (server, files) => this.isKept(server, files),
       workingOn: (doc) => this.workingOn(doc),
       membersChanged: (doc) => void this.membersChanged.add(doc),
+      hearsOfMembers: () => this.isLive(),
       emit: (spaces) => this.deps.onSharedSpaces?.(spaces)
     }
+  }
+
+  private withSecrets<K extends SpaceAction>(action: K): SpaceSharing[K] {
+    const run = async (...args: unknown[]): Promise<unknown> => {
+      await this.secretsLoaded
+      return (this.spaces[action] as (...given: unknown[]) => Promise<unknown>).apply(this.spaces, args)
+    }
+    return run as SpaceSharing[K]
   }
 
   sharedSpaces(): SharedSpaceSummary[] {
     return this.spaces.summaries()
   }
 
-  async sharedSpaceInfo(path: string, maySync = false): Promise<SharedSpaceInfo> {
+  readonly sharedSpaceInfo = this.withSecrets('info')
+  readonly shareSpace = this.withSecrets('share')
+  readonly sharedSpaceAdd = this.withSecrets('add')
+  readonly sharedSpaceSetRole = this.withSecrets('setRole')
+  readonly sharedSpaceVerify = this.withSecrets('verify')
+  readonly sharedSpaceRemove = this.withSecrets('remove')
+  readonly sharedSpaceCreateLink = this.withSecrets('createLink')
+  readonly sharedSpaceRevokeLink = this.withSecrets('revokeLink')
+  readonly sharedSpaceOpenLink = this.withSecrets('openLink')
+  readonly sharedSpaceJoin = this.withSecrets('join')
+  readonly sharedSpacesLost = this.withSecrets('lost')
+  readonly sharedSpaceTakeBack = this.withSecrets('takeBack')
+  readonly sharedSpaceLeave = this.withSecrets('leave')
+  readonly sharedSpaceHere = this.withSecrets('here')
+
+  async sharedSpaceOpen(path: string | null, beside: string | null = null): Promise<void> {
     await this.secretsLoaded
-    return this.spaces.info(path, maySync)
+    this.openPaths = [path, beside].filter((one) => one !== null)
+    this.followOpenSpaces()
   }
 
-  async shareSpace(path: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.share(path)
+  private isStopped = false
+  private openPaths: string[] | null = null
+  private followed: { transport: ServerTransport | null; docs: string[] } = { transport: null, docs: [] }
+  private readonly watchedFolders = new Map<string, () => void>()
+  private localCheck: ReturnType<typeof setInterval> | null = null
+  private waking: { timer: ReturnType<typeof setTimeout>; at: number } | null = null
+  private filesTouched = false
+
+  private isLive(): boolean {
+    const { transport } = this.live.server
+    return transport instanceof ServerTransport && transport.isLive
   }
 
-  async sharedSpaceAdd(path: string, name: string, role: MemberRole, confirmed: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.add(path, name, role, confirmed)
+  private followOpenSpaces(): void {
+    if (!this.openPaths || this.isStopped) return
+    const mounts = this.sharedMounts()
+    const open = [...new Set(this.openPaths.flatMap((path) => sharedSpaceOf(mounts, path) ?? []))]
+    const docs = open.map((mount) => mount.doc).sort()
+    this.watchFolders(open.map((mount) => mount.path))
+    const transport = this.live.server.transport instanceof ServerTransport ? this.live.server.transport : null
+    const isSame = transport === this.followed.transport && docs.join() === this.followed.docs.join()
+    if (isSame) return
+    const hasOpened = docs.some((doc) => !this.followed.docs.includes(doc))
+    this.followed = { transport, docs }
+    transport?.follow(docs)
+    if (!transport || !hasOpened) return
+    this.live.server.poked = true
+    this.wakeSoon(0)
   }
 
-  async sharedSpaceSetRole(path: string, name: string, role: MemberRole): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.setRole(path, name, role)
+  private watchFolders(paths: readonly string[]): void {
+    for (const [path, stop] of this.watchedFolders) {
+      if (paths.includes(path)) continue
+      stop()
+      this.watchedFolders.delete(path)
+    }
+    for (const path of paths) {
+      if (this.watchedFolders.has(path)) continue
+      const stop = this.deps.platform.library?.watchFolder?.(path, () => {
+        this.filesTouched = true
+        if (this.isLive()) this.wakeForFiles()
+      })
+      if (stop) this.watchedFolders.set(path, stop)
+    }
+    if (paths.length) this.localCheck ??= setInterval(() => this.checkLocal(), LOCAL_CHECK_MS)
+    else if (this.localCheck) {
+      clearInterval(this.localCheck)
+      this.localCheck = null
+    }
   }
 
-  async sharedSpaceVerify(path: string, name: string, verified: boolean, shown: string | null): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.verify(path, name, verified, shown)
+  private checkLocal(): void {
+    if (!this.isLive() || this.running || this.waking || this.clock() < this.live.server.nextAt) return
+    this.note()
+    if (this.engine.hasWork([this.target('server')])) this.wakeSoon(Math.max(0, this.typingWait()))
   }
 
-  async sharedSpaceRemove(path: string, name: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.remove(path, name)
+  private wakeSoon(after = WAKE_MS): void {
+    const at = performance.now() + after
+    if (!this.timer || (this.waking && this.waking.at <= at)) return
+    if (this.waking) clearTimeout(this.waking.timer)
+    this.waking = { timer: setTimeout(() => void this.wake(), after), at }
   }
 
-  async sharedSpaceCreateLink(path: string, input: SharedSpaceLinkInput): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.createLink(path, input)
+  private wakeForFiles(): void {
+    this.wakeSoon(Math.max(FILES_SETTLE_MS, this.typingWait()))
   }
 
-  async sharedSpaceRevokeLink(path: string, id: string): Promise<SharedSpaceInfo> {
-    await this.secretsLoaded
-    return this.spaces.revokeLink(path, id)
+  private typingWait(): number {
+    return this.isLive() && this.liveNotes?.isWatched ? this.live.server.lastAttempt + TYPING_GAP_MS - this.clock() : 0
   }
 
-  async sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite> {
-    await this.secretsLoaded
-    return this.spaces.openLink(url)
-  }
-
-  async sharedSpaceJoin(url: string): Promise<SharedSpaceMount> {
-    await this.secretsLoaded
-    return this.spaces.join(url)
-  }
-
-  async sharedSpaceLeave(path: string): Promise<void> {
-    await this.secretsLoaded
-    return this.spaces.leave(path)
-  }
-
-  async sharedSpaceHere(path: string): Promise<void> {
-    await this.secretsLoaded
-    return this.spaces.here(path)
+  private async wake(): Promise<void> {
+    await this.running?.catch(() => {})
+    this.waking = null
+    const { server } = this.live
+    if (!this.timer || !this.connected().includes('server') || this.locked('server') || this.clock() < server.nextAt) return
+    const hasWork = server.poked || this.engine.hasWork([this.target('server')])
+    if (!server.poked && (hasWork || this.filesTouched) && this.typingWait() > 0) return this.wakeForFiles()
+    const wasTouched = this.filesTouched
+    this.filesTouched = false
+    if (hasWork || (wasTouched && this.engine.libraryChanged())) await this.syncChanges(['server'])
   }
 
   private workers: SpaceWorkers | null = null
@@ -1913,19 +2017,21 @@ export class SyncCore {
       },
       file: (path) => this.noteFile(path),
       isOpen: (doc) => this.presenceOf(doc) !== null,
+      isLive: () => this.isLive(),
       canWrite: (doc) => this.presenceOf(doc)?.canWrite(doc) ?? false,
       mayWrite: (doc, name) => this.spaces.mayWrite(doc, name),
       send: async (doc, uid, live) => {
         await this.presenceOf(doc)?.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ here: true, on: uid, live })))
       },
-      changed: (session) => this.deps.onLiveNote?.(session)
+      changed: (session) => this.deps.onLiveNote?.(session),
+      keep: (doc, ending) => this.engine.keepLive(doc, ending)
     }))
   }
 
   private presenceOf(doc: string): ServerTransport | null {
     const { server, transport } = this.live.server
-    const isMounted = this.sharedMounts().some((mount) => mount.doc === doc)
-    return isMounted && server?.features.includes('presence') && transport instanceof ServerTransport ? transport : null
+    if (!server?.features.includes('presence') || !(transport instanceof ServerTransport)) return null
+    return this.sharedMounts().some((mount) => mount.doc === doc) ? transport : null
   }
 
   private sharedNoteAt(path: string): { doc: string; uid: string } | null {
@@ -1946,10 +2052,10 @@ export class SyncCore {
     }
   }
 
-  async liveNoteJoin(path: string, text: string): Promise<string | null> {
+  async liveNoteJoin(path: string, text: string, base: string): Promise<string | null> {
     if (!this.sharedMounts().length || !this.engine.sharedSpaces.mounts().length) return null
     await this.loadActivity()
-    return this.sharedNoteAt(path) ? (await this.loadLiveNotes()).join(path, text) : null
+    return this.sharedNoteAt(path) ? (await this.loadLiveNotes()).join(path, text, base) : null
   }
 
   liveNoteSync(session: string, step: LiveStep): LiveAnswer | null {
@@ -1959,6 +2065,10 @@ export class SyncCore {
 
   liveNoteLeave(session: string): void {
     this.liveNotes?.leave(session)
+    if (!this.liveNotes?.isWatched && this.isLive()) {
+      this.filesTouched = true
+      this.wakeForFiles()
+    }
   }
 
   private folderOfDeck(id: number): string | null {
@@ -2017,6 +2127,7 @@ export class SyncCore {
 
   /** Starts syncing in the background when a place is set up. */
   start(): void {
+    this.isStopped = false
     this.timer = setInterval(() => this.tick(), TICK_MS)
     if (this.connected().length) void this.retryPendingRekeys().then(() => this.now())
   }
@@ -2037,6 +2148,7 @@ export class SyncCore {
 
   private tick(): void {
     this.note()
+    this.followOpenSpaces()
     this.spaces.tell()
     this.tellOpened()
     this.tellActivity()
@@ -2047,23 +2159,30 @@ export class SyncCore {
     const stuck = connected.every((place) => this.live[place].error !== null)
     if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
     let changed: boolean | null = null
-    const libraryChanged = (): boolean => (changed ??= this.engine.libraryChanged())
+    const libraryChanged = (): boolean => (changed ??= this.typingWait() <= 0 && this.engine.libraryChanged())
     const due = connected.filter((place) => {
       const live = this.live[place]
       const { kind } = this.config[place]!.target
       // a server is asked less often than a folder on this computer
-      if (now < live.nextAt || now - live.lastAttempt < SERVER_GAP_MS[kind]) return false
-      const interval = kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
+      const isLive = place === 'server' && live.error === null && this.isLive()
+      if (now < live.nextAt || (!isLive && now - live.lastAttempt < SERVER_GAP_MS[kind])) return false
+      const interval = isLive ? LIVE_INTERVAL_MS : kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
       if (this.locked(place)) return false
+      if (!live.poked && place === 'server' && this.typingWait() > 0) return false
       return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
-    if (due.length) void this.now(due)
+    if (due.includes('server') && now - this.live.server.lastAttempt >= LIVE_INTERVAL_MS) this.readEverything()
+    if (due.length) void this.syncChanges(due)
   }
 
   /** Stops the background sync; waits for a running one to end. */
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.isStopped = true
+    if (this.waking) clearTimeout(this.waking.timer)
+    this.waking = null
+    this.watchFolders([])
     this.signInAttempt?.cancel()
     await this.running
     this.liveNotes?.stop()

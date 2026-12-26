@@ -9,3 +9,8 @@
 .found h3 { margin: 0; font-size: 1.0667rem; overflow-wrap: anywhere; }
 .found p { color: var(--muted); font-size: 0.8667rem; }
 .hint { color: var(--muted); font-size: 0.8667rem; }
+.lost { display: grid; gap: 0.5333rem; min-width: 0; }
+.lost h3, .lost p { margin: 0; }
+.lost h3 { font-size: 0.8667rem; font-weight: 550; }
+.lost ul { display: grid; gap: 0.5333rem; margin: 0; padding: 0; list-style: none; }
+.lost li { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; min-width: 0; overflow-wrap: anywhere; }

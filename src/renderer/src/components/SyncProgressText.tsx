@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { SyncProgress } from '../../../shared/spaceActivity'
 import type { SyncStatus } from '../../../shared/sync'
-import { formatIn } from '../util'
-import { formatSize } from './DeckFileDialogs'
+import { progressText } from '../syncProgress'
 
 export function useSyncStatus(): SyncStatus | null {
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -19,11 +17,6 @@ export function useSyncStatus(): SyncStatus | null {
     return stop
   }, [])
   return status
-}
-
-export function progressText({ done, total, remainingMs }: SyncProgress): string {
-  const size = `${formatSize(done)} of ${formatSize(total)}`
-  return remainingMs === null ? size : `${size}, about ${formatIn(remainingMs)} left`
 }
 
 export function SyncProgressText({ fallback }: { fallback: string }) {

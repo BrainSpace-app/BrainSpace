@@ -107,15 +107,16 @@ export class OwnFolder extends AreaHost {
     return this.all.rootId()
   }
 
-  private isShared(path: string): boolean {
-    return this.spaces().some((space) => {
+  private isShared(path: string, spaces: string[]): boolean {
+    return spaces.some((space) => {
       const inside = insideOf(space, path)
       return inside !== null && inside !== '' && !isPrivateIn(inside)
     })
   }
 
   list(): LibraryItem[] | null {
-    return this.all.list()?.filter((item) => !this.isShared(item.path)) ?? null
+    const spaces = this.spaces()
+    return this.all.list()?.filter((item) => !this.isShared(item.path, spaces)) ?? null
   }
 
   protected outer(path: string): string {

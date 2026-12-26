@@ -1,3 +1,4 @@
+import { isObject } from '../shared/objects'
 import type * as Y from 'yjs'
 import type { ActivityEntry, ActivityPage, ActivityQuery } from '../shared/spaceActivity'
 import { isWithin } from '../shared/notes'
@@ -72,7 +73,6 @@ const KEY = /^([A-Za-z0-9_-]{1,8})\/(\d{1,4})$/
 const DEVICE = /^[A-Za-z0-9_-]{1,8}$/
 const UNREADABLE = /[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 const isShort = (value: unknown): value is string => typeof value === 'string' && value.length <= LONGEST_NAME
 const plain = (name: string): string => name.replace(UNREADABLE, ' ')

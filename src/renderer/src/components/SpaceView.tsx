@@ -39,7 +39,7 @@ import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
-import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
+import { notesChanged, onNotesMaybeChanged, onNotesWritten, unlessSame } from '../noteSession'
 import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
@@ -152,12 +152,16 @@ const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string;
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    window.api.readNote(path).then(
-      (t) => live && setText(t.slice(0, 1500)),
-      () => live && setText(null)
-    )
+    const read = (): void =>
+      void window.api.readNote(path).then(
+        (t) => live && setText(t.slice(0, 1500)),
+        () => live && setText(null)
+      )
+    read()
+    const off = onNotesWritten(read)
     return () => {
       live = false
+      off()
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
@@ -695,20 +699,29 @@ export function SpaceView({
    * it was dropped; one that has a module in the space already is only moved there.
    */
   const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
-    const existing = known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
-    if (existing && place.group) {
-      change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
-      return
+    const items = carriedTogether(item)
+    const moduleOf = (one: Carried): SpaceModule | undefined => (place.group ? known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, one)) : undefined)
+    const arriving = items.filter((one) => !moduleOf(one))
+    if (arriving.length && !(await mayDrop(arriving, folder))) return
+    const placeOne = async (one: Carried): Promise<boolean> => {
+      const existing = moduleOf(one)
+      if (existing && place.group) {
+        change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
+        return false
+      }
+      const here = await moveInto(one, folder)
+      if (!here || here.kind === 'image' || !place.group) return here !== null
+      const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
+      insertModules([module], place)
+      return true
     }
-    if (!(await mayDrop([item], folder))) return
+    if (!arriving.length && items.length === 1) return void (await placeOne(item))
     await asOneStep(
-      (done) => (done ? `Moved “${carriedName(item)}” into the space` : null),
+      (moved) => (moved ? `Moved ${items.length === 1 ? `“${carriedName(item)}”` : plural(moved, 'item')} into the space` : null),
       async () => {
-        const here = await moveInto(item, folder)
-        if (!here || here.kind === 'image' || !place.group) return here !== null
-        const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
-        insertModules([module], place)
-        return true
+        let moved = 0
+        for (const one of items) if (await placeOne(one)) moved++
+        return moved
       }
     )
   }

@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
+import { SharedSpacesContext } from '../sharedSpaces'
 import { SyncSettings } from './SyncSettings'
 
 const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false, signedOut: false }
@@ -61,6 +62,23 @@ afterEach(() => {
 })
 
 describe('the Sync settings', () => {
+  it('warns before signing out that shared spaces end on the other devices with the cloud storage too', async () => {
+    const render = async (cloud: SyncPlaceStatus): Promise<void> => {
+      api.syncStatus.mockResolvedValue({ ...OFF, cloud, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1 } })
+      act(() => root.unmount())
+      root = createRoot(host)
+      const spaces = [{ doc: 's-00000000', path: 'Algebra', role: 'owner' as const, owner: 'ada', members: [] }]
+      const shared = { spaces, dialog: null, leaving: null, mayLeave: () => Promise.resolve(true), share: () => {}, join: () => {}, close: () => {}, mayRemove: () => true }
+      act(() => root.render(<SharedSpacesContext.Provider value={shared}><SyncSettings notify={() => {}} /></SharedSpacesContext.Provider>))
+      await flush()
+      await click('Sign out…')
+    }
+    await render({ ...NONE, target: FOLDER, state: 'idle', lastSync: 1 })
+    expect(host.textContent).toContain('also on the other devices that use your cloud storage')
+    await render(NONE)
+    expect(host.textContent).not.toContain('also on the other devices')
+  })
+
   it('turns syncing notes and files off, and names what stays on this device', async () => {
     expect(host.textContent).not.toContain('Sync notes and files')
     const cloud = { ...NONE, target: FOLDER, state: 'idle' as const, lastSync: 1 }
@@ -263,11 +281,13 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('The server cannot be reached.')
 
     const leave = [...host.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Stop syncing…')
-    expect(leave).toHaveLength(2)
-    act(() => leave[1].click())
-    await flush()
+    expect(leave).toHaveLength(1)
+    const heading = [...host.querySelectorAll('h2')].find((h) => h.textContent === 'Sync server')
+    expect(heading?.closest('[data-slot="card-header"]')?.textContent).toContain('Sign out…')
+    await click('Sign out…')
     expect(host.textContent).toContain('keeps syncing through your cloud storage')
-    await click('Stop syncing')
+    expect(api.syncDisconnect).not.toHaveBeenCalled()
+    await click('Sign out')
     expect(api.syncDisconnect).toHaveBeenCalledWith('server')
     expect(host.textContent).toContain('/cloud/BrainSpace')
     expect(host.textContent).toContain('A BrainSpace sync server keeps your decks')

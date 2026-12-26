@@ -7,6 +7,7 @@ import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XI
 import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { EVERYTHING } from '../../shared/dataChange'
 import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
@@ -171,7 +172,7 @@ export function App() {
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {
-    if (!shared.mayRemove(path)) return
+    if (shared.spaces.some((space) => space.path === path) && !shared.mayRemove(path)) return
     setSpaces((now) => {
       const next = { ...now }
       delete next[path]
@@ -325,12 +326,16 @@ export function App() {
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const off = window.api.onDataChanged(() => {
+    let waiting = { cards: false, tree: false, written: false }
+    const off = window.api.onDataChanged((change = EVERYTHING) => {
       clearTimeout(timer)
-      void reloadSettings()
+      if (change.settings) void reloadSettings()
+      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: waiting.written || change.written.length > 0 }
       timer = setTimeout(() => {
-        reload().catch(() => {})
-        notesChangedElsewhere()
+        const { cards, tree, written } = waiting
+        waiting = { cards: false, tree: false, written: false }
+        if (cards) reload().catch(() => {})
+        if (tree || written) notesChangedElsewhere(!tree)
       }, 300)
     })
     return () => {
@@ -643,10 +648,14 @@ export function App() {
   importedRef.current = imported
 
   const noteMoved = (from: string, to: string | null): void => {
-    if (favorites.some((path) => isWithin(path, from)))
-      setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || hasSeenWithin(spaces[path], from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
-      setSpaces((now) => relocateSpaces(now, from, to))
+    setFavorites((now) =>
+      now.some((path) => isWithin(path, from)) ? now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])) : now
+    )
+    setSpaces((now) =>
+      Object.keys(now).some((path) => isWithin(path, from) || hasSeenWithin(now[path], from) || now[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from))))
+        ? relocateSpaces(now, from, to)
+        : now
+    )
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     moveRememberedPlaces(from, to)
@@ -1024,7 +1033,7 @@ export function App() {
               }
             />
             <UpdateNotice />
-            <SharedPlace path={shownPlace} />
+            <SharedPlace path={shownPlace} beside={split?.path ?? null} />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}

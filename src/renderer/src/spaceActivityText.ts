@@ -3,14 +3,6 @@ import { noteDate, noteName } from '../../shared/notes'
 import { isPdfPath, pdfName } from '../../shared/pdfs'
 import { formatIn } from './util'
 
-const VERBS: Record<Exclude<ActivityAction, 'joined' | 'left'>, string> = {
-  added: 'added',
-  edited: 'edited',
-  renamed: 'renamed',
-  moved: 'moved',
-  deleted: 'deleted'
-}
-
 const NOUNS: Partial<Record<ActivityKind, string>> = { folder: 'the folder', deck: 'the deck' }
 
 const CARD_PLACES: Partial<Record<ActivityAction, string>> = { added: 'to', moved: 'to', deleted: 'from' }
@@ -29,15 +21,14 @@ export function sentence(entry: ActivityEntry): Sentence {
   const { action, kind, count } = entry
   const name = itemName(entry.name)
   if (action === 'joined' || action === 'left') return { who, what: action, name: null, was: null }
-  const verb = VERBS[action]
   if (kind === 'card') {
     const cards = count > 1 ? `${count.toLocaleString()} cards` : 'a card'
-    return { who, what: `${verb} ${cards} ${CARD_PLACES[action] ?? 'in'}`, name, was: null }
+    return { who, what: `${action} ${cards} ${CARD_PLACES[action] ?? 'in'}`, name, was: null }
   }
-  if (kind === 'page') return { who, what: `${verb} the page of`, name, was: null }
+  if (kind === 'page') return { who, what: `${action} the page of`, name, was: null }
   const noun = action === 'edited' ? undefined : NOUNS[kind]
   const was = action === 'renamed' && entry.from ? itemName(entry.from) : null
-  return { who, what: noun ? `${verb} ${noun}` : verb, name, was }
+  return { who, what: noun ? `${action} ${noun}` : action, name, was }
 }
 
 export const plainSentence = ({ who, what, name, was }: Sentence): string =>
@@ -86,8 +77,6 @@ export function lastEditParts(entry: ActivityEntry, now: number): [what: string,
   const what = (entry.kind !== 'card' && LAST[entry.action]) || 'Last edited'
   return [`${what} by `, entry.me ? 'you' : entry.by, `, ${agoLabel(entry.at, now)}`]
 }
-
-export const lastEditLabel = (entry: ActivityEntry, now: number): string => lastEditParts(entry, now).join('')
 
 export function workingLabel(on: WorkingOn, deckName: (id: number) => string | undefined): string | null {
   const name = on.deckId !== null ? deckName(on.deckId) : on.path !== null ? itemName(on.path.split('/').at(-1)!) : undefined

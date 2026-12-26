@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import type { Store } from '../main/db'
 import { storedConfig, storedLayout } from '../main/study'
+import { fromBase64, toBase64 } from '../shared/base64'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { isDeckUid, isSendableDoc } from '../shared/syncId'
@@ -103,18 +104,11 @@ export interface CardVersion {
   variants: string | null
 }
 
-const base64 = (data: Uint8Array): string => {
-  // in chunks: a whole deck's update can be larger than the arguments one call may take
-  let binary = ''
-  for (let at = 0; at < data.length; at += 0x8000) binary += String.fromCharCode(...data.subarray(at, at + 0x8000))
-  return btoa(binary)
-}
-const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => magic.every((b, i) => data[i] === b)
 
 /** Wraps a Yjs update with its author. */
 export const wrapUpdate = (author: UpdateAuthor, update: Uint8Array): Uint8Array => {
-  const body = new TextEncoder().encode(JSON.stringify({ u: author.user, d: author.device, t: author.at, x: base64(update) }))
+  const body = new TextEncoder().encode(JSON.stringify({ u: author.user, d: author.device, t: author.at, x: toBase64(update) }))
   const out = new Uint8Array(UPDATE_MAGIC.length + body.length)
   out.set(UPDATE_MAGIC)
   out.set(body, UPDATE_MAGIC.length)
@@ -255,6 +249,7 @@ const KIND_NAMES: Record<keyof Changed, string> = { decks: 'deck', cards: 'card'
 export interface SyncResult {
   /** Whether the database changed, so the window should reload. */
   changed: boolean
+  cards: boolean
   pulled: number
   pushed: number
 }
@@ -289,6 +284,21 @@ const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
   config: row.config,
   createdAt: row.created_at
 })
+
+const DECK_TEXTS = ['name', 'parent', 'description', 'icon', 'cover', 'dashboard'] as const
+
+function goneDeckFields(value: unknown): Fields {
+  if (typeof value !== 'object' || value === null) return {}
+  const known = value as Record<string, unknown>
+  const fields: Fields = {}
+  for (const key of DECK_TEXTS) if (typeof known[key] === 'string' || known[key] === null) fields[key] = known[key]
+  if (isFiniteNumber(known.createdAt)) fields.createdAt = known.createdAt
+  return fields
+}
+
+const LEECH = /(^|\s)leech(?=\s|$)/gi
+const isLeech = (tags: string): boolean => tags.search(LEECH) >= 0
+const withoutLeech = (tags: string): string => (isLeech(tags) ? tags.replace(LEECH, '').trim() : tags)
 
 const reviewValue = (r: ReviewRow): Review => ({
   c: r.card_uid,
@@ -1076,7 +1086,7 @@ export class SyncEngine {
           deck: deck.uid,
           front: shown(row.front),
           back: shown(row.back),
-          tags: row.tags,
+          tags: isSharedDoc(target) ? withoutLeech(row.tags) : row.tags,
           variants: row.variants,
           createdAt: row.created_at
         }
@@ -1436,6 +1446,7 @@ export class SyncEngine {
       deck_id: deck.id,
       ...this.cardFields(found.entry)
     })
+    if (isSharedDoc(found.loaded.id)) fields.tags = `${withoutLeech(fields.tags)}${local && isLeech(local.tags) ? ' leech' : ''}`.trim()
     if (local) this.rows.updateCard(local.id, fields)
     else {
       this.rows.insertCard({ uid, ...fields })
@@ -1494,7 +1505,7 @@ export class SyncEngine {
     const nothing = !this.doubled.size && !this.unclear.size && pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
     const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
     if (nothing && !retrying && !this.live && !this.mediaWaiting && !this.library?.needsExchange() && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
-      return { changed: false, pulled: 0, pushed: 0 }
+      return { changed: false, cards: false, pulled: 0, pushed: 0 }
     }
     this.open()
 
@@ -1595,7 +1606,7 @@ export class SyncEngine {
           const lastId = this.rows.lastLogId()
           const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
           if (update) {
-            await transport.push(docId, wrapUpdate(this.author, update))
+            this.pastOwn(target, docId, await transport.push(docId, wrapUpdate(this.author, update)))
             pushed++
           }
           this.rows.setSent(target, docId, lastId)
@@ -1606,7 +1617,7 @@ export class SyncEngine {
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
         // so a refusal of a later batch does not send this one again
         for (const batch of mergeEnvelopes(pending.updates)) {
-          await transport.push(docId, batch.data)
+          this.pastOwn(target, docId, await transport.push(docId, batch.data))
           this.rows.setSent(target, docId, batch.lastId)
           // what this batch covered is sent, also when a later batch is refused; an edit made while the push
           // waited has a later log entry and keeps its mark
@@ -1652,7 +1663,12 @@ export class SyncEngine {
       }
     }
     this.compact(false)
-    return { changed: changed || arranged || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+    const cards = changed || fetched || recovered
+    return { changed: cards || arranged, cards, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  private pastOwn(target: string, docId: string, seq: number | void): void {
+    if (seq && Number(this.rows.cursors(target).get(docId) ?? 0) === seq - 1) this.rows.setCursor(target, docId, String(seq))
   }
 
   private withoutNewer<R>(target: string, pulled: { id: string }[], fn: () => R): R {
@@ -1988,11 +2004,13 @@ export class SyncEngine {
 
   private heldTwice(shared: Loaded, kind: 'decks' | 'cards'): string[] {
     const own = this.separable()
-    return [...this.entries(shared, kind).keys()].filter((uid) => own.some((loaded) => this.entries(loaded, kind).has(uid)))
+    const held: string[] = []
+    this.each(shared, kind, (_, uid) => void (own.some((loaded) => this.entries(loaded, kind).has(uid)) && held.push(uid)))
+    return held
   }
 
   private overlap(one: Loaded, other: Loaded): boolean {
-    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind).keys()].some((uid) => this.entries(other, kind).has(uid)))
+    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind)].some(([uid, entry]) => entry instanceof Y.Map && this.entries(other, kind).has(uid)))
   }
 
   private settleDoubles(): void {
@@ -2128,7 +2146,7 @@ export class SyncEngine {
 
   private keepDecksOfLeftCards(shared: Loaded): void {
     const decks = this.entries(shared, 'decks')
-    const gone = shared.doc.getMap<Record<string, string | number | null>>(GONE)
+    const gone = shared.doc.getMap(GONE)
     const kept = new Set<string>()
     this.each(shared, 'cards', (card) => {
       const uid = str(card.get('deck'))
@@ -2136,7 +2154,7 @@ export class SyncEngine {
     })
     if (!kept.size) return
     this.transact(LOCAL, () => {
-      for (const uid of kept) this.setFields(decks, uid, gone.get(DECK_GONE + uid)!)
+      for (const uid of kept) this.setFields(decks, uid, goneDeckFields(gone.get(DECK_GONE + uid)))
     })
     for (const uid of kept) this.changed.decks.add(uid)
     this.each(shared, 'cards', (card, uid) => {
@@ -2555,6 +2573,12 @@ export class SyncEngine {
 
   syncedNote(doc: string, uid: string): string | null {
     return this.rows.scoped(doc).files().find((row) => row.uid === uid)?.text ?? null
+  }
+
+  keepLive(doc: string, ending: readonly string[]): void {
+    if (!this.library || !this.rows.mounts().some((mount) => mount.doc === doc)) return
+    this.open()
+    this.guarded(() => this.rows.transaction(() => this.transact(LOCAL, () => this.library!.keepLive(doc, ending))))
   }
 
   /** Whether this device has synced before. */

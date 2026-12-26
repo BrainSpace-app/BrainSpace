@@ -29,7 +29,7 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
   }
 }
 
-/** Channels that need the desktop app, by prefix or name: plug-ins, the notes folder with its folders and PDFs, the menu bar, and the system's notifications and Apple Calendar. */
+/** Channels that need the desktop app, by prefix or name: plug-ins, the notes folder with its folders and PDFs, shared spaces, the menu bar, and the system's notifications and Apple Calendar. */
 const DESKTOP_ONLY = [
   'plugin:',
   'mcp:',
@@ -48,6 +48,9 @@ const DESKTOP_ONLY = [
   'app:pluginBlocks',
   'app:currentView',
   'reminders:',
+  'sharedSpaces:',
+  'spaceActivity:',
+  'sync:deckSharedAlone',
   'appleCalendar:'
 ]
 /** Deck files and Anki packages, which the mobile app has too. */
