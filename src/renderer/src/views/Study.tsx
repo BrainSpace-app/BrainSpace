@@ -23,9 +23,9 @@ import { usePluginProvides } from '../plugins/info'
 import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
+import { placeTitle, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, tellPlugins, type Notify } from '../util'
 import { inActivePane } from '../splitView'
-import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -63,6 +63,7 @@ export function Study({
   onChanged: () => void
   notify: Notify
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
   /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
@@ -416,7 +417,7 @@ export function Study({
           <CountChips counts={counts} active={item?.queue} />
           {!!session.limitedBy?.length && (
             <p className="muted small">
-              Held back today by the daily limits of {session.limitedBy.map((path) => `“${noteName(path.split('/').at(-1)!)}”`).join(' and ')}
+              Held back today by the daily limits of {session.limitedBy.map((path) => `“${placeTitle(sharedSpaces, path)}”`).join(' and ')}
             </p>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Space } from '../../../shared/spaces'
@@ -6,6 +6,8 @@ import { SpaceTiles } from '../components/SpaceTiles'
 import { Button } from '../components/shadcn/button'
 import { Input } from '../components/shadcn/input'
 import styles from '../css/SpacesPage.module.css'
+import { isMobile } from '../platform'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { plural } from '../util'
 
 export function SpacesPage({
@@ -27,18 +29,21 @@ export function SpacesPage({
 }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
+  const { spaces: sharedSpaces, join } = useSharedSpaces()
   const paths = Object.keys(spaces)
+  const shared = new Set(sharedSpaces.map((space) => space.path).filter((path) => path in spaces))
   const folders = [...new Set(paths.filter((path) => path.includes('/')).map((path) => path.split('/')[0]))].sort()
   const filters = [
     { id: 'all', label: `All (${paths.length})` },
     { id: 'starred', label: `Starred (${favorites.length})` },
+    ...(shared.size ? [{ id: 'shared', label: `Shared (${shared.size})` }] : []),
     ...folders.map((label) => ({ id: label + '/', label }))
   ]
   const active = filters.some(({ id }) => id === filter) ? filter : 'all'
   const search = query.trim().toLowerCase()
   const visible = paths
-    .filter((path) => active === 'all' || (active === 'starred' ? favorites.includes(path) : path.startsWith(active)))
-    .filter((path) => path.toLowerCase().includes(search))
+    .filter((path) => active === 'all' || (active === 'starred' ? favorites.includes(path) : active === 'shared' ? shared.has(path) : path.startsWith(active)))
+    .filter((path) => placePath(sharedSpaces, path).toLowerCase().includes(search))
     .sort((a, b) => Number(favorites.includes(b)) - Number(favorites.includes(a)) || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
 
   return (
@@ -48,7 +53,14 @@ export function SpacesPage({
           <h1>All spaces</h1>
           <p>{plural(paths.length, 'space')} · {favorites.length} starred in sidebar</p>
         </div>
-        <Button className={styles.create} onClick={() => onCreate(active.endsWith('/') ? active.slice(0, -1) : '')}><Plus /> New space</Button>
+        <div className={styles.headerActions}>
+          {!isMobile && (
+            <Button variant="outline" className={styles.create} onClick={() => join()}>
+              <Users /> Join a shared space…
+            </Button>
+          )}
+          <Button className={styles.create} onClick={() => onCreate(active.endsWith('/') ? active.slice(0, -1) : '')}><Plus /> New space</Button>
+        </div>
       </header>
       {paths.length === 0 ? (
         <p className="muted">Create a space or open a folder in the sidebar and choose “Make it a space”.</p>

@@ -8,6 +8,7 @@ import { useCalendar, useCalendarNow } from '../calendarStore'
 import { titleOf } from '../calendarText'
 import styles from '../css/SpaceExam.module.css'
 import { useFolderRooms } from '../folderRooms'
+import { placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import { plural, type Notify } from '../util'
 import { CalendarEventDialog, DatePickerButton } from './CalendarEventDialog'
 import { DeckOptionsModal } from './DeckDialogs'
@@ -109,6 +110,7 @@ function LimitWarning({
   onFolder: (path: string) => void
   onDeck: (deck: DeckInfo) => void
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   return (
     <Alert role="status">
       <TriangleAlert />
@@ -119,8 +121,8 @@ function LimitWarning({
         </p>
         <div className={styles.actions}>
           {shortfall.folders.map((path) => (
-            <Button key={path} size="xs" variant="outline" title={path} onClick={() => onFolder(path)}>
-              <SlidersHorizontal /> Daily limits of {folderName(path)}
+            <Button key={path} size="xs" variant="outline" title={placePath(sharedSpaces, path)} onClick={() => onFolder(path)}>
+              <SlidersHorizontal /> Daily limits of {placeTitle(sharedSpaces, path)}
             </Button>
           ))}
           {decks
@@ -137,7 +139,6 @@ function LimitWarning({
   )
 }
 
-const folderName = (path: string): string => path.split('/').at(-1) ?? path
 const shortDate = (date: LocalDate): string => fromLocalDate(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function SpaceExam({
@@ -163,6 +164,7 @@ export function SpaceExam({
   onLimitsChanged: () => void
   onDeleteDeck: (deck: DeckInfo) => void
 }) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const today = toLocalDate(useCalendarNow())
   const rooms = useFolderRooms()
   const { events, save, choose, remove } = useCalendar(notify)
@@ -277,7 +279,7 @@ export function SpaceExam({
         />
       )}
       {folderLimits !== null && (
-        <FolderLimitsDialog path={folderLimits} name={folderName(folderLimits)} newCards={newCardsWithin(allDecks, folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
+        <FolderLimitsDialog path={folderLimits} name={placeTitle(sharedSpaces, folderLimits)} newCards={newCardsWithin(allDecks, folderLimits)} notify={notify} onClose={() => setFolderLimits(null)} onSaved={onLimitsChanged} />
       )}
       {deckOptions && (
         <DeckOptionsModal

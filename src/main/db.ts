@@ -746,7 +746,8 @@ export class Store {
           PRIMARY KEY (doc_id, card_uid)
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_files (
-          uid      TEXT PRIMARY KEY,
+          scope    TEXT NOT NULL DEFAULT 'user',
+          uid      TEXT NOT NULL,
           path     TEXT NOT NULL,
           kind     TEXT NOT NULL,
           file_id  TEXT NOT NULL,
@@ -757,12 +758,54 @@ export class Store {
           kept     INTEGER NOT NULL DEFAULT 0,
           sent_to  TEXT,
           version  TEXT NOT NULL DEFAULT '{}',
-          base     TEXT
+          base     TEXT,
+          PRIMARY KEY (scope, uid)
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_values (
-          key    TEXT PRIMARY KEY,
+          scope  TEXT NOT NULL DEFAULT 'user',
+          key    TEXT NOT NULL,
           local  TEXT,
-          remote TEXT
+          remote TEXT,
+          PRIMARY KEY (scope, key)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_roots (
+          scope TEXT PRIMARY KEY,
+          root  TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_images (
+          doc_id TEXT NOT NULL,
+          name   TEXT NOT NULL,
+          own    INTEGER NOT NULL,
+          PRIMARY KEY (doc_id, name)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_mounts (
+          doc_id    TEXT PRIMARY KEY,
+          uid       TEXT NOT NULL,
+          file_id   TEXT NOT NULL DEFAULT '',
+          read_only INTEGER,
+          joined    INTEGER NOT NULL DEFAULT 0,
+          fresh     INTEGER NOT NULL DEFAULT 1
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_homes (
+          uid    TEXT PRIMARY KEY,
+          folder TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_owners (
+          kind   TEXT NOT NULL,
+          uid    TEXT NOT NULL,
+          doc_id TEXT NOT NULL,
+          PRIMARY KEY (kind, uid)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_released (
+          doc_id TEXT NOT NULL,
+          space  TEXT NOT NULL,
+          name   TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (doc_id, space)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_names (
+          uid   TEXT PRIMARY KEY,
+          here  TEXT NOT NULL,
+          there TEXT NOT NULL
         ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
@@ -776,6 +819,23 @@ export class Store {
       if (missing('sync_files', 'version')) this.db.exec(`ALTER TABLE sync_files ADD COLUMN version TEXT NOT NULL DEFAULT '{}';`)
       if (missing('sync_files', 'base')) this.db.exec(`ALTER TABLE sync_files ADD COLUMN base TEXT;`)
       if (missing('sync_state', 'files_root')) this.db.exec(`ALTER TABLE sync_state ADD COLUMN files_root TEXT;`)
+      if (missing('sync_files', 'scope')) {
+        this.db.exec(`
+          ALTER TABLE sync_files RENAME TO sync_files_before;
+          CREATE TABLE sync_files (
+            scope TEXT NOT NULL DEFAULT 'user', uid TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, file_id TEXT NOT NULL, modified REAL NOT NULL, size INTEGER NOT NULL,
+            text TEXT, hash TEXT, kept INTEGER NOT NULL DEFAULT 0, sent_to TEXT, version TEXT NOT NULL DEFAULT '{}', base TEXT, PRIMARY KEY (scope, uid)
+          ) WITHOUT ROWID;
+          INSERT INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base)
+            SELECT uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base FROM sync_files_before;
+          DROP TABLE sync_files_before;
+          ALTER TABLE sync_values RENAME TO sync_values_before;
+          CREATE TABLE sync_values (scope TEXT NOT NULL DEFAULT 'user', key TEXT NOT NULL, local TEXT, remote TEXT, PRIMARY KEY (scope, key)) WITHOUT ROWID;
+          INSERT INTO sync_values (key, local, remote) SELECT key, local, remote FROM sync_values_before;
+          DROP TABLE sync_values_before;
+          INSERT OR REPLACE INTO sync_roots (scope, root) SELECT 'user', files_root FROM sync_state WHERE files_root IS NOT NULL;
+        `)
+      }
       if (missing('sync_unsent', 'log_id')) this.db.exec(`ALTER TABLE sync_unsent ADD COLUMN log_id INTEGER NOT NULL DEFAULT 0;`)
       // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
       // target LEGACY_SYNC_TARGET, which the app then names (main/sync.ts).
@@ -1753,6 +1813,11 @@ export class Store {
   settings(): Record<string, unknown> {
     const rows = this.db.prepare(`SELECT key, value FROM settings`).all() as { key: string; value: string }[]
     return Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value) as unknown]))
+  }
+
+  setting(key: string): unknown {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined
+    return row && (JSON.parse(row.value) as unknown)
   }
 
   setSetting(key: string, value: unknown): void {

@@ -32,12 +32,34 @@ export interface OpenOptions {
   fileMustExist?: boolean
 }
 
+const MOST_PREPARED = 500
+const CHANGES_TABLES = /\b(create|alter|drop|attach|detach|vacuum)\b/i
+
+function reusing(db: SqliteDatabase): SqliteDatabase {
+  const prepared = new Map<string, Statement>()
+  return {
+    ...db,
+    prepare: (sql) => {
+      const known = prepared.get(sql)
+      if (known) return known
+      if (prepared.size >= MOST_PREPARED) prepared.clear()
+      const statement = db.prepare(sql)
+      prepared.set(sql, statement)
+      return statement
+    },
+    exec: (sql) => {
+      if (CHANGES_TABLES.test(sql)) prepared.clear()
+      db.exec(sql)
+    }
+  }
+}
+
 const load = createRequire(import.meta.url)
 const inBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
 
 export function openDatabase(file: string, options: OpenOptions = {}): SqliteDatabase {
   if (options.fileMustExist && !existsSync(file)) throw new Error(`unable to open database file: ${file}`)
-  return inBun ? openBun(file, options) : openNode(file, options)
+  return reusing(inBun ? openBun(file, options) : openNode(file, options))
 }
 
 interface BunStatement {

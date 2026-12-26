@@ -7,7 +7,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
 import { SyncEngine, unwrapUpdate } from '../engine'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, offerOwnership, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, WriteLimited, type Tokens } from '../server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, offerOwnership, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, SOCKET_FEATURE, startSignIn, unblockUser, unshare, WriteLimited, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -45,18 +45,18 @@ interface Device {
 }
 
 /** A device of `user`; the first device of a user sets the sync password, the others open the vault with it. */
-async function device(id: string, user: string, password = `password of ${user}`, secret = `sync secret of ${user}`): Promise<Device> {
+async function device(id: string, user: string, password = `password of ${user}`, secret = `sync secret of ${user}`, request: typeof fetch = fetch): Promise<Device> {
   const store = new Store(join(dir, `${id}.db`))
   closers.push(() => store.close())
   const service = new Service(store, () => now)
   const images = new Map<string, Uint8Array>()
   const media: SyncMedia = { has: (n) => images.has(n), read: (n) => images.get(n) ?? null, write: (n, d) => void images.set(n, d) }
   const engine = new SyncEngine({ store, device: id, user, clock: () => now, media })
-  const client = new ServerClient({ url, tokens: await signIn(user, password), onTokens: () => {} })
+  const client = new ServerClient({ url, tokens: await signIn(user, password), fetch: request, onTokens: () => {} })
   const vaultStore = serverVault(client)
   const vault = (await vaultStore.read()) ? await unlockVault(vaultStore, secret) : await createVault(vaultStore, secret, COST, { keyPair: true })
   const codec = new EncryptedCodec(serverKeys(client, user), vault, await readKeyPair(vaultStore, vault))
-  const transport = new ServerTransport(client, codec)
+  const transport = new ServerTransport(client, codec, null, request === fetch ? [] : (await serverInfo(url)).features)
   return { user, store, service, engine, media: images, client, codec, transport, vault, vaultStore, sync: async () => (await engine.sync(transport)).changed }
 }
 
@@ -764,7 +764,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const before = await keyIds()
 
     // a key check that fails for eve stops the removal of bob before anything changed
-    await expect(unshare(ada.client, ada.codec, 'ada', doc, 'bob', (name) => (name === 'eve' ? Promise.reject(new Error('not eve')) : Promise.resolve()))).rejects.toThrow('not eve')
+    await expect(unshare(ada.client, ada.codec, 'ada', doc, 'bob', { mayHave: ({ name }) => (name === 'eve' ? Promise.reject(new Error('not eve')) : Promise.resolve(true)), storing: () => {} })).rejects.toThrow('not eve')
     expect((await members(ada.client, doc)).map((m) => m.name)).toEqual(['ada', 'bob', 'eve'])
     expect(await keyIds()).toEqual(before)
 
@@ -781,5 +781,51 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect(await bob.codec.open(doc, 'update', last)).toBeNull()
     await ada.sync()
     expect(fronts(ada, 'Rotated')).toContain('from eve after bob left')
+  })
+  it('syncs members over the socket without asking for anything that did not change', async (context) => {
+    if (!(await serverInfo(url)).features.includes(SOCKET_FEATURE)) return context.skip()
+    const asked: Record<string, string[]> = { ada: [], bob: [], eve: [] }
+    const quiet = async (user: string): Promise<Device> =>
+      device(`quiet-${user}`, user, undefined, undefined, ((address: string, init?: RequestInit) => {
+        asked[user].push(`${init?.method} ${new URL(address).pathname.replace(/.*\//, '')}`)
+        return fetch(address, init)
+      }) as typeof fetch)
+    const [ada, bob, eve] = [await quiet('ada'), await quiet('bob'), await quiet('eve')]
+    const deck = ada.service.createDeck('Quiet')
+    ada.service.addCard({ deckId: deck.id, front: 'first', back: 'x', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    for (const { user } of [bob, eve]) await share(ada.client, ada.codec, doc, user, 'write')
+    const events = { ada: listen(ada.transport), bob: listen(bob.transport), eve: listen(eve.transport) }
+    await Promise.all(Object.values(events).map(({ open }) => open))
+    await settle(ada, bob, eve)
+    await settle(ada, bob, eve)
+
+    for (const front of ['pushed', 'pushed again']) {
+      for (const list of Object.values(asked)) list.length = 0
+      const arrived = events.bob.next('doc')
+      ada.service.addCard({ deckId: deck.id, front, back: 'x', tags: '' })
+      await ada.sync()
+      expect(await arrived).toBe(doc)
+      await bob.sync()
+      await ada.sync()
+      expect(fronts(bob, 'Quiet')).toContain(front)
+      expect(asked.bob).toEqual([])
+    }
+    expect(new Set(asked.ada)).toEqual(new Set(['POST updates']))
+
+    const changed = [events.bob.next('changed'), events.ada.next('changed')]
+    await unshare(ada.client, ada.codec, 'ada', doc, 'eve')
+    await Promise.all(changed)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    bob.service.addCard({ deckId: deckId(bob, 'Quiet'), front: 'without eve', back: 'x', tags: '' })
+    await bob.sync()
+    const response = await bob.client.call('GET', `/docs/${doc}/updates?after=0`)
+    const data = new Uint8Array(await response.arrayBuffer())
+    let last = 0
+    for (let next = 0; next < data.length; next += 12 + new DataView(data.buffer).getUint32(next + 8)) last = next
+    expect(await eve.codec.open(doc, 'update', data.subarray(last + 12))).toBeNull()
+    await settle(ada)
+    expect(fronts(ada, 'Quiet')).toContain('without eve')
   })
 })

@@ -89,14 +89,23 @@ const CHANGED = 'brainspace:notes-changed'
 
 /** A note was renamed outside the sidebar's tree, which lists the notes again. */
 export const notesChanged = (): void => void window.dispatchEvent(new Event(CHANGED))
-export function onNotesChanged(listener: () => void): () => void {
+const notesWritten = (): void => void window.dispatchEvent(new CustomEvent(CHANGED, { detail: 'written' }))
+export function onNotesWritten(listener: () => void): () => void {
   window.addEventListener(CHANGED, listener)
   return () => window.removeEventListener(CHANGED, listener)
 }
+export function onNotesChanged(listener: () => void): () => void {
+  const heard = (event: Event): void => {
+    if (!(event instanceof CustomEvent && event.detail === 'written')) listener()
+  }
+  window.addEventListener(CHANGED, heard)
+  return () => window.removeEventListener(CHANGED, heard)
+}
 
 /** Notes were changed behind the window's back (a plug-in): the tree lists them again and the open note is read again, unless it holds unsaved typing. */
-export function notesChangedElsewhere(): void {
-  notesChanged()
+export function notesChangedElsewhere(isTreeSame = false): void {
+  if (isTreeSame) notesWritten()
+  else notesChanged()
   void rereadOpenNote().catch(() => {})
 }
 
@@ -147,7 +156,7 @@ export function onNotesMaybeChanged(listener: Reader, every = LOOK_MS): () => vo
   const onFocus = (): void => {
     if (document.visibilityState === 'visible') listener()
   }
-  const off = onNotesChanged(listener)
+  const off = onNotesWritten(listener)
   const stopLooking = lookForNoteChanges(listener, every)
   window.addEventListener('focus', onFocus)
   return () => {

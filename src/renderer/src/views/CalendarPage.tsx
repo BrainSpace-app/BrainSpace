@@ -1,7 +1,6 @@
 import { CalendarCog, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { EVENT_KINDS, toLocalDate, type CalendarEvent, type LocalDate, type LocalTime } from '../../../shared/calendar'
-import { noteName } from '../../../shared/notes'
 import type { Space } from '../../../shared/spaces'
 import { isMac } from '../platform'
 import { useAppleEvents } from '../appleCalendar'
@@ -20,10 +19,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { StudyPlanner } from '../components/StudyPlanner'
 import styles from '../css/CalendarPage.module.css'
+import { placeTitle, useSharedSpaces } from '../sharedSpaces'
 import type { Notify } from '../util'
 
 const ALL = '*'
-const nameOf = (path: string): string => noteName(path.split('/').at(-1) ?? path)
 
 interface DialogDraft {
   event: CalendarEvent | null
@@ -41,6 +40,8 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 
 export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<string, Space>; notify: Notify; onSettings?: () => void }) {
   const { events: all, save, remove } = useCalendar(notify)
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const nameOf = (path: string): string => placeTitle(sharedSpaces, path)
   const now = useCalendarNow()
   const today = toLocalDate(now)
   const [view, setView] = useState<CalendarView>('month')

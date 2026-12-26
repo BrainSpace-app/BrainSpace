@@ -103,12 +103,22 @@ function mergeUnixText(base: string, mine: string, theirs: string): string | nul
   return [...out, ...lines.slice(at)].join('')
 }
 
+const NAME_BYTES = 255
+const bytesOf = (text: string): number => (text.length * 3 <= NAME_BYTES ? 0 : new TextEncoder().encode(text).length)
+export const isTooLong = (name: string): boolean => bytesOf(name) > NAME_BYTES
+
+export function fittingName(stem: string, end: string): string {
+  const letters = [...stem]
+  while (letters.length > 1 && isTooLong(letters.join('') + end)) letters.pop()
+  return letters.join('') + end
+}
+
 export const conflictName = (name: string, at: number, taken: (name: string) => boolean): string => {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
   const day = new Date(at).toISOString().slice(0, 10)
   for (let n = 1; ; n++) {
-    const next = `${stem} (conflict ${day}${n > 1 ? ` ${n}` : ''})${ext}`
+    const next = fittingName(stem, ` (conflict ${day}${n > 1 ? ` ${n}` : ''})${ext}`)
     if (!taken(next)) return next
   }
 }

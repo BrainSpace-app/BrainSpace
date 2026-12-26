@@ -290,3 +290,23 @@ it('keeps its messages outside the page, which a dialog can make inert', async (
   expect(message.closest('.toast-region')).not.toBeNull()
   expect(host.contains(message)).toBe(false)
 })
+
+it('follows a space that moves right after it arrived, though the caller has an older window state', async () => {
+  const { onNoteMoved } = sidebar
+  await importSpace()
+  act(() => onNoteMoved('Course', 'Old/Course'))
+  expect(Object.keys(stored.spaces as object)).toEqual(['Old', 'Old/Course'])
+})
+
+it('turns a space into a folder though a space inside it is shared, but not the shared one', async () => {
+  stored = { spaces: { Old: space, 'Old/Shared': space }, sharedSpaces: { 's-00000000': 'Old/Shared' } }
+  Object.assign(window.api, { sharedSpaces: () => Promise.resolve([{ doc: 's-00000000', path: 'Old/Shared', role: 'owner', owner: 'ada', members: [] }]) })
+  await loadSettings()
+  act(() => root.unmount())
+  root = createRoot(host)
+  await act(() => Promise.resolve(root.render(<App />)))
+  await act(() => Promise.resolve())
+  act(() => sidebar.onUnspace!('Old/Shared'))
+  act(() => sidebar.onUnspace!('Old'))
+  expect(Object.keys(stored.spaces as object)).toEqual(['Old/Shared'])
+})

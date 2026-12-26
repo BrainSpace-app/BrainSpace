@@ -347,6 +347,7 @@
 .folderRow {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-auto-flow: column;
   align-items: center;
   gap: 0.2rem;
 }
@@ -541,6 +542,9 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+.space .module[data-kind='file'] { --mark-top: 0.2rem; --mark-right: calc(50% - 2.8rem); }
+.space .list .module { --mark-top: 1.2rem; --mark-right: 0; }
 
 .list .file {
   display: flex;

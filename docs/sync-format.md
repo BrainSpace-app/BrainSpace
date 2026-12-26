@@ -115,7 +115,8 @@ Yjs updates.
 
   - `files`: map of uid → map of a folder, note or file of the notes folder: `kind` (`folder`, `note` or `file`), `name`
     (with the extension), `parent` (the uid of its folder, `''` at the top). A note has `text`, a `Y.Text`; a file has
-    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document.
+    `hash`, the SHA-256 of its content (hex), and its bytes are stored like an image of the `user` document, and may have
+    `size`, their number, which is only used to tell how long a sync takes.
     `v/text/<device>` and `v/place/<device>` are `{ n, seen }`: how often that device changed the content, or the name
     or folder, of the entry, and the counts of all devices (`text/<device>` or `place/<device>` → `n`) it knew then.
     A device writes only its own. Entries without these fields were not changed since they were made.
@@ -131,6 +132,52 @@ Yjs updates.
     lists goes at the end of the last group. `event/<id>`: a calendar event, its `space` a reference. `defaults`: the
     look of new spaces. `mark/<file>/<id>`: a highlight in a PDF.
   - `media`: map of image file name → SHA-256, for the images on the pages of spaces.
+
+- `s-<uuid>`: a shared space, only on a sync server. It holds what a deck document holds, for every top-level deck in the
+  space, and `files`, `aliases` and `values` as in the `user` document, limited to the space's folder. That folder has no
+  entry of its own: `''` is the space's folder in `parent`, references and keys. Nothing in the folder `Private` at its
+  top is in the document, and a value that points there is left out.
+  - A deck has no `config`: study options stay with each member, in the map `options` of their `user` document (deck uid →
+    JSON text).
+  - `space`: map with `format`, the version of this layout (1).
+  - `edits`: map of `<card uid>/<device>` → how often that device changed the card.
+  - `gone`: map of a removed card's uid → the `edits` its remover had seen, `{ <device>: count }`; `deck/<deck uid>` for a
+    deck that was deleted or moved out. A device whose own count is higher puts the card back.
+  - What a member keeps after a space ended for them holds other people's content. The `user` document and the decks'
+    documents that got it list the space in the map `released`: space document id → the folder's name in the `user`
+    document (`true` once the user agreed to send it), → 1 in a deck's document. A document that lists a space the user
+    has not agreed to is not written to a target without encryption. A deck that takes decks or cards of such a
+    document takes over its list.
+  - `activity`: map of `<first 8 characters of the writing device's id>/<number from 0 to 499>` → `{ t, s, b, d, a, k, u, n,
+    f, c }`, what members did in the space. `t` is when it was last done, `s` when it began (missing: `t`), `b` the user
+    name, `d` the first 8 characters of the device that wrote it last (missing: the one in the key), `a` the action
+    (`added`, `edited`, `renamed`, `moved` or `deleted`), `k` the kind (`note`, `pdf`, `file`, `folder`, `deck`, `card` or
+    `page`), `u` the uid of the entry or deck (`''` for the page of the space itself), `n` its name then, `f` its name
+    before a rename, `c` how many (missing: 1). For cards `u` and `n` are the deck's, never what the card says.
+    - A writer adds only what its own user changed on that device, in the transaction of the change. It adds nothing for
+      received changes, repairs, conflict copies and the first upload, and nothing about `Private` or about places outside
+      the space: an item that is moved there is `deleted`, one that comes from there is `added`.
+    - What one user does to one item within 30 minutes of `s` is one entry; cards have one for each deck and action. Above
+      500 entries the oldest are removed. A device uses its numbers again, so the number of keys stays small.
+    - Readers leave out an entry with a wrong type, and one whose `t` is more than five minutes ahead of their clock. They
+      take an item's name and place now from its uid. `b` is what the writer says; it is not signed.
+    - The map does not raise `compatible`: an older app leaves it alone, and its changes have no entry.
+    - Who joined or left is not in the document. Each device compares the server's member list with the one it knew.
+  - In the `user` document, the map `activitySeen` says what the user has looked at: `<space document id>/<first 8 characters
+    of the device's id>` → `{ t, d, m }`, the time of the visit, the newest `t` of each writing device in `activity` then, and
+    the members then. A device writes only its own key; the newest of each counts. An entry that is newer than its writer's
+    `d`, and is not the user's own, is new. The keys of a space are removed when it ends here.
+  - A link to a PDF of the space in a card is `@<document id>/<path in the space>`.
+  - In the `user` document, the value `shared/<document id>` is the uid of the folder the space is in, and a reference to
+    something in a shared space is `<document id>:<reference>`. A deck is in the shared document or in its own, never in
+    both; a device that finds it in both for two syncs in a row gives the own one a new uid (`<uid>-c2`). The own one
+    keeps its uid when its document is shared on its own.
+  - A deck or card that a member puts into a second shared document counts there only once the first one no longer has
+    it. Each device remembers which shared document an entry belongs to; while two have it, the map `owners` of the
+    `user` document names it (`decks/<uid>` or `cards/<uid>` → document id), so that all devices of a user agree. The
+    entry in the other document is neither used nor removed. What a device remembers counts more than `owners`, and only
+    a device that remembers writes there. One that finds an entry in two documents and cannot tell shows neither until
+    another device of the user has said which one counts. When a space ends here, a copy stays of what was left out.
 
 A **reference** names something in the notes folder: the uid of its entry, or, when it has none, the uid of the nearest
 folder above it (nothing at the top), `/` and the rest of the path. `<folder>` and `<file>` in keys are always uids.
@@ -150,7 +197,8 @@ downloads, so an interrupted sync goes on from there.
 
 Every document can also hold `meta`: a map with `compatible`, the lowest document format an app must know to write to
 the document (a number; missing means 1). The format described here is 1. An app that finds a higher `compatible` in
-a document it read stops syncing with that target before it changes anything, and asks the user to update. A
+the `user` document stops syncing with that target before it changes anything, and asks the user to update; in
+another document it leaves out only that document, neither reads nor writes it, and names it. A
 writer raises `compatible` only for a change that an app knowing the lower format would damage by writing, such as a
 field whose meaning changes or a value older apps would overwrite with a wrong one. A new field that older apps
 simply leave alone does not raise it. No version of BrainSpace writes `meta` yet.
@@ -244,15 +292,38 @@ same encrypted blobs, always encrypted. What differs from a folder:
   verified, encrypted with the vault key (additional data `brainspace-verified`), as JSON
   `{ <name>: { publicKey, keyVersion, signature } }`, where `signature` is ECDSA P-256/SHA-256 (base64) with the
   owner's key pair over the text `brainspace-verify-v1\n<name>\n<publicKey>\n<keyVersion>`. A key or keyVersion that
-  differs is not covered by the signature any more, so the app can tell the change.
+  differs is not covered by the signature any more, so the app can tell the change. `owners`, encrypted the same way
+  (additional data `brainspace-owners`), is JSON `{ <doc>: <public key> }`: whose keys the user takes for each shared
+  space they joined, so that their other devices know it too.
 - Every member of a document has their own copies of its keys. The owner's and their devices' are wrapped with the
   vault key (`BSK1`, as above). A copy for someone the document is shared with is `BSK3`: a public key made for this
   one wrapping (65 bytes), a 12-byte nonce, and the document key encrypted with AES-256-GCM under
   HKDF-SHA-256(ECDH(that key, the member's key), salt of 32 zero bytes, info `key|<doc>|<key id>` followed by the
   raw points of the key made for this wrapping and of the member's key), with `key|<doc>|<key id>` as additional
   data.
+- **The nonce of a `BSK3` copy says who made it.** It is the first 12 bytes of HMAC-SHA-256 over `key|<doc>|<key id>`,
+  the point made for this wrapping and the document key, under HKDF-SHA-256(ECDH(the sender's key, the member's key),
+  salt of 32 zero bytes, info `brainspace-key-sender` followed by the raw points of the sender's and the member's key).
+  Only the two of them can make it. The key the copy is encrypted with is used once, so the nonce need not be random,
+  and apps from before open the copy as any other. Copies those apps made have a random nonce and prove nothing.
+- **Which keys count.** A key is *proven* when this user's vault key opens it (`BSK1`), or when its nonce is right for
+  the owner's public key as this device knows it: from the sealed part of the link, from the vault (`owners`), from a
+  key the user compared or was given on accepting an invitation, or, for a deck, from the first time this device saw
+  it shared.
+
+  | Document | Reads with | Writes with |
+  | --- | --- | --- |
+  | `user`, a shared space the user owns | the user's own copies (`BSK1`) | the same |
+  | a shared space someone else owns | proven keys | proven keys |
+  | a deck the user owns | the user's own copies, and keys this device used before | the same |
+  | a deck someone else owns | every key | proven keys; without one, the key this device wrote with before, or the first listed |
+
+  A device remembers for each document which key it writes with and which ones came before. It moves on only to a proven
+  key that it has not seen yet and that is listed first, and never back to an older one. When no key it may write with
+  is listed, it sends nothing for that document and says so. An owner's app stores its own copies (`BSK1`) of the keys of
+  a deck it took over. Decks owned when an app with these rules first syncs keep the keys listed then.
 - **Document key ids** are 8 random bytes in hex; a blob names the id of the key it was sealed with (the 8 bytes after
-  `BSE1`). The key to write with is the document's first in the list every device sees. When sharing ends, the owner
+  `BSE1`). The key to write with is the document's first proven one in the list every device sees. When sharing ends, the owner
   makes a new key, gives the remaining members their copies (PUT `/docs/{doc}/keys/{id}` with one wrapped copy per
   member), and replaces the document's updates by a snapshot under it — so every stored ciphertext from then on names
   the new id, and the removed member, who has only the old keys, cannot open any of them. The exception is an update a
@@ -316,8 +387,17 @@ same encrypted blobs, always encrypted. What differs from a folder:
   document key gives the image another id. With feature `media-delete` the owner can also delete one image of a
   document (`DELETE /docs/{doc}/media/{id}`; 204 when it is not there, 403 for a non-owner), which a rekey uses to
   drop the blobs under the old key's ids.
+- **Member proofs** (feature `member-proof`, shared spaces only): base64url of HMAC-SHA-256 over
+  `brainspace-member\n<doc>\n<public key, base64>\n<user name>`, under HKDF-SHA-256(the document key, salt `<doc>`, info
+  `brainspace-member-proof`). A joining app sends it as `memberProof`, made with the newest key in the link; the owner's
+  app stores one with `PUT /docs/{doc}/members/{name}/proof` for those it added and, after a new key, for everyone who
+  got it. `GET /docs/{doc}/members` returns `proof` to the owner. The owner's app gives a new key only to a member whose
+  proof is right under the newest key, or whom this device confirmed under it. A pinned or verified key alone is not
+  enough: it says who someone is, not that they still belong to the space.
 - **Presence**, as the app reads it: the document and the sender (`from`) are the server's; of the opened content only
-  `card` is used.
+  `card`, `here` and `on` are used. In a shared space the content is `{ "here": true, "on": <uid> }`: the member has the space
+  open, and works on the note, file or deck with that uid. `on` is missing when nothing is open, or when it is in `Private`
+  or outside the space. Both count for 60 seconds. An uid that is not in the space here is not shown.
 - Decks other users shared with this user are kept out of an unencrypted cloud target. The app keeps their ids in its
   settings, also after the server is disconnected; a deck leaves that list only when the server lists this user as
   its owner (e.g. after leaving the deck, which makes the copy the user's own).
@@ -329,12 +409,18 @@ What the encryption does not protect against a server that cannot be trusted:
 
 - Who is a member, and the "read" role. Readers hold the same document keys as writers and updates are not signed,
   so a server that ignores the role could let a reader's changes through. The server also tells signed-in users
-  whether a user name exists (`GET /users/<name>/key`).
-- **Wrapped keys and invitations do not name their sender cryptographically.** `BSK3` copies and wrapped deck names
-  are anonymous ECIES: the recipient can open them but cannot tell who made them. A server could therefore create an
-  invitation "from Ada" that carries document keys it knows, and read what the recipient then writes into that deck.
-  Comparing key codes protects the direction from the one who shares to the member, not the member checking the one
-  who shares.
+  whether a user name exists (`GET /users/<name>/key`). In a shared space a member the server made up gets no keys; for
+  a deck shared on its own, the owner's app gives the next key, when it removes someone, to every listed member, and
+  notices only a public key that changed.
+- **The first contact by name.** Someone who accepts an invitation takes the owner's public key as the server gives it,
+  unless they know it already. A server could therefore create an invitation "from Ada" that carries document keys it
+  knows, and read what the recipient then writes there. The same holds for the first time a device sees a deck that was
+  shared before keys named their sender. Wrapped deck names name no sender at all. A link to a shared space has none of
+  this: the owner's key is in its sealed part.
+- **Decks others own are read with every key**, for the copies older apps make. The server could put a key into such a
+  deck, or claim that someone else owns one of the user's decks, and add cards to it. Nothing is written with that key.
+- **What is missing or old.** The server can hold back changes, keys and members. A device that never saw a document
+  before cannot tell that the server lists an older key first, or leaves out the newest one.
 - **"Edited by" is claimed by the writer.** The author in a `BSU1` envelope (and so `by` in a card's history and the
   names in `conflicts`) is what the writing member's app put there. A member can name another member; it tells which
   app sent a change only when every member's app is honest.
@@ -347,7 +433,7 @@ What the encryption does not protect against a server that cannot be trusted:
   [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61); the app side (retrying an
   unfinished rekey before writing to the document, see above) is part of this format version.
 
-Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
+Signing invitations and updates with the sender's key would close the points about roles, decks and authors; it is not
 part of this format version.
 
 ## Writing a client
@@ -365,7 +451,7 @@ only `fetch`, WebCrypto, Yjs and `hash-wasm`.
    account. Exchange the code at `POST /token` (form-encoded, with `device_name`). The access token lasts an hour.
 3. **Keys.** `GET /api/v1/keys` gives `keys.json` with the key pair. Open the vault key with the sync password or the
    recovery key. On the account's first device, create it and `PUT` it without `If-Match`. Replacing existing keys needs
-   `If-Match` with their ETag. On a 412 another device was faster: read again. `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`).
+   `If-Match` with their ETag. On a 412 another device was faster: read again. `GET /docs/{doc}/keys` gives this user's wrapped copies of a document's keys (`BSK1` or `BSK3`). See "Which keys count" for the ones to use.
 4. **List.** `GET /docs` gives each document with this user's `role` (`owner`, `write`, `read`).
 5. **Pull.** For each listed document, and for `user`, read `GET /docs/{doc}/updates?after=<cursor>` until
    `X-More` is gone. Open each blob, unwrap a `BSU1` envelope, and apply the Yjs update. Stop at a blob that does not
@@ -379,7 +465,7 @@ only `fetch`, WebCrypto, Yjs and `hash-wasm`.
    transaction.
 9. **Push.** `POST /docs/{doc}/updates` with each update sealed (kind `update`) in a `BSU1` envelope. Keep an update
    pending until the server answered 200. Before the first write to a document in a sync, read its key list again
-   and write with its first key.
+   and write with its first proven key.
 10. **Snapshot.** The owner replaces a document's updates once the server holds 100 (`X-Update-Count`):
     `PUT /docs/{doc}/snapshot?upto=n` with `X-Seq: n`. On a 409, read everything, then try again.
 11. **Images.** `POST /docs/{doc}/media/query` with the ids, then `PUT` or `GET /docs/{doc}/media/{id}`. Check the

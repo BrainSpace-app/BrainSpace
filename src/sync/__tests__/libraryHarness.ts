@@ -46,7 +46,7 @@ const WATCHED = ['move', 'list', 'item', 'rootId', 'write', 'makeFolder', 'trash
 
 export class Bench {
   readonly dir = mkdtempSync(join(tmpdir(), 'brainspace-library-bench-'))
-  readonly now = Date.UTC(2026, 11, 21)
+  now = Date.UTC(2026, 11, 21)
   target = new HeldTransport()
   private readonly devices: Device[] = []
   private edits = 0

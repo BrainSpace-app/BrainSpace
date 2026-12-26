@@ -36,6 +36,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+.headerActions { display: flex; flex-wrap: wrap; gap: 0.8rem; }
+
 .create {
   height: 2.6667rem;
   border-radius: 100rem;

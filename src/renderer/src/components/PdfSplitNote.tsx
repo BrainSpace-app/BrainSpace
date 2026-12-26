@@ -5,6 +5,7 @@ import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, 
 import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
 import { notesChanged, setOpenNote } from '../noteSession'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import { MarkdownEditor } from './MarkdownEditor'
 import type { PdfSnippetPayload } from './PdfReferenceDialogs'
@@ -40,6 +41,7 @@ export const PdfSplitNote = forwardRef<
     notify: Notify
   }
 >(function PdfSplitNote({ pdfPath, notePath, onSelectNote, onOpenFullNote, notify }, ref) {
+  const { spaces: sharedSpaces } = useSharedSpaces()
   const [listed, setListed] = useState<NoteFile[] | null>(null)
   const notes = listed ?? []
   const noteExists = useCallback((link: string): boolean => !listed || !!linkedNote(listed, link), [listed])
@@ -249,7 +251,7 @@ export const PdfSplitNote = forwardRef<
         >
           <option value="">Choose a note…</option>
           {notes.map((n) => {
-            const folder = parentPath(n.path)
+            const folder = parentPath(placePath(sharedSpaces, n.path))
             return (
               <option key={n.path} value={n.path}>
                 {folder ? `${n.name} (${folder})` : n.name}

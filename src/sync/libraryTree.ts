@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { diffLines, splitLines } from '../shared/mergeText'
+import { fittingName, isTooLong, diffLines, splitLines } from '../shared/mergeText'
 
 export type ItemKind = 'folder' | 'note' | 'file'
 
@@ -14,8 +14,16 @@ export interface Node {
   name: string
   parent: string
   hash: string
+  size: number | null
   text: Y.Text | null
   edits: Map<string, Edit>
+}
+
+interface Content {
+  text?: string | null
+  hash?: string | null
+  size?: number | null
+  item?: { size: number }
 }
 
 interface Edit {
@@ -52,17 +60,28 @@ function editsOf(entry: Entry): Map<string, Edit> {
   return edits
 }
 
+export const readSize = (size: unknown): number | null => (typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : null)
 const isHash = (hash: unknown): hash is string => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
 export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 export const joined = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
 export const same = (path: string): string => path.normalize('NFC').toLowerCase()
 export const childKey = (parent: string, name: string): string => `${parent}/${same(name)}`
-export const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+const MAX_DEPTH = 64
+const MAX_PATH = 2000
+const isPlainName = (name: unknown): name is string => typeof name === 'string' && name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name)
+export const isName = (name: unknown): name is string => isPlainName(name) && !isTooLong(name)
+export const isPath = (path: string): boolean => path.length <= MAX_PATH && path.split('/').length <= MAX_DEPTH && path.split('/').every(isName)
+export const isUid = (uid: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(uid)
 const isKind = (kind: unknown): kind is ItemKind => kind === 'folder' || kind === 'note' || kind === 'file'
-export function numbered(name: string, taken: (name: string) => boolean): string {
+export const numbered = (name: string, taken: (name: string) => boolean): string => numberedFrom(name, 2, taken).name
+
+function numberedFrom(name: string, from: number, taken: (name: string) => boolean): { name: string; n: number } {
   const dot = name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
-  for (let n = 2; ; n++) if (!taken(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`
+  for (let n = from; ; n++) {
+    const next = fittingName(stem, ` ${n}${ext}`)
+    if (!taken(next)) return { name: next, n }
+  }
 }
 
 export function setText(text: Y.Text, next: string): void {
@@ -80,13 +99,47 @@ export function setText(text: Y.Text, next: string): void {
   }
 }
 
+export interface TreeRules {
+  pinned: ReadonlySet<string>
+  reserved: string | null
+}
+
+const NO_RULES: TreeRules = { pinned: new Set(), reserved: null }
+
+class FolderNames {
+  private readonly names: Set<string>
+  private readonly next = new Map<string, number>()
+
+  constructor(
+    private readonly isReserved: (name: string) => boolean,
+    names: readonly string[]
+  ) {
+    this.names = new Set(names.map(same))
+  }
+
+  add(name: string): void {
+    this.names.add(same(name))
+  }
+
+  free(name: string): string {
+    const from = this.next.get(same(name)) ?? 2
+    const { name: free, n } = numberedFrom(name, from, (candidate) => this.names.has(same(candidate)) || this.isReserved(candidate))
+    this.next.set(same(name), n + 1)
+    return free
+  }
+}
+
 export class Tree {
   readonly nodes = new Map<string, Node>()
+  readonly unfit = new Set<string>()
   private readonly entries: Y.Map<Entry>
   private readonly aliases: Y.Map<string>
   private readonly deleted: Y.Map<unknown>
 
-  constructor(private readonly doc: Y.Doc) {
+  constructor(
+    private readonly doc: Y.Doc,
+    private readonly rules: TreeRules = NO_RULES
+  ) {
     this.entries = doc.getMap<Entry>(FILES)
     this.aliases = doc.getMap<string>(ALIASES)
     this.deleted = doc.getMap(DELETED)
@@ -96,39 +149,55 @@ export class Tree {
   private read(): void {
     this.nodes.clear()
     this.entries.forEach((entry, uid) => {
-      if (!(entry instanceof Y.Map)) return
+      if (!(entry instanceof Y.Map) || !isUid(uid)) return
       const [kind, name, parent, hash, text] = ['kind', 'name', 'parent', 'hash', 'text'].map((field) => entry.get(field))
-      if (!isKind(kind) || !isName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
-      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
+      if (!isKind(kind) || !isPlainName(name) || (kind === 'note' && !(text instanceof Y.Text)) || (kind === 'file' && !isHash(hash))) return
+      this.nodes.set(uid, { uid, kind, name, parent: typeof parent === 'string' ? parent : '', hash: isHash(hash) ? hash : '', size: readSize(entry.get('size')), text: text instanceof Y.Text ? text : null, edits: editsOf(entry) })
     })
+    for (const node of this.nodes.values()) if (!this.fits(node)) this.unfit.add(node.uid)
+    for (const uid of this.unfit) this.nodes.delete(uid)
+  }
+
+  private fits(node: Node): boolean {
+    const seen = new Set<string>()
+    let length = 0
+    for (let at: Node | undefined = node; at && !seen.has(at.uid); at = this.nodes.get(at.parent)) {
+      seen.add(at.uid)
+      length += at.name.length + 1
+      if (isTooLong(at.name) || seen.size > MAX_DEPTH || length > MAX_PATH) return false
+    }
+    return true
   }
 
   alias(uid: string): string {
     const seen = new Set<string>()
     let at = uid
-    while (!this.nodes.has(at) && this.aliases.has(at) && !seen.has(at)) {
+    for (;;) {
+      const next: unknown = this.nodes.has(at) || seen.has(at) ? undefined : this.aliases.get(at)
+      if (typeof next !== 'string') return at
       seen.add(at)
-      at = this.aliases.get(at)!
+      at = next
     }
-    return at
   }
 
-  set(uid: string, fields: Partial<Record<'name' | 'parent' | 'hash', string>>): void {
+  set(uid: string, fields: Partial<Pick<Node, 'name' | 'parent' | 'hash' | 'size'>>): void {
     const entry = this.entries.get(uid)!
     for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
     Object.assign(this.nodes.get(uid)!, fields)
   }
 
-  add(uid: string, kind: ItemKind, parent: string, name: string, content: { text?: string | null; hash?: string | null } = {}): void {
+  add(uid: string, kind: ItemKind, parent: string, name: string, content: Content = {}): void {
     const entry = new Y.Map<unknown>()
     entry.set('kind', kind)
     entry.set('name', name)
     entry.set('parent', parent)
     const text = kind === 'note' ? new Y.Text(content.text ?? '') : null
     if (text) entry.set('text', text)
+    const size = kind === 'file' ? readSize(content.size ?? content.item?.size) : null
     if (kind === 'file') entry.set('hash', content.hash)
+    if (size !== null) entry.set('size', size)
     this.entries.set(uid, entry)
-    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', text, edits: new Map() })
+    this.nodes.set(uid, { uid, kind, name, parent, hash: content.hash ?? '', size, text, edits: new Map() })
   }
 
   standFor(gone: string, uid: string): void {
@@ -167,7 +236,33 @@ export class Tree {
 
   taken(parent: string): (name: string) => boolean {
     const names = new Set(this.children(parent).map((node) => same(node.name)))
-    return (name) => names.has(same(name))
+    return (name) => names.has(same(name)) || this.isReserved(parent, name)
+  }
+
+  below(uid: string): Node[] {
+    return this.children(uid).flatMap((node) => [node, ...this.below(node.uid)])
+  }
+
+  private isReserved(parent: string, name: string): boolean {
+    return this.rules.reserved !== null && parent === '' && same(name) === same(this.rules.reserved)
+  }
+
+  private isInsidePinned(node: Node): boolean {
+    for (let at = this.nodes.get(node.parent); at; at = this.nodes.get(at.parent)) if (this.rules.pinned.has(at.uid)) return true
+    return false
+  }
+
+  copy(node: Node, parent: string, content: Pick<Content, 'hash'> = {}): void {
+    this.add(node.uid, node.kind, parent, node.name, { text: node.text?.toJSON(), hash: node.hash, size: node.size, ...content })
+    for (const [key, edit] of node.edits) {
+      this.nodes.get(node.uid)!.edits.set(key, edit)
+      this.entries.get(node.uid)!.set(EDIT + key, edit)
+    }
+  }
+
+  adopt(from: Tree, node: Node, parent: string): void {
+    this.copy(node, parent)
+    from.remove(node.uid)
   }
 
   repair(): void {
@@ -178,6 +273,7 @@ export class Tree {
       if (next !== node.parent) this.set(node.uid, { parent: next })
     }
     for (const node of this.sorted()) this.untangle(node)
+    for (const node of this.sorted()) if (this.rules.pinned.has(node.uid) && this.isInsidePinned(node)) this.set(node.uid, { parent: '' })
     while (this.settleNames());
   }
 
@@ -194,25 +290,56 @@ export class Tree {
     }
   }
 
+  private namesIn(folder: string, names: readonly string[]): FolderNames {
+    return new FolderNames((name) => this.isReserved(folder, name), names)
+  }
+
+  private namesByFolder(): Map<string, FolderNames> {
+    const folders = new Map<string, FolderNames>()
+    for (const { parent, name } of this.nodes.values()) {
+      const names = folders.get(parent)
+      if (names) names.add(name)
+      else folders.set(parent, this.namesIn(parent, [name]))
+    }
+    return folders
+  }
+
   private settleNames(): boolean {
     const first = new Map<string, Node>()
+    const names = this.namesByFolder()
     let settled = false
+    const renumber = (node: Node): void => {
+      const taken = names.get(node.parent)!
+      const name = taken.free(node.name)
+      taken.add(name)
+      this.set(node.uid, { name })
+    }
     for (const node of this.sorted()) {
       const key = childKey(node.parent, node.name)
+      if (this.isReserved(node.parent, node.name)) {
+        renumber(node)
+        settled = true
+        continue
+      }
       const other = first.get(key)
       if (!other) {
         first.set(key, node)
         continue
       }
-      if (this.sameContent(other, node)) this.join(node, other)
-      else this.set(node.uid, { name: numbered(node.name, this.taken(node.parent)) })
+      if (this.sameContent(other, node)) {
+        const inside = node.kind === 'folder' ? this.children(node.uid).map((child) => child.name) : []
+        const there = names.get(other.uid) ?? this.namesIn(other.uid, [])
+        for (const name of inside) there.add(name)
+        names.set(other.uid, there)
+        this.join(node, other)
+      } else renumber(node)
       settled = true
     }
     return settled
   }
 
   private sameContent(a: Node, b: Node): boolean {
-    if (a.kind !== b.kind) return false
+    if (a.kind !== b.kind || this.rules.pinned.has(a.uid) || this.rules.pinned.has(b.uid)) return false
     if (a.kind === 'folder') return true
     return a.kind === 'note' ? a.text!.toJSON() === b.text!.toJSON() : a.hash === b.hash
   }
@@ -223,6 +350,7 @@ export class Tree {
     this.aliases.set(from.uid, into.uid)
     const values = this.doc.getMap<string>(VALUES)
     for (const [key, json] of [...values.entries()]) {
+      if (typeof json !== 'string') continue
       const nextKey = key.replaceAll(from.uid, into.uid)
       const next = json.replaceAll(from.uid, into.uid)
       if (nextKey !== key) {
@@ -234,11 +362,14 @@ export class Tree {
 
   paths(): Map<string, string> {
     const paths = new Map<string, string>()
+    const onTheWay = new Set<string>()
     const of = (node: Node): string => {
       const known = paths.get(node.uid)
       if (known !== undefined) return known
       const parent = this.nodes.get(node.parent)
-      const path = joined(parent ? of(parent) : '', node.name)
+      onTheWay.add(node.uid)
+      const path = joined(parent && !onTheWay.has(parent.uid) ? of(parent) : '', node.name)
+      onTheWay.delete(node.uid)
       paths.set(node.uid, path)
       return path
     }

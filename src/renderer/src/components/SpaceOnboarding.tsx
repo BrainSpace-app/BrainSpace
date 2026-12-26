@@ -10,6 +10,7 @@ import styles from '../css/SpaceOnboarding.module.css'
 import { useNoteContents } from '../noteContents'
 import { useContributions } from '../plugins/registry'
 import { PluginSpaceSetups, type SpaceSetupValues } from '../plugins/spaceSetup'
+import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { loadSpaceIcons } from '../spaceIcons'
 import { designedSpace, namesIn, plannedSpace, spaceNameProblem, startingDesign, stepsFor, type SpacePlace, type SpaceTarget } from '../spaceOnboarding'
 import { errorMessage } from '../util'
@@ -30,6 +31,7 @@ const isComposing = (event: KeyboardEvent): boolean => event.nativeEvent.isCompo
 const isChosen = (choice: Element): boolean => choice.getAttribute('aria-checked') === 'true' || choice.getAttribute('aria-pressed') === 'true'
 
 function LocationField({ value, folders, disabled, onChange }: { value: string; folders: readonly string[]; disabled: boolean; onChange: (path: string) => void }) {
+  const { spaces } = useSharedSpaces()
   return (
     <div className={styles.field}>
       <span>Location</span>
@@ -41,7 +43,7 @@ function LocationField({ value, folders, disabled, onChange }: { value: string; 
           <SelectItem value={TOP_LEVEL}>Top level</SelectItem>
           {folders.map((path) => (
             <SelectItem key={path} value={path}>
-              {path}
+              {placePath(spaces, path)}
             </SelectItem>
           ))}
         </SelectContent>

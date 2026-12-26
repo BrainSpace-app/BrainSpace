@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
+import { fromBase64, toBase64 } from '../../src/shared/base64'
 import { hashedName, imageName, safeMediaName } from '../../src/shared/mediaNames'
 
 // The mobile app's card images: files in the app's own data folder (media/), with the desktop's naming rules
@@ -7,13 +8,6 @@ import { hashedName, imageName, safeMediaName } from '../../src/shared/mediaName
 // stays a plain string. Capacitor's plugins only run on the window's thread, not in the database worker.
 
 const FOLDER = 'media'
-
-export function toBase64(data: Uint8Array): string {
-  let binary = ''
-  // in parts: String.fromCharCode takes only so many arguments
-  for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
 
 async function sha1(data: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-1', data as Uint8Array<ArrayBuffer>)
@@ -87,13 +81,6 @@ export async function writeMedia(files: Map<string, Uint8Array>): Promise<void> 
     if (!clean) throw new Error(`Invalid file name: ${name}`)
     await Filesystem.writeFile({ path: `${FOLDER}/${clean}`, data: toBase64(data), directory: Directory.Data })
   }
-}
-
-export function fromBase64(text: string): Uint8Array {
-  const binary = atob(text)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
 }
 
 /** A HEIC photo (an iPhone's) as JPEG, decoded by the WebView: iOS reads HEIC, most Android phones do not. */

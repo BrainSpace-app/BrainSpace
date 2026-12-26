@@ -157,7 +157,8 @@ your devices. Appearance and other settings, assistant conversations and plug-in
 switch **Sync notes and files** turns this off per device; folders and spaces are synced either way. It starts off when
 the notes folder is in iCloud Drive, Dropbox or a similar folder. Changes to different passages of a note on two devices
 are merged; when both changed the same passage, the other version becomes a note beside it, "… (conflict <date>)".
-Something deleted on one device goes to the Trash on the others. When the notes folder is missing or suddenly empty,
+Something deleted on one device goes to the Trash on the others. When another member deletes a deck of a shared space
+or many of its cards, a deck file (`.bsdeck`) with what was here goes to the Trash too. When the notes folder is missing or suddenly empty,
 nothing is deleted elsewhere. Files over 50 MB and notes over 2 MB stay on their device, and the settings list them.
 On a sync server, the old versions of changed files count towards the storage.
 
@@ -332,3 +333,16 @@ WebDAV password is not kept at all then: it is asked for after each start as wel
 database. Both are left out of database backups, so a restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).
+
+## Shared spaces
+
+People with accounts on the same sync server can work in one space: its decks, notes, PDFs and files. Learning progress
+stays personal. The owner opens **Share** in the space, makes a link with a role (`Can edit` or `Can read`) and sends it;
+the others open it with **All spaces › Join a shared space…**. The owner can change a member's role later; `Can read` also
+ends the links for editing.
+
+**Only for me** is a folder in each shared space that the others do not get (`Private` on the disk). **Move to “Only for
+me”** and **Share with this space** in the menu of a deck, note, file or folder move it in and out; dragging something out
+asks first. Neither an exported space nor a copy made with **Save a copy…** contains the folder.
+
+[Shared spaces](help/shared-spaces.md) describes everything step by step, from setting up the server.

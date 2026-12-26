@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils.js'
+
 // Where the sync keeps the documents: a folder, a WebDAV server, later BrainSpace's own server. A target only stores
 // and returns bytes; merging happens in the app (engine.ts).
 
@@ -15,15 +17,26 @@ export interface Pulled {
   sources?: string[]
 }
 
+export type TransferStage = `${'documents' | 'files' | 'images'}-${'in' | 'out'}`
+
+export const ELSEWHERE = 'elsewhere'
+
+export interface ExpectedTransfer {
+  id: string
+  size: number | null
+}
+
 export interface SyncTransport {
+  expect?: (stage: TransferStage, doc: string, transfers: readonly ExpectedTransfer[], target?: string) => void
   readonly atOnce?: number
   /** The ids of the documents the target holds. */
   listDocs(): Promise<string[]>
   /** What the target got for the document since `cursor` (null: everything). */
   pull(doc: string, cursor: string | null): Promise<Pulled>
-  push(doc: string, update: Uint8Array): Promise<void>
+  push(doc: string, update: Uint8Array): Promise<number | void>
   /** Whether the user may change the document; false for one that is shared with them for reading only. */
   canWrite?(doc: string): boolean
+  decidesAccess?: boolean
   /** Whether the target would like the document's whole state, to replace many small updates. */
   wantsSnapshot?(doc: string): boolean
   /** Replaces the target's updates of the document by `state`; whether it was stored (false: read the document first). */
@@ -48,15 +61,14 @@ export interface SyncTransport {
  */
 export interface SyncMedia {
   has(name: string): boolean
+  size?(name: string): number | null
   read(name: string): Uint8Array | null | Promise<Uint8Array | null>
   write(name: string, data: Uint8Array): void | Promise<void>
   /** Reads again which files there are; called before the images are looked at. */
   refresh?(): Promise<void>
 }
 
-const hex = (data: ArrayBuffer): string => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, '0')).join('')
-
-export const sha256 = async (data: Uint8Array): Promise<string> => hex(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>))
+export const sha256 = async (data: Uint8Array): Promise<string> => bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>)))
 
 /** A target in memory, for tests: what one engine pushes, the others pull. */
 export class MemoryTransport implements SyncTransport {

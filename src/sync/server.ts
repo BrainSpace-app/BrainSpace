@@ -1,12 +1,18 @@
-import { refuseCredentials } from './address'
-import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
+import { hexToBytes } from '@noble/hashes/utils.js'
+import { fromBase64, toBase64 } from '../shared/base64'
+import { serverUrl } from './address'
+import { EncryptedCodec, fingerprint, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { BlobKind } from './files'
+import { ServerSocket } from './serverSocket'
+import { fromBase64 as decodeLinkData, isSharedDoc, LINK_DATA_LIMIT } from './spaceLinks'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
 // BrainSpace's own sync server (github.com/BrainSpace-app/BrainSpace-Server) as a sync target, with fetch only. The
 // server stores what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
 // that repository's openapi.yaml.
+
+export { serverUrl }
 
 /** The server API this app speaks; a server with another one cannot be used. Abilities added later are features. */
 export const SERVER_API = 1
@@ -33,6 +39,10 @@ export const REQUIRED_FEATURES = [
   'transfer-ownership',
   'invitation-name'
 ]
+
+export const SHARED_SPACES_FEATURES = ['shared-spaces', 'share-links']
+export const MEMBER_PROOF_FEATURE = 'member-proof'
+export const DELETE_SPACE_FEATURE = 'doc-delete'
 
 /** The required abilities the server does not list. */
 export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
@@ -71,26 +81,12 @@ export interface Provider {
 }
 
 /** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
-export class SignedOutError extends Error {
+export class ServerRefused extends Error {}
+
+export class SignedOutError extends ServerRefused {
   constructor() {
     super('This device is signed out of the sync server. Sign in again to keep syncing.')
   }
-}
-
-/** The server's address as it is used, or an error: tokens and data must not travel unencrypted. */
-export function serverUrl(value: string): string {
-  let url: URL
-  try {
-    url = new URL(/^[a-z]+:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`)
-  } catch {
-    throw new Error('Enter the address of the sync server, e.g. https://sync.example.org')
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The address of the sync server must start with https://')
-  refuseCredentials(url)
-  url.hash = ''
-  url.search = ''
-  return url.href.replace(/\/+$/, '')
 }
 
 /** How long to wait after a 429: `Retry-After` in seconds or as an HTTP date, else 60 seconds. */
@@ -131,10 +127,7 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
 
 // --- signing in (authorization code with PKCE) ---
 
-const base64url = (data: Uint8Array): string => btoa(String.fromCharCode(...data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
-const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
-const fromHex = (value: string): Uint8Array => new Uint8Array(value.match(/../g)?.map((b) => parseInt(b, 16)) ?? [])
+const base64url = (data: Uint8Array): string => toBase64(data).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
 /** A sign-in the app starts: the page to open, and what turns the server's answer into tokens. */
 export interface SignIn {
@@ -151,7 +144,7 @@ const CLIENT_ID = 'brainspace'
 export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch, deviceName?: string, loginHint?: string): Promise<SignIn> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(16)))
-  const challenge = base64url(fromHex(await sha256(new TextEncoder().encode(verifier))))
+  const challenge = base64url(hexToBytes(await sha256(new TextEncoder().encode(verifier))))
   const query = new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' })
   // the account to sign in again: the page shows it, and a provider gets it when it is an email address
   if (loginHint) query.set('login_hint', loginHint)
@@ -284,7 +277,8 @@ async function problem(response: Response): Promise<Error> {
   const said = body?.error ? `: ${body.error}` : ''
   if (response.status === 507) return new Error(`The storage on the sync server is full${said}.`)
   if (response.status === 413) return new Error('This is too large for the sync server (a single image or a very large change).')
-  return new Error(`The sync server answered ${response.status}${said}.`)
+  const text = `The sync server answered ${response.status}${said}.`
+  return response.status < 500 ? new ServerRefused(text) : new Error(text)
 }
 
 export interface Account {
@@ -397,7 +391,7 @@ export function serverVault(client: ServerClient): VaultStore {
 }
 
 /** The documents' keys on the server: each member has their own wrapped copies, the newest first. */
-export function serverKeys(client: ServerClient, user: string): KeyStore {
+export function serverKeys(client: ServerClient, user: string, mayMakeKey: (doc: string) => boolean = () => true): KeyStore {
   const known = new Map<string, Map<string, Uint8Array>>()
   const fetchKeys = async (doc: string): Promise<Map<string, Uint8Array>> => {
     const list = (await client.json<{ id: string; wrapped: string }[]>('GET', `/docs/${doc}/keys`, undefined, [404])) ?? []
@@ -409,63 +403,282 @@ export function serverKeys(client: ServerClient, user: string): KeyStore {
     list: async (doc) => [...(await fetchKeys(doc)).keys()],
     read: async (doc, id) => known.get(doc)?.get(id) ?? (await fetchKeys(doc)).get(id) ?? null,
     write: async (doc, id, wrapped) => {
-      await client.json('PUT', `/docs/${doc}/keys/${id}`, { [user]: base64(wrapped) })
+      if (!mayMakeKey(doc)) throw new NoLongerMember()
+      await client.json('PUT', `/docs/${doc}/keys/${id}`, { [user]: toBase64(wrapped) })
     }
   }
 }
 
 // --- the transport ---
 
+export interface SpaceGuard {
+  user: string
+  ownerOf(doc: string): string | null
+  mayCreate(doc: string): boolean
+}
+
+export class NoLongerMember extends Error {
+  constructor() {
+    super('You are no longer a member of this shared space. What you have of it stays on this device.')
+    this.name = 'NoLongerMember'
+  }
+}
+
+const OWNER_KNOWN_MS = 5_000
+
 /** A document holds this many updates on the server before a device replaces them by a snapshot. */
 const SNAPSHOT_AFTER = 100
 const SILENT_STREAM_MS = 60_000
+const MOST_WATCHED = 200
+const MOST_HELD = 64
+const WATCHING_WITHIN_MS = 1_000
+
+export const SOCKET_FEATURE = 'socket'
+
+interface Feed {
+  isComplete: boolean
+  head: number
+  held: Map<number, Uint8Array | null>
+}
+
+type OnEvent = (kind: string, data?: string) => void
 
 export class ServerTransport implements SyncTransport {
+  readonly decidesAccess = true
   /** Updates of the last sync that could not be opened; they are tried again the next time. */
   readonly problems: string[] = []
   private readonly roles = new Map<string, string>()
+  private readonly owners = new Map<string, string>()
   /** Per document: how far it was read in this session, and how many updates the server holds. */
   private readonly read = new Map<string, { seq: number; count: number }>()
 
-  private readonly unread = new Map<string, number>()
+  private readonly newest = new Map<string, number>()
   readonly atOnce = 6
 
   constructor(
     private readonly client: ServerClient,
-    private readonly codec: EncryptedCodec
+    private readonly codec: EncryptedCodec,
+    private readonly guard: SpaceGuard | null = null,
+    private readonly features: readonly string[] = []
   ) {}
+
+  private socket: ServerSocket | null = null
+  private isOpen = false
+  private areRolesStale = true
+  private readingRoles: Promise<void> | null = null
+  private readonly feeds = new Map<string, Feed>()
+  private followed: ReadonlySet<string> | null = null
+  private readonly caughtUp = new Set<string>()
+  private asked: readonly string[] = []
+  private readonly watched = new Set<string>()
+  private watching: { done: Promise<void>; settle: () => void } | null = null
+
+  get isLive(): boolean {
+    return this.isOpen
+  }
+
+  follow(spaces: readonly string[] | null): void {
+    this.followed = spaces && new Set(spaces)
+    this.askToWatch()
+  }
+
+  refresh(): void {
+    this.caughtUp.clear()
+    this.distrust()
+  }
+
+  private distrust(): void {
+    this.areRolesStale = true
+    this.newest.clear()
+    this.feeds.clear()
+    this.keysRead.clear()
+  }
+
+  private askToWatch(): void {
+    if (!this.socket || !this.isOpen) return
+    const docs = [...(this.followed ?? this.roles.keys())].filter(isSharedDoc).slice(0, MOST_WATCHED).sort()
+    if (docs.join() === this.asked.join()) return
+    const added = docs.filter((doc) => !this.asked.includes(doc))
+    for (const doc of this.asked) if (!docs.includes(doc)) this.stopWatching(doc)
+    this.asked = docs
+    if (added.length) this.awaitWatching()
+    this.socket.watch(docs, added)
+  }
+
+  private awaitWatching(): void {
+    this.watching?.settle()
+    let settle = (): void => {}
+    const done = new Promise<void>((resolve) => (settle = resolve))
+    setTimeout(settle, WATCHING_WITHIN_MS)
+    this.watching = { done, settle }
+  }
+
+  private stopWatching(doc: string): void {
+    this.watched.delete(doc)
+    if ((this.feeds.get(doc)?.head ?? 0) > (this.read.get(doc)?.seq ?? 0)) this.caughtUp.delete(doc)
+    this.feeds.delete(doc)
+  }
+
+  private startFeed(doc: string): Feed {
+    const feed: Feed = { isComplete: false, head: 0, held: new Map() }
+    this.feeds.set(doc, feed)
+    return feed
+  }
+
+  private hold(doc: string, seq: number, update: Uint8Array | null): void {
+    const feed = this.feeds.get(doc)
+    if (!feed) return
+    feed.head = Math.max(feed.head, seq)
+    feed.held.set(seq, update)
+    if (feed.held.size > MOST_HELD) this.feeds.delete(doc)
+  }
+
+  private advance(doc: string, seq: number): void {
+    const read = this.read.get(doc)
+    if (read?.seq !== seq - 1) return
+    read.seq = seq
+    read.count++
+  }
+
+  private async pullHeld(doc: string, cursor: string | null): Promise<Pulled | null> {
+    const feed = this.feeds.get(doc)
+    const start = Number(cursor ?? 0)
+    if (!this.isOpen || !feed?.isComplete || start > feed.head || (cursor !== null && !this.roles.has(doc))) return null
+    const { head, held } = feed
+    for (const seq of held.keys()) if (seq <= start) held.delete(seq)
+    for (let seq = start + 1; seq <= head; seq++) if (held.get(seq)?.length === 0 || !held.has(seq)) return null
+    const updates: Uint8Array[] = []
+    const sources: string[] = []
+    let seq = start
+    while (seq < head) {
+      const sealed = held.get(seq + 1)
+      const opened = sealed && (await this.codec.open(doc, 'update', sealed))
+      if (sealed && !opened) {
+        this.problems.push(`${doc} #${seq + 1}`)
+        break
+      }
+      seq++
+      if (opened) {
+        updates.push(opened)
+        sources.push(`#${seq}`)
+      }
+      this.advance(doc, seq)
+    }
+    return { updates, cursor: seq ? String(seq) : cursor, sources }
+  }
+
+  private noteNewest(doc: string, seq: number): void {
+    this.newest.set(doc, Math.max(this.newest.get(doc) ?? 0, seq))
+  }
+
+  private takeNewest(doc: string): number | undefined {
+    const newest = this.newest.get(doc)
+    if (!this.isOpen) this.newest.delete(doc)
+    else if (isSharedDoc(doc)) {
+      this.newest.delete(doc)
+      if (this.watched.has(doc)) return undefined
+    }
+    return newest
+  }
+
+  private isResting(doc: string, cursor: string | null): boolean {
+    return this.isOpen && cursor !== null && this.followed !== null && isSharedDoc(doc) && !this.followed.has(doc) && this.caughtUp.has(doc) && this.roles.has(doc)
+  }
+
+  private readonly ended = new Set<string>()
+  private listedAt = 0
 
   /** The documents whose keys were read again in this sync, before the first write. */
   private readonly keysRead = new Map<string, Promise<void>>()
 
   /** The key to write with as the target has it now: another member may have given the document a new one. */
   private async sealFresh(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array> {
-    const reading = this.keysRead.get(doc) ?? this.codec.reload(doc)
-    this.keysRead.set(doc, reading)
-    try {
-      await reading
-    } catch (e) {
-      if (this.keysRead.get(doc) === reading) this.keysRead.delete(doc)
-      throw e
-    }
+    let reading: Promise<void>
+    do {
+      reading = this.keysRead.get(doc) ?? Promise.resolve().then(() => this.codec.reload(doc))
+      this.keysRead.set(doc, reading)
+      try {
+        await reading
+      } catch (e) {
+        if (this.keysRead.get(doc) === reading) this.keysRead.delete(doc)
+        throw e
+      }
+    } while (this.keysRead.get(doc) !== reading)
     return this.codec.seal(doc, kind, data)
   }
 
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
-    this.keysRead.clear()
-    const docs = (await this.client.json<{ id: string; role: string; seq?: number }[]>('GET', '/docs')) ?? []
-    this.unread.clear()
-    for (const { id, seq } of docs) if (seq !== undefined) this.unread.set(id, seq)
+    if (!this.isOpen) {
+      this.keysRead.clear()
+      this.newest.clear()
+    }
+    if (!this.isOpen || this.areRolesStale) await this.readRoles()
+    return [...this.roles.keys()]
+  }
+
+  private readRoles(): Promise<void> {
+    this.readingRoles ??= this.takeRoles().finally(() => (this.readingRoles = null))
+    return this.readingRoles
+  }
+
+  private async takeRoles(): Promise<void> {
+    this.areRolesStale = false
+    const docs = await this.listRoles()
+    for (const { id, seq } of docs) if (seq !== undefined) this.noteNewest(id, seq)
     this.roles.clear()
-    for (const doc of docs) this.roles.set(doc.id, doc.role)
+    for (const doc of docs) {
+      if (doc.owner) this.owners.set(doc.id, doc.owner)
+      if (this.isImpostor(doc.id, doc.owner)) this.ended.add(doc.id)
+      else {
+        this.ended.delete(doc.id)
+        this.roles.set(doc.id, doc.role)
+      }
+    }
+    this.listedAt = performance.now()
     this.wasListed = true
-    return docs.map((d) => d.id)
+    this.askToWatch()
+  }
+
+  private async listRoles(): Promise<{ id: string; role: string; owner?: string; seq?: number }[]> {
+    try {
+      return (await this.client.json<{ id: string; role: string; owner?: string; seq?: number }[]>('GET', '/docs')) ?? []
+    } catch (e) {
+      this.areRolesStale = true
+      throw e
+    }
+  }
+
+  private isImpostor(doc: string, owner: string | undefined): boolean {
+    const expected = this.othersSpace(doc)
+    return expected !== null && owner !== expected
+  }
+
+  private othersSpace(doc: string): string | null {
+    if (!this.guard || !isSharedDoc(doc)) return null
+    const owner = this.guard.ownerOf(doc)
+    return owner === this.guard.user ? null : owner
+  }
+
+  endedSpaces(docs: readonly string[]): string[] {
+    return this.wasListed ? docs.filter((doc) => this.othersSpace(doc) !== null && !this.roles.has(doc)) : []
+  }
+
+  private async stillMember(doc: string): Promise<void> {
+    if (this.othersSpace(doc) === null) return
+    while (this.readingRoles || !this.areRolesKnown()) await this.readRoles()
+    if (!this.canWrite(doc)) throw new NoLongerMember()
+  }
+
+  private areRolesKnown(): boolean {
+    return this.isOpen ? !this.areRolesStale : performance.now() - this.listedAt <= OWNER_KNOWN_MS
   }
 
   /** Whether the user may change the document: not one that is shared with them for reading. */
   canWrite(doc: string): boolean {
-    return this.roles.get(doc) !== 'read'
+    const role = this.roles.get(doc)
+    if (role === undefined && this.guard && isSharedDoc(doc)) return this.othersSpace(doc) === null && this.guard.mayCreate(doc)
+    return role !== 'read'
   }
 
   /** Whether the documents were listed in this session, so that their roles are known. */
@@ -485,16 +698,32 @@ export class ServerTransport implements SyncTransport {
     return [...this.roles].filter(([, role]) => role !== 'owner').map(([doc]) => doc)
   }
 
+  ownerOf(doc: string): string | null {
+    return this.owners.get(doc) ?? null
+  }
+
   /** The user's role in the document as of the last sync, or null when the server does not have it for them. */
   role(doc: string): string | null {
     return this.roles.get(doc) ?? null
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
-    const newest = this.unread.get(doc)
-    this.unread.delete(doc)
-    if (cursor !== null && newest === Number(cursor)) {
-      this.read.set(doc, { seq: newest, count: this.read.get(doc)?.count ?? 0 })
+    if (this.ended.has(doc)) {
+      this.codec.forget(doc)
+      return { updates: [], cursor, gone: cursor !== null, sources: [] }
+    }
+    if (this.isResting(doc, cursor)) return { updates: [], cursor, sources: [] }
+    if (isSharedDoc(doc)) await this.watching?.done
+    const known = await this.pullHeld(doc, cursor)
+    if (known) return known
+    const feed = this.startFeed(doc)
+    const missesNothing = this.isOpen && (!isSharedDoc(doc) || this.watched.has(doc))
+    if (cursor !== null && this.takeNewest(doc) === Number(cursor)) {
+      const seq = Number(cursor)
+      this.read.set(doc, { seq, count: this.read.get(doc)?.count ?? 0 })
+      feed.head = Math.max(feed.head, seq)
+      feed.isComplete = missesNothing && !this.areRolesStale
+      if (isSharedDoc(doc)) this.caughtUp.add(doc)
       return { updates: [], cursor, sources: [] }
     }
     let seq = Number(cursor ?? 0)
@@ -506,6 +735,10 @@ export class ServerTransport implements SyncTransport {
       if (response.status === 404) {
         // its keys were the sharer's: the user's own copy gets its own
         if (cursor !== null) this.codec.forget(doc)
+        else {
+          this.read.set(doc, { seq: 0, count: 0 })
+          feed.isComplete = missesNothing
+        }
         return { updates, cursor, gone: cursor !== null, sources }
       }
       if (!response.ok) throw await problem(response)
@@ -528,14 +761,35 @@ export class ServerTransport implements SyncTransport {
       more = response.headers.get('X-More') === '1' && data.length > 0
       this.read.set(doc, { seq, count: Number(response.headers.get('X-Update-Count') ?? 0) })
     }
+    feed.head = Math.max(feed.head, seq)
+    feed.isComplete = missesNothing
+    if (isSharedDoc(doc)) this.caughtUp.add(doc)
     return { updates, cursor: seq ? String(seq) : cursor, sources }
   }
 
-  async push(doc: string, update: Uint8Array): Promise<void> {
-    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.sealFresh(doc, 'update', update) })
+  async push(doc: string, update: Uint8Array): Promise<number | void> {
+    const body = await this.sealFresh(doc, 'update', update)
+    await this.stillMember(doc)
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body }).catch((e: unknown) => {
+      this.feeds.delete(doc)
+      throw e
+    })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
-    if (!response.ok) throw await problem(response)
+    const seq = response.ok ? await seqIn(response) : null
+    const isOthers = this.othersSpace(doc) !== null
+    const hasEnded = isOthers && (response.status === 404 || (seq !== null && seq <= (this.read.get(doc)?.seq ?? 0)))
+    if (!response.ok && !hasEnded) throw await problem(response)
+    if (hasEnded) {
+      this.ended.add(doc)
+      this.roles.delete(doc)
+      throw new NoLongerMember()
+    }
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
+    if (seq === null) return
+    this.noteNewest(doc, seq)
+    this.hold(doc, seq, null)
+    this.advance(doc, seq)
+    return seq
   }
 
   /** Deletes one update of the document (the owner only): the server no longer hands it out. */
@@ -611,7 +865,9 @@ export class ServerTransport implements SyncTransport {
     // changes nothing, so with no free id the image stays marked until a new document key gives one
     const id = (await this.codec.mediaIds(doc, hash)).find((candidate) => !bad?.has(candidate))
     if (!id) return
-    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.sealFresh(doc, 'media', data) })
+    const body = await this.sealFresh(doc, 'media', data)
+    await this.stillMember(doc)
+    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
@@ -625,16 +881,90 @@ export class ServerTransport implements SyncTransport {
 
   /** Tells the document's other members this one's presence, encrypted with the document's key (feature `presence`). */
   async sendPresence(doc: string, data: Uint8Array): Promise<void> {
+    const body = await this.sealFresh(doc, 'presence', data)
+    if (this.socket?.sendPresence(doc, body)) return
     const response = await this.client.call('POST', `/docs/${doc}/presence`, {
-      body: await this.sealFresh(doc, 'presence', data),
+      body,
       headers: { 'Content-Type': 'application/octet-stream' }
     })
     if (response.status === 429) throw new PresenceLimited(retryAfter(response))
     if (!response.ok && response.status !== 404) throw await problem(response)
   }
 
-  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `invitations`, and `open` when the stream is connected), and `presence` with its data. */
-  watch(onEvent: (kind: string, data?: string) => void): () => void {
+  watch(onEvent: OnEvent): () => void {
+    if (!this.features.includes(SOCKET_FEATURE)) return this.listen(onEvent)
+    let stop = this.connect(onEvent, () => (stop = this.listen(onEvent)))
+    return () => stop()
+  }
+
+  private async ticket(): Promise<string> {
+    return (await this.client.json<{ ticket: string }>('POST', '/events/ticket'))?.ticket ?? ''
+  }
+
+  private connect(onEvent: OnEvent, listenInstead: () => void): () => void {
+    let isStopped = false
+    const socket = new ServerSocket(this.client.url, () => this.ticket(), {
+      opened: () => {
+        this.isOpen = true
+        this.distrust()
+        this.askToWatch()
+        onEvent('open')
+      },
+      closed: () => this.disconnected(),
+      watching: (docs) => {
+        for (const doc of docs) if (this.asked.includes(doc)) this.watched.add(doc)
+        this.watching?.settle()
+        for (const doc of docs) if (this.feeds.delete(doc)) onEvent('doc', doc)
+      },
+      updated: (doc, seq, update) => {
+        if (!this.roles.has(doc)) this.areRolesStale = true
+        this.noteNewest(doc, seq)
+        const isRead = this.feeds.get(doc)?.isComplete && seq <= (this.read.get(doc)?.seq ?? 0)
+        if (isRead) return
+        this.hold(doc, seq, update)
+        onEvent('doc', doc)
+      },
+      changed: (doc) => {
+        this.areRolesStale = true
+        this.keysRead.delete(doc)
+        this.newest.delete(doc)
+        this.feeds.delete(doc)
+        onEvent('changed', doc)
+      },
+      presence: (doc, from, data) =>
+        void this.readPresence(doc, from, data).then((presence) => {
+          if (presence && !isStopped) onEvent('presence', presence)
+        }),
+      invitations: () => onEvent('invitations'),
+      behind: () => {
+        this.distrust()
+        onEvent('behind')
+      },
+      blocked: () => {
+        if (isStopped) return
+        stop()
+        listenInstead()
+      }
+    })
+    const stop = (): void => {
+      isStopped = true
+      socket.close()
+      this.disconnected()
+      this.socket = null
+    }
+    this.socket = socket
+    return stop
+  }
+
+  private disconnected(): void {
+    this.isOpen = false
+    this.asked = []
+    this.watched.clear()
+    this.watching?.settle()
+    this.distrust()
+  }
+
+  private listen(onEvent: OnEvent): () => void {
     const stop = new AbortController()
     const listen = async (): Promise<void> => {
       for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
@@ -645,8 +975,7 @@ export class ServerTransport implements SyncTransport {
         try {
           // the stream opens with a one-time ticket instead of the Authorization header (feature events-ticket);
           // a new ticket for each connection, also after the stream broke
-          const ticket = await this.client.json<{ ticket: string }>('POST', '/events/ticket')
-          const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: connection.signal, noAuth: true })
+          const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(await this.ticket())}`, { signal: connection.signal, noAuth: true })
           const reader = response.ok ? response.body?.getReader() : undefined
           if (reader && !stop.signal.aborted) onEvent('open')
           const decoder = new TextDecoder()
@@ -666,7 +995,7 @@ export class ServerTransport implements SyncTransport {
               // the watcher may have been stopped while the presence was opened
               if (stop.signal.aborted) break
               if (presence) onEvent('presence', presence)
-              else if (kind && kind !== 'presence') onEvent(kind)
+              else if (kind && kind !== 'presence') onEvent(kind, data)
             }
           }
         } catch {
@@ -684,20 +1013,33 @@ export class ServerTransport implements SyncTransport {
 
   /**
    * Opens a presence event's data (`{"doc","from","data" base64}`) with the document's key. The document and the
-   * sender are the server's; of what the member sent, only the card is taken.
+   * sender are the server's; of what the member sent, only `card`, `here`, `on` and `live` are taken.
    */
   private async presenceEvent(data: string): Promise<string | null> {
     try {
       const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
-      const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
+      return await this.readPresence(parsed.doc, parsed.from, fromBase64(parsed.data))
+    } catch {
+      return null
+    }
+  }
+
+  private async readPresence(doc: string, from: string, sealed: Uint8Array): Promise<string | null> {
+    try {
+      const opened = await this.codec.open(doc, 'presence', sealed)
       if (!opened) return null
-      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown }
-      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null })
+      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown; here?: unknown; on?: unknown; live?: unknown }
+      return JSON.stringify({ doc, from, card: typeof sent.card === 'string' ? sent.card : null, ...(sent.here === true ? { here: true, ...(typeof sent.on === 'string' ? { on: sent.on } : {}), ...(typeof sent.live === 'object' && sent.live !== null ? { live: sent.live } : {}) } : {}) })
     } catch {
       // not for a document this device has, or not readable: not ours
       return null
     }
   }
+}
+
+async function seqIn(response: Response): Promise<number | null> {
+  const answer = (await response.json().catch(() => null)) as { seq?: unknown } | null
+  return typeof answer?.seq === 'number' ? answer.seq : null
 }
 
 /** The server refused presence for now (429); `retryAfter` is the seconds to wait. */
@@ -731,6 +1073,7 @@ export interface Member {
   role: 'owner' | 'write' | 'read'
   /** With `collab`: `invited` until they answer the invitation. */
   state?: 'member' | 'invited'
+  proof?: string
 }
 
 export const members = async (client: ServerClient, doc: string): Promise<Member[]> => (await client.json<Member[]>('GET', `/docs/${doc}/members`, undefined, [404])) ?? []
@@ -752,23 +1095,29 @@ export async function lookUp(client: ServerClient, name: string): Promise<{ name
 /** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
 export type KeyCheck = (name: string, publicKey: string) => Promise<void>
 
+export interface Rekeying {
+  mayHave(member: Member, publicKey: string): Promise<boolean>
+  storing(keyId: string): void
+}
+
 /**
  * Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. With
  * `invite`, they are invited first and get nothing until they accept; the invitation carries the deck's `deckName`,
  * wrapped for their public key so the server cannot read it.
  */
-export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<void> {
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<{ name: string; publicKey: string }> {
   const user = await lookUp(client, name)
   await check?.(user.name, user.publicKey)
-  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
+  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: toBase64(await codec.wrapFor(user.publicKey, doc, id, raw)) })))
   const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, {
-    body: JSON.stringify({ role, keys, ...(invite && deckName ? { deckName: base64(await wrapNameForUser(user.publicKey, doc, deckName)) } : {}) }),
+    body: JSON.stringify({ role, keys, ...(invite && deckName ? { deckName: toBase64(await wrapNameForUser(user.publicKey, doc, deckName)) } : {}) }),
     headers: { 'Content-Type': 'application/json' }
   })
   // 202: invited, they answer first; 204: member at once
   if (response.status === 404) throw noSyncUser(user.name)
-  if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
+  if (response.status === 409) throw new Error(isSharedDoc(doc) ? `${user.name} already has this space as their own, so it cannot be shared with them.` : `${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
+  return user
 }
 
 /** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`), which carries the deck's `deckName` wrapped for their public key. */
@@ -777,7 +1126,7 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
   if (user) await check?.(user.name, user.publicKey)
   const wrapped = user && deckName ? await wrapNameForUser(user.publicKey, doc, deckName) : null
   const response = await client.call('POST', `/docs/${doc}/owner`, {
-    body: JSON.stringify({ name, ...(wrapped ? { deckName: base64(wrapped) } : {}) }),
+    body: JSON.stringify({ name, ...(wrapped ? { deckName: toBase64(wrapped) } : {}) }),
     headers: { 'Content-Type': 'application/json' }
   })
   if (response.status === 404) throw noSyncUser(name)
@@ -790,19 +1139,149 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
  * document gets a new key, which the remaining members receive. Every copy of the new key is made before the member
  * is removed: a key that cannot be checked stops the removal before anything changed.
  */
-export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
+export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, rekeying?: Rekeying): Promise<void> {
   const key = await codec.newKey(doc)
-  const copies: Record<string, string> = { [me]: base64(key.wrapped) }
-  for (const member of await members(client, doc)) {
-    if (member.name === me || member.name === name) continue
-    const { publicKey } = await lookUp(client, member.name)
-    await check?.(member.name, publicKey)
-    copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
+  const copies: Record<string, string> = { [me]: toBase64(key.wrapped) }
+  const wrapForMembers = async (): Promise<void> => {
+    for (const member of await members(client, doc)) {
+      if (member.name === name || Object.hasOwn(copies, member.name)) continue
+      const { publicKey } = await lookUp(client, member.name)
+      if (rekeying && !(await rekeying.mayHave(member, publicKey))) continue
+      copies[member.name] = toBase64(await codec.wrapFor(publicKey, doc, key.id, key.raw))
+    }
   }
+  await wrapForMembers()
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)
+  await wrapForMembers()
+  rekeying?.storing(key.id)
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
+  codec.startWith(doc, [key.id])
   codec.forget(doc)
+}
+
+export async function joinedDocs(client: ServerClient): Promise<Map<string, string>> {
+  return new Map(((await client.json<{ id: string; owner?: string }[]>('GET', '/docs')) ?? []).map((doc) => [doc.id, doc.owner ?? '']))
+}
+
+export async function giveNewestKey(client: ServerClient, codec: EncryptedCodec, doc: string, member: { name: string; publicKey: string }): Promise<string> {
+  const [newest] = await codec.rawKeys(doc)
+  await client.json('PUT', `/docs/${doc}/keys/${newest.id}`, { [member.name]: toBase64(await codec.wrapFor(member.publicKey, doc, newest.id, newest.raw)) })
+  return newest.id
+}
+
+export async function storeMemberProof(client: ServerClient, doc: string, name: string, proof: string): Promise<void> {
+  await client.json('PUT', `/docs/${doc}/members/${encodeURIComponent(name)}/proof`, { proof })
+}
+
+export async function changeRole(client: ServerClient, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
+  await client.json('PUT', `/docs/${doc}/members/${encodeURIComponent(name)}?invite=1`, { role, keys: [] })
+}
+
+export async function endMembership(client: ServerClient, doc: string, name: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+}
+
+export async function deleteSpace(client: ServerClient, doc: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}`, undefined, [403, 404])
+}
+
+export interface LinkRecord {
+  id: string
+  role: 'read' | 'write'
+  createdAt: number
+  expiresAt: number | null
+  usesLeft: number | null
+}
+
+export interface OpenedLink {
+  doc: string
+  owner: string
+  role: 'read' | 'write'
+  data: Uint8Array
+  member: boolean
+}
+
+export interface NewLink {
+  id: string
+  role: 'read' | 'write'
+  proofHash: string
+  data: Uint8Array
+  expiresAt: string | null
+  uses: number | null
+}
+
+export class LinkGone extends ServerRefused {
+  constructor() {
+    super('This link does not work. It may have expired, been used up or been revoked. Ask whoever sent it for a new one.')
+    this.name = 'LinkGone'
+  }
+}
+
+export class LinkOutdated extends ServerRefused {
+  constructor() {
+    super('The shared space got a new key while you joined. Try again.')
+    this.name = 'LinkOutdated'
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isLinkRole = (value: unknown): value is 'read' | 'write' => value === 'read' || value === 'write'
+const timeOf = (value: unknown): number | null => {
+  const at = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(at) ? at : null
+}
+
+function readLinkRecord(value: unknown): LinkRecord | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !/^[0-9a-f]{32}$/.test(value.id) || !isLinkRole(value.role)) return null
+  return { id: value.id, role: value.role, createdAt: timeOf(value.createdAt) ?? 0, expiresAt: timeOf(value.expiresAt), usesLeft: typeof value.usesLeft === 'number' ? value.usesLeft : null }
+}
+
+export async function docLinks(client: ServerClient, doc: string): Promise<LinkRecord[]> {
+  const list = await client.json<unknown>('GET', `/docs/${doc}/links`, undefined, [404])
+  return Array.isArray(list) ? list.map(readLinkRecord).filter((link) => link !== null) : []
+}
+
+export async function createLink(client: ServerClient, doc: string, { id, data, ...link }: NewLink): Promise<boolean> {
+  const response = await client.call('PUT', `/docs/${doc}/links/${id}`, {
+    body: JSON.stringify({ ...link, data: toBase64(data) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) return false
+  if (!response.ok) throw await problem(response)
+  return true
+}
+
+export async function revokeLink(client: ServerClient, doc: string, id: string): Promise<void> {
+  await client.json('DELETE', `/docs/${doc}/links/${encodeURIComponent(id)}`, undefined, [404])
+}
+
+async function refusedLink(response: Response): Promise<Error> {
+  if (response.status === 404) return new LinkGone()
+  if (response.status === 429) return new ServerRefused(`Too many tries with links. Try again in ${retryAfter(response)} seconds.`)
+  return problem(response)
+}
+
+const OWNER_LIMIT = 200
+
+export async function readLink(client: ServerClient, id: string, proof: string): Promise<OpenedLink> {
+  const response = await client.call('GET', `/links/${id}`, { headers: { 'X-Link-Proof': proof } })
+  if (!response.ok) throw await refusedLink(response)
+  const answer: unknown = await response.json().catch(() => null)
+  const data = isRecord(answer) && typeof answer.data === 'string' && answer.data.length <= LINK_DATA_LIMIT * 2 ? decodeLinkData(answer.data) : null
+  if (!isRecord(answer) || !data || !isSharedDoc(answer.doc) || !isLinkRole(answer.role) || typeof answer.owner !== 'string' || !answer.owner || answer.owner.length > OWNER_LIMIT) {
+    throw new Error('The sync server answered with something that is not a shared space.')
+  }
+  return { doc: answer.doc, owner: answer.owner, role: answer.role, data, member: answer.member === true }
+}
+
+export async function joinLink(client: ServerClient, id: string, proof: string, keys: { id: string; wrapped: Uint8Array }[], memberProof?: string): Promise<void> {
+  const response = await client.call('POST', `/links/${id}/join`, {
+    body: JSON.stringify({ proof, keys: keys.map((key) => ({ id: key.id, wrapped: toBase64(key.wrapped) })), ...(memberProof ? { memberProof } : {}) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
+  if (response.status === 409) throw new LinkOutdated()
+  if (!response.ok) throw await refusedLink(response)
 }
 
 // --- invitations and blocking (feature `collab`) ---
@@ -824,7 +1303,7 @@ export const invitations = async (client: ServerClient): Promise<Invitation[]> =
 /** Accepts an invitation: the caller becomes a member and may read the deck's updates and keys now. */
 export const acceptInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
   const response = await client.call('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/accept`)
-  if (response.status === 409) throw new Error('You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
+  if (response.status === 409) throw new ServerRefused(isSharedDoc(doc) ? 'You already have this space as your own, so you cannot take this one. The invitation stays.' : 'You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
   if (!response.ok && response.status !== 404) throw await problem(response)
 }
 

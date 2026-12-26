@@ -8,6 +8,7 @@ import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XI
 import { notesChanged, notesMoved, unlessSame } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { EVERYTHING } from '../../shared/dataChange'
 import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
@@ -32,6 +33,9 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ShareDialog } from './components/ShareDialog'
+import { SharedPlace } from './components/SharedSpaceEntry'
+import { SpaceActivity } from './components/SpaceActivityEntry'
+import { placeName, placeTitle, SharedSpacesContext, spaceToShare, useSharedSpacesState } from './sharedSpaces'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpaceOnboarding } from './components/SpaceOnboarding'
@@ -51,11 +55,11 @@ import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import type { SettingsSectionId } from './views/Settings'
 import { FolderPage } from './views/FolderPage'
-import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { isWithin, movedPath, NOTE_EXTENSION, noteName } from '../../shared/notes'
 import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
 import { usePlugins } from './plugins/info'
-import { pdfName } from '../../shared/pdfs'
+import { isPdfPath, pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
@@ -80,6 +84,7 @@ const AddCardsDialog = lazy(() => import('./components/AddCardsDialog').then((m)
 const PrintDialog = lazy(() => import('./components/PrintDialog').then((m) => ({ default: m.PrintDialog })))
 const CardGraph = lazy(() => import('./views/CardGraph').then((m) => ({ default: m.CardGraph })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
+const SharedSpaceDialogs = lazy(() => import('./components/SharedSpaceDialogs').then((m) => ({ default: m.SharedSpaceDialogs })))
 const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
 const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
@@ -169,6 +174,7 @@ export function App() {
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {
+    if (shared.spaces.some((space) => space.path === path) && !shared.mayRemove(path)) return
     setSpaces((now) => {
       const next = { ...now }
       delete next[path]
@@ -276,6 +282,28 @@ export function App() {
     }, undo ? 7000 : 3500)
   }, [])
 
+  const shared = useSharedSpacesState(notify)
+  const rootOf = (deck: DeckInfo | undefined): DeckInfo | undefined => {
+    let root = deck
+    while (root && root.parentId !== null) root = deckOf(root.parentId)
+    return root
+  }
+  const folderOf = (deck: DeckInfo | undefined): string | null => rootOf(deck)?.folderPath ?? null
+  const shareDeck = async (deck: DeckInfo): Promise<void> => {
+    const space = await spaceToShare(shared.spaces, rootOf(deck) ?? deck)
+    if (space === null) setSharing(deck)
+    else shared.share(space)
+  }
+  const showSharedDeck = (space: string, name: string): void => {
+    const deck = decks.find((one) => one.name === name && isWithin(folderOf(one) ?? '', space))
+    if (!deck) return
+    shared.close()
+    setSharing(deck)
+  }
+  const askDeleteSpace = (path: string): void => {
+    if (shared.mayRemove(path)) setDeletingSpace(path)
+  }
+
   const undoToast = (undo: Undoable): void => {
     setToast(null)
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
@@ -300,12 +328,16 @@ export function App() {
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const off = window.api.onDataChanged(() => {
+    let waiting = { cards: false, tree: false, written: false }
+    const off = window.api.onDataChanged((change = EVERYTHING) => {
       clearTimeout(timer)
-      void reloadSettings()
+      if (change.settings) void reloadSettings()
+      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: waiting.written || change.written.length > 0 }
       timer = setTimeout(() => {
-        reload().catch(() => {})
-        notesChangedElsewhere()
+        const { cards, tree, written } = waiting
+        waiting = { cards: false, tree: false, written: false }
+        if (cards) reload().catch(() => {})
+        if (tree || written) notesChangedElsewhere(!tree)
       }, 300)
     })
     return () => {
@@ -439,7 +471,7 @@ export function App() {
       },
       shareDeck: () => {
         const deck = current === null ? undefined : deckOf(current)
-        if (deck) setSharing(deck)
+        if (deck) void shareDeck(deck)
         else notify('Open the deck to share first')
       },
       print: () => {
@@ -609,10 +641,14 @@ export function App() {
   importedRef.current = imported
 
   const noteMoved = (from: string, to: string | null): void => {
-    if (favorites.some((path) => isWithin(path, from)))
-      setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || hasSeenWithin(spaces[path], from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
-      setSpaces((now) => relocateSpaces(now, from, to))
+    setFavorites((now) =>
+      now.some((path) => isWithin(path, from)) ? now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])) : now
+    )
+    setSpaces((now) =>
+      Object.keys(now).some((path) => isWithin(path, from) || hasSeenWithin(now[path], from) || now[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from))))
+        ? relocateSpaces(now, from, to)
+        : now
+    )
     updateCalendar((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     moveRememberedPlaces(from, to)
@@ -630,6 +666,22 @@ export function App() {
     }))
 
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
+
+  const shownPlace = 'path' in route ? route.path : 'id' in route ? folderOf(deckOf(route.id)) : null
+  const shownDeck = route.page === 'deck' ? deckOf(route.id) : undefined
+  const openItems = [
+    ...(route.page === 'note' || route.page === 'pdf' ? [{ path: route.path }] : []),
+    ...(shownDeck ? [{ deckId: shownDeck.id, folder: folderOf(shownDeck) }] : []),
+    ...(split ? [{ path: split.path }] : [])
+  ]
+  const openActivityItem = ({ path, deckId, folder }: { path: string | null; deckId: number | null; folder?: boolean }): void => {
+    if (deckId !== null) return open(deckId)
+    if (path === null) return
+    if (folder) openFolder(path)
+    else if (path.toLowerCase().endsWith(NOTE_EXTENSION)) openNote(path)
+    else if (isPdfPath(path)) openPdf(path)
+    else void run(() => window.api.openNoteFile(path))
+  }
 
   const openPluginPanel = (pluginId: string, panelId: string, request?: unknown): void =>
     setPanel({ pluginId, panelId, request: request ?? null, requestId: ++panelRequests.current })
@@ -682,7 +734,7 @@ export function App() {
       const path = parts.slice(0, i + 1).join('/')
       const space = spaceFolders.has(path)
       return {
-        label: noteName(part),
+        label: placeName(shared.spaces, path) ?? noteName(part),
         icon: space ? <SpaceIcon path={path} size={16} /> : undefined,
         space,
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
@@ -761,7 +813,7 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={printDeck}
-        onShareDeck={setSharing}
+        onShareDeck={(deck) => void shareDeck(deck)}
         onExportDeck={setExporting}
         reload={reload}
         notify={notify}
@@ -827,7 +879,7 @@ export function App() {
         key={path}
         folder={path}
         deckId={ids.filter((id) => deckOf(id))}
-        deckName={noteName(path.split('/').at(-1)!)}
+        deckName={placeTitle(shared.spaces, path)}
         decks={decks}
         onDone={() => openFolder(path)}
         onCard={setStudiedCard}
@@ -869,7 +921,7 @@ export function App() {
         version={version}
         notify={notify}
         spaceFolders={spaceFolders}
-        onDeleteSpace={() => setDeletingSpace(route.path)}
+        onDeleteSpace={() => askDeleteSpace(route.path)}
         onUnspace={() => unspace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
@@ -897,6 +949,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <SharedSpacesContext.Provider value={shared}>
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <SpaceBackgroundsContext.Provider value={spaceBackgrounds}>
@@ -915,7 +968,7 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={printDeck}
           onPrintFolder={(folder) => setPrinting({ folder })}
-          onShareDeck={setSharing}
+          onShareDeck={(deck) => void shareDeck(deck)}
           onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
@@ -926,7 +979,7 @@ export function App() {
           onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
-          onDeleteSpace={setDeletingSpace}
+          onDeleteSpace={askDeleteSpace}
           onUnspace={unspace}
           favoriteSpaces={shownFavorites}
           onReorderFavorites={setFavorites}
@@ -978,6 +1031,7 @@ export function App() {
               }
             />
             <UpdateNotice />
+            <SharedPlace path={shownPlace} beside={split?.path ?? null} />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}
@@ -1053,6 +1107,12 @@ export function App() {
               setSharing(null)
             }}
           />
+        )}
+        <SpaceActivity place={shownPlace} open={openItems} decks={decks} onOpen={openActivityItem} />
+        {(shared.dialog !== null || shared.leaving !== null) && (
+          <Suspense fallback={null}>
+            <SharedSpaceDialogs notify={notify} reload={reload} onSettings={() => openSettings('sync')} onOpen={openFolder} onMoved={noteMoved} onShowDeck={showSharedDeck} />
+          </Suspense>
         )}
         {exporting && <ExportDeckFileDialog deck={exporting} notify={notify} onClose={() => setExporting(null)} />}
 
@@ -1142,7 +1202,7 @@ export function App() {
         <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete the space “{deletingSpace ? noteName(deletingSpace.split('/').at(-1)!) : ''}”?</DialogTitle>
+              <DialogTitle>Delete the space “{deletingSpace ? placeTitle(shared.spaces, deletingSpace) : ''}”?</DialogTitle>
               <DialogDescription>
                 Its notes, files and folders go to the Trash. Its decks stay, with their cards, at the top of the sidebar.
               </DialogDescription>
@@ -1184,6 +1244,7 @@ export function App() {
       </SpaceBackgroundsContext.Provider>
       </SpaceIconsContext.Provider>
       </FolderRoomsContext.Provider>
+      </SharedSpacesContext.Provider>
     </HelpContext.Provider>
   )
 }

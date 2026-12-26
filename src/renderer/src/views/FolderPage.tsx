@@ -17,6 +17,7 @@ import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import { useNoteContents } from '../noteContents'
+import { placeName, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 import styles from '../css/FolderPage.module.css'
 import dashboard from '../css/Dashboard.module.css'
 
@@ -120,7 +121,8 @@ export function FolderPage({
     () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
     [contents, decks, path]
   )
-  const name = noteName(path.split('/').at(-1) ?? path)
+  const { spaces: sharedSpaces } = useSharedSpaces()
+  const name = placeName(sharedSpaces, path) ?? noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
       <div className="page wide">
@@ -149,7 +151,7 @@ export function FolderPage({
   const showSpace = space !== null
   const exportHere = (): void =>
     void window.api.exportFolder(path).then(
-      (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})${withoutPrivate(sharedSpaces, path)}`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
   const importHere = (): void =>
