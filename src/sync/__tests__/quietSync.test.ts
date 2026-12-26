@@ -52,7 +52,7 @@ class FakeSocket extends EventTarget {
 
   hello = (): void => this.tell(0, ['socket-1'])
   alive = (): void => this.tell(0)
-  watching = (): void => this.tell(6, [], this.lists().at(-1)!)
+  watching = (): void => this.tell(6, [], this.lists().at(-1))
   update = (doc: string, seq: number, text: string): void => this.tell(1, [doc], seq, bytes(text))
 
   private asked(): { list: number; docs: string[] }[] {
