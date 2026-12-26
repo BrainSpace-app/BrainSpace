@@ -47,7 +47,7 @@ export type Emit = (name: string, payload?: unknown) => void
 export interface PluginTiming {
   checks: Pick<CheckOptions, 'processMs' | 'coreMs' | 'hookMs'>
   hooks: Partial<HookTimeouts>
-  /** How long the window may take to confirm that it loaded a plug-in, once it asked for them. */
+  /** How long the window may take to confirm that it loaded a plug-in, once it asked for them and loaded what the plug-in requires. */
   windowMs: number
   /** How long a request of the window to a plug-in may go without an answer. */
   requestMs: number
@@ -254,9 +254,9 @@ export class PluginManager implements Hooks {
   /** The modules the window loads: of the plug-ins that are on and passed the script checks. */
   uiSources(): PluginUiSource[] {
     this.windowSeen = true
-    for (const entry of this.entries.values()) if (entry.awaitingWindow && !entry.windowTimer) this.armWindowTimer(entry)
+    this.armWindowTimers()
     const sources: PluginUiSource[] = []
-    for (const entry of this.entries.values()) {
+    for (const entry of this.requiredFirst()) {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
       sources.push({ id: manifest.id, version: manifest.version, revision: revisionOf(entry.signature), module: manifest.ui, styles: manifest.styles ?? null, extends: manifest.extends, requires: manifest.requires })
@@ -277,6 +277,7 @@ export class PluginManager implements Hooks {
     entry.check = { at: Date.now(), ok: true, steps }
     this.state.set(id, { check: entry.check })
     if (wasAwaiting) this.state.doneLoading(id)
+    this.armWindowTimers()
     this.changed()
   }
 
@@ -759,8 +760,13 @@ export class PluginManager implements Hooks {
     if (entry && entry.strikes > 0) entry.strikes--
   }
 
+  private armWindowTimers(): void {
+    for (const entry of this.entries.values()) if (entry.awaitingWindow && !entry.windowTimer) this.armWindowTimer(entry)
+  }
+
   private armWindowTimer(entry: Entry): void {
     this.clearWindowTimer(entry)
+    if ([...this.requirementsOf(entry)].some((required) => required.awaitingWindow)) return
     entry.windowTimer = setTimeout(() => this.reportUi(entry.id, false, 'the window did not confirm that it loaded the plug-in'), this.timing.windowMs)
     entry.windowTimer.unref?.()
   }
@@ -894,25 +900,30 @@ export class PluginManager implements Hooks {
     return this.isWaiting(entry) ? 'is waiting for what it needs' : 'is still loading'
   }
 
-  /** The plug-ins that need each other, with this one among them, or null. Only plug-ins that are on count. */
-  private cycleOf(entry: Entry): Entry[] | null {
-    const reach = (from: Entry): Set<Entry> => {
-      const seen = new Set<Entry>()
-      const queue = [from]
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        for (const id of next.plugin?.manifest.requires ?? []) {
-          const required = this.entries.get(id)
-          if (required?.plugin && this.isOn(id) && !seen.has(required)) {
-            seen.add(required)
-            queue.push(required)
-          }
+  private requirementsOf(entry: Entry): Set<Entry> {
+    const seen = new Set<Entry>()
+    const queue = [entry]
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      for (const id of next.plugin?.manifest.requires ?? []) {
+        const required = this.entries.get(id)
+        if (required?.plugin && this.isOn(id) && !seen.has(required)) {
+          seen.add(required)
+          queue.push(required)
         }
       }
-      return seen
     }
-    const forward = reach(entry)
+    return seen
+  }
+
+  private requiredFirst(): Entry[] {
+    return [...this.entries.values()].sort((a, b) => this.requirementsOf(a).size - this.requirementsOf(b).size)
+  }
+
+  /** The plug-ins that need each other, with this one among them, or null. Only plug-ins that are on count. */
+  private cycleOf(entry: Entry): Entry[] | null {
+    const forward = this.requirementsOf(entry)
     if (!forward.has(entry)) return null
-    return [...forward].filter((member) => reach(member).has(entry))
+    return [...forward].filter((member) => this.requirementsOf(member).has(entry))
   }
 
   private cycleCheck(cycle: Entry[], after = ''): PluginCheck {

@@ -901,7 +901,7 @@ describe('plug-ins that need each other', () => {
     windowLoads()
     expect(manager.isUsable('adapter')).toBe(true)
     expect(info('adapter')).toMatchObject({ enabled: true, status: 'ok', waitingFor: [], waitingReason: null })
-    expect(manager.uiSources().map((s) => [s.id, s.requires])).toEqual([['adapter', [BASE]], [BASE, []]])
+    expect(manager.uiSources().map((s) => [s.id, s.requires])).toEqual([[BASE, []], ['adapter', [BASE]]])
     expect(await asked('adapter', 'x-')).toEqual(['x-alpha', 'x-beta'])
   })
 
@@ -1038,6 +1038,106 @@ describe('plug-ins that need each other', () => {
     const result = await manager.install(incoming('adapter'))
     expect(result).toMatchObject({ ok: true })
     expect(info('adapter')).toMatchObject({ status: 'waiting', check: { ok: true } })
+  })
+
+  describe('when the window is slow to load a required plug-in', () => {
+    const TOO_SLOW = 'did not confirm'
+    const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+    const failed = (id: string): Promise<void> => vi.waitFor(() => expect(info(id).status).toBe('failed'), { timeout: 5000 })
+    const whileWindowLoads = async (work: Promise<void>): Promise<void> => {
+      const loading = setInterval(windowLoads, 10)
+      await work.finally(() => clearInterval(loading))
+      windowLoads()
+    }
+    const withWindowLimit = (windowMs: number): void => {
+      manager.stop()
+      manager = create({ ...slowRunnerTiming, windowMs })
+    }
+    beforeEach(() => withWindowLimit(400))
+
+    it.each(['a-adapter', 'z-adapter'])('turns off the required plug-in that never finishes and keeps %s waiting until it works', async (adapter) => {
+      install(BASE)
+      adapterOf(adapter, BASE)
+      await start()
+      manager.uiSources()
+      await failed(BASE)
+      expect(notice(BASE)!.reason).toContain(TOO_SLOW)
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'waiting', waitingFor: [BASE] })
+      expect(notice(adapter)).toBeUndefined()
+      await later(600)
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'waiting' })
+
+      await whileWindowLoads(manager.setEnabled(BASE, true))
+      expect(info(BASE).status).toBe('ok')
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'ok' })
+    })
+
+    it.each([
+      ['a-top', 'b-mid'],
+      ['z-top', 'y-mid']
+    ])('blames the first one of a chain, not %s or %s', async (top, mid) => {
+      install(BASE)
+      adapterOf(mid, BASE)
+      adapterOf(top, mid)
+      await start()
+      manager.uiSources()
+      await failed(BASE)
+      for (const id of [mid, top]) expect(info(id)).toMatchObject({ enabled: true, status: 'waiting' })
+      expect(manager.notices().map((n) => n.id)).toEqual([BASE])
+    })
+
+    it.each(['a-top', 'z-top'])('blames a plug-in that %s requires through one without a window module, and lets the window load it first', async (top) => {
+      install(BASE)
+      adapterOf('mid', BASE)
+      withManifest('mid', { ui: undefined })
+      adapterOf(top, 'mid')
+      await start()
+      expect(manager.uiSources().map((s) => s.id)).toEqual([BASE, top])
+      await failed(BASE)
+      expect(info(top)).toMatchObject({ enabled: true, status: 'waiting' })
+      expect(manager.notices().map((n) => n.id)).toEqual([BASE])
+    })
+
+    it('blames only the one of two required plug-ins that is too slow', async () => {
+      install(BASE)
+      installAs(BASE, 'other-base', {})
+      adapterOf('a-adapter', BASE, 'other-base')
+      await start()
+      manager.uiSources()
+      manager.reportUi(BASE, true, null)
+      await failed('other-base')
+      expect(info(BASE).status).toBe('ok')
+      expect(info('a-adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingFor: ['other-base'] })
+    })
+
+    it('gives a plug-in its own full time once the required one has loaded, and turns it off when it is too slow itself', async () => {
+      withWindowLimit(1000)
+      install(BASE)
+      adapterOf('a-adapter', BASE)
+      await start()
+      manager.uiSources()
+      await later(700)
+      manager.reportUi(BASE, true, null)
+      await later(600)
+      expect(info('a-adapter').status).toBe('checking')
+      await failed('a-adapter')
+      expect(notice('a-adapter')!.reason).toContain(TOO_SLOW)
+      expect(info(BASE)).toMatchObject({ enabled: true, status: 'ok' })
+    })
+
+    it.each([
+      ['turned off', () => manager.setEnabled(BASE, false)],
+      ['uninstalled', () => manager.uninstall(BASE, false)]
+    ])('keeps a plug-in waiting when the required one is %s while it loads', async (_, end) => {
+      install(BASE)
+      adapterOf('a-adapter', BASE)
+      await start()
+      manager.uiSources()
+      await end()
+      await later(600)
+      expect(info('a-adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingFor: [BASE] })
+      expect(manager.notices()).toEqual([])
+    })
   })
 
   describe('plug-ins that need each other in a circle', () => {
