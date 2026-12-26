@@ -109,28 +109,60 @@ export function notesChangedElsewhere(isTreeSame = false): void {
   void rereadOpenNote().catch(() => {})
 }
 
-/** How often a window that shows looks for notes and files changed outside the app. */
 const LOOK_MS = 4000
+const READ_ANYWAY_MS = 60_000
 
-/**
- * Calls `listener` whenever notes or files may have changed: in the app (`notesChanged`), when the window comes back,
- * and every few seconds while it shows, for what changes in Finder or another editor next to it (the notes folder
- * is not watched: a recursive watcher fails when the folder is moved, and is not there everywhere). Returns how to
- * stop.
- */
-export function onNotesMaybeChanged(listener: () => void, every = LOOK_MS): () => void {
-  const look = (): void => {
+type Reader = () => unknown
+
+function readerOfChanges(read: Reader): { look: () => Promise<void>; readNow: () => void } {
+  let seen: number | null = null
+  let readAt = 0
+  const readNow = (): void => {
+    readAt = Date.now()
+    void Promise.resolve(read()).then((done) => {
+      if (done === false) seen = null
+    })
+  }
+  const look = async (): Promise<void> => {
+    const version = await Promise.resolve()
+      .then(() => window.api.notesVersion())
+      .catch(() => null)
+    if (version !== null && version === seen && Date.now() - readAt < READ_ANYWAY_MS) return
+    seen = version
+    readNow()
+  }
+  return { look, readNow }
+}
+
+export function lookForNoteChanges(read: Reader, every = LOOK_MS): () => void {
+  let isStopped = false
+  const { look, readNow } = readerOfChanges(() => (isStopped ? undefined : read()))
+  const isVisible = (): boolean => document.visibilityState === 'visible'
+  const onShown = (): void => {
+    if (isVisible()) readNow()
+  }
+  document.addEventListener('visibilitychange', onShown)
+  const timer = setInterval(() => {
+    if (isVisible()) void look()
+  }, every)
+  return () => {
+    isStopped = true
+    document.removeEventListener('visibilitychange', onShown)
+    clearInterval(timer)
+  }
+}
+
+export function onNotesMaybeChanged(listener: Reader, every = LOOK_MS): () => void {
+  const onFocus = (): void => {
     if (document.visibilityState === 'visible') listener()
   }
   const off = onNotesWritten(listener)
-  window.addEventListener('focus', look)
-  document.addEventListener('visibilitychange', look)
-  const timer = setInterval(look, every)
+  const stopLooking = lookForNoteChanges(listener, every)
+  window.addEventListener('focus', onFocus)
   return () => {
     off()
-    window.removeEventListener('focus', look)
-    document.removeEventListener('visibilitychange', look)
-    clearInterval(timer)
+    stopLooking()
+    window.removeEventListener('focus', onFocus)
   }
 }
 

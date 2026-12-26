@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChangedElsewhere, notesMoved, onNotesChanged, onNotesMaybeChanged, onNotesWritten, rereadOpenNote, saveOpenNote, savedNote, setOpenNote, takeSetAside, takeUnsaved } from './noteSession'
+import { keepSetAside, keepUnsaved, lookForNoteChanges, nextSave, noteKey, notesChangedElsewhere, notesMoved, onNotesChanged, onNotesMaybeChanged, onNotesWritten, rereadOpenNote, saveOpenNote, savedNote, setOpenNote, takeSetAside, takeUnsaved } from './noteSession'
 
 let close = (): void => {}
 afterEach(() => close())
@@ -38,6 +38,48 @@ it('tells what looks for new notes and folders, as a space does, when a plug-in 
   notesChangedElsewhere()
   expect(looked).toHaveBeenCalledOnce()
   stop()
+})
+
+it('reads the folder only when it changed, after a failed read, and now and then', async () => {
+  vi.useFakeTimers()
+  const notesVersion = vi.fn(() => Promise.resolve<number | null>(1))
+  ;(window as unknown as { api: object }).api = { notesVersion }
+  const read = vi.fn(() => Promise.resolve(true))
+  const stop = lookForNoteChanges(read)
+  const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+  await pass(20_000)
+  expect(notesVersion).toHaveBeenCalledTimes(5)
+  expect(read).toHaveBeenCalledTimes(1)
+
+  notesVersion.mockResolvedValue(2)
+  read.mockResolvedValueOnce(false)
+  await pass(4000)
+  expect(read).toHaveBeenCalledTimes(2)
+  await pass(4000)
+  expect(read).toHaveBeenCalledTimes(3)
+  await pass(4000)
+  expect(read).toHaveBeenCalledTimes(3)
+  await pass(60_000)
+  expect(read).toHaveBeenCalledTimes(4)
+
+  stop()
+  await pass(120_000)
+  expect(read).toHaveBeenCalledTimes(4)
+  vi.useRealTimers()
+})
+
+it('reads every time where the folder cannot be watched', async () => {
+  vi.useFakeTimers()
+  const notesVersion = vi.fn(() => Promise.resolve<number | null>(null))
+  ;(window as unknown as { api: object }).api = { notesVersion }
+  const read = vi.fn()
+  const stop = lookForNoteChanges(read)
+  await vi.advanceTimersByTimeAsync(8000)
+  notesVersion.mockRejectedValue(new Error('no answer'))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(read).toHaveBeenCalledTimes(3)
+  stop()
+  vi.useRealTimers()
 })
 
 it('saves and rereads every open note, one in each pane', async () => {

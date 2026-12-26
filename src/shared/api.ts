@@ -687,6 +687,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   noteFileIcons(paths: string[]): Promise<Record<string, string>>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
+  notesVersion(): Promise<number | null>
   readNote(path: string): Promise<string>
   /** When the note was made and last changed. */
   noteDates(path: string): Promise<NoteDates>

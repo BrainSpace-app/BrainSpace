@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { NoteEntry } from '../../shared/notes'
 import type { PdfFile } from '../../shared/pdfs'
 import { isAttachmentPath } from './dragItem'
-import { notesChanged, onNotesChanged } from './noteSession'
+import { lookForNoteChanges, notesChanged, onNotesChanged } from './noteSession'
 import { useSharedSpaces, withPlaceNames } from './sharedSpaces'
 
 export interface NoteContents {
@@ -11,9 +11,6 @@ export interface NoteContents {
   /** The other files in the notes folder, without the notes' attachments. */
   files: { path: string; name: string; bytes: number }[]
 }
-
-/** How often a page that asks for it looks for files changed outside the app. */
-const POLL_MS = 4000
 
 let current: NoteContents | null = null
 let generation = 0
@@ -26,10 +23,18 @@ let stopPolling: (() => void) | null = null
 
 const sameOr = <T>(before: T | undefined, after: T): T => (before !== undefined && JSON.stringify(before) === JSON.stringify(after) ? before : after)
 
-const read = <T>(call: () => Promise<T>, otherwise: T): Promise<T> => Promise.resolve().then(call).catch(() => otherwise)
+let hasFailed = false
+const read = <T>(call: () => Promise<T>, otherwise: T): Promise<T> =>
+  Promise.resolve()
+    .then(call)
+    .catch(() => {
+      hasFailed = true
+      return otherwise
+    })
 
 async function load(): Promise<void> {
   const at = generation
+  hasFailed = false
   const [notes, pdfs, files] = await Promise.all([
     read(() => window.api.noteTree(), current?.notes ?? []),
     read(() => window.api.pdfList(''), current?.pdfs ?? []),
@@ -77,18 +82,6 @@ function watch(): void {
   reload()
 }
 
-function poll(): void {
-  const look = (): void => {
-    if (document.visibilityState === 'visible') void reloadNoteContents()
-  }
-  document.addEventListener('visibilitychange', look)
-  const timer = setInterval(look, POLL_MS)
-  stopPolling = () => {
-    document.removeEventListener('visibilitychange', look)
-    clearInterval(timer)
-  }
-}
-
 function resetContents(): void {
   generation++
   current = null
@@ -124,7 +117,10 @@ export function useNoteContents({ poll: polls = false } = {}): NoteContents | nu
   }, [])
   useEffect(() => {
     if (!polls) return
-    if (pollers++ === 0) poll()
+    if (pollers++ === 0) stopPolling = lookForNoteChanges(async () => {
+      await reloadNoteContents()
+      return !hasFailed
+    })
     return () => {
       if (--pollers === 0) {
         stopPolling?.()

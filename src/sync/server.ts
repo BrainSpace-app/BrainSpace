@@ -452,6 +452,9 @@ export class ServerTransport implements SyncTransport {
   /** Per document: how far it was read in this session, and how many updates the server holds. */
   private readonly read = new Map<string, { seq: number; count: number }>()
 
+  private readonly newest = new Map<string, number>()
+  readonly atOnce = 6
+
   constructor(
     private readonly client: ServerClient,
     private readonly codec: EncryptedCodec,
@@ -462,6 +465,7 @@ export class ServerTransport implements SyncTransport {
   private socket: ServerSocket | null = null
   private isOpen = false
   private areRolesStale = true
+  private readingRoles: Promise<void> | null = null
   private readonly feeds = new Map<string, Feed>()
   private followed: ReadonlySet<string> | null = null
   private readonly caughtUp = new Set<string>()
@@ -485,6 +489,7 @@ export class ServerTransport implements SyncTransport {
 
   private distrust(): void {
     this.areRolesStale = true
+    this.newest.clear()
     this.feeds.clear()
     this.keysRead.clear()
   }
@@ -562,40 +567,65 @@ export class ServerTransport implements SyncTransport {
     return { updates, cursor: seq ? String(seq) : cursor, sources }
   }
 
+  private noteNewest(doc: string, seq: number): void {
+    this.newest.set(doc, Math.max(this.newest.get(doc) ?? 0, seq))
+  }
+
+  private takeNewest(doc: string): number | undefined {
+    const newest = this.newest.get(doc)
+    if (!this.isOpen) this.newest.delete(doc)
+    else if (isSharedDoc(doc)) {
+      this.newest.delete(doc)
+      if (this.watched.has(doc)) return undefined
+    }
+    return newest
+  }
+
   private isResting(doc: string, cursor: string | null): boolean {
-    return cursor !== null && this.followed !== null && isSharedDoc(doc) && !this.followed.has(doc) && this.caughtUp.has(doc) && this.roles.has(doc)
+    return this.isOpen && cursor !== null && this.followed !== null && isSharedDoc(doc) && !this.followed.has(doc) && this.caughtUp.has(doc) && this.roles.has(doc)
   }
 
   private readonly ended = new Set<string>()
   private listedAt = 0
 
   /** The documents whose keys were read again in this sync, before the first write. */
-  private readonly keysRead = new Set<string>()
+  private readonly keysRead = new Map<string, Promise<void>>()
 
   /** The key to write with as the target has it now: another member may have given the document a new one. */
   private async sealFresh(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array> {
-    while (!this.keysRead.has(doc)) {
-      this.keysRead.add(doc)
+    let reading: Promise<void>
+    do {
+      reading = this.keysRead.get(doc) ?? Promise.resolve().then(() => this.codec.reload(doc))
+      this.keysRead.set(doc, reading)
       try {
-        await this.codec.reload(doc)
+        await reading
       } catch (e) {
-        this.keysRead.delete(doc)
+        if (this.keysRead.get(doc) === reading) this.keysRead.delete(doc)
         throw e
       }
-    }
+    } while (this.keysRead.get(doc) !== reading)
     return this.codec.seal(doc, kind, data)
   }
 
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
-    if (!this.isOpen) this.keysRead.clear()
+    if (!this.isOpen) {
+      this.keysRead.clear()
+      this.newest.clear()
+    }
     if (!this.isOpen || this.areRolesStale) await this.readRoles()
     return [...this.roles.keys()]
   }
 
-  private async readRoles(): Promise<void> {
+  private readRoles(): Promise<void> {
+    this.readingRoles ??= this.takeRoles().finally(() => (this.readingRoles = null))
+    return this.readingRoles
+  }
+
+  private async takeRoles(): Promise<void> {
     this.areRolesStale = false
     const docs = await this.listRoles()
+    for (const { id, seq } of docs) if (seq !== undefined) this.noteNewest(id, seq)
     this.roles.clear()
     for (const doc of docs) {
       if (doc.owner) this.owners.set(doc.id, doc.owner)
@@ -610,9 +640,9 @@ export class ServerTransport implements SyncTransport {
     this.askToWatch()
   }
 
-  private async listRoles(): Promise<{ id: string; role: string; owner?: string }[]> {
+  private async listRoles(): Promise<{ id: string; role: string; owner?: string; seq?: number }[]> {
     try {
-      return (await this.client.json<{ id: string; role: string; owner?: string }[]>('GET', '/docs')) ?? []
+      return (await this.client.json<{ id: string; role: string; owner?: string; seq?: number }[]>('GET', '/docs')) ?? []
     } catch (e) {
       this.areRolesStale = true
       throw e
@@ -636,9 +666,12 @@ export class ServerTransport implements SyncTransport {
 
   private async stillMember(doc: string): Promise<void> {
     if (this.othersSpace(doc) === null) return
-    const isKnown = this.isOpen ? !this.areRolesStale : performance.now() - this.listedAt <= OWNER_KNOWN_MS
-    if (!isKnown) await this.readRoles()
+    while (this.readingRoles || !this.areRolesKnown()) await this.readRoles()
     if (!this.canWrite(doc)) throw new NoLongerMember()
+  }
+
+  private areRolesKnown(): boolean {
+    return this.isOpen ? !this.areRolesStale : performance.now() - this.listedAt <= OWNER_KNOWN_MS
   }
 
   /** Whether the user may change the document: not one that is shared with them for reading. */
@@ -685,6 +718,14 @@ export class ServerTransport implements SyncTransport {
     if (known) return known
     const feed = this.startFeed(doc)
     const missesNothing = this.isOpen && (!isSharedDoc(doc) || this.watched.has(doc))
+    if (cursor !== null && this.takeNewest(doc) === Number(cursor)) {
+      const seq = Number(cursor)
+      this.read.set(doc, { seq, count: this.read.get(doc)?.count ?? 0 })
+      feed.head = Math.max(feed.head, seq)
+      feed.isComplete = missesNothing && !this.areRolesStale
+      if (isSharedDoc(doc)) this.caughtUp.add(doc)
+      return { updates: [], cursor, sources: [] }
+    }
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
     const sources: string[] = []
@@ -745,6 +786,7 @@ export class ServerTransport implements SyncTransport {
     }
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
     if (seq === null) return
+    this.noteNewest(doc, seq)
     this.hold(doc, seq, null)
     this.advance(doc, seq)
     return seq
@@ -876,6 +918,7 @@ export class ServerTransport implements SyncTransport {
       },
       updated: (doc, seq, update) => {
         if (!this.roles.has(doc)) this.areRolesStale = true
+        this.noteNewest(doc, seq)
         const isRead = this.feeds.get(doc)?.isComplete && seq <= (this.read.get(doc)?.seq ?? 0)
         if (isRead) return
         this.hold(doc, seq, update)
@@ -884,6 +927,7 @@ export class ServerTransport implements SyncTransport {
       changed: (doc) => {
         this.areRolesStale = true
         this.keysRead.delete(doc)
+        this.newest.delete(doc)
         this.feeds.delete(doc)
         onEvent('changed', doc)
       },
