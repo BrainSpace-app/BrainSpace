@@ -8,7 +8,8 @@ A folder (or a `.bsplugin` zip with `plugin.json` at its top) installed into `<d
 files) is in `<data dir>/plugin-data/<id>/`, apart from its code: an update replaces the code, an uninstall may also remove
 the data. `plugin.json` is parsed by `parseManifest` in `src/shared/plugins.ts` (`extends` names what it hooks into,
 `permissions` what it may do (from api 2, the `cards.*`, `notes.*` and `mcp` calls of its script to the app are enforced;
-`network`, `files` and `programs` are statements the app shows but does not enforce), `main` its script, `ui` its window
+`network`, `files` and `programs` are statements the app shows but does not enforce; a script that declares none of them
+runs in the sandbox), `main` its script, `ui` its window
 module (not limited by the permissions yet), `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
 plug-ins may call (at most 50 names), `menuItems` its menu items: `{ id, label, shortcut? }`, at most 20, `id` of
 `a-z`, `0-9` and `-` starting with a letter, `label` at most 60 characters, `shortcut` an accelerator as below).
@@ -28,10 +29,18 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   tells the window.
   Keys of its settings that start with `_` (e.g. an API key) are secrets: they never reach the window and are kept in the
   system's keychain (see "Where the secrets are kept"). `settings:get` (the app's settings, through `invoke`) returns only an allow list of settings to a script (`cardTypes`); every other setting is hidden, and a new setting stays hidden until it is added to the list on purpose.
-  The script runs with an allowlisted environment (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TZ, temp dirs, Windows
+  A script with api 2 or later and none of `network`, `files` and `programs` (`runsInSandbox` in `src/shared/plugins.ts`)
+  runs in the sandbox: the process runs `src/main/pluginSandbox.ts`, which evaluates `main` as one ES module in QuickJS
+  (WebAssembly) with `setTimeout`, `clearTimeout`, `console`, `process.stdin`, `process.stdout` and a stand-in for
+  `node:readline`; every other import is refused. The same JSON lines go in and out. The process ends with the reason on
+  stderr when the script uses more than 64 MB, works for more than 2 seconds without a pause or sends more than 16 MB or
+  10,000 lines within a second; more than 1,000 timers are refused. It runs in the folder of the sandbox, not of the
+  plug-in (Bun would load a `bunfig.toml` there), and of the environment it gets only `TZ` and, on Windows, `SystemRoot`
+  and `windir`. The build bundles it into `plugin-sandbox/pluginSandbox.mjs` in the app's resources.
+  Every other script runs with an allowlisted environment (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TZ, temp dirs, Windows
   system variables, XDG_*, proxy and SSL certificate variables, DISPLAY and Wayland variables, and everything starting with
   `BRAINSPACE_`); other variables, such as API keys and tokens, are not passed on. The host API is an allowlist of what a
-  script may ask the app, not a sandbox: the script is an ordinary program with the user's rights. The host calls are
+  script may ask the app, not a sandbox: a script outside the sandbox is an ordinary program with the user's rights. The host calls are
   `invoke(channel, ...args)`, `settings.all`, `settings.set`, `paths`, `mcp`, `changed` and `plugin.call(pluginId, name,
   ...args)`. `invoke` reaches the card, deck, study and stats channels, `undo:change`, `settings:get` and the notes
   channels `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write(path, text)`,

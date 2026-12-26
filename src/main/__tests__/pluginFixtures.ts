@@ -10,7 +10,7 @@ const BACKEND = join(import.meta.dirname, '..', '..', 'shared', 'pluginBackend.t
 
 let backendSource: string | null = null
 
-function backendModule(): string {
+export function backendModule(): string {
   backendSource ??= stripTypeScriptTypes(readFileSync(BACKEND, 'utf8'))
   return backendSource
 }

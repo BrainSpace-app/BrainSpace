@@ -5,10 +5,12 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'vite'
+import { buildPluginSandbox } from './lib/pluginSandbox.mjs'
 
 const root = join(import.meta.dirname, '..')
 const data = join(root, 'data')
 mkdirSync(data, { recursive: true })
+await buildPluginSandbox()
 
 const vite = await createServer({ configFile: join(root, 'vite.config.ts') })
 await vite.listen()

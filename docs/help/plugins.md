@@ -7,8 +7,9 @@ connected through MCP. Features that need an
 account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
 without them, nothing of them shows in the app.
 
-> **Only install plug-ins from people you trust.** A plug-in is a program. Once it is installed, it can do anything
-> you can do on this computer: read and change your files, use the internet and start other programs. BrainSpace's
+> **Only install plug-ins from people you trust.** A plug-in is a program. Unless BrainSpace says that it runs in a
+> sandbox, it can do anything you can do on this computer once it is installed: read and change your files, use the
+> internet and start other programs. BrainSpace's
 > checks find plug-ins that crash or break the app, not plug-ins that are harmful. More on this in
 > [Install only from people you trust](help:plugins#install-only-from-people-you-trust).
 
@@ -31,20 +32,25 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 
 ## Install only from people you trust
 
-A plug-in's script is an ordinary program, started by BrainSpace with your rights. These things are worth knowing:
+A plug-in can have a script, which works in the background, and a part in the window. These things are worth knowing:
 
+- **Some scripts run in a sandbox.** Such a script cannot reach your files, the internet or other programs. In
+  BrainSpace it can do only what the manager lists, and use what the plug-ins it needs offer it. A script runs in the
+  sandbox when the plug-in is made for this version and does not say that it uses the internet, files or other programs.
+- **Every other script is an ordinary program**, started by BrainSpace with your rights. The manager and the
+  confirmation say so.
 - **A plug-in's permissions limit only its script, not its window part.** For a plug-in made for this version,
   BrainSpace refuses the calls of its script to your decks, cards and notes or to its tools that it did not declare. Its
-  window part is not limited yet, and a plug-in is still a program that can read your files. A plug-in made for an older
+  window part is not limited yet, and a script outside the sandbox can still read your files. A plug-in made for an older
   version of BrainSpace has full access to your decks, cards and notes, and the manager says so.
 - **What a plug-in "says it does" is its own claim.** The manager lists it under **Says it also** (connecting to the
   internet, reading and writing files, running other programs) so that you can decide. BrainSpace does not enforce it:
-  a plug-in can do more than it says.
+  a plug-in that says one of these things runs outside the sandbox and can do more than it says.
 - **The checks do not protect you from a harmful plug-in.** They find plug-ins that crash, hang or break features of
   BrainSpace. A plug-in made to do harm can pass them.
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
   cards as the app has.
-- **A plug-in can change files**, including its own and other plug-ins'.
+- **A plug-in whose script is outside the sandbox can change files**, including its own and other plug-ins'.
 - **Settings of a plug-in are stored in the plug-in's folder** (`plugin-data` next to your database), unencrypted; on
   macOS and Linux only your user account can read them (on Windows your profile folder's permissions apply). Secrets
   such as an API key are kept in your system's keychain instead. If the keychain cannot keep one (it is locked, or
@@ -64,7 +70,8 @@ Each plug-in is listed with its name, version, author and description, and with:
   format.
 - **What it can do**: **May do in BrainSpace** lists what BrainSpace checks for its script, such as reading your cards;
   a plug-in with a window part is shown with full access, because that part is not limited yet. **Says it also** lists
-  what the plug-in says it does on your computer, which BrainSpace does not check. A plug-in made for an older version
+  what the plug-in says it does on your computer, which BrainSpace does not check; it is left out for a plug-in that is
+  only a script in the sandbox. The manager also says whether the script runs in a sandbox. A plug-in made for an older version
   is shown with full access to your decks, cards and notes.
 - **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
   plug-in** (see below).

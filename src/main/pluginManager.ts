@@ -69,6 +69,7 @@ export interface PluginManagerOptions {
   mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  sandbox?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
   appVersion?: () => Promise<string | null>
@@ -662,7 +663,7 @@ export class PluginManager implements Hooks {
     this.changed()
     let check: PluginCheck
     try {
-      check = await runPluginChecks(plugin, { runtime: this.o.runtime, ...this.timing.checks })
+      check = await runPluginChecks(plugin, { runtime: this.o.runtime, sandbox: this.o.sandbox, ...this.timing.checks })
     } catch (e) {
       check = { at: Date.now(), ok: false, steps: [{ name: 'core', ok: false, error: `The check itself failed: ${reason(e)}`, ms: 0 }], error: `The check itself failed: ${reason(e)}` }
     }
@@ -705,6 +706,7 @@ export class PluginManager implements Hooks {
     })
     return new PluginProcess(plugin, {
       runtime: this.o.runtime,
+      sandbox: this.o.sandbox,
       timeoutMs: this.timing.requestMs,
       ...(keepAlive ? { idleMs: 0 } : {}),
       env: { BRAINSPACE_PLUGIN_ID: id, BRAINSPACE_PLUGIN_DATA: this.settings.dir(id), BRAINSPACE_MEDIA_DIR: this.o.mediaDir },

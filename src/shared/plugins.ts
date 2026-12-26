@@ -84,6 +84,10 @@ export function grantedPermissions(api: number, permissions: readonly Permission
   return api === 1 ? [...ENFORCED_PERMISSIONS, ...permissions] : [...permissions]
 }
 
+export function runsInSandbox(api: number, hasScript: boolean, permissions: readonly Permission[]): boolean {
+  return hasScript && api >= 2 && permissions.every(isEnforcedPermission)
+}
+
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
   name: string

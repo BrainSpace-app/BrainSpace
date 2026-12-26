@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult } from '../../../shared/plugins'
+import { EXTENSION_POINTS, PERMISSIONS, runsInSandbox, type InstallPreview, type InstallResult } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -26,6 +26,7 @@ export function InstallPluginDialog({
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
   const { installed, newPermissions } = preview
+  const limited = !preview.hasUi && runsInSandbox(preview.api, preview.hasBackend, preview.permissions)
 
   const cancel = (): void => {
     if (busy) return
@@ -63,10 +64,12 @@ export function InstallPluginDialog({
             Update from {installed.version || 'an earlier version'} to {preview.version}
           </p>
         )}
-        <Alert variant="destructive" className={styles.warning}>
-          <TriangleAlertIcon />
-          <AlertDescription className={styles.warningText}>{PLUGIN_WARNING}</AlertDescription>
-        </Alert>
+        {!limited && (
+          <Alert variant="destructive" className={styles.warning}>
+            <TriangleAlertIcon />
+            <AlertDescription className={styles.warningText}>{PLUGIN_WARNING}</AlertDescription>
+          </Alert>
+        )}
         <div>
           <h3 className={styles.heading}>What the plug-in can do</h3>
           <div className={styles.facts}>

@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { parseManifest, type PluginManifest } from '../shared/plugins'
+import { parseManifest, runsInSandbox, type PluginManifest } from '../shared/plugins'
 import { HELLO } from '../shared/pluginBackend'
 
 export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
@@ -10,9 +10,10 @@ export { parseManifest }
 
 // Plug-ins: optional parts installed into <data dir>/plugins/<id>/, so that the app itself stays small (see
 // specs/plugins.md and specs/embedding-plugin.md). A plug-in's script is a process, not code loaded into the app: the
-// app's own runtime (Bun, process.execPath) runs it, and they talk in JSON lines over stdin and stdout. Native
-// modules and models stay out of the main process, the window stays responsive while a plug-in computes, and a
-// crash only ends the plug-in. No Electrobun import: the tests run a fake plug-in in Node.
+// app's own runtime (Bun, process.execPath) runs it, inside pluginSandbox.ts when `runsInSandbox` says so, and they
+// talk in JSON lines over stdin and stdout. Native modules and models stay out of the main process, the window stays
+// responsive while a plug-in computes, and a crash only ends the plug-in. No Electrobun import: the tests run a fake
+// plug-in in Node.
 //
 // Protocol, one JSON object per line:
 //   app → plug-in   { id, op: "call", name, args }          any hook or request of the plug-in (src/shared/pluginBackend.ts)
@@ -37,12 +38,17 @@ export interface Progress {
 const KEPT_VARIABLES =
   /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TZ|TMPDIR|TMP|TEMP|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|SystemDrive|windir|ComSpec|PATHEXT|USERNAME|COMPUTERNAME|HOMEDRIVE|HOMEPATH|ProgramData|ProgramFiles|OS|XDG_.*|(HTTP|HTTPS|NO)_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|DISPLAY|WAYLAND_DISPLAY|BRAINSPACE_.*)$/i
 
-/** What a plug-in's script gets of the environment: no tokens or keys. Hygiene, not a sandbox: the script is an ordinary program with the user's rights. */
+/** What a plug-in's script outside the sandbox gets of the environment: no tokens or keys. Hygiene, not a sandbox: such a script is an ordinary program with the user's rights. */
 export function pluginEnvironment(env: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
   const kept: Record<string, string> = {}
   for (const [name, value] of Object.entries(env)) if (value !== undefined && KEPT_VARIABLES.test(name)) kept[name] = value
   return { ...kept, ...extra }
 }
+
+const SANDBOX_VARIABLES = /^(SystemRoot|windir|TZ)$/i
+
+const sandboxEnvironment = (env: Record<string, string | undefined>): Record<string, string | undefined> =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => SANDBOX_VARIABLES.test(name)))
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
@@ -84,6 +90,7 @@ interface Pending {
 export interface PluginProcessOptions {
   /** The program that runs the plug-in's script: the app's own Bun (the tests use Node). */
   runtime?: string
+  sandbox?: string
   /** How long a request may go without an answer or progress. */
   timeoutMs?: number
   /** A plug-in without requests for this long is stopped; the next request starts it again. 0: never. */
@@ -105,7 +112,7 @@ export interface CallOptions {
 
 // a plug-in that holds a model takes much memory (the Sentence-BERT one about 800 MB): it stops after a minute
 // without requests, and starts again in a few seconds when needed
-const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000 }
+const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000, sandbox: join(import.meta.dirname, 'pluginSandbox.ts') }
 const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
@@ -119,7 +126,7 @@ export class PluginProcess {
   private stops = 0
   private stderr: string[] = []
   private idleTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
+  private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'sandbox' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
 
   constructor(
     readonly plugin: InstalledPlugin,
@@ -230,11 +237,13 @@ export class PluginProcess {
 
   private start(): ChildProcess {
     if (this.child) return this.child
-    const main = join(this.plugin.dir, this.plugin.manifest.main ?? '')
-    const child = spawn(this.o.runtime, [main], {
-      cwd: this.plugin.dir,
+    const { api, main, permissions } = this.plugin.manifest
+    const script = join(this.plugin.dir, main ?? '')
+    const sandboxed = runsInSandbox(api, main !== undefined, permissions)
+    const child = spawn(this.o.runtime, sandboxed ? [this.o.sandbox, script] : [script], {
+      cwd: sandboxed ? dirname(this.o.sandbox) : this.plugin.dir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: pluginEnvironment(process.env, this.o.env)
+      env: sandboxed ? sandboxEnvironment(process.env) : pluginEnvironment(process.env, this.o.env)
     })
     this.child = child
     this.stderr = []

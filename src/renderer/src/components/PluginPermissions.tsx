@@ -1,4 +1,4 @@
-import { isEnforcedPermission, PERMISSIONS, type Permission } from '../../../shared/plugins'
+import { isEnforcedPermission, PERMISSIONS, runsInSandbox, type Permission } from '../../../shared/plugins'
 import styles from '../css/PluginPermissions.module.css'
 
 export function PluginPermissions({
@@ -18,17 +18,23 @@ export function PluginPermissions({
   const stated = permissions.filter((permission) => !isEnforcedPermission(permission))
   const fullAccess = api < 2 || hasUi
   const limitsScript = api >= 2 && hasBackend
+  const sandboxed = runsInSandbox(api, hasBackend, permissions)
 
   return (
     <>
       <div>
         <h4 className={styles.factTitle}>May do in BrainSpace</h4>
         {fullAccess && <p className={styles.line}>Full access to the decks, cards and notes in BrainSpace.</p>}
+        {hasBackend && !sandboxed && (
+          <p className={`muted small ${styles.note}`}>Its script is an ordinary program: it can do anything you can do on this computer.</p>
+        )}
         {limitsScript && (
           <p className={`muted small ${styles.note}`}>
             {hasUi
-              ? 'Its window part is not limited yet. These permissions apply to its script only:'
-              : 'BrainSpace refuses other calls of its script. The plug-in is still a program and could read BrainSpace’s files directly.'}
+              ? `${sandboxed ? 'Its script runs in a sandbox. ' : ''}Its window part is not limited yet. These permissions apply to its script only:`
+              : sandboxed
+                ? 'Its script runs in a sandbox: it cannot reach your files, the internet or other programs. In BrainSpace it can do only what is listed here, and use what the plug-ins it needs offer it.'
+                : 'BrainSpace refuses other calls of its script, but the script could read BrainSpace’s files directly.'}
           </p>
         )}
         {limitsScript && enforced.length > 0 && (
@@ -40,19 +46,21 @@ export function PluginPermissions({
         )}
         {!fullAccess && enforced.length === 0 && <span className="muted small">Nothing</span>}
       </div>
-      <div>
-        <h4 className={styles.factTitle}>Says it also</h4>
-        <p className={`muted small ${styles.note}`}>Declared by the plug-in; BrainSpace does not check or limit it.</p>
-        {stated.length === 0 ? (
-          <span className="muted small">Declares nothing</span>
-        ) : (
-          <ul className={styles.bullets}>
-            {stated.map((permission) => (
-              <li key={permission}>{PERMISSIONS[permission]}</li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {(hasUi || !sandboxed) && (
+        <div>
+          <h4 className={styles.factTitle}>Says it also</h4>
+          <p className={`muted small ${styles.note}`}>Declared by the plug-in; BrainSpace does not check or limit it.</p>
+          {stated.length === 0 ? (
+            <span className="muted small">Declares nothing</span>
+          ) : (
+            <ul className={styles.bullets}>
+              {stated.map((permission) => (
+                <li key={permission}>{PERMISSIONS[permission]}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </>
   )
 }

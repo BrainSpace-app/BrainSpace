@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Starts the packaged app in its start-check mode (BRAINSPACE_SMOKE_TEST=1, see src/main/smoke.ts) with a data folder
-// that holds one tiny plug-in with a window module (scripts/fixtures/smoke-plugin, which the window must load under
-// its content security policy) and waits for it to quit. Exit code 0 if the app reported success, otherwise 1 (2 on wrong usage).
+// that holds one tiny plug-in with a script in the sandbox and a window module (scripts/fixtures/smoke-plugin, which
+// the window must load under its content security policy) and waits for it to quit. Exit code 0 if the app reported success, otherwise 1 (2 on wrong usage).
 //
 //   node scripts/smoke.mjs <app> [--timeout <seconds>]
 //
