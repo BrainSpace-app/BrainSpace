@@ -38,11 +38,13 @@ import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 import { SpaceIcon } from './SpaceIcon'
 import { SharedMark } from './SharedSpaceEntry'
+import { PrivateMark } from './PrivateMark'
 import { WorkerMark } from './SpaceActivityEntry'
 import { moveTogether } from '../moveTogether'
 import { isMac, isMobile } from '../platform'
 import { between, outermost, toggled, type Chosen } from '../treeSelection'
-import { isPrivateFolder, leavingTogether, placeItems, placeOf, placeSeveral, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { isPrivatePath } from '../../../shared/sharedSpaces'
+import { crossingMessage, isPrivateFolder, leavingTogether, placeItems, placeOf, placeSeveral, placePath, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
 
 const readDecks = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
 const readNotes = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((path): path is string => typeof path === 'string') : [])
@@ -556,6 +558,7 @@ export function ContentTree({
 
   const moveCarried = (item: CarriedItem, folder: string): void => {
     if (!canDropItem(item, folder)) return
+    const crossing = crossingMessage(sharedSpaces, carriedName(item), [placeOf(decks, item)], folder)
     if (item.kind === 'deck') {
       const deck = decks.find((d) => d.id === item.id)
       const prevParentId = deck?.parentId ?? null
@@ -567,7 +570,7 @@ export function ContentTree({
         notesChanged()
         const name = deck?.name ?? 'deck'
         notify(
-          folder ? `Moved “${name}” into “${folderTitle(folder)}”` : `Moved “${name}” to the top level`,
+          crossing ?? (folder ? `Moved “${name}” into “${folderTitle(folder)}”` : `Moved “${name}” to the top level`),
           'ok',
           async () => {
             if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
@@ -585,7 +588,7 @@ export function ContentTree({
       const to = await relocate(item.path, () => window.api.moveNote(item.path, folder))
       if (folder) toggleFolders([folder], true)
       notify(
-        folder ? `Moved “${itemName}” into “${folderTitle(folder)}”` : `Moved “${itemName}” to the top level`,
+        crossing ?? (folder ? `Moved “${itemName}” into “${folderTitle(folder)}”` : `Moved “${itemName}” to the top level`),
         'ok',
         async () => {
           await relocate(to, () => window.api.moveNote(to, prevFolder))
@@ -597,16 +600,18 @@ export function ContentTree({
   const carriedName = (item: CarriedItem): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : item.kind === 'image' ? 'image' : folderTitle(item.path)
 
-  const moveSeveral = async (items: readonly Chosen[], folder: string): Promise<void> => {
+  const moveSeveral = async (chosenOnes: readonly Chosen[], folder: string): Promise<void> => {
+    const items = chosenOnes.filter((item) => canDropItem(item, folder))
     await moveTogether({
-      items: items.filter((item) => canDropItem(item, folder)),
+      items,
       folder,
       title: folderTitle(folder),
       decks,
       reload,
       onNoteMoved,
       onRelocated: (moves) => setOpenFolders((prev) => new Set([...prev].map((path) => moves.reduce((at, { from, to }) => movedPath(at, from, to), path)))),
-      notify
+      notify,
+      say: (moved) => crossingMessage(sharedSpaces, moved, items.map((item) => placeOf(decks, item)), folder)
     })
     if (folder) toggleFolders([folder], true)
     clearChosen()
@@ -891,6 +896,7 @@ export function ContentTree({
               }
               space={isSpace(node)}
               alone={isAlone(node)}
+              onlyForMe={isPrivatePath(sharedSpaces, placeOf(decks, carriedOf(node)) ?? '')}
               canStudyDeck={!!onStudyDeck}
               canStudyFolder={!!onStudyFolder}
               canGraph={!!onGraphFolder}
@@ -982,6 +988,7 @@ const TreeRow = memo(function TreeRow({
   frame,
   space,
   alone,
+  onlyForMe,
   canStudyDeck,
   canStudyFolder,
   canGraph,
@@ -1000,6 +1007,7 @@ const TreeRow = memo(function TreeRow({
   frame: string
   space: boolean
   alone: boolean
+  onlyForMe: boolean
   canStudyDeck: boolean
   canStudyFolder: boolean
   canGraph: boolean
@@ -1073,6 +1081,7 @@ const TreeRow = memo(function TreeRow({
         ) : (
           <span className={styles.name}>{name}</span>
         )}
+        {onlyForMe && (!alone || space) && <PrivateMark />}
         {space && node.kind === 'folder' && <SharedMark path={node.entry.path} />}
         {sharedSpaces.length > 0 && node.kind !== 'folder' && <WorkerMark {...(node.kind === 'deck' ? { deckId: node.deck.id } : { path: node.entry.path })} />}
         {node.kind === 'folder' && !renaming && (

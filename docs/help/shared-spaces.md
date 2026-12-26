@@ -151,7 +151,7 @@ the one of the space. Your data stays on this device, but what others shared wit
 | Decks, cards and their images | Your learning progress and reviews |
 | Notes, PDFs with highlights, other files | Bookmarks and suspended cards |
 | Folders and spaces inside the space | Daily limits and starred spaces |
-| The page with its groups and widgets | Everything in **Only for me** |
+| The page with its groups and widgets | Everything marked with a lock |
 
 While a shared space is open, changes of the others appear within a second or two. A space that is not open gets what is
 new when you open it, or the next time BrainSpace starts. Your own changes are always sent. This saves data and battery.
@@ -203,21 +203,33 @@ Someone with the role `Can read` changes nothing for the others, so nothing of i
 
 **Who sees it:** all members of the space, also people who join later. Whoever runs the server cannot read it.
 
-**What is never in it:** anything in **Only for me**, your learning progress and reviews, bookmarks, daily limits, and what
+**What is never in it:** anything that is only for you, your learning progress and reviews, bookmarks, daily limits, and what
 a note or card says. While you study, the others do not see which deck it is.
 
 A name is what the other person's app says. BrainSpace does not prove it, so do not take it as evidence.
 
 ## Only for me
 
-**Only for me** is a folder in each shared space that the others do not get. It syncs to your own devices only.
+You decide for every widget, group, deck, note, file and folder of a shared space whether the others get it. A small lock
+marks what is only for you. It syncs to your own devices only.
 
-- **To keep something for yourself:** open the menu of a deck, note, file or folder and choose **Move to “Only for me”**.
-  The others lose it, unless they have a copy.
-- **To share it again:** choose **Share with this space** in its menu.
+- **To keep something for yourself:** open its menu and choose **Only for me**. It disappears for the others, unless they
+  have a copy.
+- **To share it again:** choose **Share with everyone here** in its menu.
+- **To take it back:** use **Undo**.
 - **Several at once:** in the sidebar, hold `⌘` (`Ctrl` on Windows and Linux) and click each of them. `Shift` and a click
-  selects all in between. Then open the menu of one of them and choose **Move 3 items to “Only for me”**, or drag them.
-  **Undo** takes all of it back.
+  selects all in between. Then open the menu of one of them and choose **Keep 3 items only for me**, or drag them.
+
+**A group** takes everything in it along. What you add to it or move into it is only for you as well. A widget you move out
+is shared, unless it was only for you on its own.
+
+**Decks, notes, files and folders** move into the folder **Only for me** of the space. Their widgets keep their place on your
+page. A subdeck goes with the deck above it.
+
+What you shared before stays in the encrypted history of the space that the others already have on their devices; the app
+does not show it there, but someone with technical knowledge could get it out.
+
+With the role `Can read` you can keep decks, notes, files and folders for yourself, but not widgets and groups.
 
 On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared.
 

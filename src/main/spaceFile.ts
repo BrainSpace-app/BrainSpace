@@ -21,7 +21,7 @@ import {
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
-import { leftOutOf, readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
+import { leftOutOf, readSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { CALENDAR_SETTING, readCalendarEvents, toLocalDate, type CalendarEvent } from '../shared/calendar'
 import { shownExam, withOwnExamDate } from '../shared/exam'
 import { newId } from '../shared/spaces'
@@ -62,6 +62,11 @@ const withoutPaths = (space: Space, leftOut: (path: string) => boolean): Space =
   groups: space.groups.map((group) => ({ ...group, modules: group.modules.filter((m) => !('path' in m) || !leftOut(m.path)) }))
 })
 
+const withoutPrivateParts = (space: Space): Space => ({
+  ...space,
+  groups: space.groups.flatMap((group) => (group.private ? [] : [{ ...group, modules: group.modules.filter((m) => !m.private) }]))
+})
+
 export interface PackArguments {
   service: Service
   media: MediaStore
@@ -82,7 +87,8 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
   if (!node) throw new Error(`There is no folder “${root}”`)
 
-  const leftOut = leftOutOf(readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), root)
+  const shared = readSharedSpaces(service.settings()[SHARED_SPACES_SETTING])
+  const leftOut = leftOutOf(shared, root)
 
   const zip: Zippable = {}
   const decks: DeckInfo[] = decksBelow(node.children).filter((deck) => !deck.folderPath || !leftOut(deck.folderPath))
@@ -146,8 +152,9 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const spaces = Object.entries(readSpaces(service.settings().spaces)).flatMap(([path, space]): SpaceFileSpace[] => {
     const folder = below(root, path)
     if (folder === null || !folders.has(folder)) return []
+    const page = withoutPaths(sharedWith(shared, path) ? withoutPrivateParts(space) : space, leftOut)
     const exams = toFileExams(events, path)
-    return [{ folder, space: toFileSpace(withExamDates(withoutPaths(space, leftOut), path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
+    return [{ folder, space: toFileSpace(withExamDates(page, path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
   })
 
   const pdfs = new PdfAnnotations(notes)

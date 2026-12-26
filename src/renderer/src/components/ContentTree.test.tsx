@@ -739,11 +739,12 @@ describe('a shared space', () => {
   it('moves a note to “Only for me” and shares it again', async () => {
     await showTree(open)
     menuOf('Synapses')
-    await pick('Move to “Only for me”')
+    await pick('Only for me')
     expect(files.has('Neuroscience/Private/Synapses.md')).toBe(true)
     expect(rows()).toContain('Only for me')
+    expect(row('Synapses').querySelector('[aria-label="Only for you"]')).not.toBeNull()
     menuOf('Synapses')
-    await pick('Share with this space')
+    await pick('Share with everyone here')
     expect(files.has('Neuroscience/Synapses.md')).toBe(true)
   })
 
@@ -751,7 +752,7 @@ describe('a shared space', () => {
     decks = [...decks, makeDeck(9, 'Axons', null, 'Neuroscience')]
     await showTree(open)
     menuOf('Axons')
-    await pick('Move to “Only for me”')
+    await pick('Only for me')
     expect(decks.find((deck) => deck.id === 9)?.folderPath).toBe('Neuroscience/Private')
   })
 
@@ -789,7 +790,7 @@ describe('a shared space', () => {
 
     mayLeave.mockClear()
     menuOf('Diary')
-    await pick('Share with this space')
+    await pick('Share with everyone here')
     expect(mayLeave).not.toHaveBeenCalled()
     expect(files.has('Neuroscience/Diary.md')).toBe(true)
   })
@@ -808,13 +809,13 @@ describe('a shared space', () => {
     expect(onOpenNote).not.toHaveBeenCalled()
     expect(onOpenDeck).not.toHaveBeenCalled()
     menuOf('Plan')
-    expect(labels()).toEqual(['Move 3 items to “Only for me”', 'Move 3 items to…', 'Clear selection'])
-    await pick('Move 3 items to “Only for me”')
+    expect(labels()).toEqual(['Keep 3 items only for me', 'Move 3 items to…', 'Clear selection'])
+    await pick('Keep 3 items only for me')
     expect([...files.keys()]).toEqual(expect.arrayContaining(['Neuroscience/Private/Plan.md', 'Neuroscience/Private/Synapses.md']))
     expect(decks.find((deck) => deck.id === 9)?.folderPath).toBe('Neuroscience/Private')
     expect(onNoteMoved).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Private/Synapses.md')
     const [message, , undo] = notify.mock.calls.at(-1)!
-    expect(message).toBe('Moved 3 items into “Only for me”')
+    expect(message).toBe('3 items are only for you now. The others no longer have them.')
     await act(() => undo!())
     expect([...files.keys()]).toEqual(expect.arrayContaining(['Neuroscience/Plan.md', 'Neuroscience/Synapses.md']))
     expect(decks.find((deck) => deck.id === 9)?.folderPath).toBe('Neuroscience')
@@ -849,7 +850,7 @@ describe('a shared space', () => {
     choose('Plan')
     choose('Synapses')
     menuOf('Plan')
-    await pick('Move 2 items to “Only for me”')
+    await pick('Keep 2 items only for me')
     expect(notify).toHaveBeenLastCalledWith('Moved only 1 item: It is open elsewhere', 'error', expect.any(Function))
   })
 
@@ -864,7 +865,7 @@ describe('a shared space', () => {
     choose('Plan')
     choose('Plan', {})
     menuOf('Plan')
-    expect(labels()).toContain('Move to “Only for me”')
+    expect(labels()).toContain('Only for me')
   })
 
   it('does not trash a folder that holds a shared space', async () => {

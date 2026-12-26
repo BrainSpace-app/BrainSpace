@@ -84,6 +84,11 @@ describe('space templates', () => {
     expect(applyTemplate(read.Bio, t, content)).toBe(read.Bio)
   })
 
+  it.each(SPACE_TEMPLATES)('puts nothing of $name into a private group', (t) => {
+    const mine = t.groups.map((wanted) => ({ ...newGroup(wanted.title), private: true as const }))
+    expect(applyTemplate(own(...mine), t, content).groups.slice(0, mine.length)).toEqual(mine)
+  })
+
   it.each(SPACE_TEMPLATES)('can take $name back', (t) => {
     const filled = own(newGroup('Decks', [newModule({ kind: 'deck', deckId: 9 })]))
     for (const [before, items] of [[filled, content], [fresh(), []]] as const) {

@@ -17,6 +17,8 @@ export interface Places {
   shared: boolean
   exams?(): ExamEvent[]
   known?(key: string): string | undefined
+  isPrivate?(module: SpaceModule): boolean
+  roundOf?(page: string, id: string): number
 }
 
 export interface LocalValues {
@@ -30,6 +32,7 @@ export const PLACE = 'place/'
 export const SPACE = 'space/'
 export const BLOCK = 'block/'
 export const EVENT = 'event/'
+export const OWN = 'own/'
 const [LIMIT, FAVORITE, DEFAULTS] = ['limit/', 'favorite/', 'defaults']
 const AUTOMATIC = automaticId('')
 const REPEAT = /#\d+$/
@@ -38,13 +41,13 @@ interface Page {
   color: string
   pattern: string
   icon?: string
-  groups: { id: string; title: string; collapsed?: boolean; modules: string[] }[]
+  groups: { id: string; title: string; collapsed?: boolean; private?: true; round?: number; modules: string[] }[]
 }
 
-type Json = Record<string, unknown>
+export type Json = Record<string, unknown>
 
-const objectOf = (value: unknown): Json => (isObject(value) ? value : {})
-const isEntry = (ref: string | null): ref is string => !!ref && !ref.includes('/')
+export const objectOf = (value: unknown): Json => (isObject(value) ? value : {})
+export const isEntry = (ref: string | null): ref is string => !!ref && !ref.includes('/')
 const isPage = (ref: string | null, places: Places): ref is string => isEntry(ref) || (places.shared && ref === '')
 const isAutomaticItem = (id: string): boolean => id.startsWith(AUTOMATIC) && !id.startsWith(automaticId('group:'))
 
@@ -65,14 +68,15 @@ function withSharedDate(module: ExamModule, places: Places): ExamModule {
   return event ? { ...own, title: event.title || module.title, date: event.date } : own
 }
 
-function encodeModule(module: SpaceModule, places: Places, folder = ''): string | null {
+export function encodeModule(module: SpaceModule, places: Places, folder = ''): string | null {
   if (places.shared && module.kind === 'exam' && module.eventId !== undefined && !linkedExam(module, places)) {
     const known = places.known?.(`${BLOCK}${folder}/${module.id}`)
     if (known !== undefined) return known
   }
   const { id: _, ...all } = places.shared && module.kind === 'exam' ? withSharedDate(module, places) : module
   const { collapsed: __, ...unfolded } = all
-  const shown = places.shared ? (unfolded as typeof all) : all
+  const { private: ___, ...open } = unfolded
+  const shown = places.shared ? (open as typeof all) : all
   if (shown.kind === 'deck') {
     const { deckId, ...rest } = shown
     const deck = places.deckUid(deckId)
@@ -86,15 +90,17 @@ function encodeModule(module: SpaceModule, places: Places, folder = ''): string 
   return JSON.stringify(shown)
 }
 
-function sharedId(module: SpaceModule, json: string, places: Places): string {
-  if (!places.shared || !isAutomaticItem(module.id)) return module.id
+const SPACE_REF = /^s-[0-9a-f-]+:/
+
+export function steadyId(module: SpaceModule, json: string): string {
+  if (!isAutomaticItem(module.id)) return module.id
   const { kind, deck, ref } = JSON.parse(json) as Record<'kind' | 'deck' | 'ref', string>
-  return `${automaticId(`${kind}:${deck ?? ref}`)}${REPEAT.exec(module.id)?.[0] ?? ''}`
+  return `${automaticId(`${kind}:${deck ?? ref.replace(SPACE_REF, '')}`)}${REPEAT.exec(module.id)?.[0] ?? ''}`
 }
 
-function localId(module: Json, places: Places): Json {
+export function localId(module: Json): Json {
   const id = module.id as string
-  if (!places.shared || !isAutomaticItem(id)) return module
+  if (!isAutomaticItem(id)) return module
   const key = itemKey(module as unknown as SpaceModule)
   return key === null ? module : { ...module, id: `${automaticId(key)}${REPEAT.exec(id)?.[0] ?? ''}` }
 }
@@ -116,11 +122,14 @@ export function mergeMark(base: string, mine: string, theirs: string): string {
 
 export const isWithheld = (module: SpaceModule, places: Places): boolean => encodeModule(module, places) === null
 
-function decodeModule(id: string, json: string | undefined, places: Places): Json | null {
+export function decodeModule(id: string, json: string | undefined, places: Places): Json | null {
   const raw = parse(json)
   if (!isObject(raw)) return null
   const { deck, ref, ...rest } = raw
-  if (places.shared) delete rest.eventId
+  if (places.shared) {
+    delete rest.eventId
+    delete rest.private
+  }
   if (rest.kind === 'deck') {
     const deckId = typeof deck === 'string' ? places.deckId(deck) : null
     return deckId === null ? null : { ...rest, id, deckId }
@@ -152,15 +161,17 @@ export function encodeValues({ settings, annotations }: LocalValues, places: Pla
   for (const [path, space] of Object.entries(readSpaces(settings.spaces))) {
     const ref = places.ref(path)
     if (!isPage(ref, places)) continue
-    const groups = space.groups.map(({ id, title, collapsed, modules }) => {
+    const groups = space.groups.map(({ id, title, collapsed, modules, private: isPrivate }) => {
       const shown = modules.flatMap((module) => {
         const json = encodeModule(module, places, ref)
         if (json === null) return []
-        const shownId = sharedId(module, json, places)
-        out.set(`${BLOCK}${ref}/${shownId}`, json)
+        const shownId = places.shared ? steadyId(module, json) : module.id
+        const round = places.roundOf?.(ref, shownId) ?? 0
+        out.set(`${BLOCK}${ref}/${shownId}`, round ? JSON.stringify({ ...objectOf(parse(json)), round }) : json)
         return [shownId]
       })
-      return { id, title, ...(!places.shared && { collapsed }), modules: shown }
+      const round = places.roundOf?.(ref, id) ?? 0
+      return { id, title, ...(!places.shared && { collapsed, ...(isPrivate && { private: isPrivate }) }), ...(round && { round }), modules: shown }
     })
     const page: Page = { color: space.color, pattern: space.pattern, ...(space.icon && { icon: space.icon }), groups }
     out.set(SPACE + ref, JSON.stringify(page))
@@ -185,7 +196,7 @@ function decodeSpaces(values: Values, places: Places, before: unknown, movedExam
     if (!key.startsWith(BLOCK)) continue
     const [folder, id] = key.slice(BLOCK.length).split(/\/(.*)/s)
     const module = id ? decodeModule(id, json, places) : null
-    if (module) shownIds.set(module, localId(module, places))
+    if (module) shownIds.set(module, places.shared ? localId(module) : module)
     if (module) blocks.set(folder, (blocks.get(folder) ?? new Map<string, Json>()).set(id, module))
   }
   const local = readSpaces(before)
@@ -205,6 +216,7 @@ function decodeSpaces(values: Values, places: Places, before: unknown, movedExam
     }
     const groups = (Array.isArray(page.groups) ? page.groups : []).filter(isObject).map((group) => ({
       ...group,
+      ...(places.shared && { private: undefined }),
       modules: (Array.isArray(group.modules) ? (group.modules as unknown[]) : []).flatMap(take)
     }))
     if (left.size) {
@@ -295,8 +307,10 @@ export function decodeValues(values: Values, places: Places, local: LocalValues)
   }
 }
 
+const holdsModule = (key: string): boolean => key.startsWith(BLOCK) || key.startsWith(OWN)
+
 const contentOf = (json: string): string => {
-  const { w: _, collapsed: __, ...content } = objectOf(parse(json))
+  const { w: _, collapsed: __, round: ___, ...content } = objectOf(parse(json))
   return JSON.stringify(Object.entries(content).sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 
@@ -311,7 +325,7 @@ export function isRepeatedBlock(key: string, json: string, there: ReadonlyMap<st
 export function imagesIn(values: ReadonlyMap<string, string>): Set<string> {
   const names = new Set<string>()
   for (const [key, json] of values) {
-    if (!key.startsWith(BLOCK)) continue
+    if (!holdsModule(key)) continue
     const module = objectOf(parse(json))
     if (module.kind === 'image' && typeof module.image === 'string') names.add(module.image)
     if (module.kind === 'text' && typeof module.html === 'string') for (const name of imageRefs(module.html)) names.add(name)
@@ -323,7 +337,7 @@ export function renameValueImages(values: Values, renamed: ReadonlyMap<string, s
   if (!renamed.size) return values
   return new Map(
     [...values].map(([key, json]): [string, string] => {
-      const module = key.startsWith(BLOCK) ? objectOf(parse(json)) : {}
+      const module = holdsModule(key) ? objectOf(parse(json)) : {}
       if (module.kind === 'image' && typeof module.image === 'string' && renamed.has(module.image)) return [key, JSON.stringify({ ...module, image: renamed.get(module.image) })]
       const html = module.kind === 'text' && typeof module.html === 'string' ? renameMediaRefs(module.html, renamed) : null
       return html === null || html === module.html ? [key, json] : [key, JSON.stringify({ ...module, html })]
@@ -331,11 +345,10 @@ export function renameValueImages(values: Values, renamed: ReadonlyMap<string, s
   )
 }
 
-export function renameSpaceImages(stored: unknown, renamed: ReadonlyMap<string, string>): Record<string, Space> {
+export function renameSpaceImages(stored: unknown, renamed: ReadonlyMap<string, string>, isMeant: (path: string, group: SpaceGroup, module: SpaceModule) => boolean = () => true): Record<string, Space> {
   const module = (m: SpaceModule): SpaceModule => {
     if (m.kind === 'image' && m.image) return { ...m, image: renamed.get(m.image) ?? m.image }
     return m.kind === 'text' ? { ...m, html: renameMediaRefs(m.html, renamed) } : m
   }
-  const group = (g: SpaceGroup): SpaceGroup => ({ ...g, modules: g.modules.map(module) })
-  return Object.fromEntries(Object.entries(readSpaces(stored)).map(([path, space]) => [path, { ...space, groups: space.groups.map(group) }]))
+  return Object.fromEntries(Object.entries(readSpaces(stored)).map(([path, space]) => [path, { ...space, groups: space.groups.map((group) => ({ ...group, modules: group.modules.map((one) => (isMeant(path, group, one) ? module(one) : one)) })) }]))
 }

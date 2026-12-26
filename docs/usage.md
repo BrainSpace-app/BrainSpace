@@ -341,8 +341,9 @@ stays personal. The owner opens **Share** in the space, makes a link with a role
 the others open it with **All spaces › Join a shared space…**. The owner can change a member's role later; `Can read` also
 ends the links for editing.
 
-**Only for me** is a folder in each shared space that the others do not get (`Private` on the disk). **Move to “Only for
-me”** and **Share with this space** in the menu of a deck, note, file or folder move it in and out; dragging something out
-asks first. Neither an exported space nor a copy made with **Save a copy…** contains the folder.
+**Only for me** in the menu of a widget, group, deck, note, file or folder keeps it from the others, and **Share with
+everyone here** gives it back. A small lock marks it. Decks, notes, files and folders move into the folder **Only for me** of
+the space (`Private` on the disk); dragging something out asks first. Neither an exported space nor a copy made with **Save a
+copy…** contains what is only for you.
 
 [Shared spaces](help/shared-spaces.md) describes everything step by step, from setting up the server.
