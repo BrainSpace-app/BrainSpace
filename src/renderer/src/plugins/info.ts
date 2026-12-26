@@ -1,8 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react'
+import { nameOfPluginId } from '../../../shared/spaces'
 import type { ExportFormat, ExtensionPoint, ImportFormat, PluginInfo } from '../../../shared/plugins'
 
 /** The installed plug-ins as the main process reports them, kept up to date while something shows them. */
-let infos: readonly PluginInfo[] = []
+const NOT_LOADED: readonly PluginInfo[] = []
+let infos = NOT_LOADED
 const listeners = new Set<() => void>()
 let stop: (() => void) | null = null
 let version = 0
@@ -45,6 +47,10 @@ function subscribe(listener: () => void): () => void {
 
 /** The installed plug-ins; empty until the first answer. */
 export const usePlugins = (): readonly PluginInfo[] => useSyncExternalStore(subscribe, getPluginInfos)
+
+export const usePluginLabel = (pluginId: string): string => usePlugins().find((info) => info.id === pluginId)?.name ?? nameOfPluginId(pluginId)
+
+export const useHavePluginsLoaded = (): boolean => usePlugins() !== NOT_LOADED
 
 /** A plug-in that is on and passed its checks: what the app may use. */
 export const isUsable = (info: PluginInfo): boolean => info.enabled && info.status === 'ok'

@@ -1,9 +1,10 @@
 import { Check, Puzzle } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { backgroundKey, findBackground, type PluginBackground } from '../../../shared/pluginBackgrounds'
-import { SPACE_COLORS, SPACE_PATTERNS, type SpaceColor, type SpaceLook, type SpacePattern } from '../../../shared/spaces'
+import { pluginOfBackground, SPACE_COLORS, SPACE_PATTERNS, type SpaceColor, type SpaceLook, type SpacePattern } from '../../../shared/spaces'
 import styles from '../css/SpaceLookFields.module.css'
 import { useSpaceBackgrounds } from '../plugins/backgrounds'
+import { usePluginLabel } from '../plugins/info'
 import { spaceSurface } from '../spaceLook'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
@@ -57,6 +58,11 @@ function Tile({ value, name, surface }: { value: string; name: string; surface: 
   )
 }
 
+function MissingBackground({ background }: { background: string }) {
+  const plugin = usePluginLabel(pluginOfBackground(background))
+  return <p className={styles.note}>The background chosen before is from “{plugin}”, which is not on here, so this color and pattern show instead.</p>
+}
+
 export function SpaceLookFields({ look, onChange }: { look: SpaceLook; onChange: (look: SpaceLook) => void }) {
   const groups = useSpaceBackgrounds()
   const own = findBackground(groups, look.background)
@@ -106,7 +112,7 @@ export function SpaceLookFields({ look, onChange }: { look: SpaceLook; onChange:
         </Choices>
       ))}
       {look.background && !own && (
-        <p className={styles.note}>The background chosen before is from a plug-in that is off, so this color and pattern show instead.</p>
+        <MissingBackground background={look.background} />
       )}
     </div>
   )

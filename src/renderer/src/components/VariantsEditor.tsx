@@ -4,7 +4,7 @@ import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, p
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { usePluginProvides, usePlugins } from '../plugins/info'
+import { usePluginLabel, usePluginProvides, usePlugins } from '../plugins/info'
 import { useHostFor } from '../plugins/host'
 import { PluginView } from '../plugins/PluginBoundary'
 import { useContributions } from '../plugins/registry'
@@ -672,6 +672,8 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
 function PluginFields({ draft, onChange }: { draft: Extract<Variant, { type: 'plugin' }>; onChange: (draft: Variant) => void }) {
   const type = useContributions('cardType').find((t) => t.pluginId === draft.plugin && t.item.id === draft.kind)
   const host = useHostFor()(draft.plugin)
-  if (!type?.item.edit) return <span className={styles.fieldHint}>This card type has no editor here: its data comes from the plug-in, an import or MCP.</span>
+  const plugin = usePluginLabel(draft.plugin)
+  if (!type) return <span className={styles.fieldHint}>This card type is from “{plugin}”, which is not on here.</span>
+  if (!type.item.edit) return <span className={styles.fieldHint}>This card type has no editor here: its data comes from the plug-in, an import or MCP.</span>
   return <PluginView pluginId={type.pluginId} render={type.item.edit} props={{ data: draft.data, onChange: (data: unknown) => onChange({ ...draft, data }), host }} />
 }

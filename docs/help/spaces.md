@@ -106,6 +106,8 @@ space. Each device remembers its own place.
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
   arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also
   **New in this space**. Widgets themselves don't fold.
+- **Widgets of a plug-in you do not have:** the widget names the plug-in and says whether it is not installed or turned
+  off. **Open plug-ins** leads to where you add it or turn it on. The widget comes back by itself.
 - **New items:** a deck, folder, note or file that is new in the folder goes into a group by itself: into **Decks**,
   **Folders**, **Notes** or **PDFs** (for all other files too), else into **Vocabulary**, **Grammar** or **Slides**, else into the
   group that mostly holds things of its kind, else into a new group of that name. Turn this off for all spaces in **Settings › Spaces › Sort new items in**.

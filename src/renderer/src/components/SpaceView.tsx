@@ -82,6 +82,7 @@ import {
   type SpaceModule,
   type SpaceModuleKind
 } from '../../../shared/spaces'
+import { getPluginInfos } from '../plugins/info'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
@@ -103,6 +104,7 @@ import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplate
 import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
+import { MissingPlugin } from './MissingPlugin'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -282,6 +284,7 @@ export function SpaceView({
   onStudyDeck = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
+  onOpenPlugins,
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
   onExportDeck = () => {},
@@ -330,6 +333,7 @@ export function SpaceView({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of the space's decks. */
   onGraph?: (deckIds: number[]) => void
+  onOpenPlugins?: () => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
   /** Asks to delete a deck, with its cards. */
@@ -1405,7 +1409,7 @@ export function SpaceView({
       case 'exam':
         return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? m.title ?? 'Plug-in widget'
     }
   }
 
@@ -1590,7 +1594,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
+          <MissingPlugin pluginId={m.pluginId} pluginName={m.pluginName} onOpenPlugins={onOpenPlugins} />
         )
     }
   }
@@ -1983,7 +1987,7 @@ export function SpaceView({
             icon: Puzzle,
             title: b.title,
             description: 'A widget of a plug-in',
-            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
+            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id, title: b.title, pluginName: getPluginInfos().find((info) => info.id === b.pluginId)?.name }
           }))}
           onGroup={(group) => setAdding({ group })}
           onCreate={(kind, title) => {
