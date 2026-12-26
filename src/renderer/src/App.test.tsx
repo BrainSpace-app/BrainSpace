@@ -23,7 +23,11 @@ vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>())
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 vi.mock('./views/SpacesPage', () => ({ SpacesPage: () => null }))
 vi.mock('./views/Note', () => ({ Note: () => null }))
-vi.mock('./views/PdfViewer', () => ({ PdfViewer: ({ path, initialPage }: { path: string; initialPage?: number }) => <figure>{`${path} at ${initialPage ?? 'the last page read'}`}</figure> }))
+vi.mock('./views/PdfViewer', () => ({
+  PdfViewer: ({ path, initialPage, openRequest }: { path: string; initialPage?: number; openRequest?: number }) => (
+    <figure data-request={openRequest}>{`${path} at ${initialPage ?? 'the last page read'}`}</figure>
+  )
+}))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const result: ImportedIntoFolder = { kind: 'space', name: 'Course', into: '', folder: 'Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 7, skipped: [] }
@@ -158,6 +162,10 @@ it('opens notes, PDFs and folders for a plug-in in the pages of the app', async 
   await settle(() => app.openPdf('Old/Slides.pdf', 3))
   expect(app.view).toMatchObject({ kind: 'pdf', path: 'Old/Slides.pdf', space: 'Old' })
   expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  const firstRequest = host.querySelector('figure')!.dataset.request
+  await settle(() => app.openPdf('Old/Slides.pdf', 3))
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  expect(host.querySelector('figure')!.dataset.request).not.toBe(firstRequest)
   await settle(() => app.openPdf('Old/Exercises.pdf'))
   expect(host.querySelector('figure')!.textContent).toBe('Old/Exercises.pdf at the last page read')
   await settle(() => app.openNote('Old/Cells.md'))

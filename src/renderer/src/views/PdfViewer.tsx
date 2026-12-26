@@ -230,6 +230,7 @@ export function PdfViewer({
   path,
   initialPage,
   initialAnnotationId = null,
+  openRequest = 0,
   decks,
   onOpenNote,
   onCardsChanged,
@@ -239,6 +240,7 @@ export function PdfViewer({
   /** Set when opened via a specific page reference; omitted when opened normally so the last-read page resumes. */
   initialPage?: number
   initialAnnotationId?: string | null
+  openRequest?: number
   decks: DeckInfo[]
   onOpenNote: (notePath: string) => void
   onCardsChanged: () => void
@@ -362,7 +364,7 @@ export function PdfViewer({
     revealAnnotation(initialAnnotationId, initialPage)
     const timer = setTimeout(() => setPulseAnnId(null), 2800)
     return () => clearTimeout(timer)
-  }, [initialPage, initialAnnotationId, numPages, showPage, revealAnnotation])
+  }, [initialPage, initialAnnotationId, openRequest, numPages, showPage, revealAnnotation])
 
   const openSearch = useCallback((): void => {
     setSearchOpen(true)

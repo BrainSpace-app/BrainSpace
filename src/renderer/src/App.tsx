@@ -557,8 +557,11 @@ export function App() {
   }
 
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
-  const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
+  const [pdfRequest, setPdfRequest] = useState(0)
+  const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void => {
+    setPdfRequest((count) => count + 1)
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
+  }
   const openFolder = (path: string): void => go({ page: 'folder', path })
   const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
   const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
@@ -713,13 +716,14 @@ export function App() {
         onMoved={noteMoved} />
     </Suspense>
   )
-  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
+  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void, request = 0): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
       <PdfViewer
         key={pdf.path}
         path={pdf.path}
         initialPage={pdf.pageNumber}
         initialAnnotationId={pdf.annotationId ?? null}
+        openRequest={request}
         decks={decks}
         onOpenNote={onOpen}
         onCardsChanged={() => void reload()}
@@ -882,7 +886,7 @@ export function App() {
   } else if (route.page === 'note') {
     content = notePage(route.path, route.line, openNote)
   } else if (route.page === 'pdf') {
-    content = pdfPage(route, openNote)
+    content = pdfPage(route, openNote, pdfRequest)
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
