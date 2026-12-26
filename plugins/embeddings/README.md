@@ -15,7 +15,8 @@ model, instead of by the words they share. It is not part of the app; see `specs
 node plugins/embeddings/build.mjs data/plugins/embeddings
 ```
 
-builds it for this computer into `pnpm dev`'s data folder, where the app finds it: the card graph then offers
+builds it for this computer into `pnpm dev`'s data folder, where the app finds it (with **Developer mode** on in the
+plug-in manager, else it asks first): the card graph then offers
 "Compare by › Meaning (Sentence-BERT)". Without an argument it builds into `build/plugins/embeddings`. Building
 again into the same folder keeps a downloaded model.
 

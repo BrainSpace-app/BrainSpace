@@ -73,7 +73,7 @@ describe('hostHandler', () => {
   })
 
   it('refuses channels outside the allowlist without calling them', async () => {
-    for (const channel of ['settings:set', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
+    for (const channel of ['settings:set', 'plugin:setDeveloperMode', 'plugin:install', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
       await expect(host('invoke', [channel])).rejects.toThrow('A plug-in may not call')
     }
     expect(calls).toEqual([])

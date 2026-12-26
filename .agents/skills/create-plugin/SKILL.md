@@ -82,7 +82,8 @@ pnpm lint
 pnpm test
 ```
 
-To try it in the app, build into the dev data folder while `pnpm dev` runs; the app reloads it by itself:
+To try it in the app, turn on **Developer mode** once (Settings › Plug-ins, below the list), then build into the dev
+data folder while `pnpm dev` runs; the app reloads it by itself:
 
 ```sh
 node plugins/<id>/build.mjs data/plugins/<id>

@@ -779,6 +779,9 @@ export interface BrainSpaceApi {
   pluginStageFolder(): Promise<InstallPreview | null>
   /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
   pluginInstall(token: string): Promise<InstallResult>
+  pluginReview(id: string): Promise<InstallPreview>
+  pluginDeveloperMode(): Promise<boolean>
+  pluginSetDeveloperMode(on: boolean): Promise<void>
   /** Removes a staged plug-in the user did not want. */
   pluginDiscardStaged(token: string): Promise<void>
   /** The plug-ins turned off that the user has not been told about yet. */

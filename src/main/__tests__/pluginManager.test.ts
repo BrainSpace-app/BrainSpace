@@ -11,7 +11,7 @@ import { packFolder } from '../pluginInstall'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { copyFixture } from './pluginFixtures'
+import { copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -44,6 +44,7 @@ beforeEach(() => {
   service = new Service(store)
   events = []
   appVersion = '1.0.0'
+  turnOnDeveloperMode(dataDir())
   manager = create()
 })
 afterEach(() => {

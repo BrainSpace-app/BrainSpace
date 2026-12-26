@@ -26,6 +26,9 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
   version says it does that the old one did not. If the new version fails its checks, the old version is put back
   and the manager says so.
+- A plug-in that was **copied into the plug-ins folder or changed there** by something other than BrainSpace does not
+  run until you agree. The manager shows **Needs your agreement**. Click **Review…** to see the same information as when
+  installing, with what is new since you last agreed, and then **Agree and run**. If you do not agree, it stays off.
 - **Uninstall…** removes a plug-in. Tick **Also delete its data** to remove its settings and files too; without it
   they are kept in case you install the plug-in again. Your decks and cards are never removed with a plug-in.
 
@@ -40,7 +43,8 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
   BrainSpace. A plug-in made to do harm can pass them.
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
   cards as the app has.
-- **A plug-in can change files**, including its own and other plug-ins'.
+- **A plug-in can change files**, including its own and other plug-ins'. BrainSpace asks you before it runs changed
+  files, but a plug-in made to do harm can get around that.
 - **Settings of a plug-in are stored in the plug-in's folder** (`plugin-data` next to your database), unencrypted; on
   macOS and Linux only your user account can read them (on Windows your profile folder's permissions apply). Secrets
   such as an API key are kept in your system's keychain instead. If the keychain cannot keep one (it is locked, or
@@ -60,19 +64,26 @@ Each plug-in is listed with its name, version, author and description, and with:
   format.
 - **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
   BrainSpace checks or enforces.
-- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
-  plug-in** (see below).
+- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, **Waiting for another
+  plug-in** (see below), or **Needs your agreement** (its files were copied in or changed outside BrainSpace).
 - **Needs** and **Needed by**: shown when a plug-in works together with others (see below).
 - **Menu items**: the items the plug-in adds to the **Plug-ins** menu, with their shortcuts and a **Run** button (see
   below).
 - **The switch**: turns it on or off. Turning a plug-in on checks it first.
 - **Last check**: each step of its latest check with its result and time, and the error if a step failed.
 - **Errors while it ran**: problems it caused after it was turned on.
-- **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+- **Reload** (reads the plug-in's files again, restarts it and checks it; in developer mode this also happens by itself when its files change) and **Uninstall…**.
 
 Updating a plug-in you switched off leaves it off. A plug-in that BrainSpace turned off because it failed is turned on
 again when its update passes the check. A plug-in can name the oldest version of BrainSpace it works with; an older
 BrainSpace refuses to install it and says so.
+
+## Developer mode
+
+**Developer mode**, below the list, is for people who write plug-ins. It is off at first. While it is on, plug-ins that
+were copied in or changed outside BrainSpace run without asking you, and a changed plug-in is loaded again by itself.
+When you turn it off, plug-ins that changed meanwhile stop until you agree to them. The switch is only for this
+computer: it is not synced.
 
 ## Plug-ins that need other plug-ins
 

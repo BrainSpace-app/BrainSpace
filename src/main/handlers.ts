@@ -314,6 +314,9 @@ export function createHandlers(
     return folder ? plugins.stage(folder) : null
   })
   handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
+  handle('plugin:review', (id: string): Promise<InstallPreview> => plugins.review(id))
+  handle('plugin:developerMode', () => plugins.developerMode)
+  handle('plugin:setDeveloperMode', (on: boolean) => plugins.setDeveloperMode(on === true))
   handle('plugin:discardStaged', (token: string) => plugins.discardStaged(token))
   handle('plugin:notices', () => plugins.notices())
   handle('plugin:dismissNotice', (id: string) => plugins.dismissNotice(id))

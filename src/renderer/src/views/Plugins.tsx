@@ -4,6 +4,7 @@ import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, 
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
+import { SettingRow, SettingsSection, SettingsSwitch } from '../components/SettingsFields'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
@@ -20,7 +21,8 @@ const STATUS: Record<PluginStatus, { label: string; style: string }> = {
   checking: { label: 'Checking…', style: styles.statusChecking },
   failed: { label: 'Turned off: failed its check', style: styles.statusFailed },
   disabled: { label: 'Off', style: styles.statusDisabled },
-  waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking }
+  waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking },
+  unconfirmed: { label: 'Needs your agreement', style: styles.statusFailed }
 }
 
 const nameOf = (plugins: readonly PluginInfo[], id: string): string => plugins.find((p) => p.id === id)?.name ?? id
@@ -109,11 +111,14 @@ export function Plugins({ notify }: { notify: Notify }) {
               plugin={plugin}
               plugins={plugins}
               notify={notify}
+              onReview={() => void run(async () => setPreview(await window.api.pluginReview(plugin.id)))}
               onUninstall={() => setUninstalling(plugin)}
             />
           ))}
         </div>
       )}
+
+      <DeveloperMode notify={notify} />
 
       {preview && (
         <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
@@ -123,7 +128,37 @@ export function Plugins({ notify }: { notify: Notify }) {
   )
 }
 
-function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onUninstall: () => void }) {
+function DeveloperMode({ notify }: { notify: Notify }) {
+  const [on, setOn] = useState(false)
+  const run = useRun(notify)
+
+  useEffect(() => {
+    window.api.pluginDeveloperMode?.().then(setOn).catch((e) => notify(errorMessage(e), 'error'))
+  }, [notify])
+
+  const change = (next: boolean): void => {
+    setOn(next)
+    void run(() =>
+      window.api.pluginSetDeveloperMode(next).catch((e) => {
+        setOn(!next)
+        throw e
+      })
+    )
+  }
+
+  return (
+    <SettingsSection title="For plug-in authors">
+      <SettingRow
+        label="Developer mode"
+        description="Runs plug-ins that were copied in or changed outside BrainSpace without asking you; when you turn it off, those you have not agreed to stop until you do."
+      >
+        <SettingsSwitch checked={on} onCheckedChange={change} />
+      </SettingRow>
+    </SettingsSection>
+  )
+}
+
+function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onReview: () => void; onUninstall: () => void }) {
   const run = useRun(notify)
   const runItem = useRunMenuItem()
   const status = STATUS[plugin.status]
@@ -142,7 +177,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
         </div>
         <div className={styles.controls}>
           <span className={`${styles.status} ${status.style}`}>
-            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
+            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' || plugin.status === 'unconfirmed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
             {status.label}
           </span>
           <label className="switch">
@@ -160,6 +195,10 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
       </div>
 
       {plugin.description && <p className={styles.description}>{plugin.description}</p>}
+
+      {plugin.status === 'unconfirmed' && (
+        <p className={styles.description}>It was copied in or changed outside BrainSpace. It does not run until you agree.</p>
+      )}
 
       {(plugin.requires.length > 0 || plugin.neededBy.length > 0) && (
         <div className={`muted small ${styles.relations}`}>
@@ -259,6 +298,11 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
       )}
 
       <div className={styles.actions}>
+        {plugin.status === 'unconfirmed' && (
+          <Button size="sm" onClick={onReview}>
+            Review…
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={plugin.status === 'checking'} onClick={() => void run(() => window.api.pluginReload(plugin.id))}>
           <RefreshCwIcon /> Reload
         </Button>

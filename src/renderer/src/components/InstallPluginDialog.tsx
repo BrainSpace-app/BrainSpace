@@ -24,7 +24,7 @@ export function InstallPluginDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
-  const { installed, newPermissions } = preview
+  const { installed, newPermissions, inPlace } = preview
 
   const cancel = (): void => {
     if (busy) return
@@ -40,7 +40,7 @@ export function InstallPluginDialog({
 
   return (
     <Modal
-      title={`Install ${preview.name} ${preview.version}?`}
+      title={`${inPlace ? 'Run' : 'Install'} ${preview.name} ${preview.version}?`}
       onClose={cancel}
       footer={
         <>
@@ -49,7 +49,7 @@ export function InstallPluginDialog({
             Cancel
           </button>
           <button className="primary" disabled={busy} onClick={install}>
-            {busy ? 'Installing…' : 'Install'}
+            {inPlace ? (busy ? 'Starting…' : 'Agree and run') : busy ? 'Installing…' : 'Install'}
           </button>
         </>
       }
@@ -57,7 +57,12 @@ export function InstallPluginDialog({
       <div className={styles.body}>
         <p className={styles.author}>{preview.author ? `by ${preview.author}` : 'No author given'}</p>
         {preview.description && <p className={styles.description}>{preview.description}</p>}
-        {installed && (
+        {inPlace && (
+          <p className={styles.update}>
+            {installed ? `Its files changed outside BrainSpace since you agreed to version ${installed.version}.` : 'It was copied in from outside BrainSpace.'}
+          </p>
+        )}
+        {installed && !inPlace && (
           <p className={styles.update}>
             Update from {installed.version || 'an earlier version'} to {preview.version}
           </p>
