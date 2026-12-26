@@ -89,7 +89,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
 
   server.registerTool(
     'add_calendar_event',
-    { description: 'Add a lecture, exam, deadline, study block or other event to the calendar, optionally for a space. Returns it with its id.', inputSchema: fields },
+    { description: 'Add a lecture, exam, deadline, study block or other event to the calendar, optionally for a space. Returns it with its id.', inputSchema: fields, annotations: { destructiveHint: false } },
     (input) => {
       const event = eventOf(input, null)
       const undo_token = save(`Added "${event.title}" to the calendar`, (now) => [...now, event])
@@ -102,7 +102,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
     {
       description: 'Change a calendar event; only what you give changes. Changing a weekly series changes every week of it.',
       inputSchema: { id: z.string(), ...Object.fromEntries(Object.entries(fields).map(([key, schema]) => [key, schema.optional()])) },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: false, idempotentHint: true }
     },
     ({ id, ...input }) => {
       const event = eventOf(input, find(id))
@@ -115,7 +115,8 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
     'delete_calendar_event',
     {
       description: 'Delete a calendar event. For a weekly series, give only_date to take out one day and keep the rest.',
-      inputSchema: { id: z.string(), only_date: day.optional() }
+      inputSchema: { id: z.string(), only_date: day.optional() },
+      annotations: { destructiveHint: true }
     },
     ({ id, only_date }) => {
       const event = find(id)
@@ -127,7 +128,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
 
   server.registerTool(
     'undo_calendar_change',
-    { description: 'Take back a change of the calendar by the undo token its tool returned.', inputSchema: { undo_token: z.number().int() } },
+    { description: 'Take back a change of the calendar by the undo token its tool returned.', inputSchema: { undo_token: z.number().int() }, annotations: { destructiveHint: true } },
     ({ undo_token }) => {
       service.undoChange(undo_token)
       changed({ summary: 'Took back a change of the calendar' })

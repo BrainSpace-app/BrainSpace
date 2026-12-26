@@ -1,0 +1,3 @@
+.dialog[role='dialog'][role='dialog'] { z-index: 60; }
+.dialog h2 { overflow-wrap: anywhere; }
+.text { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }

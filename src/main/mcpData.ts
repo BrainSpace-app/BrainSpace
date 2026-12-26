@@ -56,7 +56,7 @@ export function registerDataTools(
   { files }: { files: boolean }
 ): void {
   const read = { readOnlyHint: true }
-  const writesFile = { readOnlyHint: false }
+  const writesFile = { readOnlyHint: false, destructiveHint: true }
   const deckId = z.number().int().describe('A deck id, from list_decks')
 
   server.registerTool(
@@ -82,7 +82,8 @@ export function registerDataTools(
     {
       description:
         'Import cards from CSV text into a deck: a header row with front and back columns (and tags, deck, types) or the columns front, back, tags, deck. Exact duplicates are skipped. Returns what was added.',
-      inputSchema: { csv: z.string().min(1), deck_id: deckId.describe('The deck cards without a deck column of their own go into') }
+      inputSchema: { csv: z.string().min(1), deck_id: deckId.describe('The deck cards without a deck column of their own go into') },
+      annotations: { destructiveHint: false }
     },
     ({ csv, deck_id }) => {
       const result = service.importText(csv, deck_id)
@@ -111,7 +112,8 @@ export function registerDataTools(
       'import_deck_file',
       {
         description: 'Import a deck file (.bsdeck) from this computer, with its progress where there is none here. Returns what it added and an undo token for undo_change.',
-        inputSchema: { path: z.string(), parent_deck_id: deckId.nullable().optional().describe('Put a new deck below this deck; leave out for the top level') }
+        inputSchema: { path: z.string(), parent_deck_id: deckId.nullable().optional().describe('Put a new deck below this deck; leave out for the top level') },
+        annotations: { destructiveHint: false }
       },
       async ({ path, parent_deck_id }) => {
         const { file } = readDeckFile(readFileSync(inFile(path, [EXTENSION])))
@@ -125,7 +127,8 @@ export function registerDataTools(
       'import_anki',
       {
         description: 'Import an Anki package (.apkg or .colpkg, at most 2 GB) from this computer: decks, cards, progress and images. One at a time; it can take a while.',
-        inputSchema: { path: z.string() }
+        inputSchema: { path: z.string() },
+        annotations: { destructiveHint: false }
       },
       async ({ path }) => {
         const result = await data.importAnki(inFile(path, ['apkg', 'colpkg']))
@@ -169,7 +172,8 @@ export function registerDataTools(
     'reschedule_card',
     {
       description: 'Move the day a card that is being studied is due: to a date ("2026-12-24"), a date and time, or a number of days from now. Cards that are new have no due date: study them first.',
-      inputSchema: { card_id: z.number().int(), due: z.union([z.string().describe('A date or date and time'), z.number().min(0).max(3650).describe('Days from now')]) }
+      inputSchema: { card_id: z.number().int(), due: z.union([z.string().describe('A date or date and time'), z.number().min(0).max(3650).describe('Days from now')]) },
+      annotations: { destructiveHint: false }
     },
     ({ card_id, due }) => {
       const card = service.getCard(card_id)
@@ -240,7 +244,7 @@ export function registerDataTools(
         ai_checks: z.boolean().optional().describe('Let an AI plug-in judge typed answers'),
         auto_ai: z.boolean().optional().describe('Make card types with AI for every card added in the app')
       },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: false, idempotentHint: true }
     },
     ({ on, enabled, type_any_card, ai_checks, auto_ai }) => {
       const now = readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
@@ -329,7 +333,7 @@ export function registerDataTools(
   if (files && data) {
     server.registerTool(
       'sync_now',
-      { description: 'Sync now, as the Sync now button in Settings does, and say how it went. Needs sync to be set up and unlocked.', annotations: { idempotentHint: true } },
+      { description: 'Sync now, as the Sync now button in Settings does, and say how it went. Needs sync to be set up and unlocked.', annotations: { destructiveHint: true, idempotentHint: true } },
       async () => {
         const status = await data.sync.now()
         const error = syncError(status)
@@ -343,7 +347,7 @@ export function registerDataTools(
       {
         description: 'Switch a plug-in on or off, as in Settings. A plug-in runs code with the permissions that list_plugins shows: ask the user before switching one on.',
         inputSchema: { plugin_id: z.string().min(1), enabled: z.boolean() },
-        annotations: { idempotentHint: true }
+        annotations: { destructiveHint: true, idempotentHint: true }
       },
       async ({ plugin_id, enabled }) => {
         if (!data.plugins.list().some((p) => p.id === plugin_id)) throw new Error(`There is no plug-in "${plugin_id}"; list_plugins shows them`)

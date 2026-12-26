@@ -104,6 +104,20 @@ matter, and a plug-in does not check that the note stayed as it read it. If you 
 over what the plug-in wrote. A plug-in can also add buttons above the notes editor that change the text of the open
 note; undo works for those changes ([[⌘Z]]).
 
+## When a plug-in asks to delete or replace something
+
+Some plug-ins let an AI work in BrainSpace. Before such an AI deletes something, replaces what you wrote, resets your
+progress or takes back an earlier change, BrainSpace asks you. The question names the plug-in and what would be lost,
+for example a deck and the number of its cards.
+
+- Choose **Don't allow** or press [[Esc]] to say no. Nothing is changed then, and the plug-in is told that you said no.
+- The button on the right, for example **Delete**, allows it this one time.
+- Without an answer within 2 minutes, nothing is changed.
+
+BrainSpace does not ask when the AI only reads, adds something, or makes a change that loses nothing you wrote, such as
+moving a card or changing tags. It also does not ask for what a plug-in does by itself, without these AI tools: see
+[Install only from people you trust](help:plugins#install-only-from-people-you-trust).
+
 ## What plug-ins are told
 
 A plug-in can be told when cards or decks are added, changed or deleted, when BrainSpace has started it, when you open a deck, a folder or a space

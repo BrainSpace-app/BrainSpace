@@ -6,7 +6,7 @@ import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, Pd
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
-import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginQuestion, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -784,6 +784,9 @@ export interface BrainSpaceApi {
   /** The plug-ins turned off that the user has not been told about yet. */
   pluginNotices(): Promise<PluginNotice[]>
   pluginDismissNotice(id: string): Promise<void>
+  pluginQuestion(): Promise<PluginQuestion | null>
+  answerPluginQuestion(id: string, allowed: boolean): Promise<void>
+  onPluginQuestion(handler: (question: PluginQuestion | null) => void): () => void
   /** Imports a file in a plug-in's format into the deck; asks for the file, null when cancelled. */
   importPlugin(pluginId: string, formatId: string, deckId: number): Promise<ImportResult | null>
   /** Exports a deck (null: all cards) in a plug-in's format; null when cancelled. */
