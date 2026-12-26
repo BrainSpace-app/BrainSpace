@@ -38,7 +38,7 @@ afterEach(() => {
 
 const show = (onSelectNote: (path: string | null) => void) =>
   act(() => {
-    root.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={onSelectNote} onOpenFullNote={() => {}} onClose={() => {}} notify={() => {}} />)
+    root.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={onSelectNote} onOpenFullNote={() => {}} notify={() => {}} />)
     return Promise.resolve()
   })
 
@@ -72,6 +72,19 @@ it('shows a change made to the note elsewhere, unless there is unsaved typing', 
   expect(view().state.doc.toString()).toBe('typed changed by a plug-in')
 })
 
+it('shows the note name before its folder in the selector', async () => {
+  const note = { kind: 'note' as const, path: 'Semester 3/Algorithmen/Bellman-Ford.md', name: 'Bellman-Ford' }
+  const folder = { kind: 'folder' as const, path: 'Semester 3/Algorithmen', name: 'Algorithmen', children: [note] }
+  window.api.noteTree = () =>
+    Promise.resolve([
+      { kind: 'folder', path: 'Semester 3', name: 'Semester 3', children: [folder] },
+      { kind: 'note', path: 'Inbox.md', name: 'Inbox' }
+    ])
+  await show(() => {})
+  const labels = () => [...host.querySelectorAll('select option')].map((option) => option.textContent)
+  await vi.waitFor(() => expect(labels()).toEqual(['Choose a note…', 'Bellman-Ford (Semester 3/Algorithmen)', 'Inbox']))
+})
+
 it('does not take a text read while newer typing was saved', async () => {
   await show(() => {})
   await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
@@ -96,7 +109,7 @@ it('keeps typing that could not be saved, and typing during the write, when a qu
   readNote.mockImplementation(() => Promise.resolve(onDisk))
   const ref = createRef<PdfSplitNoteHandle>()
   await act(() => {
-    root.render(<PdfSplitNote ref={ref} pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={() => {}} onOpenFullNote={() => {}} onClose={() => {}} notify={() => {}} />)
+    root.render(<PdfSplitNote ref={ref} pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={() => {}} onOpenFullNote={() => {}} notify={() => {}} />)
     return Promise.resolve()
   })
   await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())

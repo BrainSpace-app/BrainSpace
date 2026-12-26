@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Store } from '../../main/db'
+import { LEGACY_SYNC_TARGET, Store } from '../../main/db'
 import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { EncryptedCodec, type KeyStore } from '../crypto'
-import { deckDocId, SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
+import { DEFAULT_TARGET, deckDocId, SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
+import { safePath } from '../files'
 import { SnapshotConflict, WriteLimited } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
@@ -69,6 +70,18 @@ const count = (file: string, table: string): number => {
   }
 }
 const reviews = (d: Device): number => count(d.file, 'revlog')
+
+class PathCheckingTransport extends MemoryTransport {
+  override pull(doc: string, cursor: string | null) {
+    safePath(`docs/${doc}`)
+    return super.pull(doc, cursor)
+  }
+
+  override push(doc: string, update: Uint8Array) {
+    safePath(`docs/${doc}`)
+    return super.push(doc, update)
+  }
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-sync-'))
@@ -711,6 +724,133 @@ describe('the database', () => {
       expect(rows[0].uid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     }
     check.close()
+  })
+
+  it('gives a deck whose uid could name a path a new uid at start, so it no longer stops the sync', async () => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    const sub = a.service.createDeck('Chapter', imported.id)
+    a.service.addCard({ deckId: sub.id, front: 'q', back: 'a', tags: '' })
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    await expect(a.sync()).rejects.toThrow(/not a valid sync path/)
+    a.store.close()
+
+    const again = device('a again', a.file)
+    expect(count(a.file, `sync_docs WHERE doc_id LIKE '%/%'`)).toBe(0)
+    await again.sync()
+    const b = device('b')
+    await settle(again, b)
+    expect(names(b)).toEqual(['Default', 'Imported', 'Imported::Chapter'])
+    expect(cards(b, 'Imported::Chapter').map((c) => c.front)).toEqual(['q'])
+    const user = new Y.Doc()
+    for (const update of target.docs.get('user')!) Y.applyUpdate(user, unwrapUpdate(update).update)
+    expect([...user.getMap('docs').keys()].filter((id) => id.includes('/'))).toEqual([])
+  })
+
+  it.each([
+    ['a subdeck moved out of such a deck', 'Imported::Chapter', null],
+    ['such a deck moved below another one', 'Imported', 'Biology']
+  ])('sends the cards of %s when the move was not in the documents yet', async (_, moved, parent) => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    a.service.createDeck('Biology')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    const chapter = a.service.createDeck('Chapter', imported.id)
+    const section = a.service.createDeck('Section', chapter.id)
+    a.service.addCard({ deckId: section.id, front: 'q', back: 'a', tags: '' })
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    await expect(a.sync()).rejects.toThrow(/not a valid sync path/)
+    a.service.moveDeck(deckId(a, moved), parent === null ? null : deckId(a, parent))
+    a.store.close()
+
+    const again = device('a again', a.file)
+    const b = device('b')
+    await settle(again, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['q'])
+    expect(cards(again).map((c) => c.front)).toEqual(['q'])
+  })
+
+  it('renews such a deck once and keeps its answers', async () => {
+    const a = device('a')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    a.service.addCard({ deckId: imported.id, front: 'q', back: 'a', tags: '' })
+    now += MIN
+    a.service.answer(cardId(a, 'q'), 3)
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    a.store.close()
+
+    const uidOf = (d: Device): string => (d.store.connection().prepare(`SELECT uid FROM decks WHERE id = ?`).get(imported.id) as { uid: string }).uid
+    const second = device('a second', a.file)
+    const renewed = uidOf(second)
+    await second.sync()
+    second.store.close()
+    const third = device('a third', a.file)
+    expect(uidOf(third)).toBe(renewed)
+    expect(third.engine.hasWork()).toBe(false)
+    const b = device('b')
+    await settle(third, b)
+    expect(cards(b, 'Imported').map((c) => [c.front, c.reps])).toEqual([['q', 1]])
+    expect(reviews(b)).toBe(1)
+  })
+
+  it('drops such a document from a database made before each target had its own cursor', async () => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    await a.sync()
+    const imported = a.service.createDeck('Imported')
+    a.service.addCard({ deckId: imported.id, front: 'q', back: 'a', tags: '' })
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    await expect(a.sync()).rejects.toThrow(/not a valid sync path/)
+    a.store.connection().exec(`
+      ALTER TABLE sync_log ADD COLUMN pending INTEGER NOT NULL DEFAULT 1;
+      UPDATE sync_log SET pending = 0 WHERE source IS NOT NULL;
+      ALTER TABLE sync_log DROP COLUMN source;
+      ALTER TABLE sync_docs ADD COLUMN cursor TEXT;
+      DROP TABLE sync_cursors; DROP TABLE sync_sent; DROP TABLE sync_unsent;`)
+    a.store.close()
+
+    const again = device('a again', a.file)
+    for (const table of ['sync_docs', 'sync_log', 'sync_cursors', 'sync_sent', 'sync_unsent']) {
+      expect(count(a.file, `${table} WHERE doc_id LIKE '%/%'`)).toBe(0)
+    }
+    again.engine.rename(LEGACY_SYNC_TARGET, DEFAULT_TARGET)
+    await again.sync()
+    const b = device('b')
+    await settle(again, b)
+    expect(cards(b, 'Imported').map((c) => c.front)).toEqual(['q'])
+  })
+
+  it.each([
+    ['a subdeck with a uid that could name a path', 'Biology::Chapter', '/../../tmp/x'],
+    ['a deck with a space in its uid', 'Biology', 'my deck']
+  ])('keeps one deck when two devices already share %s', async (_, path, uid) => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    const biology = a.service.createDeck('Biology')
+    const chapter = a.service.createDeck('Chapter', biology.id)
+    a.service.addCard({ deckId: chapter.id, front: 'q', back: 'a', tags: '' })
+    const b = device('b')
+    await settle(a, b)
+    for (const d of [a, b]) d.store.connection().prepare(`UPDATE decks SET uid = ? WHERE id = ?`).run(uid, deckId(d, path))
+    await settle(a, b)
+    const before = [names(a), names(b)]
+    a.store.close()
+
+    const updated = device('a updated', a.file)
+    await settle(updated, b)
+    b.store.close()
+    const later = device('b updated', b.file)
+    await settle(updated, later)
+    expect([names(updated), names(later)]).toEqual(before)
+    expect(names(updated)).toEqual(['Biology', 'Biology::Chapter', 'Default'])
+    for (const d of [updated, later]) {
+      expect(cards(d, 'Biology::Chapter').map((c) => c.front)).toEqual(['q'])
+      expect(count(d.file, `decks WHERE uid = '${uid}'`)).toBe(1)
+    }
   })
 
   it('notes nothing while sync is not set up', () => {

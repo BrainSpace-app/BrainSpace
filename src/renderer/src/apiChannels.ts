@@ -190,6 +190,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     addPdfAnnotation: call('pdfs:addAnnotation'),
     updatePdfAnnotation: call('pdfs:updateAnnotation'),
     deletePdfAnnotation: call('pdfs:deleteAnnotation'),
+    restorePdfAnnotation: call('pdfs:restoreAnnotation'),
     searchPdfs: call('pdfs:search'),
 
     onPluginsChanged: on<void>('plugins:changed'),

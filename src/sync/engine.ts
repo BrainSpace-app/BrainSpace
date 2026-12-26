@@ -3,7 +3,7 @@ import type { Store } from '../main/db'
 import { storedConfig, storedLayout } from '../main/study'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
-import { isDeckUid } from '../shared/syncId'
+import { isDeckUid, isSendableDoc } from '../shared/syncId'
 import { Library, type LibraryHost, type LibraryProblem } from './library'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
@@ -762,6 +762,7 @@ export class SyncEngine {
     const unsent: [string, string][] = []
     this.transact(LOCAL, () => {
       const listed = this.user.getMap('docs')
+      for (const id of [...listed.keys()]) if (!isSendableDoc(id)) listed.delete(id)
       for (const root of tree.roots()) if (!listed.has(deckDocId(root.uid))) listed.set(deckDocId(root.uid), 1)
       const deckDocs = this.deckDocs()
       /** Takes the deck or card out of every document but `keep`; whether it was in another one. */

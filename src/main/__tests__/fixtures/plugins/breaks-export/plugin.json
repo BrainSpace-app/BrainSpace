@@ -1,4 +1,5 @@
 {
+  "api": 1,
   "id": "breaks-export",
   "name": "Breaks its export",
   "version": "1.0.0",
