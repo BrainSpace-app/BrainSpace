@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">BrainSpace</string>
     <string name="title_activity_main">BrainSpace</string>
-    <string name="package_name">io.github.brainspaceapp.brainspace</string>
-    <string name="custom_url_scheme">io.github.brainspaceapp.brainspace</string>
 </resources>
