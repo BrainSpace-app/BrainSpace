@@ -242,6 +242,34 @@ export interface PluginSettingsSection {
   render(props: { host: PluginHost }): ReactNode
 }
 
+export interface PluginServiceInfo {
+  pluginId: string
+  kind: string
+  id: string
+  title: string
+  info: unknown
+}
+
+export interface PluginServiceCall {
+  signal: AbortSignal
+  emit(part: unknown): void
+  ask(question: unknown): Promise<unknown>
+}
+
+export interface PluginService {
+  kind: string
+  id: string
+  title: string
+  info?: unknown
+  run(input: unknown, call: PluginServiceCall): Promise<unknown>
+}
+
+export interface PluginServiceCallOptions {
+  signal?: AbortSignal
+  onPart?(part: unknown): void
+  onAsk?(question: unknown): unknown
+}
+
 export interface PluginRegistrations {
   page(page: PluginPage): void
   nav(nav: PluginNav): void
@@ -282,6 +310,12 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  services: {
+    provide(service: PluginService): () => void
+    list(kind: string): PluginServiceInfo[]
+    call(target: { pluginId: string; kind: string; id: string }, input: unknown, options?: PluginServiceCallOptions): Promise<unknown>
+    onChanged(listener: () => void): () => void
+  }
   /**
    * What `activate` of a plug-in listed in the manifest's `requires` returned, once that has finished. Rejects for a
    * plug-in that is not listed, that has no window module, or that is not ready in 10 seconds.

@@ -53,7 +53,7 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   counts; right suggests Good, partly Hard, wrong Again), `register.graphView({ id, label, icon?, render({ graph, deckIds, host,
   selectedCardId, onSelectCard, onEditCard }) })` a view declared in `graphViews` (`graph` is a deep-frozen copy of `{ nodes, edges,
   topics, groups, method }` of the page's decks, `deckIds` those decks, null for all; also on the graph of a folder or a space), and `register.statsBlock({ id, title, render({ host, deck, deckIds, stats, heatmap }) })` a block declared in
-  `statsBlocks` (`deck` null; `deckIds` the decks of the numbers, null for all: the start page, or a space's Statistics module or a folder's statistics with their decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load.
+  `statsBlocks` (`deck` null; `deckIds` the decks of the numbers, null for all: the start page, or a space's Statistics module or a folder's statistics with their decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load. `api.services.provide({ kind, id, title, info?, run(input, call) })` offers a service (`service` in `extends`); any plug-in lists a kind with `api.services.list(kind)`, calls one with `api.services.call(target, input, { signal, onPart, onAsk })` and gets `api.services.onChanged`; plain data only (docs/plugins.md, 1.9).
 
 ## Card types, themes, sync targets
 
