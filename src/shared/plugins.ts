@@ -642,10 +642,13 @@ export interface InstallResult {
   error?: string
 }
 
+export type InstallSource = 'registry' | 'local'
+
 /** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
 export interface InstallPreview {
   /** Names the unpacked folder when it is installed or discarded. */
   token: string
+  source: InstallSource
   id: string
   name: string
   version: string

@@ -57,6 +57,7 @@ const failed: PluginInfo = {
 
 const preview: InstallPreview = {
   token: 'abc123',
+  source: 'local',
   id: 'voice',
   name: 'Voice quiz',
   version: '1.3.0',
@@ -288,6 +289,7 @@ describe('the plug-in manager', () => {
       expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)?.textContent).toBe('Install Voice quiz 1.3.0?')
       const text = dialog().textContent ?? ''
       expect(text).toContain('by Ada')
+      expect(text).toContain('From this computer.')
       expect(text).toContain('Study by voice.')
       expect(text).toContain('A plug-in is a program. It can do anything you can do on this computer')
       expect(text).toContain('Install it only if you trust who made it. BrainSpace cannot check that.')
@@ -297,6 +299,21 @@ describe('the plug-in manager', () => {
       expect(text).toContain('Update from 1.2.0 to 1.3.0')
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
       expect(api.pluginInstall).not.toHaveBeenCalled()
+    })
+
+    it('installs from the registry through the same confirmation, which names the source', async () => {
+      api.pluginRegistry = vi.fn(() => Promise.resolve([{ id: 'voice', name: 'Voice quiz', version: '1.3.0', author: 'Ada', description: '', tags: [], extends: [], permissions: [], repository: 'https://github.com/someone/voice', size: 1, deprecated: false, unavailable: null }]))
+      api.pluginStageFromRegistry = vi.fn(() => Promise.resolve({ ...preview, source: 'registry' }))
+      await show()
+      const browse = [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === 'Browse')!
+      await act(() => Promise.resolve(browse.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))))
+      await act(() => Promise.resolve())
+      await act(() => Promise.resolve(button('Update').click()))
+      expect(dialog().textContent).toContain('From the BrainSpace plug-in registry')
+      expect(api.pluginInstall).not.toHaveBeenCalled()
+      await act(() => Promise.resolve(inDialog('Install').click()))
+      expect(api.pluginInstall).toHaveBeenCalledWith('abc123')
+      expect(host.textContent).toContain('Voice quiz was updated from 1.2.0 to 1.3.0.')
     })
 
     it('says so when there is no author, and marks nothing as new for a plug-in that is not an update', async () => {

@@ -10,6 +10,7 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
+  type InstallSource,
   type Permission,
   type PluginCheck,
   type PluginInfo,
@@ -556,14 +557,14 @@ export class PluginManager implements Hooks {
   }
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
-  stage(source: string | Uint8Array): Promise<InstallPreview> {
+  stage(files: string | Uint8Array, source: InstallSource = 'local'): Promise<InstallPreview> {
     return Promise.resolve().then(() => {
-      const plugin = this.unpack(source)
+      const plugin = this.unpack(files)
       const token = randomUUID()
       const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
       timer.unref?.()
       this.staged.set(token, { plugin, timer })
-      return this.previewOf(token, plugin.manifest)
+      return this.previewOf(token, plugin.manifest, source)
     })
   }
 
@@ -937,11 +938,12 @@ export class PluginManager implements Hooks {
     return statSync(source).isDirectory() ? stageFolder(source, this.stagingDir) : stageArchive(readFileSync(source), this.stagingDir)
   }
 
-  private previewOf(token: string, manifest: PluginManifest): InstallPreview {
+  private previewOf(token: string, manifest: PluginManifest, source: InstallSource): InstallPreview {
     const current = this.entries.get(manifest.id)?.plugin?.manifest
     const before: Permission[] = current?.permissions ?? []
     return {
       token,
+      source,
       id: manifest.id,
       name: manifest.name,
       version: manifest.version,

@@ -1,0 +1,19 @@
+.root { display: grid; gap: var(--gap); }
+.search { position: relative; }
+.search svg { position: absolute; top: 50%; left: 0.8rem; width: 1.0667rem; height: 1.0667rem; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search input { padding-left: 2.4rem; }
+.message { display: flex; align-items: center; justify-content: center; gap: 0.5333rem; margin: 0; padding: 2.6667rem 1.3333rem; }
+.error { width: auto; }
+.errorText { color: var(--text); }
+.plugin { display: grid; gap: 0.6667rem; }
+.plugin p { margin: 0; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.0667rem; flex-wrap: wrap; }
+.title { display: grid; gap: 0.2667rem; min-width: 0; }
+.name { display: flex; align-items: baseline; gap: 0.6667rem; flex-wrap: wrap; margin: 0; font-size: 1.1333rem; }
+.version { color: var(--muted); font-size: 0.8667rem; font-weight: 500; }
+.author { color: var(--muted); font-size: 0.8667rem; }
+.actions { display: flex; align-items: center; gap: 0.5333rem; }
+.description { overflow-wrap: anywhere; }
+.unavailable { color: var(--again); font-size: 0.8667rem; }
+.permissions { display: grid; gap: 0.1333rem; margin: 0; padding-left: 1.1333rem; }
+.source { justify-self: start; padding-inline: 0; }

@@ -1,6 +1,7 @@
 .root { display: grid; gap: 1.2rem; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
 .headerActions { display: flex; gap: 0.5333rem; flex-wrap: wrap; }
+.installed { display: grid; gap: 1.2rem; }
 .result { width: auto; }
 .resultText { color: var(--text); }
 .list { display: grid; gap: var(--gap); }

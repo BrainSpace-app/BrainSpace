@@ -743,6 +743,12 @@ describe('installing after a look', () => {
     expect((await manager.stage(packFolder(folder))).id).toBe('ui-only')
   })
 
+  it('tells a plug-in from the registry apart from a local one', async () => {
+    const archive = packFolder(source('ui-only'))
+    expect((await manager.stage(archive)).source).toBe('local')
+    expect((await manager.stage(archive, 'registry')).source).toBe('registry')
+  })
+
   it('removes the unpacked folder when the user cancels, and a token works once', async () => {
     const { token } = await manager.stage(source('fake-hooks'))
     manager.discardStaged(token)

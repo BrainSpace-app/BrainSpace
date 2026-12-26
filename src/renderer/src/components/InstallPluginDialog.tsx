@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult } from '../../../shared/plugins'
+import { EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -9,6 +9,11 @@ import { Alert, AlertDescription } from './shadcn/alert'
 
 export const PLUGIN_WARNING =
   'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
+
+const SOURCES: Record<InstallSource, string> = {
+  registry: 'From the BrainSpace plug-in registry. The file is the one listed there, which does not make it safe.',
+  local: 'From this computer. BrainSpace does not know where it came from.'
+}
 
 /** The last look at an unpacked plug-in: nothing of it has run, and nothing is installed until the user agrees. */
 export function InstallPluginDialog({
@@ -56,6 +61,7 @@ export function InstallPluginDialog({
     >
       <div className={styles.body}>
         <p className={styles.author}>{preview.author ? `by ${preview.author}` : 'No author given'}</p>
+        <p className={styles.source}>{SOURCES[preview.source]}</p>
         {preview.description && <p className={styles.description}>{preview.description}</p>}
         {installed && (
           <p className={styles.update}>

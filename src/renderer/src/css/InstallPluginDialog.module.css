@@ -1,5 +1,6 @@
 .body { display: grid; gap: 0.9333rem; }
 .author { margin: 0; color: var(--muted); font-size: 0.8667rem; }
+.source { margin: 0; font-size: 0.8667rem; }
 .description { margin: 0; }
 .update { margin: 0; font-weight: 600; }
 .warning { width: auto; }

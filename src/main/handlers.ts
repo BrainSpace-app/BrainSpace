@@ -27,6 +27,7 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
+import { PluginRegistry } from './pluginRegistry'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
@@ -288,6 +289,7 @@ export function createHandlers(
   handle('sync:passwordLink', () => sync.serverPasswordLink())
   handle('sync:storage', () => sync.serverStorage())
 
+  const registry = new PluginRegistry({ appVersion, url: process.env.BRAINSPACE_PLUGIN_REGISTRY })
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
   handle('plugin:backgrounds', () => plugins.spaceBackgrounds())
@@ -313,6 +315,8 @@ export function createHandlers(
     })
     return folder ? plugins.stage(folder) : null
   })
+  handle('plugin:registry', () => registry.list())
+  handle('plugin:stageFromRegistry', async (id: string): Promise<InstallPreview> => plugins.stage(await registry.download(id), 'registry'))
   handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
   handle('plugin:discardStaged', (token: string) => plugins.discardStaged(token))
   handle('plugin:notices', () => plugins.notices())
