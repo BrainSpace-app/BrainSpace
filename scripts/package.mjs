@@ -9,8 +9,9 @@
 //            BrainSpace-<version>-linux-<arch>.AppImage       the app in one file (needs appimagetool)
 //            BrainSpace-<version>-linux-<arch>.AppImage.zsync for AppImageUpdate (not for a prerelease)
 //
-// Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and its update files
-// (.tar.zst, update.json; the app has no release.baseUrl, so nothing updates from them) are not release packages.
+// Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and the update files
+// for Linux are not release packages. On macOS and Windows the update files (stable-<os>-<arch>-*: the archive,
+// update.json and checksum.json) are copied as they are: the installed app updates itself from them.
 // The .deb, the AppImage and the Windows .zip are made from the update archive dist/stable-<os>-<arch>-*.tar.zst,
 // which holds the whole app (the folder in out/app/ is only a launcher that unpacks it on first start).
 //
@@ -20,7 +21,7 @@
 // skips the AppImage where it is not installed. The .deb needs dpkg-deb.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { zipSync } from 'fflate'
 import { appImageUpdateInformation } from './lib/appimage.mjs'
@@ -56,7 +57,23 @@ function unpackApp() {
   extractTarZst(distFile(new RegExp(`^stable-${os}-${arch}-.*\\.tar\\.zst$`)), dir)
   const entries = readdirSync(dir)
   if (entries.length !== 1) throw new Error(`expected one folder in the update archive, found ${entries.join(', ') || 'nothing'}`)
-  return join(dir, entries[0])
+  const app = join(dir, entries[0])
+  leaveUpdatesToOthers(app)
+  return app
+}
+
+function leaveUpdatesToOthers(app) {
+  const path = join(app, 'Resources', 'version.json')
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), updateAuthority: 'external' }))
+}
+
+function updateFiles() {
+  return ['update\\.json', 'checksum\\.json', '.*\\.tar\\.zst'].map((suffix) => {
+    const from = distFile(new RegExp(`^stable-${os}-${arch}-${suffix}$`))
+    const to = join(release, basename(from))
+    copyFileSync(from, to)
+    return to
+  })
 }
 
 const run = (cmd, args, env = {}, cwd = undefined) =>
@@ -198,10 +215,12 @@ const made = []
 if (os === 'macos') {
   made.push(join(release, name('.dmg')))
   copyFileSync(distFile(/\.dmg$/), made[0])
+  made.push(...updateFiles())
 } else if (os === 'win') {
   made.push(join(release, name('-Setup.zip')))
   copyFileSync(distFile(/-Setup\.zip$/), made[0])
   made.push(zip(unpackApp()))
+  made.push(...updateFiles())
 } else {
   const app = unpackApp()
   made.push(deb(app))
