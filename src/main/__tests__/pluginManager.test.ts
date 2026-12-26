@@ -19,6 +19,7 @@ let service: Service
 let manager: PluginManager
 let events: { name: string; payload: unknown }[]
 let appVersion: string | null
+let revoked: string[]
 
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
@@ -34,6 +35,7 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
+    revokeMcp: (id) => revoked.push(id),
     appVersion: () => Promise.resolve(appVersion),
     timing: { ...timing, ...change }
   })
@@ -44,6 +46,7 @@ beforeEach(() => {
   service = new Service(store)
   events = []
   appVersion = '1.0.0'
+  revoked = []
   manager = create()
 })
 afterEach(() => {
@@ -261,6 +264,24 @@ describe('turning on and off', () => {
     windowLoads()
     expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
     expect(manager.has('study.outcome')).toBe(true)
+  })
+
+  it('revokes the MCP token of a plug-in that is switched off or uninstalled, and not once it loaded', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    revoked = []
+    await manager.setEnabled('fake-hooks', false)
+    expect(revoked).toEqual(['fake-hooks'])
+    await manager.setEnabled('fake-hooks', true)
+    const beforeConfirm = revoked.length
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(revoked).toHaveLength(beforeConfirm)
+    const loaded = revoked.length
+    await manager.uninstall('fake-hooks', false)
+    expect(revoked).toHaveLength(loaded + 1)
+    expect(revoked.at(-1)).toBe('fake-hooks')
   })
 
   it('keeps a plug-in off that was turned off before the start, and does not run it', async () => {

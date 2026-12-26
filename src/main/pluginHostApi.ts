@@ -49,7 +49,7 @@ export interface HostContext {
   settings: PluginSettings
   mediaDir: string
   /** Where the internal MCP server listens, for plug-ins that let an AI use BrainSpace's tools. */
-  mcp: () => McpEndpoint | null | Promise<McpEndpoint | null>
+  mcp: (id: string) => McpEndpoint | null | Promise<McpEndpoint | null>
   /** Tells the window that cards, decks or notes changed. */
   changed: () => void
   /** Runs an exported handler of a plug-in this one requires; `from` is the caller. */
@@ -78,9 +78,9 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         return null
       case 'paths':
         return { data: ctx.settings.dir(id), media: ctx.mediaDir }
-      // the internal MCP server with its whole tool set, so a plug-in that gets this can do whatever those tools do
+      // the internal MCP server with the tools a plug-in's assistant gets, and a token of this plug-in's own
       case 'mcp':
-        return ctx.mcp()
+        return ctx.mcp(id)
       case 'changed':
         ctx.changed()
         return null
