@@ -343,6 +343,6 @@ ends the links for editing.
 
 **Only for me** is a folder in each shared space that the others do not get (`Private` on the disk). **Move to “Only for
 me”** and **Share with this space** in the menu of a deck, note, file or folder move it in and out; dragging something out
-asks first. An exported space does not contain the folder; **Save a copy…** does.
+asks first. Neither an exported space nor a copy made with **Save a copy…** contains the folder.
 
 [Shared spaces](help/shared-spaces.md) describes everything step by step, from setting up the server.
