@@ -159,15 +159,19 @@ export async function spaceToShare(mounts: readonly SharedSpaceMount[], root: Pi
 export const withoutPrivate = (mounts: readonly SharedSpaceMount[], folder: string): string =>
   mounts.some((mount) => isWithin(mount.path, folder)) ? `, without “${ONLY_FOR_ME}”` : ''
 
-export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string | null {
-  if (item.kind === 'image') return null
-  if (item.kind !== 'deck') return item.path
-  let deck = decks.find((one) => one.id === item.id)
+export function topDeck(decks: readonly DeckInfo[], id: number): DeckInfo | undefined {
+  let deck = decks.find((one) => one.id === id)
   while (deck && deck.parentId !== null) {
     const parent = deck.parentId
     deck = decks.find((one) => one.id === parent)
   }
-  return deck?.folderPath ?? null
+  return deck
+}
+
+export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string | null {
+  if (item.kind === 'image') return null
+  if (item.kind !== 'deck') return item.path
+  return topDeck(decks, item.id)?.folderPath ?? null
 }
 
 export function leavingTogether<T extends CarriedItem>(mounts: readonly SharedSpaceMount[], decks: readonly DeckInfo[], items: readonly T[], to: string, nameOf: (item: T) => string): Leaving {

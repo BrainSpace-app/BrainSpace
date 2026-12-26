@@ -126,11 +126,12 @@ import {
   placePath,
   preparePlace,
   SHARE_WITH_EVERYONE,
+  topDeck,
   useSharedSpaces,
   withoutPrivate,
   type PlacedItem
 } from '../sharedSpaces'
-import { PrivateMark } from './PrivateMark'
+import { PrivateMark, SharedMark } from './PrivateMark'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -508,6 +509,11 @@ export function SpaceView({
    * Runs a change of files and of the space as one step of the history, named by `label` from its result (null:
    * nothing happened). `also` adds how a change of files is taken back. Inside another such change it is part of it.
    */
+  const takeBack = async (steps: readonly Step[]): Promise<void> => {
+    const failed: unknown[] = []
+    for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
+    if (failed.length) throw failed[0]
+  }
   const asOneStep = async <T,>(label: (result: T) => string | null, work: (also: (step: Step) => void) => Promise<T> | T): Promise<T> => {
     const outer = batch.current
     const steps: Step[] = outer ?? []
@@ -524,15 +530,26 @@ export function SpaceView({
           pushUndo({
             label: named,
             space: folder,
-            undo: async () => {
-              const failed: unknown[] = []
-              for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
-              if (failed.length) throw failed[0]
-            }
+            undo: () => takeBack(steps)
           })
       }
     }
   }
+  const allOrNothing = (label: string, work: () => Promise<boolean>): Promise<boolean> =>
+    asOneStep(
+      (isDone) => (isDone ? label : null),
+      async () => {
+        const steps = batch.current ?? []
+        const start = steps.length
+        let isDone = false
+        try {
+          isDone = await work()
+          return isDone
+        } finally {
+          if (!isDone) await takeBack(steps.splice(start))
+        }
+      }
+    )
   const latest = useLatestUndo()
   /** What the Undo button takes back: the newest change, when it was made here or offered by a toast. */
   const latestChange = latest && (latest.space === undefined || latest.space === folder) ? latest : undefined
@@ -836,7 +853,13 @@ export function SpaceView({
     const item = itemOf(m)
     return item !== null && isKeptItem(item)
   }
-  const isOnlyForMe = (m: SpaceModule, group: SpaceGroup): boolean => isKeptContent(m) || (mount !== null && (group.private === true || m.private === true))
+  const isSharedItem = (item: Carried): boolean => sharedWith(sharedSpaces, placeOf(decks, item) ?? '') !== null
+  const isSharedContent = (m: SpaceModule): boolean => {
+    const item = itemOf(m)
+    return item !== null && isSharedItem(item)
+  }
+  const isMeantForMe = (m: SpaceModule, group: SpaceGroup): boolean => mount !== null && (group.private === true || m.private === true)
+  const isOnlyForMe = (m: SpaceModule, group: SpaceGroup): boolean => isKeptContent(m) || (isMeantForMe(m, group) && !isSharedContent(m))
   const markModule = (id: string, isPrivate: boolean): void =>
     setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id && (m.private === true) !== isPrivate ? withPrivate(m, isPrivate) : m)) })))
   const markGroup = (id: string, isPrivate: boolean): void => setGroups((all) => all.map((g) => (g.id === id ? withPrivate(g, isPrivate) : g)))
@@ -845,14 +868,22 @@ export function SpaceView({
   const choiceLabel = (what: string, isPrivate: boolean): string => `Made “${what}” ${isPrivate ? 'only for me' : 'shared'}`
   const choosing = async (what: string, isPrivate: boolean, work: () => Promise<boolean>): Promise<void> => {
     try {
-      const done = await asOneStep(() => choiceLabel(what, isPrivate), work)
+      const done = await allOrNothing(choiceLabel(what, isPrivate), work)
       if (done) tellChoice(what, isPrivate)
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
     }
   }
+  const itemsOf = (modules: readonly SpaceModule[]): Exclude<Carried, { kind: 'image' }>[] => outermost(modules.map(itemOf).filter((item) => item !== null), decks)
+  const refuses = (modules: readonly SpaceModule[]): boolean => {
+    const stuck = itemsOf(modules).find((item) => isSharedItem(item) && moveOf(sharedSpaces, placedItem(item)) === null)
+    if (!stuck) return false
+    const above = stuck.kind === 'deck' ? topDeck(decks, stuck.id) : undefined
+    notify(above ? `“${carriedName(stuck)}” goes with the deck above it. Make “${above.name}” only for you first.` : `“${carriedName(stuck)}” is the shared space itself and stays shared`, 'error')
+    return true
+  }
   const contentsOf = (modules: readonly SpaceModule[], areKept: boolean): Exclude<Carried, { kind: 'image' }>[] =>
-    outermost(modules.map(itemOf).filter((item) => item !== null), decks).filter((item) => isKeptItem(item) === areKept && moveOf(sharedSpaces, placedItem(item)) !== null)
+    itemsOf(modules).filter((item) => isKeptItem(item) === areKept && moveOf(sharedSpaces, placedItem(item)) !== null)
   const moveAll = async (items: readonly Carried[], into: string): Promise<boolean> => {
     let isDone = true
     for (const item of items) if (!(await moveInto(item, into, true))) isDone = false
@@ -865,15 +896,13 @@ export function SpaceView({
   const withinGroup = async (modules: readonly SpaceModule[], group: string, work: () => void): Promise<void> => {
     if (!isHiddenGroup(known.current.groups.find((g) => g.id === group))) return work()
     const shared = modules.filter((m) => !m.private && !isKeptContent(m))
+    if (refuses(shared)) return
     const label = modules.length === 1 ? `Moved “${titleOf(modules[0])}”` : `Added ${plural(modules.length, 'widget')}`
     try {
-      const isDone = await asOneStep(
-        () => label,
-        () => {
-          work()
-          return keepContents(shared)
-        }
-      )
+      const isDone = await allOrNothing(label, () => {
+        work()
+        return keepContents(shared)
+      })
       if (isDone && shared.length > 0) notify(nowOnlyForMe(shared.length === 1 ? titleOf(shared[0]) : shared.length, role !== 'read'))
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
@@ -882,6 +911,7 @@ export function SpaceView({
   const chooseForGroup = (group: SpaceGroup): void => {
     const isPrivate = !group.private
     const title = group.title || 'Untitled group'
+    if (isPrivate && refuses(group.modules)) return
     void choosing(title, isPrivate, async () => {
       const kept = group.modules.filter((m) => !m.private && isKeptContent(m))
       if (isPrivate) {
@@ -907,8 +937,8 @@ export function SpaceView({
   }
   const placeModule = (m: SpaceModule): MenuItem[] => {
     const group = known.current.groups.find((g) => g.modules.some((one) => one.id === m.id))
-    if (isHiddenGroup(group)) return []
     const item = itemOf(m)
+    if (isHiddenGroup(group)) return item && isSharedItem(item) ? placeContent(item, m) : []
     if (item && !(m.private && !isKeptItem(item))) {
       const items = placeContent(item, m)
       const isInSpace = sharedWith(sharedSpaces, placeOf(decks, item) ?? '')?.doc === mount?.doc
@@ -2141,7 +2171,7 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
-                      {isOnlyForMe(m, group) && <PrivateMark corner />}
+                      {isOnlyForMe(m, group) ? <PrivateMark corner /> : isMeantForMe(m, group) && <SharedMark corner />}
                       {sharedSpaces.length > 0 && m.kind === 'deck' && <WorkerMark corner deckId={m.deckId} />}
                       {sharedSpaces.length > 0 && (m.kind === 'note' || m.kind === 'file') && <WorkerMark corner path={m.path} />}
                       {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}

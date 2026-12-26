@@ -224,7 +224,8 @@ marks what is only for you. It syncs to your own devices only.
 is shared, unless it was only for you on its own.
 
 **Decks, notes, files and folders** move into the folder **Only for me** of the space. Their widgets keep their place on your
-page. A subdeck goes with the deck above it.
+page. A subdeck goes with the deck above it, so you cannot keep it for yourself on its own. Two small people instead of the
+lock mark something in such a group that the others still have.
 
 What you shared before stays in the encrypted history of the space that the others already have on their devices; the app
 does not show it there, but someone with technical knowledge could get it out.

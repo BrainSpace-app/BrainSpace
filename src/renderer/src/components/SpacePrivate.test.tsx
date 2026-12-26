@@ -118,6 +118,7 @@ const reread = async (): Promise<void> => {
 const module = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-module="${id}"]`)!
 const heading = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-group="${id}"] h2`)!.parentElement!
 const hasMark = (element: HTMLElement): boolean => element.querySelector('[aria-label="Only for you"]') !== null
+const hasSharedMark = (element: HTMLElement): boolean => element.querySelector('[aria-label="Shared with everyone here"]') !== null
 const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
 const menuOf = async (element: HTMLElement): Promise<string[]> => {
   act(() => void element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
@@ -297,6 +298,55 @@ describe('a group', () => {
     await drop(host.querySelector('[data-group="mine"]')!, { kind: 'note', path: 'Algebra/Week 1/Sums.md' })
     expect(stored.groups[1].modules[1]).toMatchObject({ path: 'Algebra/Private/Sums.md' })
     expect(notify).toHaveBeenLastCalledWith('“Sums” is only for you now. The others no longer have it.')
+  })
+
+  it('refuses a subdeck, as the deck above it decides', async () => {
+    stored = { ...stored, groups: [stored.groups[0], { id: 'mine', title: 'Mine', collapsed: false, private: true, modules: [] }] }
+    await open()
+    const before = stored
+    await drop(host.querySelector('[data-group="mine"]')!, { kind: 'deck', id: 3 })
+    expect(stored).toEqual(before)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('“Subgroups” goes with the deck above it. Make “Groups” only for you first.', 'error')
+    notify.mockClear()
+    await choose(heading('ours'), 'Only for me')
+    expect(stored).toEqual(before)
+    expect(notes.has('Algebra/Rings.md')).toBe(true)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('“Subgroups” goes with the deck above it. Make “Groups” only for you first.', 'error')
+  })
+
+  it('takes a subdeck along with the deck above it', async () => {
+    stored = { ...stored, groups: [{ ...stored.groups[0], modules: [widget('top', { kind: 'deck', deckId: 1 }), widget('sub', { kind: 'deck', deckId: 3 })] }] }
+    await open()
+    await choose(heading('ours'), 'Only for me')
+    expect(stored.groups[0].private).toBe(true)
+    expect(decks[0].folderPath).toBe('Algebra/Private')
+    expect(hasMark(module('sub'))).toBe(true)
+  })
+
+  it('stays shared, with everything where it was, when one of its contents cannot be moved', async () => {
+    stored = { ...stored, groups: [stored.groups[0], { ...stored.groups[1], modules: [widget('rings2', { kind: 'note', path: 'Algebra/Rings.md' }), widget('fields', { kind: 'deck', deckId: 2 })] }] }
+    ;(window as unknown as { api: { moveDeckToFolder: unknown } }).api.moveDeckToFolder = () => Promise.reject(new Error('The disk is full'))
+    await open()
+    const before = stored
+    await choose(heading('week'), 'Only for me')
+    expect(stored.groups).toEqual(before.groups)
+    expect(notes.has('Algebra/Rings.md')).toBe(true)
+    expect(hasMark(heading('week'))).toBe(false)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('The disk is full', 'error')
+  })
+
+  it('marks what is still shared in it, and lets it be kept', async () => {
+    stored = { ...stored, groups: [{ id: 'mine', title: 'Mine', collapsed: false, private: true, modules: stored.groups[0].modules }] }
+    await open()
+    expect(hasMark(module('plan'))).toBe(true)
+    for (const id of ['rings', 'sub']) {
+      expect(hasMark(module(id))).toBe(false)
+      expect(hasSharedMark(module(id))).toBe(true)
+    }
+    await choose(module('rings'), 'Only for me')
+    expect(find('rings')).toMatchObject({ path: 'Algebra/Private/Rings.md' })
+    expect(hasMark(module('rings'))).toBe(true)
+    expect(hasSharedMark(module('rings'))).toBe(false)
   })
 
   it('keeps a new note private, and never puts one meant for the space into a private group', async () => {
