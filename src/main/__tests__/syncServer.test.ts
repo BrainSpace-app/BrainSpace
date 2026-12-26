@@ -7,11 +7,13 @@ import { available, fillInSignIn, startTestServer, type TestServer } from '../..
 import type { EncryptedCodec } from '../../sync/crypto'
 import { account, ServerClient, type Tokens } from '../../sync/server'
 import { sha256 } from '../../sync/transport'
+import { linkUrl, newLinkId, newLinkSecret } from '../../sync/spaceLinks'
 import { Store } from '../db'
 import { readSpaces } from '../../shared/spaces'
 import { DiskLibrary } from '../library'
 import { MediaStore } from '../media'
 import { Notes } from '../notes'
+import { MemorySecrets } from '../secrets'
 import { Service } from '../service'
 import { SYNC_SETTING, SyncController, type SyncDeps } from '../sync'
 
@@ -54,7 +56,7 @@ const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path
 
 describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim', 'lib'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'zoe', 'kim', 'lib', 'new'])
   }, 180_000)
   afterAll(async () => {
     await server?.stop()
@@ -276,6 +278,57 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await expect(account(new ServerClient({ url: server.url, tokens: tokensB, onTokens: () => {} }))).rejects.toThrow(/signed out/i)
     // and the sync with the server is off here
     await expect(a.sync.shareInfo(1)).resolves.toMatchObject({ available: false })
+  })
+
+  const linkOn = (url: string): string => linkUrl({ serverUrl: url, id: newLinkId(), secret: newLinkSecret() })
+
+  it('signs a new person in once for a join link, and shows the app again', async () => {
+    let [pages, shown] = [0, 0]
+    const a: Device = device('link-new', 'new', undefined, {
+      showApp: () => void shown++,
+      openExternal: (page) => {
+        pages++
+        void fillInSignIn(page, 'new', 'password of new').then((back) => fetch(back))
+      }
+    })
+    const link = linkOn(server.url)
+    expect(await a.sync.sharedSpaceOpenLink(link)).toMatchObject({ next: 'connect', signedIn: null })
+    const found = await a.sync.signIn(server.url, 'browser')
+    expect(shown).toBe(1)
+    expect(await a.sync.sharedSpaceOpenLink(link)).toMatchObject({ next: 'connect', signedIn: found })
+    expect(await a.sync.sharedSpaceOpenLink(linkOn('https://other.example.org'))).toMatchObject({ next: 'connect', signedIn: null })
+    await a.sync.connect({ target: found.target, password: 'the sync password' })
+    await expect(a.sync.sharedSpaceOpenLink(link)).rejects.toThrow(/link/i)
+    expect(pages).toBe(1)
+  })
+
+  it('goes straight to the link after a start, with the secrets from the keychain', async () => {
+    const secrets = new MemorySecrets()
+    const a = device('link-start', 'new', undefined, { secrets })
+    const { target } = await a.sync.signIn(server.url, 'browser')
+    await a.sync.connect({ target, password: 'the sync password' })
+    await a.sync.stop()
+
+    const started = device('link-start', 'new', undefined, { secrets })
+    await expect(started.sync.sharedSpaceOpenLink(linkOn(`${server.url.toUpperCase().replace('HTTP', 'http')}/`))).rejects.toThrow(/link/i)
+    expect(started.sync.status().server).toMatchObject({ locked: null, signedOut: false })
+    const mine = (await started.sync.serverSessions()).find((s) => s.current)!
+    await started.sync.stop()
+
+    const late = device('link-start', 'new', undefined, { secrets })
+    const other = device('link-start-2', 'new')
+    await other.sync.connect({ target: (await other.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    await other.sync.endServerSession(mine.id)
+    await expect(late.sync.sharedSpaceOpenLink(linkOn(server.url))).rejects.toThrow()
+    expect(late.sync.status().server.signedOut).toBe(true)
+    await late.sync.stop()
+
+    const lost = device('link-start', 'new', undefined, { secrets: new MemorySecrets() })
+    expect(await lost.sync.sharedSpaceOpenLink(linkOn(server.url))).toMatchObject({ next: 'unlock' })
+    expect(lost.sync.status().server).toMatchObject({ locked: { syncPassword: true }, signedOut: true })
+    expect((await lost.sync.signInAgain('browser')).server).toMatchObject({ locked: { syncPassword: true }, signedOut: false })
+    expect((await lost.sync.unlock('server', { password: 'the sync password', webdavPassword: null })).server).toMatchObject({ locked: null, error: null })
+    await expect(lost.sync.sharedSpaceOpenLink(linkOn(server.url))).rejects.toThrow(/link/i)
   })
 
   it('signs a signed-out device in again and goes on where it stopped', async () => {

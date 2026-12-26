@@ -201,6 +201,7 @@ const sync = new SyncController({
     }
   },
   openExternal: (url) => void Utils.openExternal(url),
+  showApp: () => win?.activate(),
   // a readable name for this device in the server's list of sign-ins
   deviceName: () => hostname() || platform()
 })

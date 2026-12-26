@@ -109,6 +109,7 @@ export interface SyncDeps {
   openLogin?: (url: string, onClosed: () => void) => () => void
   /** Opens an address in the system's browser, to sign in there instead. */
   openExternal?: (url: string) => void
+  showApp?: () => void
   /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
   deviceName?: () => string
   /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
@@ -173,7 +174,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
 
 export class SyncController extends SyncCore {
   constructor(deps: SyncDeps) {
-    const { store, service, emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, deviceName, clock, fetch } = deps
-    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, deviceName, clock, fetch })
+    const { store, service, emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, showApp, deviceName, clock, fetch } = deps
+    super({ store, service, platform: desktopPlatform(deps), emit, changed, onPresence, onSharedSpaces, onSpaceActivity, onLiveNote, openLogin, openExternal, showApp, deviceName, clock, fetch })
   }
 }
