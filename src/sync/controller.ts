@@ -996,11 +996,14 @@ export class SyncCore {
    * Syncs now (with the given places, else with every one set up), or waits for the sync that is running when it
    * covers them; a place it does not cover is synced after it. Errors show in the status.
    */
-  now(places?: readonly SyncPlace[]): Promise<SyncStatus> {
-    const wanted = places ?? this.connected()
+  now(places: readonly SyncPlace[] = this.connected()): Promise<SyncStatus> {
+    if (!this.running) this.readEverything()
+    return this.syncChanges(places)
+  }
+
+  private syncChanges(wanted: readonly SyncPlace[]): Promise<SyncStatus> {
     if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
     if (!this.running) {
-      if (!places) this.readEverything()
       this.runningPlaces = wanted
       this.running = this.runMeasured(wanted).finally(() => {
         this.running = null
@@ -1042,7 +1045,9 @@ export class SyncCore {
     // a rekey that did not finish is retried before anything is written to the document
     if (places.includes('server')) {
       await this.retryPendingRekeys()
+      const before = JSON.stringify(this.sharedMounts())
       await this.spaces.beforeSync()
+      if (JSON.stringify(this.sharedMounts()) !== before) this.readEverything()
     }
     for (const place of places) changed = (await this.syncWith(place)) || changed
     if (places.includes('server') && this.config.server) await this.decideDecks()
@@ -1708,6 +1713,7 @@ export class SyncCore {
     const result = Promise.resolve().then(work)
     this.runningPlaces = []
     this.running = result.then(() => {}, () => {}).finally(() => {
+      this.readEverything()
       this.running = null
     })
     return result
@@ -1937,7 +1943,7 @@ export class SyncCore {
     if (!this.timer || !this.connected().includes('server') || this.locked('server') || this.clock() < server.nextAt) return
     const wasTouched = this.filesTouched
     this.filesTouched = false
-    if (server.poked || (wasTouched && this.engine.libraryChanged()) || this.engine.hasWork([this.target('server')])) await this.now(['server'])
+    if (server.poked || (wasTouched && this.engine.libraryChanged()) || this.engine.hasWork([this.target('server')])) await this.syncChanges(['server'])
   }
 
   private workers: SpaceWorkers | null = null
@@ -2165,7 +2171,7 @@ export class SyncCore {
       return live.poked || now - live.lastAttempt >= interval || libraryChanged() || this.engine.hasWork([this.target(place)])
     })
     if (due.includes('server') && now - this.live.server.lastAttempt >= LIVE_INTERVAL_MS) this.readEverything()
-    if (due.length) void this.now(due)
+    if (due.length) void this.syncChanges(due)
   }
 
   /** Stops the background sync; waits for a running one to end. */
