@@ -567,7 +567,7 @@ it('puts only plug-in widgets on offer and stored images in a space', () => {
   registerSpaceTools(
     { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
     service,
-    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }] },
+    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', pluginName: 'Clock', id: 'time', title: 'Time' }] },
     () => {},
     { hasImage: (name) => name === 'there.png' }
   )
