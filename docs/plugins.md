@@ -870,7 +870,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   and `statsBlocks` declare (an id that is not declared fails the load), as described in 1.11, 1.13 and 1.14. Each
   part sits in an error boundary like the others.
 - A window module that throws in `activate`, loads slowly (20 seconds) or registers a point it did not declare fails
-  the window check and the plug-in is turned off with that message.
+  the window check and the plug-in is turned off with that message. The 20 seconds start once the window has loaded the
+  plug-ins it requires.
 
 ### 4.7 Build, install, reload, pack
 
