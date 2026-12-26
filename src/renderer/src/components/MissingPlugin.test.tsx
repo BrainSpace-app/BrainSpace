@@ -33,7 +33,7 @@ afterEach(() => {
   setPluginInfos([])
 })
 
-const info = (rest: Partial<PluginInfo>): Partial<PluginInfo> => ({ id: 'word-cloud', name: 'Cloud of words', enabled: true, status: 'ok', waitingReason: null, ...rest })
+const info = (rest: Partial<PluginInfo>): Partial<PluginInfo> => ({ id: 'word-cloud', name: 'Cloud of words', enabled: true, status: 'ok', hasUi: true, waitingReason: null, ...rest })
 
 it('names a plug-in that is not installed as it was called where the widget was added', async () => {
   expect(await show([], 'Cloud of words')).toBe('Cloud of wordsThis plug-in is not installed here.')
@@ -57,7 +57,10 @@ it('says nothing while the plug-in starts', async () => {
   expect(await show([info({ status: 'checking' })])).toBe('')
   act(() => setPluginInfos([info({}) as PluginInfo]))
   expect(host.textContent).toBe('')
-  registry.markLoaded('word-cloud', Date.now())
-  act(() => setPluginInfos([info({}) as PluginInfo]))
+  act(() => registry.markLoaded('word-cloud'))
   expect(host.textContent).toContain('does not have this widget')
+})
+
+it('says that a plug-in without a window part does not have the widget', async () => {
+  expect(await show([info({ hasUi: false })])).toContain('does not have this widget')
 })

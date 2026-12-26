@@ -111,6 +111,7 @@ export class Registry {
 
   markLoaded(pluginId: string, at = Date.now()): void {
     this.loadedAt.set(pluginId, at)
+    this.emit()
   }
 
   /** When the plug-in's module finished loading (epoch ms), or undefined. */

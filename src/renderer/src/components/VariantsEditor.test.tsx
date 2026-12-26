@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { Variant } from '../../../shared/cardTypes'
+import type { PluginInfo } from '../../../shared/plugins'
+import { setPluginInfos } from '../plugins/info'
+import { registry } from '../plugins/registry'
 import { VariantsEditor } from './VariantsEditor'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -27,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
 const click = (label: string): void => {
@@ -88,4 +92,20 @@ it('scrolls each card type that is opened into view, but not while typing in it'
   click('Matching')
   expect(scroll).toHaveBeenCalledTimes(2)
   scroll.mockRestore()
+})
+
+it('says why the card type of a plug-in is missing, and nothing while the plug-in starts', () => {
+  const quiz: Variant = { type: 'plugin', plugin: 'quiz', kind: 'map', data: {} }
+  const showWith = (...infos: Partial<PluginInfo>[]): void => act(() => setPluginInfos(infos as PluginInfo[]))
+  const running: Partial<PluginInfo> = { id: 'quiz', name: 'Quiz maps', enabled: true, status: 'ok', hasUi: true, cardTypes: [], extends: [] }
+  act(() => root.render(<VariantsEditor front="f" back="b" variants={[quiz]} onChange={onChange} notify={() => {}} />))
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label^="Open"]')!.click())
+  showWith()
+  expect(host.textContent).toContain('This card type is from “Quiz”. This plug-in is not installed here.')
+  showWith({ ...running, enabled: false, status: 'disabled' })
+  expect(host.textContent).toContain('This card type is from “Quiz maps”. This plug-in is turned off.')
+  showWith(running)
+  expect(host.textContent).not.toContain('This card type is from')
+  act(() => registry.markLoaded('quiz'))
+  expect(host.textContent).toContain('This version of the plug-in does not have this card type.')
 })
