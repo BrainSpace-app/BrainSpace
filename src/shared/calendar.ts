@@ -202,3 +202,36 @@ export const relocateCalendar = (events: CalendarEvent[], from: string, to: stri
 /** The events after a space became a plain folder again: those of that space belong to none. */
 export const leaveSpace = (events: CalendarEvent[], space: string): CalendarEvent[] =>
   events.some((e) => e.space === space) ? events.map((e) => (e.space === space ? { ...e, space: null } : e)) : events
+
+export interface CalendarChange {
+  upsert: CalendarEvent[]
+  remove: string[]
+}
+
+export function readCalendarChange(value: unknown): CalendarChange {
+  const change = value as { upsert?: unknown; remove?: unknown } | null
+  if (!change || typeof change !== 'object' || !Array.isArray(change.upsert)) throw new Error('A calendar change needs a list of events in upsert')
+  if (!Array.isArray(change.remove) || !change.remove.every((id) => typeof id === 'string')) throw new Error('A calendar change needs a list of ids in remove')
+  const upsert = readCalendarEvents(change.upsert)
+  if (upsert.length !== change.upsert.length) throw new Error('A calendar change has an event that is not valid, or an id twice')
+  return { upsert, remove: change.remove }
+}
+
+const idOf = (raw: unknown): string | undefined => {
+  const id = (raw as { id?: unknown } | null)?.id
+  return typeof id === 'string' ? id : undefined
+}
+
+export function applyCalendarChange(stored: unknown, { upsert, remove }: CalendarChange): unknown[] {
+  const current = Array.isArray(stored) ? (stored as unknown[]) : []
+  const removed = new Set(remove)
+  const replaced = new Map(upsert.map((event) => [event.id, event]))
+  const kept = current.flatMap((raw) => {
+    const id = idOf(raw)
+    if (id !== undefined && removed.has(id)) return []
+    const next = id === undefined ? undefined : replaced.get(id)
+    return [next ?? raw]
+  })
+  const present = new Set(kept.map(idOf))
+  return [...kept, ...upsert.filter((event) => !present.has(event.id))]
+}

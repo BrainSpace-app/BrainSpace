@@ -206,7 +206,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
     const alive = (): boolean => run.current === token
     try {
       for (;;) {
-        const session = await api.app.study(deckId)
+        const session = await api.calls.study(deckId)
         if (!alive()) return
         setCounts(session.counts)
         if (!session.item) {
@@ -232,7 +232,7 @@ export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi
         language.current = q.language
         const r = await askCard(token, card, q)
         if (r === null || !alive()) return
-        const { leech } = await api.app.answer(card.card.id, r, Date.now() - shownAt)
+        const { leech } = await api.calls.answer(card.card.id, r, Date.now() - shownAt)
         if (leech) host.notify('Leech: this card keeps being forgotten, so it got the tag “leech”.')
         questions.current.delete(card.card.id)
         void host.reload()

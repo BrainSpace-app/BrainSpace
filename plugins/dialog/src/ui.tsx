@@ -13,7 +13,7 @@ const due = (deck: DeckInfo): number => deck.counts.new + deck.counts.learning +
 
 export function activate(api: PluginUiApi): void {
   // the app's media address, for the card images this module shows (its own copy of shared/api.ts)
-  void api.app.mediaBase().then(setMediaBase)
+  void api.calls.mediaBase().then(setMediaBase)
 
   api.register.page({
     id: 'dialog',

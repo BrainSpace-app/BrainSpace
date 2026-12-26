@@ -5,6 +5,7 @@ import * as jsxRuntime from 'react/jsx-runtime'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
 import type { PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
 import { errorMessage } from '../util'
+import { pluginCallsOf } from './calls'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
 import { hasReportedFailure } from './report'
@@ -159,6 +160,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
       return off
     },
     app: window.api,
+    calls: pluginCallsOf(window.api),
     settings: {
       all: () => window.api.pluginSettings(id),
       set: (key, value) => window.api.pluginSetSetting(id, key, value)

@@ -463,9 +463,9 @@ trust. These are the facts behind that sentence.
   protects the app's data, not the computer.
 - **A plug-in's menu shortcuts cannot replace the app's.** The app's own and the system's shortcuts always win, and
   each plug-in may list at most 20 menu items (1.10).
-- **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
-  object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
-  reading the page.
+- **A plug-in's window module runs inside the app's own window.** It gets `api.calls`, a small documented set of
+  named calls (4.6), and `api.app`, the whole app API (the same object as `window.api`), which is internal, has no
+  version and is outdated. It can do whatever the window can do, including reading the page.
 - **The manifest's `permissions` are declarations, not enforced.** BrainSpace shows them before installing so the
   user knows what the author says the plug-in does; nothing stops a plug-in from doing more.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
@@ -568,8 +568,9 @@ Paths must stay inside the folder; the files named must exist. Declaring `mcpToo
 
 The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
-(`window.api`), has no version and can change with any release of BrainSpace. A plug-in that uses `api.app` can break
-when the app changes; keep such use small and in one place.
+(`window.api`), is outdated, has no version and can change with any release of BrainSpace. A plug-in that uses
+`api.app` can break when the app changes. Use `api.calls` (4.6) instead: its calls are covered by `api`, as described
+there.
 
 ### 4.3 The extension points and what each one needs
 
@@ -840,9 +841,32 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 
 ### 4.6 What the window module can do
 
-- `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `app` (the app's API,
-  `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
-  `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+- `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `calls` (the app's
+  calls, below), `app` (the app's API, `window.api`: outdated, internal, unversioned, see 4.2), `settings.all()` and
+  `settings.set()` (the visible settings), `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+- `api.calls` is the way to reach the app. Each call takes plain arguments and answers with plain data (a `Blob` and a
+  `Uint8Array` too), so the same calls can later go over a message bridge:
+  - `mediaBase()`: the address the app serves card images and media from.
+  - `study(deckId)`: the study session of a deck, as the study page gets it; `answer(cardId, rating, takenMs)` answers a
+    card with rating 1 (Again) to 4 (Easy), `takenMs` being the time it took to answer.
+  - `heatmap(deckIds)`: the study days of the decks (`null` for all decks).
+  - `setDeckLook(deckId, { icon, cover, description })`, `saveImage(name, data)` (returns the name to use in the look),
+    `moveDeckToFolder(deckId, folder)` (`null` for no folder).
+  - `noteTree()`, `saveNoteFile(folder, name, file)`, `saveNoteImage(path, mediaType, base64)` and `openNoteFile(path)`
+    work with the notes folder.
+  - `openExternal(url)` opens an `http:` or `https:` address in the system's browser. Any other address
+    (`file:`, `mailto:`, `javascript:`, text that is not an address) is refused with an error.
+  - `spaces()`: the spaces by folder path, each with its groups and their modules. A module has its `kind`, and for a
+    plug-in block its `pluginId` and `blockId`. Nothing else of a space is given.
+  - `calendarEntries()`: the calendar events the app keeps, those it can read.
+  - `changeCalendarEntries({ upsert, remove })`: in one step, against the stored calendar, puts each event of `upsert`
+    in the place of the event with its id (or adds it) and takes out the events whose ids are in `remove`. Anything else
+    than a list of valid events and a list of ids is refused. The other stored events stay as they are, so a change that
+    the user or another plug-in made to them is not lost. The limit: the app's own calendar saves the whole list it
+    shows, so an edit made in that window while a plug-in changes the calendar can take the plug-in's change out again.
+  - The app's settings as a whole are not given: `spaces()` and `calendarEntries()` give only their parts.
+- **Changing the calls.** Adding a call, or an optional argument, is fine at any time. Removing a call, or changing what
+  it takes or answers, needs a higher `api` number. The app keeps the old calls for the plug-ins that use `api: 1`.
 - A module may also export `deactivate()`. It is called when the plug-in is unloaded or reloaded, or fails to load,
   so that it can stop timers and remove listeners it added itself. After that, `api.on` and `api.register` calls of
   that instance are ignored.
@@ -937,7 +961,7 @@ To test your own plug-in:
 - Long work reports progress or runs in the background; a window request that takes more than 120 seconds fails.
 - The settings section renders only its content (the app draws the panel and the title).
 - Do not import large app components just for a small piece of UI; the window loads your `ui.js` when it starts.
-- Keep use of `api.app` small: it is not versioned.
+- Use `api.calls` rather than `api.app`: `api.app` is outdated and not versioned.
 - A handler that calls `plugin.call` catches the error: during the checks (and while the other plug-in is off or
   waiting) the call fails. The same goes for `api.require` in `activate`, which rejects when the other module is not
   ready.
