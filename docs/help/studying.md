@@ -33,8 +33,12 @@ this off in the [deck options](help:studying#deck-options).
 - Learning cards that are due right now come first.
 - Then reviews and new cards. New cards are spread evenly between the reviews, so you don't get all
   of them at the start or the end.
-- Reviews are taken by the day they became due, in random order within a day. New cards come deck by
-  deck, in the order you added them.
+- Reviews are taken by the day they became due, in random order within a day. New cards come in the
+  order you added them, one subdeck after the other.
+- When you study several decks together (a folder, a space or **Home**), the decks take turns. A deck with
+  more cards left today comes up more often, so that all decks run out at about the same time. A deck you
+  already studied today waits until the others have caught up. When a folder's daily limit holds cards back, what
+  it leaves goes to the first decks first, and only those cards take part.
 - When nothing else is left, a learning card due within the next 20 minutes is shown early, so you
   don't have to wait for it.
 

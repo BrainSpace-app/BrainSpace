@@ -2098,6 +2098,114 @@ describe('studying several decks together', () => {
     expect(together.nextLearningAt).toEqual(each.nextLearningAt)
     expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
   })
+
+  const deckWith = (name: string, reviews: number, fresh: number): number => {
+    const id = service.createDeck(name, null).id
+    for (let n = 0; n < reviews; n++) service.answer(add(`${name} review ${n}`, 'x', id).id, 4)
+    for (let n = 0; n < fresh; n++) add(`${name} new ${n}`, 'x', id)
+    return id
+  }
+  const studyAll = (ids: number[], folder?: string): string[] => {
+    const seen: string[] = []
+    for (let s = service.study(ids, folder); s.item; s = service.study(ids, folder)) {
+      const { deckId } = service.getCard(s.item.card.id)
+      seen.push(`${service.decks().find((d) => d.id === deckId)!.name}${s.item.queue === 'review' ? 'r' : s.item.queue === 'new' ? 'n' : 'l'}`)
+      service.answer(s.item.card.id, 4)
+    }
+    return seen
+  }
+  const studyEach = (ids: number[]): ReturnType<Service['study']> =>
+    (service as unknown as { studyEach(list: number[]): ReturnType<Service['study']> }).studyEach(ids)
+
+  it('takes turns between equal decks, with the new cards spread between the reviews', () => {
+    const ids = ['A', 'B', 'C'].map((name) => deckWith(name, 4, 2))
+    now += 30 * DAY
+    const rounds = ['r', 'r', 'n', 'r', 'r', 'n'].flatMap((queue) => ['A', 'B', 'C'].map((name) => name + queue))
+    expect(studyAll(ids)).toEqual(rounds)
+  })
+
+  it('takes turns in proportion to what each deck has left, so they run out together', () => {
+    const ids = [deckWith('A', 0, 12), deckWith('B', 0, 3)]
+    const round = ['An', 'An', 'An', 'An', 'Bn']
+    expect(studyAll(ids)).toEqual([...round, ...round, ...round])
+  })
+
+  it('lets a deck that was studied before wait until the others have caught up', () => {
+    const ids = [deckWith('A', 0, 4), deckWith('B', 0, 4)]
+    for (let n = 0; n < 2; n++) service.answer(service.study(ids[0]).item!.card.id, 4)
+    expect(studyAll(ids)).toEqual(['Bn', 'Bn', 'An', 'Bn', 'An', 'Bn'])
+  })
+
+  it('counts the subdecks of a deck as part of it', () => {
+    const a = deckWith('A', 0, 1)
+    const child = service.createDeck('Child', a).id
+    add('child new', 'x', child)
+    const b = deckWith('B', 0, 2)
+    expect(studyAll([a, b])).toEqual(['An', 'Bn', 'Childn', 'Bn'])
+  })
+
+  it('takes the learning card that is due first of all decks, and one that is not due yet only at the end', () => {
+    const ids = [deckWith('A', 0, 2), deckWith('B', 0, 2)]
+    const [later, sooner] = ids.map((id) => service.study(id).item!.card.id)
+    service.answer(sooner, 1)
+    now += 10_000
+    service.answer(later, 1)
+    expect(studyAll(ids).slice(0, 2)).toEqual(['An', 'Bn'])
+    expect(service.study(ids).item).toBeNull()
+    service.forgetDeck(ids[0])
+    service.forgetDeck(ids[1])
+    service.answer(sooner, 1)
+    now += 10_000
+    service.answer(later, 1)
+    now += 5 * MIN
+    expect(service.study(ids).item?.card.id).toBe(sooner)
+    expect(studyEach(ids).item?.card.id).toBe(sooner)
+    service.answer(sooner, 4)
+    expect(service.study(ids).item?.card.id).toBe(later)
+  })
+
+  it('keeps the daily limits of each deck and counts down one card at a time', () => {
+    const ids = [deckWith('A', 0, 6), deckWith('B', 0, 6)]
+    service.setDeckOptions(ids[0], { ...service.getDeckOptions(ids[0]), newPerDay: 2 })
+    service.setDeckOptions(ids[1], { ...service.getDeckOptions(ids[1]), newPerDay: 4 })
+    expect(service.study(ids).counts).toEqual({ new: 6, learning: 0, review: 0 })
+    service.answer(service.study(ids).item!.card.id, 4)
+    expect(service.study(ids).counts).toEqual({ new: 5, learning: 0, review: 0 })
+    expect(studyAll(ids)).toEqual(['An', 'Bn', 'Bn', 'An', 'Bn'])
+  })
+
+  it('shows the same card when loaded again, and again after its answer is taken back', () => {
+    const ids = [deckWith('A', 3, 2), deckWith('B', 1, 4), deckWith('C', 2, 0)]
+    now += 30 * DAY
+    let answers = 0
+    for (let s = service.study(ids); s.item; s = service.study(ids)) {
+      const shown = s.item.card.id
+      expect(service.study(ids)).toEqual(s)
+      service.answer(shown, 4)
+      service.undo()
+      expect(service.study(ids).item?.card.id).toBe(shown)
+      service.answer(shown, 4)
+      answers++
+    }
+    expect(answers).toBe(12)
+  })
+
+  it('gives the same order when each deck is asked on its own', () => {
+    const ids = [deckWith('A', 3, 2), deckWith('B', 1, 4), deckWith('C', 2, 0)]
+    now += 30 * DAY
+    service.answer(service.study(ids[1]).item!.card.id, 1)
+    for (let s = service.study(ids); s.item; s = service.study(ids)) {
+      expect(studyEach(ids)).toEqual(s)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(studyEach(ids).item).toBeNull()
+  })
+
+  it('takes turns between decks that start their day at different hours', () => {
+    const ids = [deckWith('A', 0, 3), deckWith('B', 0, 3)]
+    store.setDeckConfig(ids[1], { rolloverHour: 0 })
+    expect(studyAll(ids)).toEqual(['An', 'Bn', 'An', 'Bn', 'An', 'Bn'])
+  })
 })
 
 describe('daily limits of a folder or space', () => {
@@ -2182,6 +2290,20 @@ describe('daily limits of a folder or space', () => {
     const done = service.study([bio, chem], 'School')
     expect(done.counts.new).toBe(0)
     expect(done.item?.queue).not.toBe('new')
+  })
+
+  it('takes turns between the decks with the cards the limit leaves them', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 6)
+    const chem = filedDeck('Chem', 'School/Chem', 6)
+    service.setDeckOptions(bio, { ...service.getDeckOptions(bio), newPerDay: 2 })
+    service.setFolderOptions('School', { newPerDay: 4, reviewsPerDay: null })
+    const seen: number[] = []
+    for (let s = service.study([bio, chem], 'School'); s.item; s = service.study([bio, chem], 'School')) {
+      expect(s.counts).toEqual({ new: 4 - seen.length, learning: 0, review: 0 })
+      seen.push(service.getCard(s.item.card.id).deckId)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(seen).toEqual([bio, chem, bio, chem])
   })
 
   it('counts what was answered in the folder when only some of its decks are studied', () => {
