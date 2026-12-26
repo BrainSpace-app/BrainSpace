@@ -25,6 +25,7 @@
     "mobile:android": "cap open android",
     "mobile:ios": "cap open ios",
     "mobile:apk": "pnpm mobile:build && cd mobile/android && ./gradlew assembleDebug",
+    "mobile:apk:release": "pnpm mobile:build && cd mobile/android && ./gradlew assembleRelease",
     "prepare": "husky"
   },
   "dependencies": {

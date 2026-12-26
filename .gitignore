@@ -24,3 +24,5 @@ dist
 # Affinity: the logo's working file and its lock
 Logo.af
 Logo.af~lock~
+
+*.keystore

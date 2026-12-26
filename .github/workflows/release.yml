@@ -68,6 +68,8 @@ jobs:
       tag: ${{ needs.draft.outputs.tag }}
     secrets:
       SERVER_REPO_TOKEN: ${{ secrets.SERVER_REPO_TOKEN }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
 
   publish:
     name: Publish
