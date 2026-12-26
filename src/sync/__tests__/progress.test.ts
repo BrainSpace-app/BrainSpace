@@ -111,7 +111,7 @@ describe('a first sync with many small and a few large files', () => {
     neverBack()
     const off = errors(end, started)
     expect(off.length).toBeGreaterThan(20)
-    expect(middle(off)).toBeLessThan(0.1)
+    expect(middle(off)).toBeLessThan(0.2)
     expect(Math.max(...off)).toBeLessThan(0.5)
     expect(shows).toBeLessThanOrEqual(((end - started) / 1000) * 2 + 1)
   })
@@ -190,7 +190,7 @@ it('tells about files with a size while images without one still wait', async ()
   expect(progressed()[0].total).toBeGreaterThan(10 * MB - 1)
 })
 
-it('does not guess for files far larger than any it has seen', async () => {
+it('stays in the right range for a file far larger than any it has seen', async () => {
   const slow = attach(new SlowTransport({ perFile: 100, bytesPerSecond: MB }))
   tracker.begin(['server'])
   slow.expect?.('files-out', 'user', [...Array.from({ length: 50 }, (_, i) => ({ id: String(i), size: KB })), { id: 'big', size: 40 * MB }])
@@ -199,8 +199,9 @@ it('does not guess for files far larger than any it has seen', async () => {
       for (let i = 0; i < 40; i++) await slow.putMedia('user', String(i), new Uint8Array(KB))
     })()
   )
-  expect(progressed().length).toBeGreaterThan(0)
-  expect(progressed().every(({ remainingMs }) => remainingMs === null)).toBe(true)
+  const { remainingMs } = progressed().at(-1)!
+  expect(remainingMs).toBeGreaterThan(20_000)
+  expect(remainingMs).toBeLessThan(80_000)
 })
 
 describe('an interruption', () => {

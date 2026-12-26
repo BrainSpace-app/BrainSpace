@@ -1,70 +1,68 @@
 import type { SyncPlace } from '../shared/sync'
 import type { SyncProgress } from '../shared/spaceActivity'
 import { ELSEWHERE, type ExpectedTransfer, type SyncTransport, type TransferStage } from './transport'
-import { TransferPace } from './transferPace'
 
 const SHOWN_AFTER_MS = 2_000
 const TICK_MS = 500
 const SUSPENDED_AFTER_MS = 10_000
 const LONGEST_GAP_MS = 2_000
 const STREAMED_FROM = 1024 * 1024
-const FAR_BIGGER = 8
-const SETTLE_MS = 4_000
-const HELD_MS = 10_000
-const CLOSE_ENOUGH = 0.12
+const HALF_LIFE_MS = 12_000
+const ENOUGH_MS = 1_000
+const BYTES_PER_START = 64 * 1024
 
 type Way = 'in' | 'out'
 type Kind = 'documents' | 'files' | 'images'
 
 const GUESSED_SIZE: Record<Kind, number | null> = { documents: 32 * 1024, images: 64 * 1024, files: null }
 
-interface Waiting {
-  count: number
-  size: number | null
-}
-
 interface Group {
   place: SyncPlace
   kind: Kind
   way: Way
-  waiting: Map<string, Waiting>
+  waiting: ExpectedTransfer[]
 }
 
 interface Running {
-  place: SyncPlace
+  key: string
   kind: Kind
-  way: Way
   size: number | null
   received: number
   since: number
-  unmeasured: number
-  counted: 0 | 1
-}
-
-interface Left {
-  count: number
-  bytes: number
-  largest: number
+  measured: number
 }
 
 const wayOf = (stage: TransferStage): Way => (stage.endsWith('-in') ? 'in' : 'out')
 const kindOf = (stage: TransferStage): Kind => stage.slice(0, stage.indexOf('-')) as Kind
 const groupKey = (place: string, stage: TransferStage, doc: string): string => `${place}/${stage}/${doc}`
+const costOf = (bytes: number): number => bytes + BYTES_PER_START
+
+class Pace {
+  private cost = 0
+  private ms = 0
+
+  add(cost: number, ms: number): void {
+    const fade = 0.5 ** (ms / HALF_LIFE_MS)
+    this.cost = this.cost * fade + cost
+    this.ms = this.ms * fade + ms
+  }
+
+  get msPerCost(): number | null {
+    return this.cost > 0 && this.ms >= ENOUGH_MS ? this.ms / this.cost : null
+  }
+}
 
 class SyncRun {
   private readonly groups = new Map<string, Group>()
-  private readonly paces = new Map<string, TransferPace>()
+  private readonly paces = new Map<string, Pace>()
   private readonly sizes = { documents: { count: 0, bytes: 0 }, files: { count: 0, bytes: 0 }, images: { count: 0, bytes: 0 } }
   private readonly startedAt: number
   private lastSeen: number
   private asleep = 0
   private done = 0
   private running: Running | null = null
-  private lastEnd: { place: SyncPlace; way: Way; at: number } | null = null
-  private lastWay: Way | null = null
-  private roundTrip = Infinity
+  private last: { key: string; at: number } | null = null
   private planned = false
-  private shown: { at: number; ms: number; known: number } | null = null
 
   constructor(
     private readonly clock: () => number,
@@ -88,49 +86,30 @@ class SyncRun {
   leave(place: SyncPlace): void {
     this.places.delete(place)
     for (const [key, group] of this.groups) if (group.place === place) this.groups.delete(key)
-    if (this.running?.place === place) this.finish(null)
+    if (this.running?.key.startsWith(`${place}/`)) this.finish(null)
   }
 
   expect(place: SyncPlace, stage: TransferStage, doc: string, transfers: readonly ExpectedTransfer[]): void {
     if (!this.places.has(place)) return
     if (stage !== 'documents-in') this.planned = true
-    const key = groupKey(place, stage, doc)
-    if (!transfers.length) {
-      this.groups.delete(key)
-      return
-    }
-    const waiting = new Map<string, Waiting>()
-    for (const { id, size } of transfers) {
-      const same = waiting.get(id)
-      if (same) same.count++
-      else waiting.set(id, { count: 1, size })
-    }
-    this.groups.set(key, { place, kind: kindOf(stage), way: wayOf(stage), waiting })
+    this.groups.set(groupKey(place, stage, doc), { place, kind: kindOf(stage), way: wayOf(stage), waiting: [...transfers] })
   }
 
   private take(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string): { kind: Kind; size: number | null } | null {
     for (const stage of stages) {
       const group = this.groups.get(groupKey(place, stage, doc))
-      const waiting = group?.waiting.get(id)
-      if (!group || !waiting) continue
-      if (--waiting.count === 0) group.waiting.delete(id)
-      return { kind: group.kind, size: waiting.size }
+      const at = group?.waiting.findIndex((transfer) => transfer.id === id) ?? -1
+      if (group && at >= 0) return { kind: group.kind, size: group.waiting.splice(at, 1)[0].size }
     }
     return null
   }
 
-  answered(ms: number): void {
-    if (ms >= 1) this.roundTrip = Math.min(this.roundTrip, ms)
-  }
-
   start(place: SyncPlace, stages: readonly TransferStage[], doc: string, id: string, size: number | null): void {
     const now = this.now()
-    const way = wayOf(stages[0])
+    const key = `${place}/${wayOf(stages[0])}`
     const taken = this.take(place, stages, doc, id)
-    const { lastEnd } = this
-    const followsOn = lastEnd?.place === place && lastEnd.way === way && now - lastEnd.at < LONGEST_GAP_MS
-    this.running = { place, way, kind: taken?.kind ?? kindOf(stages[0]), size: size ?? taken?.size ?? null, received: 0, since: followsOn ? lastEnd.at : now, unmeasured: 0, counted: 1 }
-    this.lastWay = way
+    const followsOn = this.last?.key === key && now - this.last.at < LONGEST_GAP_MS
+    this.running = { key, kind: taken?.kind ?? kindOf(stages[0]), size: size ?? taken?.size ?? null, received: 0, since: followsOn ? this.last!.at : now, measured: -BYTES_PER_START }
   }
 
   sized(size: number): void {
@@ -138,22 +117,22 @@ class SyncRun {
   }
 
   get isReceiving(): boolean {
-    return this.running?.way === 'in'
+    return this.running?.key.endsWith('/in') ?? false
   }
 
   receive(bytes: number): void {
     const { running } = this
     if (!running) return
     running.received += bytes
-    running.unmeasured += bytes
     const now = this.now()
     if (now - running.since >= TICK_MS) this.measure(running, now)
   }
 
   private measure(running: Running, now: number): void {
-    this.paceOf(running.place, running.way).add(running.counted, running.unmeasured, now - running.since)
-    running.counted = 0
-    running.unmeasured = 0
+    const pace = this.paces.get(running.key) ?? new Pace()
+    this.paces.set(running.key, pace)
+    pace.add(running.received - running.measured, now - running.since)
+    running.measured = running.received
     running.since = now
   }
 
@@ -161,117 +140,49 @@ class SyncRun {
     const { running } = this
     this.running = null
     if (!running) return
-    const now = this.now()
-    if (size === null) {
-      this.done += this.receivedOf(running)
-      return
+    if (size !== null) {
+      const now = this.now()
+      running.received = Math.max(size, running.received)
+      this.measure(running, now)
+      this.sizes[running.kind].count++
+      this.sizes[running.kind].bytes += size
+      this.last = { key: running.key, at: now }
     }
-    running.unmeasured += Math.max(0, size - running.received)
-    this.measure(running, now)
-    this.done += Math.max(size, this.receivedOf(running))
-    this.sizes[running.kind].count++
-    this.sizes[running.kind].bytes += size
-    this.lastEnd = { place: running.place, way: running.way, at: now }
-  }
-
-  private receivedOf(running: Running): number {
-    return running.size === null ? running.received : Math.min(running.received, running.size)
-  }
-
-  private paceOf(place: SyncPlace, way: Way): TransferPace {
-    const key = `${place}/${way}`
-    const pace = this.paces.get(key) ?? new TransferPace(() => (this.roundTrip === Infinity ? 0 : this.roundTrip))
-    this.paces.set(key, pace)
-    return pace
+    this.done += running.received
   }
 
   private usualSize(kind: Kind): number | null {
-    const known = { ...this.sizes[kind] }
-    for (const group of this.groups.values()) {
-      if (group.kind !== kind) continue
-      for (const { count, size } of group.waiting.values()) {
-        if (size === null) continue
-        known.count += count
-        known.bytes += count * size
-      }
-    }
-    return known.count ? known.bytes / known.count : GUESSED_SIZE[kind]
+    const known = [...this.groups.values()].flatMap((group) => (group.kind === kind ? group.waiting.flatMap(({ size }) => size ?? []) : []))
+    const count = this.sizes[kind].count + known.length
+    return count ? known.reduce((sum, size) => sum + size, this.sizes[kind].bytes) / count : GUESSED_SIZE[kind]
   }
 
-  private left(): Map<string, Left> | null {
-    const left = new Map<string, Left>()
-    const usual = new Map<Kind, number | null>()
-    const sizeOf = (kind: Kind, size: number | null): number | null => {
-      if (size !== null) return size
-      if (!usual.has(kind)) usual.set(kind, this.usualSize(kind))
-      return usual.get(kind)!
+  private left(): Map<string, { bytes: number; cost: number }> | null {
+    const left = new Map<string, { bytes: number; cost: number }>()
+    const add = (key: string, bytes: number, cost: number): void => {
+      const sum = left.get(key) ?? { bytes: 0, cost: 0 }
+      left.set(key, { bytes: sum.bytes + bytes, cost: sum.cost + cost })
     }
-    const add = (place: SyncPlace, way: Way, count: number, bytes: number, largest: number): void => {
-      const key = `${place}/${way}`
-      const sum = left.get(key) ?? { count: 0, bytes: 0, largest: 0 }
-      left.set(key, { count: sum.count + count, bytes: sum.bytes + bytes, largest: Math.max(sum.largest, largest) })
-    }
-    for (const group of this.groups.values()) {
-      for (const waiting of group.waiting.values()) {
-        const size = sizeOf(group.kind, waiting.size)
-        if (size === null) return null
-        add(group.place, group.way, waiting.count, waiting.count * size, size)
-      }
+    for (const { place, way, kind, waiting } of this.groups.values()) {
+      const usual = waiting.some(({ size }) => size === null) ? this.usualSize(kind) : 0
+      if (usual === null) return null
+      for (const { size } of waiting) add(`${place}/${way}`, size ?? usual, costOf(size ?? usual))
     }
     if (this.running) {
-      const size = sizeOf(this.running.kind, this.running.size)
+      const { key, kind, received, measured } = this.running
+      const size = this.running.size ?? this.usualSize(kind)
       if (size === null) return null
-      add(this.running.place, this.running.way, this.running.counted, Math.max(0, size - this.receivedOf(this.running)), size)
+      add(key, Math.max(0, size - received), Math.max(0, size - measured))
     }
     return left
   }
 
-  private timeFor(left: Map<string, Left>, now: number): number | null {
-    let ms = 0
-    let known = 0
-    let borrowed = 0
-    const slowest = [...this.paces.values()].filter((pace) => pace.isKnown).sort((a, b) => b.msPerByte - a.msPerByte)[0]
-    for (const [key, { count, bytes, largest }] of left) {
-      if (!count && !bytes) continue
-      const pace = this.paces.get(key)
-      const running = this.running && `${this.running.place}/${this.running.way}` === key ? this.running : null
-      if (!pace?.isKnown) {
-        if (!slowest) return null
-        borrowed += bytes
-        ms += slowest.timeFor(count, bytes)
-        continue
-      }
-      if (!this.shown && largest > pace.largest * FAR_BIGGER) return null
-      known += bytes
-      const open = running ? now - running.since : 0
-      const current = running ? { count: running.counted, bytes: Math.max(0, (running.size ?? this.usualSize(running.kind) ?? 0) - this.receivedOf(running)) } : null
-      const expected = current ? pace.timeFor(current.count, current.bytes) : 0
-      if (open > expected && current) ms += pace.with(current.count, current.bytes, open).timeFor(count - current.count, bytes - current.bytes) + expected * 0.05
-      else ms += pace.timeFor(count, bytes) - open
-    }
-    return borrowed > known ? null : Math.max(0, ms)
-  }
-
-  private wayNow(left: Map<string, Left>): Way {
-    const ways = [...left].filter(([, { bytes }]) => bytes > 0).sort(([, a], [, b]) => b.bytes - a.bytes).map(([key]): Way => (key.endsWith('/out') ? 'out' : 'in'))
-    return this.lastWay && (ways.includes(this.lastWay) || !ways.length) ? this.lastWay : (ways[0] ?? 'in')
-  }
-
-  private steady(ms: number | null, now: number): number | null {
-    if (ms === null) {
-      if (this.shown && now - this.shown.known > HELD_MS) this.shown = null
-      return this.shown && Math.max(0, this.shown.ms - (now - this.shown.at))
-    }
-    if (!this.shown) {
-      this.shown = { at: now, ms, known: now }
-      return ms
-    }
-    const passed = now - this.shown.at
-    const counted = Math.max(0, this.shown.ms - passed)
-    const off = ms - counted
-    const pull = Math.abs(off) <= CLOSE_ENOUGH * Math.max(ms, counted) ? 0.25 : 1
-    this.shown = { at: now, ms: counted + off * (1 - Math.exp((-passed * pull) / SETTLE_MS)), known: now }
-    return this.shown.ms
+  private timeFor(left: ReadonlyMap<string, { cost: number }>, now: number): number | null {
+    const slowest = Math.max(...[...this.paces.values()].flatMap((pace) => pace.msPerCost ?? []))
+    if (slowest === -Infinity) return null
+    let ms = this.running ? this.running.since - now : 0
+    for (const [key, { cost }] of left) ms += cost * (this.paces.get(key)?.msPerCost ?? slowest)
+    return Math.max(0, Math.round(ms))
   }
 
   progress(): SyncProgress | null {
@@ -279,11 +190,11 @@ class SyncRun {
     if (!this.planned || now - this.startedAt < SHOWN_AFTER_MS) return null
     const left = this.left()
     if (!left) return null
-    const done = this.done + (this.running ? this.receivedOf(this.running) : 0)
+    const done = this.done + (this.running?.received ?? 0)
     const total = done + [...left.values()].reduce((sum, { bytes }) => sum + bytes, 0)
     if (total <= 0) return null
-    const remaining = this.steady(this.timeFor(left, now), now)
-    return { phase: this.wayNow(left) === 'in' ? 'downloading' : 'uploading', done: Math.round(done), total: Math.round(total), remainingMs: remaining === null ? null : Math.round(remaining) }
+    const key = this.running?.key ?? this.last?.key ?? [...left.keys()][0]
+    return { phase: key?.endsWith('/out') ? 'uploading' : 'downloading', done: Math.round(done), total: Math.round(total), remainingMs: this.timeFor(left, now) }
   }
 }
 
@@ -343,16 +254,7 @@ export class SyncTracker {
     }
   }
 
-  private async answered<T>(work: Promise<T>): Promise<T> {
-    const started = this.clock()
-    const result = await work
-    this.run?.answered(this.clock() - started)
-    return result
-  }
-
   attach(transport: SyncTransport, place: SyncPlace): void {
-    const listDocs = transport.listDocs.bind(transport)
-    const hasMedia = transport.hasMedia.bind(transport)
     const pull = transport.pull.bind(transport)
     const push = transport.push.bind(transport)
     const getMedia = transport.getMedia.bind(transport)
@@ -361,14 +263,12 @@ export class SyncTracker {
     transport.expect = (stage, doc, transfers, target) => this.run?.expect(target === ELSEWHERE ? elsewhere : place, stage, doc, transfers)
     transport.pull = (doc, cursor) =>
       cursor !== null
-        ? this.answered(pull(doc, cursor))
+        ? pull(doc, cursor)
         : this.measured(
-            () => this.answered(pull(doc, cursor)),
+            () => pull(doc, cursor),
             (run) => run.start(place, ['documents-in'], '', doc, null),
             ({ updates }) => updates.reduce((sum, update) => sum + update.length, 0)
           )
-    transport.listDocs = () => this.answered(listDocs())
-    transport.hasMedia = (doc, hashes) => this.answered(hasMedia(doc, hashes))
     transport.push = (doc, update) =>
       this.measured(
         () => push(doc, update),
