@@ -103,6 +103,8 @@ export interface SharedImages {
 }
 
 export interface LiveTexts {
+  readonly isOpen: boolean
+  readonly isEdited: boolean
   exchange(scope: string, doc: Y.Doc): string[]
   holds(scope: string, uid: string, text: string): boolean
   takeBase(scope: string, uid: string, synced: string | null): string | null
@@ -150,6 +152,9 @@ export function announcedIn(user: Y.Doc): Map<string, string> {
   return spaces
 }
 
+const inKeyOrder = (value: unknown): string =>
+  JSON.stringify(value, (_key, part: unknown) => (typeof part === 'object' && part !== null && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1))) : part))
+
 export class Library {
   private stale = true
   private unfinished = false
@@ -172,11 +177,11 @@ export class Library {
   }
 
   changedHere(): boolean {
-    return this.deps.host.signature() !== this.seen
+    return this.deps.live?.()?.isEdited === true || this.deps.host.signature() !== this.seen
   }
 
   needsExchange(): boolean {
-    return this.stale || this.unfinished || this.changedHere()
+    return this.stale || this.unfinished || this.deps.live?.()?.isOpen === true || this.changedHere()
   }
 
   status(): { missing: boolean; left: LibraryProblem[]; emptied: EmptiedSpace[] } {
@@ -748,7 +753,7 @@ export class Library {
       if (!SYNCED.has(key)) continue
       const now = before.settings[key]
       const empty = Array.isArray(value) ? !value.length : !Object.keys(value as object).length
-      if ((now === undefined && empty) || JSON.stringify(now) === JSON.stringify(value)) continue
+      if ((now === undefined && empty) || inKeyOrder(now) === inKeyOrder(value)) continue
       this.deps.host.setSetting(key, value)
       changed = true
     }

@@ -43,6 +43,14 @@ export class LiveNotes implements LiveTexts {
 
   constructor(private readonly host: LiveHost, private gapMs = SEND_GAP_MS) {}
 
+  get isOpen(): boolean {
+    return this.notes.size > 0
+  }
+
+  get isEdited(): boolean {
+    return [...this.notes.values()].some((note) => note.isEdited && !note.isOver)
+  }
+
   join(path: string, shown: string): string | null {
     const place = this.host.find(path)
     const file = place && this.host.file(path)
