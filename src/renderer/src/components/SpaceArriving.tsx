@@ -1,10 +1,11 @@
 import type { SharedSpaceSummary } from '../../../shared/sharedSpaces'
 import styles from '../css/SpaceArriving.module.css'
 import { useSharedSpaces } from '../sharedSpaces'
+import { progressText } from '../syncProgress'
 import { useWork } from './ServerAccess'
 import { Button } from './shadcn/button'
 import { Spinner } from './shadcn/spinner'
-import { progressText, useSyncStatus } from './SyncProgressText'
+import { useSyncStatus } from './SyncProgressText'
 
 export function SpaceArriving({ space }: { space: SharedSpaceSummary }) {
   const server = useSyncStatus()?.server
