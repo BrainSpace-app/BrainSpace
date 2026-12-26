@@ -6,7 +6,7 @@ import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
-import { PLUGIN_EVENTS } from '../shared/plugins'
+import { PLUGIN_EVENTS, type OfferedPluginBlock } from '../shared/plugins'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import type { ExternalChange } from '../shared/api'
@@ -138,7 +138,7 @@ const onMcpChange = (change: ExternalChange): void => {
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 // what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
-let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
+let pluginBlocks: OfferedPluginBlock[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
@@ -346,7 +346,15 @@ handlers['app:currentView'] = (view: typeof currentView) => {
   currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null
 }
 handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
-  pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
+  pluginBlocks = Array.isArray(list)
+    ? list.map((b) => ({
+        pluginId: String(b.pluginId),
+        pluginName: String(b.pluginName),
+        id: String(b.id),
+        title: String(b.title),
+        ...(typeof b.description === 'string' && { description: b.description })
+      }))
+    : []
 }
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {

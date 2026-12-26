@@ -56,6 +56,9 @@
   display: grid;
   place-items: center;
 }
+.icon img { width: 1.6rem; height: 1.6rem; object-fit: contain; }
+.preview.preview { width: min(24rem, 80vw); padding: 0.4rem; pointer-events: none !important; }
+.preview img { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 0.4rem; }
 .label { display: grid; gap: 0.2rem; }
 .label small, .description { color: var(--muted); font-weight: 400; }
 .description { grid-column: 1 / -1; align-self: start; font-size: 0.9rem; line-height: 1.45; }

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { OfferedPluginBlock } from '../../shared/plugins'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, FolderOptions, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -156,9 +157,14 @@ export function App() {
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   // all spaces in the menu bar's Spaces menu, the favorites marked
   // the plug-in blocks a space can show, for an assistant that asks through MCP
-  const blocksKey = JSON.stringify(usePluginBlocks())
+  const plugins = usePlugins()
+  const blocksKey = JSON.stringify(
+    usePluginBlocks().map(
+      ({ pluginId, id, title, description }): OfferedPluginBlock => ({ pluginId, pluginName: plugins.find((p) => p.id === pluginId)?.name ?? pluginId, id, title, description })
+    )
+  )
   useEffect(() => {
-    void window.api.setPluginBlocks(JSON.parse(blocksKey) as { pluginId: string; id: string; title: string }[]).catch(() => {})
+    void window.api.setPluginBlocks(JSON.parse(blocksKey) as OfferedPluginBlock[]).catch(() => {})
   }, [blocksKey])
   const menuSpaces = JSON.stringify([...spaceFolders].sort().map((path) => [path, shownFavorites.includes(path)]))
   useEffect(() => {
@@ -473,7 +479,7 @@ export function App() {
 
   // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
   const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
-  pluginShortcuts.current = shortcutsOf(usePlugins())
+  pluginShortcuts.current = shortcutsOf(plugins)
   const runPluginItem = useRef<(pluginId: string, itemId: string) => void>(() => {})
   useEffect(() => window.api.onPluginMenuItem(({ pluginId, itemId }) => runPluginItem.current(pluginId, itemId)), [])
 

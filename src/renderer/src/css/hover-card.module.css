@@ -1,0 +1,23 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
+.hoverCardContent {
+  z-index: 50;
+  width: 16rem;
+  transform-origin: var(--radix-hover-card-content-transform-origin);
+  border-radius: .6rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  padding: 0.75rem;
+  color: var(--text);
+  box-shadow: var(--shadow);
+  outline: none;
+  &[data-state=open] { animation: enter .2s ease-out; }
+  &[data-state=closed] { animation: exit .15s ease-in; }
+}
+
+@keyframes enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+@keyframes exit { to { opacity: 0; } }
+}

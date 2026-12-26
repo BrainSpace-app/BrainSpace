@@ -97,6 +97,8 @@ export interface PluginPanel {
 export interface PluginDashboardBlock {
   id: string
   title: string
+  description?: string
+  preview?: string
   render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 

@@ -46,6 +46,16 @@ describe('the plug-in registry', () => {
     }
   })
 
+  it('takes a description and a preview of a dashboard block, and refuses what is not a text', () => {
+    const registry = new Registry()
+    const register = registrationsFor('a', ['dashboard.block'], registry)
+    const block = { id: 'b', title: 'B', render: () => null }
+    expect(() => register.dashboardBlock({ ...block, description: '' })).toThrow(/description must be a text/)
+    expect(() => register.dashboardBlock({ ...block, preview: 5 } as never)).toThrow(/preview must be a text/)
+    register.dashboardBlock({ ...block, description: 'What it shows.', preview: 'data:image/webp;base64,' })
+    expect(registry.get('dashboardBlock')[0].item.description).toBe('What it shows.')
+  })
+
   it('registers a notes editor tool only when note.toolbar is declared, and not for editor.toolbar', () => {
     const registry = new Registry()
     const tool = { id: 'n', label: 'N', icon: null, run: () => {} }

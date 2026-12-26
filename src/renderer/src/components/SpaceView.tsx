@@ -82,6 +82,7 @@ import {
   type SpaceModule,
   type SpaceModuleKind
 } from '../../../shared/spaces'
+import { pluginName } from '../plugins/report'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
@@ -1097,6 +1098,12 @@ export function SpaceView({
     const next = modules[index + 1]
     return (
       <>
+        {m.kind === 'plugin' && (
+          <>
+            <DropdownMenuLabel>Plug-in: {pluginName(m.pluginId)}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {editable(m) && editingModule !== m.id && (
           <>
             <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
@@ -1988,7 +1995,8 @@ export function SpaceView({
             key: `${b.pluginId}/${b.id}`,
             icon: Puzzle,
             title: b.title,
-            description: 'A widget of a plug-in',
+            description: b.description ?? 'Its plug-in gives no description.',
+            preview: b.preview,
             add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
           }))}
           onGroup={(group) => setAdding({ group })}

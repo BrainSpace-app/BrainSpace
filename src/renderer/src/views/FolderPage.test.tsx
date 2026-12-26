@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SPACE_DEFAULTS, STARTER_GROUP_ID, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
+import type { PluginInfo } from '../../../shared/plugins'
+import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { FolderPage } from './FolderPage'
 import { FolderRoomsContext } from '../folderRooms'
@@ -67,6 +69,7 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   registry.clear()
+  setPluginInfos([])
 })
 
 const show = async (path: string, handlers = { onOpenDeck: vi.fn(), onOpenNote: vi.fn(), onOpenFolder: vi.fn() }) => {
@@ -1480,6 +1483,7 @@ it('lists the bookmarked cards of the decks of the space in a module, and says s
 })
 
 it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
+  setPluginInfos([{ id: 'a', name: 'Study time', icon: null } as PluginInfo])
   registry.markLoaded('a', Date.now() - 60_000)
   const seen = vi.fn()
   registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
@@ -1498,6 +1502,41 @@ it('gives a plug-in block the decks of the space and of its group, within the sp
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules }] } as never)
   expect(host.textContent).toContain('plug-in block')
   expect(seen).toHaveBeenLastCalledWith([1], [1])
+  act(() => void host.querySelector('button[aria-label="Options for Time"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain('Plug-in: Study time')
+})
+
+it('says in Add widget what a plug-in widget shows and which plug-in it is from', async () => {
+  const register = registrationsFor('a', ['dashboard.block'], registry)
+  register.dashboardBlock({ id: 'time', title: 'Time', description: 'How long you studied.', preview: 'data:image/webp;base64,AAAA', render: () => null })
+  register.dashboardBlock({ id: 'plain', title: 'Plain', render: () => null })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules: [] }] } as never)
+  act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add widget')!.click())
+  await act(async () => {
+    await Promise.resolve()
+  })
+  act(() => setPluginInfos([{ id: 'a', name: 'Study time', icon: 'data:image/svg+xml,icon' } as PluginInfo]))
+  const tile = (title: string) => [...document.querySelectorAll('button')].find((b) => b.querySelector('strong')?.textContent === title)!
+  expect(tile('Time').textContent).toContain('Plug-in: Study time')
+  expect(tile('Time').textContent).toContain('How long you studied.')
+  expect(tile('Time').querySelector('img')?.getAttribute('src')).toBe('data:image/svg+xml,icon')
+  expect(tile('Plain').textContent).toContain('Its plug-in gives no description.')
+  vi.useFakeTimers()
+  try {
+    act(() => tile('Time').focus())
+    act(() => void vi.advanceTimersByTime(400))
+  } finally {
+    vi.useRealTimers()
+  }
+  const preview = document.querySelector<HTMLImageElement>('img[alt="Preview of Time"]')
+  expect(preview?.getAttribute('src')).toBe('data:image/webp;base64,AAAA')
+  const focused = tile('Time')
+  expect(document.activeElement).toBe(focused)
+  act(() => void preview!.dispatchEvent(new Event('error')))
+  expect(document.querySelector('img[alt="Preview of Time"]')).toBeNull()
+  expect(tile('Time')).toBe(focused)
+  expect(document.activeElement).toBe(focused)
+  expect(tile('Time').textContent).toContain('How long you studied.')
 })
 
 describe('daily limits of a folder', () => {
