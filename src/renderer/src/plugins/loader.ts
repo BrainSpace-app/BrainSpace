@@ -7,6 +7,7 @@ import type { PluginModule, PluginRegistrations, PluginUiApi } from '../../../sh
 import { errorMessage } from '../util'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
+import { services } from './services'
 import { hasReportedFailure } from './report'
 
 export const LOAD_TIMEOUT_MS = 10_000
@@ -141,6 +142,7 @@ function teardown(id: string, entry: Entry): void {
 function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
+  entry.dispose.push(() => services.removePlugin(id))
   return {
     id,
     version: source.version,
@@ -166,6 +168,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
     register: whileLive(entry, registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds)),
+    services: services.forPlugin(id, source.extends, () => !entry.disposed),
     require
   }
 }

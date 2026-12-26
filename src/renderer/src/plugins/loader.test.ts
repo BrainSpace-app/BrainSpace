@@ -5,6 +5,7 @@ import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
 import type { PluginModule } from '../../../shared/pluginUi'
 import { domEnv, PluginLoader, type LoaderEnv } from './loader'
 import { registry } from './registry'
+import { services } from './services'
 
 const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
   id: 'demo',
@@ -85,6 +86,7 @@ beforeEach(() => {
 
 afterEach(() => {
   registry.clear()
+  services.clear()
   vi.useRealTimers()
 })
 
@@ -432,6 +434,44 @@ describe('plug-ins that need each other', () => {
     await loader.sync([base(), source({ id: 'plain' })], infos)
     await loader.sync([base(), adapter({ id: 'plain', requires: ['base'] })], infos)
     expect(env.scripts.filter((code) => code === 'text of plain/ui.js')).toHaveLength(2)
+  })
+})
+
+describe('services between plug-ins', () => {
+  it('lets one plug-in offer a service that another calls, and drops it when the provider is unloaded', async () => {
+    let consumer!: Parameters<PluginModule['activate']>[0]
+    modules.provider = {
+      activate: (api) =>
+        void api.services.provide({
+          kind: 'chat',
+          id: 'echo',
+          title: 'Echo',
+          run: (input, call) => {
+            call.emit('seen')
+            return Promise.resolve(input)
+          }
+        })
+    }
+    modules.consumer = { activate: (api) => void (consumer = api) }
+    const providerSource = source({ id: 'provider', extends: ['service'] })
+    const providerInfo = info({ id: 'provider', extends: ['service'] })
+    await loader.sync([providerSource, source({ id: 'consumer' })], [providerInfo, info({ id: 'consumer' })])
+    expect(report).toHaveBeenCalledWith('provider', true, null)
+
+    const parts: unknown[] = []
+    const answer = await consumer.services.call({ pluginId: 'provider', kind: 'chat', id: 'echo' }, 'hi', { onPart: (part) => parts.push(part) })
+    expect(answer).toBe('hi')
+    expect(parts).toEqual(['seen'])
+    expect(consumer.services.list('chat').map((s) => s.pluginId)).toEqual(['provider'])
+
+    await loader.sync([source({ id: 'consumer' })], [info({ id: 'consumer' })])
+    expect(consumer.services.list('chat')).toEqual([])
+  })
+
+  it('fails a plug-in that offers a service without “service” in its extends', async () => {
+    modules.demo = { activate: (api) => void api.services.provide({ kind: 'chat', id: 'echo', title: 'Echo', run: () => Promise.resolve(null) }) }
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('does not declare it in "extends" of plugin.json'))
   })
 })
 
