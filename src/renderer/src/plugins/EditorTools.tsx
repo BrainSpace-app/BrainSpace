@@ -8,7 +8,7 @@ import { CARD_HTML } from '../components/CardContent'
 import type { Notify } from '../util'
 import { useHostFor } from './host'
 import { PluginNode } from './PluginBoundary'
-import { useContributions } from './registry'
+import { useVisibleContributions } from './registry'
 import { attempt } from './slots'
 
 const purifier = DOMPurify(window)
@@ -47,7 +47,7 @@ export function editorHandle(editor: LexicalEditor): EditorHandle {
 
 /** The plug-ins' tools, as buttons of the card editor's toolbar. */
 export function PluginEditorTools({ editor, notify }: { editor: LexicalEditor; notify: Notify }) {
-  const tools = useContributions('editorTool')
+  const tools = useVisibleContributions('editorTool')
   const hostFor = useHostFor()
   if (tools.length === 0) return null
   return (

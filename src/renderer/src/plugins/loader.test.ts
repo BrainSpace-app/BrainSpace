@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
-import type { PluginModule } from '../../../shared/pluginUi'
+import type { PluginModule, PluginUiApi } from '../../../shared/pluginUi'
 import { domEnv, PluginLoader, type LoaderEnv } from './loader'
 import { registry } from './registry'
 
@@ -532,5 +532,68 @@ describe('a plug-in whose required plug-in failed', () => {
     await loader.sync([source({ id: 'base' }), source({ id: 'adapter', requires: ['base'] })], [info({ id: 'base' }), info({ id: 'adapter', requires: ['base'] })])
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/adapter[^]*base/))
     error.mockRestore()
+  })
+})
+
+describe('hiding the plug-in’s own buttons', () => {
+  const nav = { id: 'n', label: 'N', pageId: 'main' }
+  const navSource = source({ extends: ['nav'] })
+  const navInfo = info({ extends: ['nav'] })
+
+  it('hides its own part right after registering it in activate', async () => {
+    modules.demo = {
+      activate: (api) => {
+        api.register.nav(nav)
+        api.setVisible('nav', 'n', false)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+    expect(registry.get('nav')).toHaveLength(1)
+    expect(registry.visible('nav')).toEqual([])
+  })
+
+  it('refuses a part of another plug-in and leaves it alone', async () => {
+    let refused: unknown = null
+    modules.other = { activate: (api) => api.register.nav(nav) }
+    modules.demo = {
+      activate: (api) => {
+        try {
+          api.setVisible('nav', 'n', false)
+        } catch (e) {
+          refused = e
+        }
+      }
+    }
+    await loader.sync([source({ id: 'other', extends: ['nav'] }), navSource], [info({ id: 'other', extends: ['nav'] }), navInfo])
+    expect(refused).toBeInstanceOf(Error)
+    expect(registry.visible('nav').map((c) => c.pluginId)).toEqual(['other'])
+  })
+
+  it('forgets its hidden parts when unloaded, and an old API does nothing afterwards', async () => {
+    let api: PluginUiApi | undefined
+    modules.demo = {
+      activate: (given) => {
+        api = given
+        given.register.nav(nav)
+        given.setVisible('nav', 'n', false)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    loader.unload('demo')
+    expect(() => api!.setVisible('nav', 'n', false)).not.toThrow()
+    expect(registry.get('nav')).toEqual([])
+
+    const old = api!
+    modules.demo = {
+      activate: (given) => {
+        api = given
+        given.register.nav(nav)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    expect(registry.visible('nav')).toHaveLength(1)
+    old.setVisible('nav', 'n', false)
+    expect(registry.visible('nav')).toHaveLength(1)
   })
 })

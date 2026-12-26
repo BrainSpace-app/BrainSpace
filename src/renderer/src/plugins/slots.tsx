@@ -9,7 +9,7 @@ import { useLoad } from '../hooks'
 import { errorMessage, type Notify } from '../util'
 import { useHostFor } from './host'
 import { PluginNode, PluginView } from './PluginBoundary'
-import { registry, useContributions, type Contribution } from './registry'
+import { registry, useContributions, useVisibleContributions, type Contribution } from './registry'
 import { pluginName, reportPartError } from './report'
 
 /** Runs what a plug-in's menu item or button does; an error becomes a toast instead of an unhandled rejection. */
@@ -36,7 +36,7 @@ function ask(check: () => boolean | undefined, otherwise: boolean): boolean {
 
 /** The plug-ins' items for a deck's menu. */
 export function usePluginDeckMenu(notify: Notify): (deck: DeckInfo) => MenuItem[] {
-  const items = useContributions('deckMenu')
+  const items = useVisibleContributions('deckMenu')
   const hostFor = useHostFor()
   return (deck) =>
     items
@@ -46,7 +46,7 @@ export function usePluginDeckMenu(notify: Notify): (deck: DeckInfo) => MenuItem[
 
 /** The plug-ins' items for a card's menu. */
 export function usePluginCardMenu(notify: Notify): (card: CardRecord) => MenuItem[] {
-  const items = useContributions('cardMenu')
+  const items = useVisibleContributions('cardMenu')
   const hostFor = useHostFor()
   return (card) =>
     items.map(({ pluginId, item }): MenuItem => [item.label, () => attempt(pluginId, notify, () => item.onClick(card, hostFor(pluginId)))])
@@ -54,7 +54,7 @@ export function usePluginCardMenu(notify: Notify): (card: CardRecord) => MenuIte
 
 /** The plug-ins' buttons among the deck dashboard's actions. */
 export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; notify: Notify }) {
-  const actions = useContributions('deckAction')
+  const actions = useVisibleContributions('deckAction')
   const hostFor = useHostFor()
   return (
     <>
@@ -189,12 +189,12 @@ function PluginNavEntry({ entry: { pluginId, item }, active, onOpen }: PluginNav
 }
 
 export function PluginMainNav(props: PluginNavProps) {
-  const navs = useContributions('nav').filter(({ item }) => item.placement === 'main')
+  const navs = useVisibleContributions('nav').filter(({ item }) => item.placement === 'main')
   return navs.map((entry) => <PluginNavEntry key={`${entry.pluginId}/${entry.item.id}`} entry={entry} {...props} />)
 }
 
 export function PluginNavSection(props: PluginNavProps) {
-  const navs = useContributions('nav').filter(({ item }) => item.placement !== 'main')
+  const navs = useVisibleContributions('nav').filter(({ item }) => item.placement !== 'main')
   if (navs.length === 0) return null
   return (
     <div role="group" aria-label="Plug-ins">
@@ -211,7 +211,7 @@ export function PluginNavSection(props: PluginNavProps) {
 type PanelRef = Pick<OpenPanel, 'pluginId' | 'panelId'>
 
 export function PluginPanelToggles({ open, hidden, onToggle, className }: { open: PanelRef | null; hidden: PanelRef | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
-  const panels = useContributions('panel').filter(({ pluginId, item }) => hidden?.pluginId !== pluginId || hidden.panelId !== item.id)
+  const panels = useVisibleContributions('panel').filter(({ pluginId, item }) => hidden?.pluginId !== pluginId || hidden.panelId !== item.id)
   return (
     <>
       {panels.map(({ pluginId, item }) => {

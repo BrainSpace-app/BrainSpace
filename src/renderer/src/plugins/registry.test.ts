@@ -119,3 +119,60 @@ describe('the plug-in registry', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('hiding a plug-in’s buttons', () => {
+  const nav = { id: 'n', label: 'N', pageId: 'main' }
+
+  it('takes a hidden part out of visible(kind) but keeps it in get(kind)', () => {
+    const registry = new Registry()
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    registry.setVisible('a', 'nav', 'n', false)
+    expect(registry.visible('nav')).toEqual([])
+    expect(registry.get('nav')).toHaveLength(1)
+    registry.setVisible('a', 'nav', 'n', true)
+    expect(registry.visible('nav')).toHaveLength(1)
+  })
+
+  it('gives the same array until something changes, and emits only on a real change', () => {
+    const registry = new Registry()
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    const listener = vi.fn()
+    registry.subscribe(listener)
+    const before = registry.visible('nav')
+    expect(registry.visible('nav')).toBe(before)
+    registry.setVisible('a', 'nav', 'n', true)
+    expect(listener).not.toHaveBeenCalled()
+    registry.setVisible('a', 'nav', 'n', false)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(registry.visible('nav')).not.toBe(before)
+    const hidden = registry.visible('nav')
+    registry.setVisible('a', 'nav', 'n', false)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(registry.visible('nav')).toBe(hidden)
+  })
+
+  it('changes only the plug-in’s own parts, and throws for an id it did not register or an unknown kind', () => {
+    const registry = new Registry()
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    registrationsFor('b', ['nav'], registry).nav({ ...nav, label: 'Other' })
+    registry.setVisible('a', 'nav', 'n', false)
+    expect(registry.visible('nav').map((c) => c.pluginId)).toEqual(['b'])
+    expect(() => registry.setVisible('c', 'nav', 'n', false)).toThrow(/“n”/)
+    expect(() => registry.setVisible('a', 'nav', 'missing', false)).toThrow(/“missing”/)
+    expect(() => registry.setVisible('a', 'page' as never, 'n', false)).toThrow(/“page”/)
+  })
+
+  it('forgets the hidden parts of a plug-in that is removed, and of all when cleared', () => {
+    const registry = new Registry()
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    registry.setVisible('a', 'nav', 'n', false)
+    registry.removePlugin('a')
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    expect(registry.visible('nav')).toHaveLength(1)
+
+    registry.setVisible('a', 'nav', 'n', false)
+    registry.clear()
+    registrationsFor('a', ['nav'], registry).nav(nav)
+    expect(registry.visible('nav')).toHaveLength(1)
+  })
+})

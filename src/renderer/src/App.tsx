@@ -62,7 +62,7 @@ import { splitAfterMove, type OpenPane } from './splitView'
 import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
-import { useContributions } from './plugins/registry'
+import { useVisibleContributions } from './plugins/registry'
 import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
 import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
@@ -234,7 +234,7 @@ export function App() {
   const [split, setSplit] = useState<OpenPane | null>(null)
   useRememberedPlace(split, decks, spaceFolders)
   const panelRequests = useRef(0)
-  const panels = useContributions('panel')
+  const panels = useVisibleContributions('panel')
   const [studiedCard, setStudiedCard] = useState<PluginStudiedCard | null>(null)
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
   const [helpAt, setHelpAt] = useState<string | null>(null)

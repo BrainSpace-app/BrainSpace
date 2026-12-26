@@ -166,6 +166,9 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
     register: whileLive(entry, registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds)),
+    setVisible: (kind, buttonId, visible) => {
+      if (!entry.disposed) registry.setVisible(id, kind, buttonId, visible)
+    },
     require
   }
 }

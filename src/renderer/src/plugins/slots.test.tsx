@@ -6,7 +6,7 @@ import type { BrainSpaceApi, DeckInfo } from '../../../shared/api'
 import { setPluginInfos } from './info'
 import { PluginBoundary } from './PluginBoundary'
 import { registrationsFor, registry } from './registry'
-import { PluginBlock, PluginDashboardBlocks, PluginDeckActions, PluginSettingsSections, renderCardHtml } from './slots'
+import { PluginBlock, PluginDashboardBlocks, PluginDeckActions, PluginPanelToggles, PluginSettingsSections, renderCardHtml, usePluginDeckMenu } from './slots'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -210,5 +210,30 @@ describe('card renderers that return a promise', () => {
   it('leave no finish step when every renderer is synchronous', () => {
     registrationsFor('a', ['card.render'], registry).cardRenderer((html) => html)
     expect(renderCardHtml('x', { side: 'front', cardId: null }).finish).toBeNull()
+  })
+})
+
+describe('plug-in buttons that are hidden', () => {
+  it('takes a hidden panel button off the top bar at once', () => {
+    registrationsFor('a', ['panel'], registry).panel({ id: 'chat', title: 'Chat', icon: null, render: () => null })
+    act(() => root.render(<PluginPanelToggles open={null} hidden={null} onToggle={vi.fn()} className="toggle" />))
+    expect(host.querySelectorAll('button')).toHaveLength(1)
+    act(() => registry.setVisible('a', 'panel', 'chat', false))
+    expect(host.querySelectorAll('button')).toHaveLength(0)
+    act(() => registry.setVisible('a', 'panel', 'chat', true))
+    expect(host.querySelectorAll('button')).toHaveLength(1)
+  })
+
+  it('leaves a hidden item out of a deck menu', () => {
+    const register = registrationsFor('a', ['deck.menu'], registry)
+    register.deckMenu({ id: 'one', label: 'Shown', onClick: vi.fn() })
+    register.deckMenu({ id: 'two', label: 'Secret', onClick: vi.fn() })
+    registry.setVisible('a', 'deckMenu', 'two', false)
+    const Labels = () => {
+      const menu = usePluginDeckMenu(vi.fn())
+      return <>{menu({ id: 4 } as DeckInfo).map(([label]) => <span key={label}>{label}</span>)}</>
+    }
+    act(() => root.render(<Labels />))
+    expect(host.textContent).toBe('Shown')
   })
 })

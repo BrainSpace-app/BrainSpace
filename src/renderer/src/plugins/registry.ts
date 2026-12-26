@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ExtensionPoint } from '../../../shared/plugins'
 import type {
+  PluginButtonKind,
   PluginCardMenuItem,
   PluginCardType,
   PluginCardRenderer,
@@ -69,11 +70,15 @@ export interface Contribution<K extends ContributionKind> {
 
 const EMPTY: readonly never[] = []
 
+const BUTTON_KINDS: readonly PluginButtonKind[] = ['nav', 'panel', 'deckAction', 'deckMenu', 'cardMenu', 'editorTool', 'noteTool']
+
 /** What the window's plug-in parts have registered, by kind; each change makes new arrays, for `useSyncExternalStore`. */
 export class Registry {
   private contributions = new Map<ContributionKind, readonly Contribution<ContributionKind>[]>()
   private listeners = new Set<() => void>()
   private loadedAt = new Map<string, number>()
+  private hidden = new Map<string, Set<string>>()
+  private visibleLists = new Map<ContributionKind, readonly Contribution<ContributionKind>[]>()
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -81,11 +86,40 @@ export class Registry {
   }
 
   private emit(): void {
+    this.visibleLists.clear()
     for (const listener of [...this.listeners]) listener()
   }
 
   get<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
     return (this.contributions.get(kind) ?? EMPTY) as readonly Contribution<K>[]
+  }
+
+  visible<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+    let list = this.visibleLists.get(kind)
+    if (!list) {
+      list = this.get(kind).filter((c) => !this.hiddenIn(c.pluginId).has(JSON.stringify([kind, idOf(c.item)])))
+      this.visibleLists.set(kind, list)
+    }
+    return list as readonly Contribution<K>[]
+  }
+
+  private hiddenIn(pluginId: string): Set<string> {
+    return this.hidden.get(pluginId) ?? new Set()
+  }
+
+  setVisible(pluginId: string, kind: PluginButtonKind, id: string, visible: boolean): void {
+    if (!BUTTON_KINDS.includes(kind)) throw new Error(`“${kind}” is not a kind of button a plug-in can show or hide`)
+    if (!this.get(kind).some((c) => c.pluginId === pluginId && idOf(c.item) === id)) {
+      throw new Error(`The plug-in has no ${kind} “${id}” to show or hide`)
+    }
+    const key = JSON.stringify([kind, id])
+    if (this.hiddenIn(pluginId).has(key) === !visible) return
+    const hiddenKeys = this.hidden.get(pluginId) ?? new Set<string>()
+    if (visible) hiddenKeys.delete(key)
+    else hiddenKeys.add(key)
+    if (hiddenKeys.size > 0) this.hidden.set(pluginId, hiddenKeys)
+    else this.hidden.delete(pluginId)
+    this.emit()
   }
 
   add<K extends ContributionKind>(pluginId: string, kind: K, item: ContributionTypes[K]): void {
@@ -106,6 +140,7 @@ export class Registry {
       this.contributions.set(kind, kept)
     }
     this.loadedAt.delete(pluginId)
+    if (this.hidden.delete(pluginId)) changed = true
     if (changed) this.emit()
   }
 
@@ -121,6 +156,7 @@ export class Registry {
   clear(): void {
     this.contributions.clear()
     this.loadedAt.clear()
+    this.hidden.clear()
     this.emit()
   }
 }
@@ -129,6 +165,10 @@ export const registry = new Registry()
 
 export function useContributions<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
   return useSyncExternalStore(registry.subscribe, () => registry.get(kind))
+}
+
+export function useVisibleContributions<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+  return useSyncExternalStore(registry.subscribe, () => registry.visible(kind))
 }
 
 const idOf = (item: object): string | undefined => ('id' in item && typeof item.id === 'string' ? item.id : undefined)
