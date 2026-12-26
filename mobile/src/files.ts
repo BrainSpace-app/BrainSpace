@@ -4,7 +4,7 @@ import { Share } from '@capacitor/share'
 import type { DeckFileOptions, DeckFilePreview, ExportResult, ImportResult } from '../../src/shared/api'
 import { extensionOf } from '../../src/shared/mediaNames'
 import type { PackedDeck } from './fileHandlers'
-import { toBase64 } from './media'
+import { toBase64 } from '../../src/shared/base64'
 
 // Deck files and Anki packages in the mobile app's window: picking a file to import and sharing a deck file. The
 // database work runs in the worker (fileHandlers.ts), which gets the files' bytes.

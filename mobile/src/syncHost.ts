@@ -3,7 +3,7 @@ import type { Files } from '../../src/sync/files'
 import { webdavFiles } from '../../src/sync/webdav'
 import { EXISTS, type FilesOp } from './dispatch'
 import { insideRoot } from './folderPath'
-import { fromBase64, toBase64 } from './media'
+import { fromBase64, toBase64 } from '../../src/shared/base64'
 import { native } from './native'
 
 // The sync's side in the mobile app's window: the database worker runs the sync (sync.ts) and asks the window for

@@ -1,3 +1,4 @@
+import { concatBytes, hexToBytes } from '@noble/hashes/utils.js'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 import { isPathSegment, isSyncId } from '../shared/syncId'
@@ -89,32 +90,20 @@ export interface Format {
 const text = new TextEncoder()
 const PLAIN = text.encode('BSP1')
 
-const concat = (...parts: Uint8Array[]): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let at = 0
-  for (const part of parts) {
-    out.set(part, at)
-    at += part.length
-  }
-  return out
-}
-
 const startsWith = (data: Uint8Array, prefix: Uint8Array): boolean => data.length >= prefix.length && prefix.every((b, i) => data[i] === b)
-
-const fromHex = (hex: string): Uint8Array => new Uint8Array(hex.match(/../g)?.map((b) => parseInt(b, 16)) ?? [])
 
 /** Unencrypted: updates carry a checksum, so a file the cloud client has only half delivered is not read. */
 export const plainCodec: Codec = {
   encryption: 'none',
   async seal(_doc, kind, data) {
-    return kind === 'media' ? data : concat(PLAIN, data, fromHex(await sha256(data)))
+    return kind === 'media' ? data : concatBytes(PLAIN, data, hexToBytes(await sha256(data)))
   },
   async open(_doc, kind, blob) {
     if (kind === 'media') return blob
     if (!startsWith(blob, PLAIN) || blob.length < PLAIN.length + 32) return null
     const data = blob.subarray(PLAIN.length, blob.length - 32)
     const sum = blob.subarray(blob.length - 32)
-    return fromHex(await sha256(data)).every((b, i) => b === sum[i]) ? data : null
+    return hexToBytes(await sha256(data)).every((b, i) => b === sum[i]) ? data : null
   },
   mediaIds: (_doc, hash) => Promise.resolve([hash])
 }
