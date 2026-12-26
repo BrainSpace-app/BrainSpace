@@ -105,6 +105,16 @@ link without it.
 `GET /docs/{doc}/members` lists the members. While a shared space is open and the window is visible, the app sends
 presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a member seen in the last 60 seconds counts as here.
 
+## Only what is needed
+
+- The window tells which shared spaces it shows (`sharedSpaces:open`), also from **Only for me** and beside another page,
+  and that none is open once it has been hidden for a minute. The server pushes updates of these spaces only.
+- An opened space is read at once. The others are read when the app starts. Changes made here are always sent.
+- With the socket (server feature `socket`) nothing is asked regularly, except once an hour. What the server tells of is
+  synced after 50 ms. While a space is open, changed cards are looked for twice a second and its folder is watched.
+- The members are read again only when the server says that they changed.
+- An older server, or an app whose window never told (mobile), works as before.
+
 ## Activity
 
 Members see who worked on what and when. The types and the calls are in `src/shared/spaceActivity.ts`.
@@ -130,8 +140,8 @@ While two or more members have the same note open, their apps send each other th
 - It starts when presence says that another member has the note open, and ends when the note is closed, deleted or no
   longer shared. The server needs only `presence`.
 - Each app has a copy of the shared document. Typing changes the note's `Y.Text` in the copy. The updates go to the others
-  in the field `live` of the encrypted presence message, at most one every 0.6 seconds per space (the server allows 120
-  a minute) and 4 KB each. Longer ones go in up to 16 parts; what is longer still waits for the sync.
+  in the field `live` of the encrypted presence message, at most one every 0.6 seconds per space, or every 0.15 seconds over the
+  socket until about 80 went out in a row (the server allows 120 at once and 120 a minute) and 4 KB each. Longer ones go in up to 16 parts; what is longer still waits for the sync.
 - Messages can get lost. Every 10 seconds each app says what it has, and the others send what is missing.
 - Before a sync reads the files, the copy goes into the shared document. These are the same changes the others already
   have, so nothing is in the text twice. The sync stays what counts: without live messages everything still arrives.
