@@ -1,5 +1,6 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import { fromBase64, toBase64 } from '../shared/base64'
 import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type MemberRole, type SharedSpaceInfo, type SharedSpaceInvite, type SharedSpaceLinkInput, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
@@ -159,13 +160,6 @@ const unusable = (problem: string): Files => {
 
 const sameTarget = (a: SyncTarget, b: SyncTarget): boolean => JSON.stringify(publicPart(a)) === JSON.stringify(publicPart(b))
 const publicPart = (target: SyncTarget): SyncTarget => (target.kind === 'webdav' ? { ...target, password: '' } : target)
-
-const base64 = (data: Uint8Array): string => {
-  let text = ''
-  for (const byte of data) text += String.fromCharCode(byte)
-  return btoa(text)
-}
-const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 
 /** A target's keys.json kept on this device, to open the vault key without reaching the target. */
 const keysOnly = (keys: string): Files => ({
@@ -464,7 +458,7 @@ export class SyncCore {
     if (stored.encrypted && !vault) {
       if (!input.password) throw new Error('Enter the sync password or the recovery key.')
       const { key, fromTarget } = await this.openVault(stored, target, input.password)
-      vault = base64(key)
+      vault = toBase64(key)
       // sealed with the vault key, which a new sync password keeps
       const opened = stored.local?.secrets ? await openWithVault(key, stored.local.secrets) : null
       const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null; links?: Record<string, LinkAddress> }) : null
@@ -809,7 +803,7 @@ export class SyncCore {
     this.engine.drop(place)
     this.close(place)
     this.live[place] = idle()
-    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
+    this.save(place, { target, vault: vault ? toBase64(vault) : null, tokens, lastSync: null, encrypted: !!vault, ...(place === 'server' ? { spaces: emptySpacesState(this.sharedMounts().map((mount) => mount.doc)) } : {}) })
     if (place === 'server') this.signedIn = null
     await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
