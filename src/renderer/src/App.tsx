@@ -1012,7 +1012,7 @@ export function App() {
               }
             />
             <UpdateNotice />
-            <SharedPlace path={shownPlace} />
+            <SharedPlace path={shownPlace} beside={split?.path ?? null} />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}
