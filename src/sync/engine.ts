@@ -3,11 +3,12 @@ import type { Store } from '../main/db'
 import { storedConfig, storedLayout } from '../main/study'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
-import { isDeckUid } from '../shared/syncId'
+import { isDeckUid, isSendableDoc } from '../shared/syncId'
 import { Library, type LibraryHost, type LibraryProblem } from './library'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
+import { eachOf } from './parallel'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
 // same decks, cards, progress and reviews in a form that merges:
@@ -762,6 +763,7 @@ export class SyncEngine {
     const unsent: [string, string][] = []
     this.transact(LOCAL, () => {
       const listed = this.user.getMap('docs')
+      for (const id of [...listed.keys()]) if (!isSendableDoc(id)) listed.delete(id)
       for (const root of tree.roots()) if (!listed.has(deckDocId(root.uid))) listed.set(deckDocId(root.uid), 1)
       const deckDocs = this.deckDocs()
       /** Takes the deck or card out of every document but `keep`; whether it was in another one. */
@@ -1112,9 +1114,12 @@ export class SyncEngine {
    */
   async sync(transport: SyncTransport, target: string = DEFAULT_TARGET): Promise<SyncResult> {
     const cursors = this.rows.cursors(target)
-    const ids = new Set([USER_DOC, ...(await transport.listDocs()), ...cursors.keys()])
+    const ids = [...new Set([USER_DOC, ...(await transport.listDocs()), ...cursors.keys()])]
+    const atOnce = transport.atOnce ?? 1
     const pulled: ({ id: string } & Pulled)[] = []
-    for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
+    await eachOf(ids, atOnce, async (id, i) => {
+      pulled[i] = { id, ...(await transport.pull(id, cursors.get(id) ?? null)) }
+    })
 
     // nothing came and nothing is to be sent: the documents need not be loaded for that
     const nothing = pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
@@ -1179,17 +1184,17 @@ export class SyncEngine {
     const arranged = await this.exchangeLibrary(transport, target)
     await this.registerMedia()
     let pushed = 0
-    const userDocLast = [...this.rows.pending(target)].sort(([a], [b]) => Number(a === USER_DOC) - Number(b === USER_DOC))
-    for (const [docId, pending] of userDocLast) {
+    const waiting = [...this.rows.pending(target)]
+    const send = async ([docId, pending]: (typeof waiting)[number]): Promise<void> => {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
-      if (transport.canWrite && !transport.canWrite(docId)) continue
+      if (transport.canWrite && !transport.canWrite(docId)) return
       // the target limited this member's writes (429 with Retry-After): what waits stays, until the time passes
-      if (this.limited(target, docId)) continue
+      if (this.limited(target, docId)) return
       try {
         if (pending.whole) {
           const loaded = this.docs.get(docId)
-          if (!loaded) continue
+          if (!loaded) return
           const lastId = this.rows.lastLogId()
           const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
           if (update) {
@@ -1199,7 +1204,7 @@ export class SyncEngine {
           this.rows.setSent(target, docId, lastId)
           // an edit made while the push waited has a later log entry: its mark stays
           this.rows.clearUnsent(docId, lastId)
-          continue
+          return
         }
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
         // so a refusal of a later batch does not send this one again
@@ -1214,11 +1219,14 @@ export class SyncEngine {
       } catch (e) {
         if (e instanceof WriteLimited) {
           this.limitedUntil.set(`${target}/${docId}`, this.clock() + e.retryAfter * 1000)
-          continue
+          return
         }
         throw e
       }
     }
+    const isUserDoc = ([id]: (typeof waiting)[number]): boolean => id === USER_DOC
+    await eachOf(waiting.filter((one) => !isUserDoc(one)), atOnce, send)
+    await eachOf(waiting.filter(isUserDoc), 1, send)
     if (this.rows.hasUnsentFiles(target) && !this.rows.pending(target).has(USER_DOC)) this.rows.markFilesSent(target, this.targets())
     const fetched = await this.transferMedia(transport, target)
     let recovered = false
@@ -1258,11 +1266,12 @@ export class SyncEngine {
       return data
     }
     try {
-      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target))
+      const changed = this.library.needsExchange() && (await this.library.exchange(fetch, target, transport.atOnce))
       await this.library.send(
         { has: (hashes) => transport.hasMedia(USER_DOC, hashes), put: (hash, data) => transport.putMedia(USER_DOC, hash, data) },
         (hash) => this.uploaded.has(key(hash)),
-        (hash) => this.uploaded.add(key(hash))
+        (hash) => this.uploaded.add(key(hash)),
+        transport.atOnce
       )
       return changed
     } catch (e) {
@@ -1496,6 +1505,7 @@ export class SyncEngine {
       this.mediaWaiting = false
       return false
     }
+    const media = this.media
     let fetched = false
     let waiting = false
     for (const loaded of [...this.deckDocs(), this.ensure(USER_DOC)]) {
@@ -1522,26 +1532,26 @@ export class SyncEngine {
         const there = await transport.hasMedia(loaded.id, wanted)
         const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
         const writable = transport.canWrite?.(loaded.id) ?? true
-        for (const [name, hash] of send) {
+        await eachOf(send, transport.atOnce ?? 1, async ([name, hash]) => {
           if (!has.get(hash) || corrupt(hash)) {
-            if (!writable) continue
-            await transport.putMedia(loaded.id, hash, (await this.media.read(name))!)
+            if (!writable) return
+            await transport.putMedia(loaded.id, hash, (await media.read(name))!)
             has.set(hash, true)
           }
           this.uploaded.add(`${target}/${loaded.id}/${hash}`)
-        }
-        for (const { name, as, hash } of fetch) {
+        })
+        await eachOf(fetch, transport.atOnce ?? 1, async ({ name, as, hash }) => {
           const data = has.get(hash) ? await transport.getMedia(loaded.id, hash) : null
           if (!data || (await sha256(data)) !== hash) {
             waiting = true
-            continue
+            return
           }
-          await this.media.write(as, data)
+          await media.write(as, data)
           this.hashes.set(as, hash)
           this.uploaded.add(`${target}/${loaded.id}/${hash}`)
           if (as !== name) renamed.set(name, as)
           fetched = true
-        }
+        })
       }
       if (renamed.size) {
         this.pointAt(loaded, renamed)

@@ -1,3 +1,5 @@
+import { MacKeychain, securityTool } from './macKeychain'
+
 // The system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux) through
 // Bun.secrets. Tests run in Node, where there is none: callers get null and keep their secrets elsewhere.
 
@@ -32,13 +34,14 @@ export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 export function systemSecrets(service = SERVICE): SecretStore | null {
   const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets
   if (!secrets) return null
-  return {
+  const store: SecretStore = {
     get: (name) => within(secrets.get({ service, name }), KEYCHAIN_TIMEOUT_MS),
     set: (name, value) => within(secrets.set({ service, name, value }), KEYCHAIN_TIMEOUT_MS),
     delete: async (name) => {
       await within(secrets.delete({ service, name }), KEYCHAIN_TIMEOUT_MS)
     }
   }
+  return process.platform === 'darwin' ? new MacKeychain(service, store, securityTool(KEYCHAIN_TIMEOUT_MS)) : store
 }
 
 /** A keychain in memory, for tests. */

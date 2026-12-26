@@ -6,7 +6,7 @@ import type { OfferedPluginBlock } from '../shared/plugins'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
-import { isWithin, movedPath } from '../shared/notes'
+import { isWithin, movedPath, NOTE_EXTENSION } from '../shared/notes'
 import { wellKnownShare } from '../shared/progress'
 import { CALENDAR_SETTING, isLocalDate, leaveSpace, readCalendarEvents, relocateCalendar, toLocalDate, type CalendarEvent } from '../shared/calendar'
 import { examToAdd, isOwnExam, ownExam, shownExam, type ExamModule, type ShownExam } from '../shared/exam'
@@ -38,6 +38,8 @@ import {
 import { webAddress } from '../shared/links'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
+import { planNewItems } from './newItems'
+import { undoOnly } from './mcpUndo'
 import type { Notes } from './notes'
 import type { Service } from './service'
 
@@ -115,7 +117,7 @@ export function registerSpaceTools(
   service: Service,
   access: NotesAccess,
   changed: (change: ExternalChange) => void,
-  { readFiles = true }: { readFiles?: boolean } = {}
+  { readFiles = true, hasImage = () => true }: { readFiles?: boolean; hasImage?: (name: string) => boolean } = {}
 ): void {
   const spaces = (): Record<string, Space> => readSpaces(service.settings()[SPACES])
   const saveSpaces = (next: Record<string, Space>): void => service.setSetting(SPACES, next)
@@ -130,12 +132,12 @@ export function registerSpaceTools(
   }
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
   const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
-  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
+  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> & { undo_token: number } => {
     const before = spaceAt(path)
     const next = rememberShown(change(before), before)
     saveSpaces({ ...spaces(), [path]: next })
     changed({ summary, undoToken })
-    return describeSpace(path, next)
+    return { ...describeSpace(path, next), undo_token: undoToken }
   }
   const tree = () => contentTree(service.decks(), access.notes().treeWithoutImageFolders(service.foldersInUse()))
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
@@ -144,6 +146,13 @@ export function registerSpaceTools(
   const existing = (path: string): string => {
     if (onDisk(path)) return path
     if (onDisk(`${path}.md`)) return `${path}.md`
+    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+  }
+
+  const noteAt = (path: string): string => {
+    const note = path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`
+    if (onDisk(note) && statSync(access.notes().absolute(note)).isFile()) return note
+    if (onDisk(path)) throw new Error(`"${path}" is not a note`)
     throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
   }
 
@@ -214,6 +223,11 @@ export function registerSpaceTools(
     return address.href
   }
 
+  const knownImage = (name: string | null): string | null => {
+    if (name !== null && !hasImage(name)) throw new Error(`There is no image "${name}"; add_image stores one`)
+    return name
+  }
+
   const toKind = (input: ModuleInput): SpaceModuleKind => {
     switch (input.kind) {
       case 'deck':
@@ -231,7 +245,7 @@ export function registerSpaceTools(
       case 'text':
         return { kind: 'text', html: input.html }
       case 'image':
-        return { kind: 'image', image: input.image ?? null, size: input.size ?? 'medium' }
+        return { kind: 'image', image: knownImage(input.image ?? null), size: input.size ?? 'medium' }
       case 'link':
         return { kind: 'link', url: linkUrl(input.url), title: input.title ?? '', embed: input.embed !== false }
       case 'todo':
@@ -243,6 +257,8 @@ export function registerSpaceTools(
       case 'exam':
         return { kind: 'exam', title: input.title ?? '', date: input.date ?? null }
       case 'plugin':
+        if (!(access.pluginBlocks?.() ?? []).some((b) => b.pluginId === input.plugin_id && b.id === input.block_id))
+          throw new Error(`No plug-in that is on offers the widget "${input.block_id}" of "${input.plugin_id}"; list_plugin_blocks shows them`)
         return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id }
       default:
         return { kind: input.kind }
@@ -302,7 +318,7 @@ export function registerSpaceTools(
       saveSpaces({ ...spaces(), [p]: space })
       if (favorite) service.setSetting(FAVORITES, [...favorites().filter((f) => f !== p), p])
       changed({ summary: `Made "${p}" a space`, undoToken })
-      return text(describeSpace(p, space))
+      return text({ ...describeSpace(p, space), undo_token: undoToken })
     }
   )
 
@@ -345,7 +361,7 @@ export function registerSpaceTools(
       service.setSetting(FAVORITES, favorites().filter((f) => f !== p))
       service.setSetting(CALENDAR_SETTING, leaveSpace(readCalendarEvents(service.settings()[CALENDAR_SETTING]), p))
       changed({ summary: `"${p}" is a folder again`, undoToken })
-      return text({ path: p, deleted: true })
+      return text({ path: p, deleted: true, undo_token: undoToken })
     }
   )
 
@@ -481,7 +497,7 @@ export function registerSpaceTools(
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
-            : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : image, size: size ?? found.size }
+            : found.kind === 'image' ? { ...found, ...base, image: image === undefined ? found.image : knownImage(image), size: size ?? found.size }
             : found.kind === 'link' ? { ...found, ...base, title: title ?? found.title, url: url === undefined ? found.url : linkUrl(url), embed: embed ?? found.embed }
             : found.kind === 'todo'
               ? {
@@ -576,7 +592,7 @@ export function registerSpaceTools(
   )
 
   server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: given }) => {
-    const p = existing(given)
+    const p = noteAt(given)
     return text({ path: p, text: access.notes().read(p) })
   }
   )
@@ -585,7 +601,7 @@ export function registerSpaceTools(
     'write_note',
     { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { idempotentHint: true } },
     ({ path: given, text: body }) => {
-      const p = existing(given)
+      const p = noteAt(given)
       access.notes().write(p, body)
       changed({ summary: `Changed the note "${p}"` })
       return text({ path: p, written: true })
@@ -617,7 +633,7 @@ export function registerSpaceTools(
     'create_items',
     {
       description:
-        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). Items that exist are left as they are when skip_existing is set, else the call stops there. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
+        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). All items are checked first: if one exists already and skip_existing is not set, or a name is not allowed, nothing is made. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
       inputSchema: {
         base: z.string().describe('The folder the paths start in; "" is the top level of the notes folder. Made if it is not there'),
         items: z
@@ -641,27 +657,24 @@ export function registerSpaceTools(
       const made: string[] = []
       const skipped: string[] = []
       const topLevel = new Set<string>()
-      notes.ensureFolder(base)
-      for (const item of items) {
-        const parts = item.path.split('/').filter(Boolean)
-        const name = parts.at(-1)
-        if (!name) throw new Error(`Not a path: "${item.path}"`)
-        const folder = notes.ensureFolder([base, ...parts.slice(0, -1)].filter(Boolean).join('/'))
-        const wanted = `${folder ? `${folder}/` : ''}${name}${item.kind === 'folder' ? '' : '.md'}`
-        if (onDisk(wanted)) {
-          if (!skip_existing) throw new Error(`"${wanted}" exists already`)
-          skipped.push(wanted)
-        } else {
-          const path = item.kind === 'folder' ? notes.createFolder(folder, name) : notes.createNote(folder, name)
-          if (item.kind !== 'folder' && item.text) notes.write(path, item.text)
-          made.push(path)
+      if (space) {
+        const { groups } = spaceAt(space)
+        if (group_id && !groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+      }
+      for (const item of planNewItems(notes, base, items, skip_existing === true)) {
+        if (item.exists) skipped.push(item.path)
+        else {
+          if (item.kind === 'folder') notes.createFolder(item.folder, item.name)
+          else notes.createNote(item.folder, item.name)
+          if (item.kind === 'note' && item.text) notes.write(item.path, item.text)
+          made.push(item.path)
         }
-        // what lies directly below base is what the space shows
-        topLevel.add(parts.length === 1 ? wanted : `${[base, parts[0]].filter(Boolean).join('/')}`)
+        topLevel.add(item.topLevel)
       }
       let shown = 0
+      let undoToken: number | null = null
       if (space) {
-        edit(space, `Added ${made.length} items to "${space}"`, (s) => {
+        undoToken = edit(space, `Added ${made.length} items to "${space}"`, (s) => {
           const kinds = [...topLevel].flatMap((path): SpaceModuleKind[] => {
             if (s.groups.some((g) => g.modules.some((m) => 'path' in m && m.path === path))) return []
             const full = notes.absolute(path)
@@ -674,9 +687,9 @@ export function registerSpaceTools(
           if (group_id && !into) throw new Error(`There is no group ${group_id}`)
           if (into) return { ...s, groups: s.groups.map((g) => (g.id === into.id ? { ...g, modules: [...g.modules, ...modules] } : g)) }
           return { ...s, groups: [...s.groups, newGroup(group_title ?? 'New', modules)] }
-        })
+        }).undo_token
       } else changed({ summary: `Created ${made.length} items in "${base || 'the notes folder'}"` })
-      return text({ created: made, skipped, shown_in_space: shown })
+      return text({ created: made, skipped, shown_in_space: shown, ...(undoToken !== null && { undo_token: undoToken }) })
     }
   )
 
@@ -767,13 +780,14 @@ export function registerSpaceTools(
           if (!isAbsolute(source) || !existsSync(source) || !statSync(source).isFile()) throw new Error(`Not a file on this computer: ${source}`)
         }
         const paths = access.notes().addFiles(folder, sources)
+        let undoToken: number | null = null
         if (space && spaces()[folder])
-          edit(folder, `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"`, (s) => ({
+          undoToken = edit(folder, `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"`, (s) => ({
             ...s,
             groups: [...s.groups, newGroup('Files', paths.map((path) => newModule({ kind: 'file', path })))]
-          }))
+          })).undo_token
         else changed({ summary: `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"` })
-        return text({ paths })
+        return text({ paths, ...(undoToken !== null && { undo_token: undoToken }) })
       }
     )
 
@@ -882,11 +896,11 @@ export function registerSpaceTools(
   server.registerTool(
     'undo_space_change',
     {
-      description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay.',
+      description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay. To take back several changes, start with the last one: a token puts back all spaces and the calendar as they were before its change.',
       inputSchema: { undo_token: z.number().int() }
     },
     ({ undo_token }) => {
-      service.undoChange(undo_token)
+      undoOnly(service, 'spaces', undo_token)
       changed({ summary: 'Took back a change of spaces' })
       return text({ undone: true })
     }
@@ -925,7 +939,7 @@ export function registerSpaceTools(
         : { ...target, groups: [...target.groups, newGroup(group_title ?? 'Moved', [copied])] }
       saveSpaces({ ...spaces(), [from]: after, [to]: placed })
       changed({ summary: `${copy ? 'Copied' : 'Moved'} a module to "${to}"`, undoToken })
-      return text({ from: describeSpace(from, after), to: describeSpace(to, placed) })
+      return text({ from: describeSpace(from, after), to: describeSpace(to, placed), undo_token: undoToken })
     }
   )
 

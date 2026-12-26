@@ -6,6 +6,7 @@ import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { parseSearch } from '../shared/bookmarks'
 import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
+import { isSendableDoc } from '../shared/syncId'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { deckConfig, storedConfig, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
@@ -282,6 +283,8 @@ const canonical = (file: string): string => {
   const dir = dirname(path)
   return existsSync(dir) ? join(realpathSync.native(dir), path.slice(dir.length + 1)) : path
 }
+
+const SYNC_DOC_TABLES = ['sync_docs', 'sync_log', 'sync_cursors', 'sync_sent', 'sync_unsent']
 
 export class Store {
   private readonly db: SqliteDatabase
@@ -617,6 +620,7 @@ export class Store {
     }
     if (missing('revlog', 'made_here')) this.db.exec(`ALTER TABLE revlog ADD COLUMN made_here INTEGER NOT NULL DEFAULT 0;`)
     this.migrateSync(missing)
+    this.renewUnsendableDecks()
     this.keepAnswersOfDeletedCards()
   }
 
@@ -787,6 +791,38 @@ export class Store {
           ALTER TABLE sync_log DROP COLUMN pending;
           ALTER TABLE sync_docs DROP COLUMN cursor;
         `)
+      }
+    })()
+  }
+
+  private renewUnsendableDecks(): void {
+    const roots = this.db.prepare(`SELECT id, uid FROM decks WHERE parent_id IS NULL AND uid IS NOT NULL`).all() as { id: number; uid: string }[]
+    const unsendableRoots = roots.filter((deck) => !isSendableDoc(`d-${deck.uid}`))
+    const docs = this.db
+      .prepare(SYNC_DOC_TABLES.map((table) => `SELECT doc_id AS docId FROM ${table}`).join(' UNION '))
+      .all() as { docId: string }[]
+    const unsendableDocs = docs.filter((doc) => !isSendableDoc(doc.docId))
+    if (!unsendableRoots.length && !unsendableDocs.length) return
+    this.db.transaction(() => {
+      const renew = this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`)
+      const noteDecks = this.db.prepare(
+        `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT 'deck', uid FROM decks
+         WHERE id IN (SELECT value FROM json_each(?)) AND (SELECT tracking FROM sync_state)`
+      )
+      const noteCards = this.db.prepare(
+        `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT 'card', uid FROM cards
+         WHERE uid IS NOT NULL AND deck_id IN (SELECT value FROM json_each(?)) AND (SELECT tracking FROM sync_state)`
+      )
+      const changedDecks = this.db.prepare(`SELECT id FROM decks WHERE uid IN (SELECT uid FROM sync_dirty WHERE kind = 'deck')`).all() as { id: number }[]
+      for (const { id } of unsendableRoots) renew.run(crypto.randomUUID(), id)
+      for (const { id } of [...unsendableRoots, ...changedDecks]) {
+        const subtree = this.scope(id)
+        noteDecks.run(subtree)
+        noteCards.run(subtree)
+      }
+      for (const table of SYNC_DOC_TABLES) {
+        const drop = this.db.prepare(`DELETE FROM ${table} WHERE doc_id = ?`)
+        for (const { docId } of unsendableDocs) drop.run(docId)
       }
     })()
   }

@@ -35,6 +35,10 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `move_cards` | Moves cards to another deck. Can be undone. |
 | `delete_cards` | Deletes cards. Can be undone. |
 | `undo_change` | Undoes deleting a deck or cards, or moving, suspending or bookmarking cards. |
+| `undo_space_change` | Undoes a change of a space, for example an added or removed widget. |
+| `undo_calendar_change` | Undoes a change of the calendar. |
+| `read_note`, `write_note` | Reads a note, or replaces its text. Other files, such as PDFs, are never changed. |
+| `create_items` | Creates up to 200 folders and notes in one call. If one of them cannot be made, none is. |
 | `get_stats` | Card counts, retention, reviews and streaks of a deck or all decks. |
 | `study_next` | The next card to study in a deck, with the intervals of the four answers. |
 | `answer_card` | Answers a card while studying: 1 Again, 2 Hard, 3 Good, 4 Easy. |
@@ -45,6 +49,9 @@ editor knows. Anything else is removed.
 
 Changes made by an assistant show up in the BrainSpace window right away, with a note at the bottom that says
 what changed and an **Undo** where it can be undone.
+
+When an assistant names a deck, card, image or plug-in widget that does not exist, the tool says so and changes
+nothing.
 
 ### Turning it on
 
