@@ -18,7 +18,10 @@ const loadMediaBase = (): Promise<void> =>
     .then(setMediaBase)
     .catch((e: unknown) => console.error('finding the media folder', e))
 
-void Promise.all([loadMediaBase(), loadSettings()]).then(() =>
+const loadSettingsOrDefaults = (): Promise<void> =>
+  loadSettings().catch((e: unknown) => console.error('reading the settings', e))
+
+void Promise.all([loadMediaBase(), loadSettingsOrDefaults()]).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

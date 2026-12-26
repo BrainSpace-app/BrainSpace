@@ -41,7 +41,7 @@ describe('the start of the window', () => {
     expect(smokeErrors).toEqual([])
   })
 
-  it.each(['mediaBase', 'ownTitleBar'] as const)('shows the error when %s fails, and the start check sees it', async (request) => {
+  it.each(['mediaBase', 'ownTitleBar', 'settings'] as const)('shows the error when %s fails, and the start check sees it', async (request) => {
     api[request].mockRejectedValue(new Error(`${request} is broken`))
     const smokeErrors = await start(`${request} is broken`)
     expect(document.body.textContent).toContain('Something went wrong')
