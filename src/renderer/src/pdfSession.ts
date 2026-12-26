@@ -3,11 +3,12 @@ import type { PdfReference } from '../../shared/pdfs'
 const CHANGED = 'brainspace:pdfs-changed'
 const OPEN_REF = 'brainspace:open-pdf-ref'
 
-export const pdfsChanged = (): void => void window.dispatchEvent(new Event(CHANGED))
+export const pdfsChanged = (paths: readonly string[] | null = null): void => void window.dispatchEvent(new CustomEvent(CHANGED, { detail: paths }))
 
-export function onPdfsChanged(listener: () => void): () => void {
-  window.addEventListener(CHANGED, listener)
-  return () => window.removeEventListener(CHANGED, listener)
+export function onPdfsChanged(listener: (paths: readonly string[] | null) => void): () => void {
+  const heard = (event: Event): void => listener((event as CustomEvent<readonly string[] | null>).detail)
+  window.addEventListener(CHANGED, heard)
+  return () => window.removeEventListener(CHANGED, heard)
 }
 
 export function openPdfReference(ref: PdfReference): void {
