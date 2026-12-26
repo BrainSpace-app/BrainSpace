@@ -1,3 +1,4 @@
+import { concatBytes } from '@noble/hashes/utils.js'
 import * as Y from 'yjs'
 import { mergeText } from '../shared/mergeText'
 import { changedPart, type LiveAnswer, type LiveCursor, type LiveSelection, type LiveStep, type TextChange } from '../shared/liveNotes'
@@ -328,13 +329,7 @@ export class LiveNote {
     const all = peer.parts.data
     if (all.some((one) => one === null)) return null
     peer.parts = null
-    const whole = new Uint8Array(all.reduce((sum, one) => sum + one!.length, 0))
-    let at = 0
-    for (const one of all) {
-      whole.set(one!, at)
-      at += one!.length
-    }
-    return whole
+    return concatBytes(...all.map((one) => one!))
   }
 
   private check(): void {
