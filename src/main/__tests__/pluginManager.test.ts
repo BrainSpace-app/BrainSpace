@@ -743,6 +743,12 @@ describe('installing after a look', () => {
     expect((await manager.stage(packFolder(folder))).id).toBe('ui-only')
   })
 
+  it('tells a plug-in from the registry apart from a local one', async () => {
+    const archive = packFolder(source('ui-only'))
+    expect((await manager.stage(archive)).source).toBe('local')
+    expect((await manager.stage(archive, 'registry')).source).toBe('registry')
+  })
+
   it('removes the unpacked folder when the user cancels, and a token works once', async () => {
     const { token } = await manager.stage(source('fake-hooks'))
     manager.discardStaged(token)
@@ -1149,5 +1155,80 @@ describe('sync targets', () => {
     await manager.setEnabled('fake-sync-target', false)
     expect(manager.describeSyncTarget('fake-sync-target', 'disk')).toMatchObject({ live: false })
     await expect(manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'list', { prefix: '' })).rejects.toThrow('not on')
+  })
+})
+
+describe('blocked plug-ins', () => {
+  const block = (versions: string[] | null = null): Promise<void> => manager.setBlocked([{ id: 'fake-hooks', versions, reason: 'It uploads your notes.' }])
+  const withVersion = (version: string): string => {
+    const folder = copyFixture('fake-hooks', join(root, 'sources', version))
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), version }))
+    return folder
+  }
+
+  it('turns off a running plug-in and says why, but keeps its files', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked', check: { ok: false, error: 'The BrainSpace plug-in registry blocked it: It uploads your notes.' } })
+    expect(notice('fake-hooks')!.reason).toContain('It uploads your notes.')
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(true)
+  })
+
+  it('does not run it when the user switches it on, nor after a restart', async () => {
+    install('fake-hooks')
+    await block()
+    await start()
+    expect(log('fake-hooks')).toBe('')
+    await manager.setEnabled('fake-hooks', true)
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked' })
+    manager.stop()
+    manager = create()
+    await start()
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(log('fake-hooks')).toBe('')
+  })
+
+  it('refuses to install it, also when it was blocked after the look', async () => {
+    const { token } = await manager.stage(withVersion('1.0.0'))
+    await block()
+    expect((await manager.installStaged(token)).error).toContain('It uploads your notes.')
+    await expect(manager.stage(withVersion('1.0.1'))).rejects.toThrow('It uploads your notes.')
+    expect(readdirSync(join(dataDir(), 'plugin-staging'))).toEqual([])
+    expect(manager.list()).toEqual([])
+  })
+
+  it('lets an update that is not blocked replace the blocked version and run', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block(['1.0.0'])
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(await manager.install(withVersion('1.0.1'))).toMatchObject({ ok: true, updated: true })
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok', version: '1.0.1' })
+  })
+
+  it('can be switched on again once it is no longer blocked', async () => {
+    install('fake-hooks')
+    await start()
+    await block()
+    await manager.setBlocked([])
+    await manager.setEnabled('fake-hooks', true)
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+  })
+
+  it('asks for the list once a day, and only with plug-ins installed', async () => {
+    await start()
+    expect(manager.blockListDue()).toBe(false)
+    await manager.install(withVersion('1.0.0'))
+    expect(manager.blockListDue()).toBe(true)
+    await manager.setBlocked([])
+    expect(manager.blockListDue()).toBe(false)
+    expect(manager.blockListDue(Date.now() + 25 * 60 * 60 * 1000)).toBe(true)
   })
 })

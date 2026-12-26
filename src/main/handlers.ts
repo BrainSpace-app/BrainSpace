@@ -27,6 +27,7 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
+import type { PluginRegistry } from './pluginRegistry'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
@@ -157,7 +158,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
+  { service, store, media, mcp, hooks, plugins, registry, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -165,6 +166,7 @@ export function createHandlers(
     /** The plug-ins' part in studying and the card types: the plug-in manager, or NO_HOOKS. */
     hooks: Hooks
     plugins: PluginManager
+    registry: PluginRegistry
     sync: SyncController
     /** The ways to compare cards in the card graph, with the installed plug-ins. */
     graphMethods: GraphMethods
@@ -313,6 +315,8 @@ export function createHandlers(
     })
     return folder ? plugins.stage(folder) : null
   })
+  handle('plugin:registry', () => registry.list())
+  handle('plugin:stageFromRegistry', async (id: string): Promise<InstallPreview> => plugins.stage(await registry.download(id), 'registry'))
   handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
   handle('plugin:discardStaged', (token: string) => plugins.discardStaged(token))
   handle('plugin:notices', () => plugins.notices())

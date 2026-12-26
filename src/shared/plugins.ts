@@ -447,7 +447,7 @@ export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
 }
 
 /** Where a plug-in is: the manager's status column. */
-export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting'
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting' | 'blocked'
 
 /** What the window knows about an installed plug-in. */
 export interface PluginInfo {
@@ -642,10 +642,13 @@ export interface InstallResult {
   error?: string
 }
 
+export type InstallSource = 'registry' | 'local'
+
 /** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
 export interface InstallPreview {
   /** Names the unpacked folder when it is installed or discarded. */
   token: string
+  source: InstallSource
   id: string
   name: string
   version: string

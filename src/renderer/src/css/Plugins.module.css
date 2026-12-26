@@ -1,7 +1,8 @@
 .root { display: grid; gap: 1.2rem; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
 .headerActions { display: flex; gap: 0.5333rem; flex-wrap: wrap; }
-.result { width: auto; }
+.installed[data-state='active'] { display: grid; gap: 1.2rem; }
+.result { position: sticky; top: -1rem; z-index: 1; width: auto; background: var(--surface); }
 .resultText { color: var(--text); }
 .list { display: grid; gap: var(--gap); }
 .empty { display: grid; justify-items: center; gap: 0.6667rem; padding: 2.6667rem 1.3333rem; text-align: center; }

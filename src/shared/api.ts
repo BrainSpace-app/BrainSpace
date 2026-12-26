@@ -7,6 +7,7 @@ import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncI
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { RegistryPlugin } from './pluginRegistry'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -777,6 +778,8 @@ export interface BrainSpaceApi {
   pluginStage(): Promise<InstallPreview | null>
   /** The same for a folder. */
   pluginStageFolder(): Promise<InstallPreview | null>
+  pluginRegistry(): Promise<RegistryPlugin[]>
+  pluginStageFromRegistry(id: string): Promise<InstallPreview>
   /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
   pluginInstall(token: string): Promise<InstallResult>
   /** Removes a staged plug-in the user did not want. */

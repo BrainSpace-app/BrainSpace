@@ -4,9 +4,11 @@ import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, 
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
+import { PluginBrowser } from '../components/PluginBrowser'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/shadcn/tabs'
 import styles from '../css/Plugins.module.css'
 import { useRun } from '../hooks'
 import { refreshPluginInfos, usePlugins } from '../plugins/info'
@@ -20,6 +22,7 @@ const STATUS: Record<PluginStatus, { label: string; style: string }> = {
   checking: { label: 'Checking…', style: styles.statusChecking },
   failed: { label: 'Turned off: failed its check', style: styles.statusFailed },
   disabled: { label: 'Off', style: styles.statusDisabled },
+  blocked: { label: 'Blocked', style: styles.statusFailed },
   waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking }
 }
 
@@ -66,16 +69,12 @@ export function Plugins({ notify }: { notify: Notify }) {
   const message = result && installMessage(result)
 
   return (
-    <div className={styles.root}>
+    <Tabs defaultValue="installed" className={styles.root}>
       <div className={styles.toolbar}>
-        <div className={styles.headerActions}>
-          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(false)}>
-            <FileUpIcon /> Install from file…
-          </Button>
-          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(true)}>
-            <FolderUpIcon /> Install from folder…
-          </Button>
-        </div>
+        <TabsList aria-label="Plug-ins">
+          <TabsTrigger value="installed">Installed</TabsTrigger>
+          <TabsTrigger value="browse">Browse</TabsTrigger>
+        </TabsList>
         <HelpLink to="plugins" label="About plug-ins" />
       </div>
 
@@ -92,34 +91,47 @@ export function Plugins({ notify }: { notify: Notify }) {
         </Alert>
       )}
 
-      {plugins.length === 0 ? (
-        <section className={`panel ${styles.empty}`}>
-          <PuzzleIcon className={styles.emptyIcon} />
-          <h2>No plug-ins installed</h2>
-          <p className="muted">
-            A plug-in is a file (.bsplugin) or a folder that adds pages, buttons, card tools, import and export formats
-            or study features. Install one with the buttons above; BrainSpace checks it before it is turned on.
-          </p>
-        </section>
-      ) : (
-        <div className={styles.list}>
-          {plugins.map((plugin) => (
-            <PluginRow
-              key={plugin.id}
-              plugin={plugin}
-              plugins={plugins}
-              notify={notify}
-              onUninstall={() => setUninstalling(plugin)}
-            />
-          ))}
+      <TabsContent value="installed" className={styles.installed}>
+        <div className={styles.headerActions}>
+          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(false)}>
+            <FileUpIcon /> Install from file…
+          </Button>
+          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(true)}>
+            <FolderUpIcon /> Install from folder…
+          </Button>
         </div>
-      )}
+        {plugins.length === 0 ? (
+          <section className={`panel ${styles.empty}`}>
+            <PuzzleIcon className={styles.emptyIcon} />
+            <h2>No plug-ins installed</h2>
+            <p className="muted">
+              Plug-ins add pages, buttons, card tools, import and export formats or study features. Find one under Browse,
+              or install a file (.bsplugin) or folder with the buttons above.
+            </p>
+          </section>
+        ) : (
+          <div className={styles.list}>
+            {plugins.map((plugin) => (
+              <PluginRow
+                key={plugin.id}
+                plugin={plugin}
+                plugins={plugins}
+                notify={notify}
+                onUninstall={() => setUninstalling(plugin)}
+              />
+            ))}
+          </div>
+        )}
+      </TabsContent>
+      <TabsContent value="browse">
+        <PluginBrowser installed={plugins} notify={notify} onStaged={setPreview} />
+      </TabsContent>
 
       {preview && (
         <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
       )}
       {uninstalling && <UninstallDialog plugin={uninstalling} plugins={plugins} notify={notify} onClose={() => setUninstalling(null)} />}
-    </div>
+    </Tabs>
   )
 }
 
@@ -142,7 +154,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
         </div>
         <div className={styles.controls}>
           <span className={`${styles.status} ${status.style}`}>
-            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
+            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' || plugin.status === 'blocked' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
             {status.label}
           </span>
           <label className="switch">
@@ -151,7 +163,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
               role="switch"
               aria-label={`Turn ${plugin.name} ${plugin.enabled ? 'off' : 'on'}`}
               checked={plugin.enabled}
-              disabled={plugin.status === 'checking'}
+              disabled={plugin.status === 'checking' || plugin.status === 'blocked'}
               onChange={(e) => void run(() => window.api.pluginSetEnabled(plugin.id, e.target.checked))}
             />
             <span className="switch-track" />
