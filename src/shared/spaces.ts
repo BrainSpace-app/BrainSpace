@@ -65,12 +65,13 @@ export type SpaceModuleKind =
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
-export type SpaceModule = SpaceModuleKind & { id: string; w: number; collapsed: boolean }
+export type SpaceModule = SpaceModuleKind & { id: string; w: number; collapsed: boolean; private?: true }
 
 export interface SpaceGroup {
   id: string
   title: string
   collapsed: boolean
+  private?: true
   modules: SpaceModule[]
 }
 
@@ -137,6 +138,7 @@ export const newGroup = (title: string, modules: SpaceModule[] = []): SpaceGroup
 const oneOf = <T extends string>(list: readonly T[], value: unknown, fallback: T): T =>
   list.includes(value as T) ? (value as T) : fallback
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+const readPrivate = (v: unknown): { private?: true } => (v === true ? { private: true } : {})
 
 export function readSpaceDefaults(stored: unknown): SpaceDefaults {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<Record<keyof SpaceDefaults, unknown>>
@@ -200,7 +202,7 @@ function readModule(raw: unknown): SpaceModule | null {
   const kind = readKind(r)
   if (!kind || typeof r.id !== 'string') return null
   const w = Math.min(Math.max(Math.round(Number(r.w)) || WIDTHS[kind.kind], 1), COLUMNS)
-  return { ...kind, id: r.id, w, collapsed: r.collapsed === true }
+  return { ...kind, id: r.id, w, collapsed: r.collapsed === true, ...readPrivate(r.private) }
 }
 
 function readSpace(raw: unknown): Space | null {
@@ -209,7 +211,7 @@ function readSpace(raw: unknown): Space | null {
   const groups = (Array.isArray(r.groups) ? r.groups : []).flatMap((g): SpaceGroup[] => {
     if (!g || typeof g !== 'object' || typeof (g as SpaceGroup).id !== 'string') return []
     const modules = Array.isArray((g as SpaceGroup).modules) ? (g as SpaceGroup).modules.map(readModule).filter((m): m is SpaceModule => m !== null) : []
-    return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, modules }]
+    return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, ...readPrivate((g as SpaceGroup).private), modules }]
   })
   const icon = typeof r.icon === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(r.icon) ? { icon: r.icon } : {}
   return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...readBackground(r.background), ...icon, ...readSeen(r.seen), groups: withoutRepeats(groups) }
@@ -281,6 +283,11 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
     newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
   return { ...lookOf(defaults), seen: [], groups }
+}
+
+export function withPrivate<T extends SpaceModule | SpaceGroup>(part: T, isPrivate: boolean): T {
+  const { private: _, ...rest } = part
+  return { ...rest, ...(isPrivate && { private: true }) } as T
 }
 
 /** Moves a module before or after another one, or to the end of a group, also into another group. */

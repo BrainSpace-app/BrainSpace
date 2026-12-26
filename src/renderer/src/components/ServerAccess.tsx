@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
 import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncServerInfo, type SyncStatus } from '../../../shared/sync'
@@ -115,7 +115,7 @@ function RecoveryKey({ value, notify, onSaved }: { value: string; notify: Notify
   )
 }
 
-function SyncPassword({ found, onBusy, onConnected }: { found: SyncInspect; onBusy: (busy: boolean) => void; onConnected: (recoveryKey: string | null) => void }) {
+function SyncPassword({ found, onBusy, onOtherAccount, onConnected }: { found: SyncInspect; onBusy: (busy: boolean) => void; onOtherAccount: () => void; onConnected: (recoveryKey: string | null) => void }) {
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [suggested, setSuggested] = useState('')
@@ -136,14 +136,22 @@ function SyncPassword({ found, onBusy, onConnected }: { found: SyncInspect; onBu
   }
   return (
     <form className={styles.step} onSubmit={submit}>
+      {found.target.kind === 'server' && (
+        <p className={styles.signedIn}>
+          <Check aria-hidden /> Signed in as <b className="selectable">{found.target.user}</b>
+          <Button type="button" variant="link" size="sm" disabled={busy} onClick={onOtherAccount}>
+            Sign in differently
+          </Button>
+        </p>
+      )}
       <p>
         {isNew ? (
           <>
-            <b>Choose a sync password.</b> It encrypts your data. It is not the password of your account.
+            <b>Now choose a sync password.</b> It encrypts your data. Do not use the password of your account.
           </>
         ) : (
           <>
-            <b>Enter your sync password</b> or your recovery key.
+            <b>Now enter your sync password</b> from your other device, or your recovery key. It is not the password of your account.
           </>
         )}
       </p>
@@ -170,24 +178,47 @@ function SyncPassword({ found, onBusy, onConnected }: { found: SyncInspect; onBu
   )
 }
 
-export function ConnectServer({ url, notify, onHold, onConnected }: { url: string; notify: Notify; onHold: (held: boolean) => void; onConnected: () => void }) {
+interface ConnectServerProps {
+  url: string
+  signedIn: SyncInspect | null
+  isAgreed: boolean
+  onAgree: () => void
+  notify: Notify
+  onHold: (held: boolean) => void
+  onConnected: () => void
+}
+
+export function ConnectServer({ url, signedIn, isAgreed, onAgree, notify, onHold, onConnected }: ConnectServerProps) {
   const [info, setInfo] = useState<SyncServerInfo | null>(null)
-  const [found, setFound] = useState<SyncInspect | null>(null)
+  const [found, setFound] = useState(signedIn)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const { busy, error, work } = useWork()
   const look = useCallback(() => work(async () => setInfo(await window.api.syncServerInfo(url))), [work, url])
-  useEffect(look, [look])
+  useEffect(() => {
+    if (isAgreed) look()
+  }, [isAgreed, look])
   useEffect(() => onHold(connecting || recoveryKey !== null), [onHold, connecting, recoveryKey])
   useEffect(() => () => onHold(false), [onHold])
 
   if (recoveryKey !== null) return <RecoveryKey value={recoveryKey} notify={notify} onSaved={onConnected} />
-  if (found) return <SyncPassword found={found} onBusy={setConnecting} onConnected={(key) => (key === null ? onConnected() : setRecoveryKey(key))} />
+  if (found) return <SyncPassword found={found} onBusy={setConnecting} onOtherAccount={() => setFound(null)} onConnected={(key) => (key === null ? onConnected() : setRecoveryKey(key))} />
   const place = (
     <p>
       This space is on <b className="selectable">{hostOf(url)}</b>.
     </p>
   )
+  if (!isAgreed)
+    return (
+      <div className={styles.step}>
+        {place}
+        <div className={styles.actions}>
+          <Button type="button" autoFocus onClick={onAgree}>
+            Continue
+          </Button>
+        </div>
+      </div>
+    )
   if (!info)
     return (
       <div className={styles.step}>
@@ -221,7 +252,7 @@ export function ConnectServer({ url, notify, onHold, onConnected }: { url: strin
 export function UnlockServer({ status, onUnlocked }: { status: SyncStatus; onUnlocked: () => void }) {
   const [password, setPassword] = useState('')
   const { busy, error, work } = useWork()
-  if (!status.server.locked && status.server.signedOut)
+  if (status.server.signedOut)
     return (
       <div className={styles.step}>
         <p>You are signed out of the sync server.</p>
@@ -246,7 +277,7 @@ export function UnlockServer({ status, onUnlocked }: { status: SyncStatus; onUnl
         })
       }}
     >
-      <p>Sync is locked. Enter your sync password or recovery key.</p>
+      <p>Sync is locked. Enter your sync password or recovery key, not the password of your account.</p>
       <PasswordInput autoFocus value={password} disabled={busy} aria-label="Sync password" placeholder="Sync password" onChange={(e) => setPassword(e.target.value)} />
       <div className={styles.actions}>
         <Button type="submit" disabled={busy || !password}>

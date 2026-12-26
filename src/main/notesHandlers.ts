@@ -40,10 +40,15 @@ export function notesHandlers(
   service: Service,
   defaultFolder: string,
   /** What exporting and importing a folder or a space need besides the notes. */
-  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void }
+  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void; annotated: () => void }
 ): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
+  const annotate = <T>(edit: (annotations: PdfAnnotations) => T): T => {
+    const result = edit(pdfs())
+    data.annotated()
+    return result
+  }
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
   const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
   let lastToken = 0
@@ -181,10 +186,10 @@ export function notesHandlers(
       return files.length ? notes().addFiles(folder, files) : []
     },
     'pdfs:annotations': (path: string) => pdfs().list(path),
-    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
-    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
-    'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
-    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => pdfs().restoreAnnotation(path, annotation),
+    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => annotate((pdf) => pdf.add(path, input)),
+    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => annotate((pdf) => pdf.update(path, id, patch)),
+    'pdfs:deleteAnnotation': (path: string, id: string) => annotate((pdf) => pdf.delete(path, id)),
+    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => annotate((pdf) => pdf.restoreAnnotation(path, annotation)),
     'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }

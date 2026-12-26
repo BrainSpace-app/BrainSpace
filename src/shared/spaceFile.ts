@@ -104,9 +104,9 @@ export function toFileSpace(space: Space, root: string, deckIndex: ReadonlyMap<n
   const { seen: _seen, ...page } = space
   return {
     ...page,
-    groups: space.groups.map((group) => ({
+    groups: space.groups.map(({ private: _private, ...group }) => ({
       ...group,
-      modules: group.modules.flatMap((m): FileModule[] => {
+      modules: group.modules.flatMap(({ private: _hidden, ...m }): FileModule[] => {
         const base = { id: m.id, w: m.w, collapsed: m.collapsed }
         if (m.kind === 'deck') return deckIndex.has(m.deckId) ? [{ ...base, kind: 'deck', deck: deckIndex.get(m.deckId)! }] : []
         if (m.kind === 'folder' || m.kind === 'note' || m.kind === 'file') {

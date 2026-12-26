@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { findJoinLink, isPrivatePath, readSharedSpaces, sharedSpaceOf, sharedWith } from './sharedSpaces'
+import { findJoinLink, joinLinkOf, isPrivatePath, readSharedSpaces, sharedSpaceOf, sharedWith } from './sharedSpaces'
 
 const mounts = readSharedSpaces({ 's-0123456789ab': 'Uni/Algebra', 'd-0123456789ab': 'Other', 's-00000000': '' })
 
@@ -22,4 +22,11 @@ it('finds a whole join link in a message, and nothing in an incomplete one', () 
   expect(findJoinLink(`Join my space.\n${link}\n1. Install`)).toBe(link)
   expect(findJoinLink(`(${link}).`)).toBe(link)
   for (const wrong of ['', link.slice(0, -1), `${link}x`, link.split('#')[0], 'https://sync.example.org/join/1f#k3y']) expect(findJoinLink(wrong)).toBeNull()
+})
+
+it('takes the join link out of the address a web page opens the app with', () => {
+  const link = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3'.repeat(21)}y`
+  const address = `brainspace://join?link=${encodeURIComponent(link)}`
+  expect(joinLinkOf(address)).toBe(link)
+  for (const wrong of ['', link, address.replace('join?', 'open?'), 'brainspace://join', `brainspace://join?link=${encodeURIComponent(`see ${link}`)}`, `https://join?link=${encodeURIComponent(link)}`]) expect(joinLinkOf(wrong)).toBeNull()
 })

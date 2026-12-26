@@ -21,9 +21,10 @@ import { useSetting } from './settings'
 import { errorMessage, plural, type Notify } from './util'
 
 export const ONLY_FOR_ME = 'Only for me'
+export const SHARE_WITH_EVERYONE = 'Share with everyone here'
 export const ROLE_LABELS: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
 
-type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null }
+type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null; opening: number }
 
 export interface Leaving {
   name: string
@@ -44,6 +45,7 @@ export interface SharedSpacesState {
   dialog: Dialog | null
   leaving: LeavingQuestion | null
   mayLeave: (move: Leaving) => Promise<boolean>
+  watch: () => () => void
   share: (path: string) => void
   join: (link?: string) => void
   close: () => void
@@ -57,6 +59,7 @@ export const SharedSpacesContext = createContext<SharedSpacesState>({
   dialog: null,
   leaving: null,
   mayLeave: () => Promise.resolve(true),
+  watch: () => () => {},
   share: () => {},
   join: () => {},
   close: () => {},
@@ -73,7 +76,8 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
   const [spaces, setSpaces] = useState<SharedSpaceSummary[]>(NO_SPACES)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [hasMounts] = useSetting(SHARED_SPACES_SETTING, hasSharedSpaces)
-  const isUsed = hasMounts || spaces.length > 0 || dialog !== null
+  const [isWatched, setIsWatched] = useState(false)
+  const isUsed = hasMounts || spaces.length > 0 || dialog !== null || isWatched
   useEffect(() => {
     if (!isUsed || typeof window.api.sharedSpaces !== 'function') return
     let heard = false
@@ -107,8 +111,13 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     },
     [spaces]
   )
+  const watch = useCallback(() => {
+    setIsWatched(true)
+    return () => setIsWatched(false)
+  }, [])
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
-  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null }), [])
+  const openings = useRef(0)
+  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null, opening: ++openings.current }), [])
   const close = useCallback(() => setDialog(null), [])
   const mayRemove = useCallback(
     (path: string): boolean => {
@@ -120,7 +129,7 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     },
     [spaces, notify, share]
   )
-  return useMemo(() => ({ spaces, dialog, leaving, mayLeave, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, share, join, close, mayRemove])
+  return useMemo(() => ({ spaces, dialog, leaving, mayLeave, watch, share, join, close, mayRemove }), [spaces, dialog, leaving, mayLeave, watch, share, join, close, mayRemove])
 }
 
 export const isArriving = (space: SharedSpaceSummary): boolean => space.role !== 'owner' && space.members.length === 0
@@ -151,15 +160,19 @@ export async function spaceToShare(mounts: readonly SharedSpaceMount[], root: Pi
 export const withoutPrivate = (mounts: readonly SharedSpaceMount[], folder: string): string =>
   mounts.some((mount) => isWithin(mount.path, folder)) ? `, without “${ONLY_FOR_ME}”` : ''
 
-export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string | null {
-  if (item.kind === 'image') return null
-  if (item.kind !== 'deck') return item.path
-  let deck = decks.find((one) => one.id === item.id)
+export function topDeck(decks: readonly DeckInfo[], id: number): DeckInfo | undefined {
+  let deck = decks.find((one) => one.id === id)
   while (deck && deck.parentId !== null) {
     const parent = deck.parentId
     deck = decks.find((one) => one.id === parent)
   }
-  return deck?.folderPath ?? null
+  return deck
+}
+
+export function placeOf(decks: readonly DeckInfo[], item: CarriedItem): string | null {
+  if (item.kind === 'image') return null
+  if (item.kind !== 'deck') return item.path
+  return topDeck(decks, item.id)?.folderPath ?? null
 }
 
 export function leavingTogether<T extends CarriedItem>(mounts: readonly SharedSpaceMount[], decks: readonly DeckInfo[], items: readonly T[], to: string, nameOf: (item: T) => string): Leaving {
@@ -200,10 +213,10 @@ export function placeMove(spaces: readonly SharedSpaceSummary[], path: string, k
   const space = spaces.find((candidate) => candidate.path === mount.path)!
   if (!isPrivatePath(spaces, path)) {
     if (kind === 'folder' && path === mount.path) return null
-    return { label: `Move to “${ONLY_FOR_ME}”`, folder: privateFolderOf(mount.path), space: mount.path }
+    return { label: ONLY_FOR_ME, folder: privateFolderOf(mount.path), space: mount.path }
   }
   if ((kind === 'folder' && isPrivateFolder(spaces, path)) || space.role === 'read') return null
-  return { label: 'Share with this space', folder: mount.path, space: mount.path }
+  return { label: SHARE_WITH_EVERYONE, folder: mount.path, space: mount.path }
 }
 
 function foldersIn(entries: readonly NoteEntry[], path: string): string[] {
@@ -215,7 +228,7 @@ function foldersIn(entries: readonly NoteEntry[], path: string): string[] {
 }
 
 export async function preparePlace(move: PlaceMove): Promise<string> {
-  if (move.folder === move.space) return move.folder
+  if (isSharing(move)) return move.folder
   const there = foldersIn(await window.api.noteTree(), move.space).filter((path) => isPrivateFolder([{ doc: '', path: move.space }], path))
   if (there.length) return there.includes(move.folder) ? move.folder : there[0]
   const made = await window.api.createNoteFolder(move.space, PRIVATE_FOLDER)
@@ -223,11 +236,30 @@ export async function preparePlace(move: PlaceMove): Promise<string> {
   return made
 }
 
+const saysPlural = (what: string | number): boolean => typeof what === 'number' && what !== 1
+const subjectOf = (what: string | number): string => (typeof what === 'number' ? plural(what, 'item') : `“${what}”`)
+
+export const nowOnlyForMe = (what: string | number, hadOthers = true): string =>
+  `${subjectOf(what)} ${saysPlural(what) ? 'are' : 'is'} only for you now${hadOthers ? `. The others no longer have ${saysPlural(what) ? 'them' : 'it'}.` : ''}`
+
+export const nowShared = (what: string | number): string => `${subjectOf(what)} ${saysPlural(what) ? 'are' : 'is'} shared with everyone here`
+
+export function crossingMessage(spaces: readonly SharedSpaceSummary[], what: string | number, from: readonly (string | null)[], to: string): string | null {
+  const mount = sharedSpaceOf(spaces, to)
+  const space = mount && spaces.find((one) => one.doc === mount.doc)
+  if (!space || from.length === 0) return null
+  const isKept = isPrivatePath(spaces, to)
+  const crosses = (path: string | null): boolean => path !== null && sharedSpaceOf(spaces, path)?.doc === space.doc && isPrivatePath(spaces, path) !== isKept
+  if (!from.every(crosses)) return null
+  if (isKept) return nowOnlyForMe(what, space.role !== 'read')
+  return space.role === 'read' ? null : nowShared(what)
+}
+
 export type PlacedItem = { kind: 'deck'; folder: string | null } | { kind: 'folder' | 'note' | 'pdf' | 'file'; path: string }
 
 const placeOfItem = (item: PlacedItem): string | null => (item.kind === 'deck' ? item.folder : item.path)
 
-const moveOf = (spaces: readonly SharedSpaceSummary[], item: PlacedItem): PlaceMove | null => {
+export const moveOf = (spaces: readonly SharedSpaceSummary[], item: PlacedItem): PlaceMove | null => {
   const path = placeOfItem(item)
   return path ? placeMove(spaces, path, item.kind === 'folder' ? 'folder' : 'item') : null
 }
@@ -245,6 +277,11 @@ export function placeItems(spaces: readonly SharedSpaceSummary[], item: PlacedIt
   return move ? [[move.label, () => void startPlacing(move, notify, moveTo)]] : []
 }
 
+const isSharing = (move: PlaceMove): boolean => move.folder === move.space
+
+const severalLabel = (move: PlaceMove, items: string, isOneOfSeveral: boolean): string =>
+  isSharing(move) ? `Share ${items} with everyone ${isOneOfSeveral ? `in “${spaceName(move.space)}”` : 'here'}` : `Keep ${items} only for me${isOneOfSeveral ? ` in “${spaceName(move.space)}”` : ''}`
+
 export function placeSeveral<T>(
   spaces: readonly SharedSpaceSummary[],
   items: readonly { item: PlacedItem; is: T }[],
@@ -259,8 +296,8 @@ export function placeSeveral<T>(
     group.items.push(is)
     groups.set(move.folder, group)
   }
-  return [...groups.values()].map(({ move, items: some }) => [
-    move.folder === move.space ? `Share ${plural(some.length, 'item')} with “${spaceName(move.space)}”` : `Move ${plural(some.length, 'item')} to “${ONLY_FOR_ME}”`,
+  return [...groups.values()].map(({ move, items: some }, _index, all) => [
+    severalLabel(move, plural(some.length, 'item'), all.length > 1 && all.some((other) => other.move !== move && isSharing(other.move) === isSharing(move))),
     () => void startPlacing(move, notify, (folder) => moveTo(some, folder))
   ])
 }

@@ -229,7 +229,7 @@ describe('sharing a space', () => {
   it('asks for the right server before it opens a link, and sends that server nothing', async () => {
     const link = `https://elsewhere.example.org/join/${'0'.repeat(32)}#${'A'.repeat(43)}`
     const alone = await device('eve', { connected: false })
-    expect(await alone.sync.sharedSpaceOpenLink(link)).toEqual({ serverUrl: 'https://elsewhere.example.org', next: 'connect', connectedTo: null, name: null, owner: null, role: null, path: null })
+    expect(await alone.sync.sharedSpaceOpenLink(link)).toEqual({ serverUrl: 'https://elsewhere.example.org', next: 'connect', signedIn: null, connectedTo: null, name: null, owner: null, role: null, path: null })
     await expect(alone.sync.sharedSpaceJoin(link)).rejects.toThrow(/Connect to the sync server https:\/\/elsewhere/)
     const ada = await device('ada')
     server.requests.length = 0

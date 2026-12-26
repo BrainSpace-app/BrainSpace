@@ -1,5 +1,5 @@
 import { isObject } from './objects'
-import type { SyncPerson, SyncRole } from './sync'
+import type { SyncInspect, SyncPerson, SyncRole } from './sync'
 
 export const SHARED_SPACES_SETTING = 'sharedSpaces'
 export const PRIVATE_FOLDER = 'Private'
@@ -73,6 +73,7 @@ export interface SharedSpaceInvite {
   serverUrl: string
   next: 'connect' | 'other-server' | 'unlock' | 'join' | 'open'
   connectedTo: string | null
+  signedIn?: SyncInspect | null
   name: string | null
   owner: string | null
   role: MemberRole | null
@@ -104,6 +105,8 @@ export interface SharedSpacesApi {
   sharedSpaceHere(path: string): Promise<void>
   sharedSpaceOpen(path: string | null, beside?: string | null): Promise<void>
   sharedSpaceClipboardLink(): Promise<string | null>
+  sharedSpaceTakeOpenedLink(): Promise<string | null>
+  onSharedSpaceLinkOpened(handler: () => void): () => void
   onSharedSpaces(handler: (spaces: SharedSpaceSummary[]) => void): () => void
 }
 
@@ -111,6 +114,12 @@ const JOIN_LINK = /https?:\/\/[^\s<>"'#?]{1,500}\/join\/[0-9a-f]{32}\/?#[A-Za-z0
 
 export const findJoinLink = (text: string): string | null => JOIN_LINK.exec(text)?.[0] ?? null
 
+export function joinLinkOf(address: string): string | null {
+  const url = URL.parse(address)
+  if (url?.protocol !== 'brainspace:' || url.host !== 'join') return null
+  const link = url.searchParams.get('link') ?? ''
+  return findJoinLink(link) === link ? link : null
+}
 
 const DOC = /^s-[0-9a-f-]{8,64}$/
 

@@ -1,7 +1,7 @@
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { OwnTarget, SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { fromBase64, toBase64 } from '../shared/base64'
-import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
+import { readSharedSpaces, SHARED_SPACES_SETTING, sharedSpaceOf, type SharedSpaceInvite, type SharedSpaceMount, type SharedSpaceSummary } from '../shared/sharedSpaces'
 import { readSpaces } from '../shared/spaces'
 import { LEGACY_SYNC_TARGET, type Store } from '../main/db'
 import { layoutImages, renameLayoutImages } from '../main/deckFile'
@@ -237,6 +237,7 @@ export interface SyncCoreDeps {
   openLogin?: (url: string, onClosed: () => void) => () => void
   /** Opens an address in the system's browser, to sign in there instead. */
   openExternal?: (url: string) => void
+  showApp?: () => void
   /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
   deviceName?: () => string
   clock?: () => number
@@ -278,7 +279,7 @@ const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncin
 
 const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
-type SpaceAction = 'info' | 'share' | 'add' | 'setRole' | 'verify' | 'remove' | 'createLink' | 'revokeLink' | 'openLink' | 'join' | 'lost' | 'takeBack' | 'leave' | 'here'
+type SpaceAction = 'info' | 'share' | 'add' | 'setRole' | 'verify' | 'remove' | 'createLink' | 'revokeLink' | 'join' | 'lost' | 'takeBack' | 'leave' | 'here'
 
 export class SyncCore {
   private readonly changeLog = new ChangeLog()
@@ -296,7 +297,7 @@ export class SyncCore {
   /** The sign-in to a server that is under way; a newer one, or cancelling, gives it up. */
   private signInAttempt: { cancel: () => void; cancelled: boolean } | null = null
   /** Who signed in to which server, until `connect` uses it. */
-  private signedIn: { url: string; user: string; tokens: Tokens } | null = null
+  private signedIn: { url: string; user: string; tokens: Tokens; exists: boolean } | null = null
   /** Whether the secrets are kept in the keychain; false also while that is not known yet. */
   private keychain: boolean
   /** The keychain failed in this session: the secrets stay in the settings. */
@@ -458,6 +459,11 @@ export class SyncCore {
     return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
   }
 
+  private lostSignIn(place: SyncPlace): boolean {
+    const stored = this.config[place]
+    return stored?.target.kind === 'server' && this.locked(place) !== null && !stored.tokens && !stored.local
+  }
+
   /** Opens a place after a start on a device without a keychain, with the sync password (or recovery key) and the WebDAV password where needed. */
   async unlock(place: SyncPlace, input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus> {
     await this.secretsLoaded
@@ -565,7 +571,7 @@ export class SyncCore {
       skipped: this.engine.skipped(),
       locked: this.locked(place),
       asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.platform.secrets),
-      signedOut: live.signedOut
+      signedOut: live.signedOut || this.lostSignIn(place)
     }
   }
 
@@ -712,6 +718,7 @@ export class SyncCore {
       })
       // given up, or replaced by a newer sign-in, while the code is exchanged: its result is not used
       attempt.cancel = () => void (attempt.cancelled = true)
+      if (how === 'browser') this.deps.showApp?.()
       const tokens = await flow.finish(code)
       given()
       const client = this.client(url, tokens)
@@ -727,8 +734,8 @@ export class SyncCore {
         this.config.hints = { ...this.config.hints, [url]: me.email }
         this.writeSettings()
       }
-      this.signedIn = { url, user: me.name, tokens }
-      return { target: { kind: 'server', url, user: me.name }, exists, encrypted: true }
+      this.signedIn = { url, user: me.name, tokens, exists }
+      return this.signedInTo(url)!
     } finally {
       if (this.signInAttempt === attempt) this.signInAttempt = null
       close?.()
@@ -736,11 +743,17 @@ export class SyncCore {
     }
   }
 
+  private signedInTo(url: string): SyncInspect | null {
+    if (this.signedIn?.url !== url) return null
+    const { user, exists } = this.signedIn
+    return { target: { kind: 'server', url, user }, exists, encrypted: true }
+  }
+
   async signInAgain(how: 'window' | 'browser'): Promise<SyncStatus> {
     await this.secretsLoaded
     const stored = this.config.server
     if (stored?.target.kind !== 'server') throw new Error(NO_SERVER)
-    if (this.locked('server')) throw new Error('Unlock the sync server in Settings › Sync first.')
+    if (this.locked('server') && !this.lostSignIn('server')) throw new Error('Unlock the sync server in Settings › Sync first.')
     const { url, user } = stored.target
     await this.signIn(url, how, user)
     const { tokens } = this.signedIn!
@@ -1340,11 +1353,16 @@ export class SyncCore {
     try {
       return await sessions(side.client)
     } catch (e) {
-      if (!(e instanceof SignedOutError)) throw e
-      this.live.server = { ...this.live.server, error: e.message, signedOut: true }
-      this.tell()
+      if (!this.noteSignedOut(e)) throw e
       return []
     }
+  }
+
+  private noteSignedOut(e: unknown): boolean {
+    if (!(e instanceof SignedOutError)) return false
+    this.live.server = { ...this.live.server, error: e.message, signedOut: true }
+    this.tell()
+    return true
   }
 
   /**
@@ -1781,6 +1799,7 @@ export class SyncCore {
       noteSharedAlone: (doc, shared) => void this.sharedAlone.set(doc, shared),
       clock: () => this.clock(),
       account: () => (this.config.server?.target.kind === 'server' ? { url: this.config.server.target.url, user: this.config.server.target.user } : null),
+      signedInTo: (url) => this.signedInTo(url),
       signedOut: () => this.live.server.signedOut,
       locked: () => this.locked('server') !== null,
       filesOn: () => this.deps.platform.library?.withFiles() ?? false,
@@ -1856,7 +1875,16 @@ export class SyncCore {
   readonly sharedSpaceRemove = this.withSecrets('remove')
   readonly sharedSpaceCreateLink = this.withSecrets('createLink')
   readonly sharedSpaceRevokeLink = this.withSecrets('revokeLink')
-  readonly sharedSpaceOpenLink = this.withSecrets('openLink')
+  async sharedSpaceOpenLink(url: string): Promise<SharedSpaceInvite> {
+    await this.secretsLoaded
+    try {
+      return await this.spaces.openLink(url)
+    } catch (e) {
+      this.noteSignedOut(e)
+      throw e
+    }
+  }
+
   readonly sharedSpaceJoin = this.withSecrets('join')
   readonly sharedSpacesLost = this.withSecrets('lost')
   readonly sharedSpaceTakeBack = this.withSecrets('takeBack')
@@ -1907,10 +1935,7 @@ export class SyncCore {
     }
     for (const path of paths) {
       if (this.watchedFolders.has(path)) continue
-      const stop = this.deps.platform.library?.watchFolder?.(path, () => {
-        this.filesTouched = true
-        if (this.isLive()) this.wakeForFiles()
-      })
+      const stop = this.deps.platform.library?.watchFolder?.(path, () => this.libraryTouched())
       if (stop) this.watchedFolders.set(path, stop)
     }
     if (paths.length) this.localCheck ??= setInterval(() => this.checkLocal(), LOCAL_CHECK_MS)
@@ -1931,6 +1956,11 @@ export class SyncCore {
     if (!this.timer || (this.waking && this.waking.at <= at)) return
     if (this.waking) clearTimeout(this.waking.timer)
     this.waking = { timer: setTimeout(() => void this.wake(), after), at }
+  }
+
+  libraryTouched(): void {
+    this.filesTouched = true
+    if (this.isLive()) this.wakeForFiles()
   }
 
   private wakeForFiles(): void {
@@ -2077,10 +2107,7 @@ export class SyncCore {
 
   liveNoteLeave(session: string): void {
     this.liveNotes?.leave(session)
-    if (!this.liveNotes?.isWatched && this.isLive()) {
-      this.filesTouched = true
-      this.wakeForFiles()
-    }
+    if (!this.liveNotes?.isWatched && this.isLive()) this.libraryTouched()
   }
 
   private folderOfDeck(id: number): string | null {

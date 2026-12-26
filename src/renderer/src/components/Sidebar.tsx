@@ -34,8 +34,10 @@ import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import { SharedMark } from './SharedSpaceEntry'
 import { moveTogether } from '../moveTogether'
+import { PrivateMark } from './PrivateMark'
 import type { Chosen } from '../treeSelection'
-import { isPrivateFolder, leavingTogether, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
+import { isPrivatePath } from '../../../shared/sharedSpaces'
+import { crossingMessage, isPrivateFolder, leavingTogether, placeOf, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/Sidebar.module.css'
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
@@ -206,11 +208,12 @@ export function Sidebar({
     const items = carriedTogether(item).filter((one): one is Chosen => one.kind !== 'image' && canMoveIntoFavorite(one, targetFolder))
     if (!items.length || !(await mayLeave(leavingTogether(sharedSpaces, decks, items, targetFolder, nameOfItem)))) return
     if (items.length === 1) moveItemIntoFavorite(items[0], targetFolder)
-    else await moveTogether({ items, folder: targetFolder, title: placeTitle(sharedSpaces, targetFolder), decks, reload, onNoteMoved, notify })
+    else await moveTogether({ items, folder: targetFolder, title: placeTitle(sharedSpaces, targetFolder), decks, reload, onNoteMoved, notify, say: (moved) => crossingMessage(sharedSpaces, moved, items.map((one) => placeOf(decks, one)), targetFolder) })
   }
 
   const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {
-    if (!canMoveIntoFavorite(item, targetFolder)) return
+    if (item.kind === 'image' || !canMoveIntoFavorite(item, targetFolder)) return
+    const crossing = crossingMessage(sharedSpaces, nameOfItem(item), [placeOf(decks, item)], targetFolder)
     if (item.kind === 'deck') {
       const deck = decks.find((d) => d.id === item.id)
       const prevParentId = deck?.parentId ?? null
@@ -219,7 +222,7 @@ export function Sidebar({
         await window.api.moveDeckToFolder(item.id, targetFolder)
         await reload()
         notesChanged()
-        notify(`Moved “${deck?.name ?? 'deck'}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
+        notify(crossing ?? `Moved “${deck?.name ?? 'deck'}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
           if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
           else await window.api.moveDeckToFolder(item.id, prevFolder)
           await reload()
@@ -227,7 +230,6 @@ export function Sidebar({
         })
       })
     }
-    if (item.kind === 'image') return
     const prevFolder = parentPath(item.path)
     const itemName = item.path.split('/').at(-1)?.replace(/\.md$/i, '') ?? item.path
     void run(async () => {
@@ -237,7 +239,7 @@ export function Sidebar({
       notesChanged()
       if (to !== item.path) onNoteMoved(item.path, to)
       await rereadOpenNote()
-      notify(`Moved “${itemName}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
+      notify(crossing ?? `Moved “${itemName}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
         await saveOpenNote()
         const back = await window.api.moveNote(to, prevFolder)
         await reload()
@@ -469,6 +471,7 @@ export function Sidebar({
                     <SpaceIcon path={path} size={16} />
                   </span>
                   <span className="tree-name">{placeTitle(sharedSpaces, path)}</span>
+                  {isPrivatePath(sharedSpaces, path) && <PrivateMark />}
                   <SharedMark path={path} />
                   {due > 0 && <span className={styles.count}>{due}</span>}
                 </button>

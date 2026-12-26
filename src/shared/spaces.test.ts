@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, withPrivate, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -183,4 +183,12 @@ it('marks the statistics a new space starts with, and nothing the learner added'
   expect(onlyStarterGroup([{ ...fresh.groups[0], id: 'own' }])).toBe(false)
   expect(onlyStarterGroup([...fresh.groups, newGroup('Plan')])).toBe(false)
   expect(onlyStarterGroup([{ ...fresh.groups[0], modules: [...fresh.groups[0].modules, newModule({ kind: 'stats' })] }])).toBe(false)
+})
+
+it('reads back which widgets and groups are only for me, and nothing else as such', () => {
+  const [a, b] = [newModule({ kind: 'stats' }), newModule({ kind: 'text', html: 'b' })]
+  const groups = [{ ...newGroup('Mine', [withPrivate(a, true)]), private: true }, { ...newGroup('Ours', [{ ...b, private: 'yes' } as unknown as typeof b]), private: false }]
+  const read = readSpaces({ A: { color: 'sky', pattern: 'dots', groups } }).A
+  expect(read.groups.map((g) => [g.private, g.modules[0].private])).toEqual([[true, true], [undefined, undefined]])
+  expect('private' in withPrivate(read.groups[0], false)).toBe(false)
 })

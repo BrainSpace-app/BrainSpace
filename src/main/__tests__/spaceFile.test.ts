@@ -158,6 +158,8 @@ describe('packing and unpacking a space', () => {
       { id: 'p1', kind: 'note', path: 'Italian/Private/Diary.md', w: 1, collapsed: false },
       { id: 'p2', kind: 'deck', deckId: kept, w: 1, collapsed: false }
     )
+    spaces.Italian.groups[0].modules.push({ id: 'p3', kind: 'text', html: 'SECRET widget', w: 1, collapsed: false, private: true })
+    spaces.Italian.groups.push({ id: 'gp', title: 'SECRET group', collapsed: false, private: true, modules: [{ id: 'p4', kind: 'text', html: 'SECRET inside', w: 1, collapsed: false }] })
     a.service.setSetting('spaces', { ...spaces, 'Italian/Private': { ...spaces.Italian, groups: [] } })
     expect(packFolder({ ...a, root: 'Italian', app: '' }).manifest).toMatchObject({ decks: 2, notes: 2, files: 2 })
 
@@ -166,7 +168,7 @@ describe('packing and unpacking a space', () => {
     expect(manifest).toMatchObject({ decks: 1, notes: 1, files: 1 })
     const zip = unzipSync(bytes)
     expect(Object.keys(zip).filter((name) => name.includes('Private'))).toEqual([])
-    for (const name of ['dirs.json', 'spaces.json', 'decks.json']) expect(strFromU8(zip[name])).not.toContain('Private')
+    for (const name of ['dirs.json', 'spaces.json', 'decks.json']) expect(strFromU8(zip[name])).not.toMatch(/Private|SECRET/)
     expect(zip['annotations.json']).toBeUndefined()
 
     expect(packFolder({ ...a, root: 'Italian/Private', app: '' }).manifest).toMatchObject({ decks: 1, notes: 1, files: 1 })

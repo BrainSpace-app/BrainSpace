@@ -88,7 +88,8 @@ connects you on the way.
 
 ## Sharing a space
 
-1. Open the space and click **Share** next to its name. You can also choose **Share space…** in its menu.
+1. Open the space and click **Share** next to its name. You can also choose **Share space…** in its menu,
+   or **Space settings › Sharing**. All three show the same.
 2. Click **Share and copy link**.
 3. Send the link to the others, for example in a chat.
 
@@ -111,6 +112,9 @@ To add someone without a link, enter their user name under **Members**, click **
 
 ## Joining a space
 
+On a Mac, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. If you are connected to
+this server already, you do not sign in again. Everywhere else:
+
 1. Copy the link, or the whole invitation.
 2. Open **All spaces** and click **Join a shared space…**. It is also under **New** in the sidebar.
 3. The link is there already. If not, paste it under **Link**. Click **Continue**.
@@ -124,13 +128,17 @@ The space opens at once. While its decks, notes and files arrive, the line at th
 have a folder with this name, the new space gets another name. You can move and rename the space; the others do not see
 that.
 
-**Not connected yet?** After step 3 the window helps you, and then goes on with step 4:
+**Not connected yet?** If you opened the link in your browser, the window names its server first. Click **Continue** if you
+know it. The window then helps you, and goes on with step 4:
 
 1. Click **Sign in…**. Your browser opens. Enter your user name, for example `ada`, and the password of your account.
-   Without an account, create one there, or ask whoever sent you the link.
-2. **Choose a sync password**, repeat it and click **Connect**. It is not the password of your account. If you use this
-   account on another device already, enter the sync password from there.
+   Without an account, create one there, or ask whoever sent you the link. Then BrainSpace comes to the front again.
+2. Choose a **sync password**, repeat it and click **Connect**. This is not a second sign-in: it encrypts your data and is
+   not the password of your account. If you use this account on another device already, enter the sync password from there.
 3. Save the **recovery key** and click **I have saved it**.
+
+You do this once. If you close the window after step 1, open the link again: as long as BrainSpace stays open, it goes on
+with step 2. For another account, click **Sign in differently**.
 
 From then on all your decks and notes sync with this server, encrypted.
 
@@ -144,7 +152,7 @@ the one of the space. Your data stays on this device, but what others shared wit
 | Decks, cards and their images | Your learning progress and reviews |
 | Notes, PDFs with highlights, other files | Bookmarks and suspended cards |
 | Folders and spaces inside the space | Daily limits and starred spaces |
-| The page with its groups and widgets | Everything in **Only for me** |
+| The page with its groups and widgets | Everything marked with a lock |
 
 While a shared space is open, changes of the others appear within a second or two. A space that is not open gets what is
 new when you open it, or the next time BrainSpace starts. Your own changes are always sent. This saves data and battery.
@@ -152,6 +160,9 @@ With an older sync server, changes take a little longer.
 
 When two people change the same place of a note, you find a second version next to it. What someone deletes goes to the
 Trash of the others.
+
+Highlights, regions, pins and comments on a PDF appear for the others while they have it open. When two people write
+another text on the same line of one comment, the later one stays.
 
 An exam countdown shows everyone the same date. If you linked it to an exam in your [calendar](help:calendar) that
 belongs to this space, that exam moves when someone changes the date. The rest of your calendar stays yours.
@@ -193,21 +204,34 @@ Someone with the role `Can read` changes nothing for the others, so nothing of i
 
 **Who sees it:** all members of the space, also people who join later. Whoever runs the server cannot read it.
 
-**What is never in it:** anything in **Only for me**, your learning progress and reviews, bookmarks, daily limits, and what
+**What is never in it:** anything that is only for you, your learning progress and reviews, bookmarks, daily limits, and what
 a note or card says. While you study, the others do not see which deck it is.
 
 A name is what the other person's app says. BrainSpace does not prove it, so do not take it as evidence.
 
 ## Only for me
 
-**Only for me** is a folder in each shared space that the others do not get. It syncs to your own devices only.
+You decide for every widget, group, deck, note, file and folder of a shared space whether the others get it. A small lock
+marks what is only for you. It syncs to your own devices only.
 
-- **To keep something for yourself:** open the menu of a deck, note, file or folder and choose **Move to “Only for me”**.
-  The others lose it, unless they have a copy.
-- **To share it again:** choose **Share with this space** in its menu.
+- **To keep something for yourself:** open its menu and choose **Only for me**. It disappears for the others, unless they
+  have a copy.
+- **To share it again:** choose **Share with everyone here** in its menu.
+- **To take it back:** use **Undo**.
 - **Several at once:** in the sidebar, hold `⌘` (`Ctrl` on Windows and Linux) and click each of them. `Shift` and a click
-  selects all in between. Then open the menu of one of them and choose **Move 3 items to “Only for me”**, or drag them.
-  **Undo** takes all of it back.
+  selects all in between. Then open the menu of one of them and choose **Keep 3 items only for me**, or drag them.
+
+**A group** takes everything in it along. What you add to it or move into it is only for you as well. A widget you move out
+is shared, unless it was only for you on its own.
+
+**Decks, notes, files and folders** move into the folder **Only for me** of the space. Their widgets keep their place on your
+page. A subdeck goes with the deck above it, so you cannot keep it for yourself on its own. Two small people instead of the
+lock mark something in such a group that the others still have.
+
+What you shared before stays in the encrypted history of the space that the others already have on their devices; the app
+does not show it there, but someone with technical knowledge could get it out.
+
+With the role `Can read` you can keep decks, notes, files and folders for yourself, but not widgets and groups.
 
 On your disk the folder is called `Private`. Do not rename it in Finder: under another name it is shared.
 
@@ -221,7 +245,8 @@ copy…** does not contain **Only for me**. To export or copy it as well, use th
 - **Can read:** gets everything. What they change stays on their device, and the app says so.
   If you let them edit later, the others get those changes too.
 
-To change someone's role as the owner, open **Share** and choose `Can edit` or `Can read` in the menu next to their name.
+To change someone's role as the owner, open **Share** or **Space settings › Sharing** and choose
+`Can edit` or `Can read` in the menu next to their name.
 Changing it to `Can read` also ends the links with the role `Can edit`.
 
 ## Comparing words
@@ -237,8 +262,8 @@ remove them. Until then they get no new keys.
 
 ## Leaving and stopping
 
-- **Leaving:** click **Leave space…** in the **Share** window. The space stays on your device as your own. You get
-  nothing new.
+- **Leaving:** click **Leave space…** in the **Share** window or in **Space settings › Sharing**. The space stays on
+  your device as your own. You get nothing new.
 - **Removing someone:** choose **Remove…** next to their name. They keep what they have and get nothing new. All links
   stop working, so make a new one for the others.
 - **Stopping:** as the owner, click **Stop sharing…**. Everyone keeps a copy. BrainSpace then deletes the space on the
@@ -262,7 +287,7 @@ still shows them. The space gets the deck once you removed them.
 - **“Sharing needs a sync server that all of you can reach.”** Click **Open sync settings** and set up **Sync server**, not
   only the cloud folder.
 - **“You are signed out of the sync server.”** Click **Sign in again…**.
-- **“Sync is locked.”** Enter your sync password and click **Unlock**.
+- **“Sync is locked.”** Enter your sync password, not the password of your account, and click **Unlock**.
 - **“Your sync server is too old to share spaces.”** Ask whoever runs the server to update it.
 - **“Shared spaces need “Sync notes and files”.”** Click **Turn on**.
 - **“The deck … is shared on its own.”** Click **Show** and remove its members. Then share the space.

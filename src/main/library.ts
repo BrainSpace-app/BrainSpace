@@ -74,17 +74,13 @@ export class DiskLibrary implements SyncLibrary {
   }
 
   watchFolder(path: string, changed: () => void): () => void {
-    const start = (folder: string, recursive: boolean): (() => void) => {
-      try {
-        const watcher = watch(join(this.root(), folder), { recursive, persistent: false }, changed)
-        watcher.on('error', () => watcher.close())
-        return () => watcher.close()
-      } catch {
-        return () => {}
-      }
+    try {
+      const watcher = watch(join(this.root(), path), { recursive: true, persistent: false }, changed)
+      watcher.on('error', () => watcher.close())
+      return () => watcher.close()
+    } catch {
+      return () => {}
     }
-    const stops = [start(path, true), start('.pdf-annotations', false)]
-    return () => stops.forEach((stop) => stop())
   }
 
   signature(): string {
@@ -104,12 +100,15 @@ export class DiskLibrary implements SyncLibrary {
     ])
   }
 
-  private annotationFiles(): [string, number][] {
+  private annotationFiles(): [string, number, number][] {
     const folder = join(this.root(), '.pdf-annotations')
     if (!existsSync(folder)) return []
     return readdirSync(folder)
       .filter((name) => name.endsWith('.json'))
-      .map((name) => [name, statSync(join(folder, name)).mtimeMs])
+      .flatMap((name) => {
+        const stats = statSync(join(folder, name), { throwIfNoEntry: false })
+        return stats ? [[name, stats.mtimeMs, stats.ino]] : []
+      })
   }
 
   private describe(path: string, stats: BigIntStats): LibraryItem | null {

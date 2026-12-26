@@ -35,6 +35,7 @@ import {
   type SpacePattern
 } from '../shared/spaces'
 import { webAddress } from '../shared/links'
+import { privateFolderOf, readSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
 import { planNewItems } from './newItems'
@@ -183,6 +184,30 @@ export function registerSpaceTools(
     return shown?.inCalendar && date === undefined ? named : { ...named, eventId: event.id, date: null }
   }
 
+  const sharedSpaceAt = (path: string) => sharedWith(readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), path)
+  const isHiddenGroup = (path: string, g: SpaceGroup): boolean => g.private === true && sharedSpaceAt(path) !== null
+  const topDeck = (id: number): DeckInfo | undefined => {
+    const decks = service.decks()
+    let deck = decks.find((d) => d.id === id)
+    while (deck && deck.parentId !== null) {
+      const parent = deck.parentId
+      deck = decks.find((d) => d.id === parent)
+    }
+    return deck
+  }
+  const keepHiddenGroupPrivate = (path: string, g: SpaceGroup | undefined, contents: readonly SpaceModuleKind[]): void => {
+    if (!g || !isHiddenGroup(path, g)) return
+    for (const content of contents) {
+      const deck = content.kind === 'deck' ? topDeck(content.deckId) : undefined
+      const place = deck ? deck.folderPath : 'path' in content ? content.path : null
+      const shared = place ? sharedSpaceAt(place) : null
+      if (!shared) continue
+      const name = deck ? `The deck "${deck.name}"` : `"${place}"`
+      const tool = deck ? `file_deck with the deck ${deck.id}` : 'move_item'
+      throw new Error(`${name} is shared with everyone in the space "${shared.path}", but the group "${g.title}" is only for the user. Put it into the folder "${privateFolderOf(shared.path)}" first (${tool}), which takes it away from the others, or choose another group`)
+    }
+  }
+
   const nameOf = (m: SpaceModule, path: string): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
@@ -197,6 +222,7 @@ export function registerSpaceTools(
     name: nameOf(m, path),
     width: m.w,
     collapsed: m.collapsed,
+    ...(m.private && { only_for_me: true }),
     ...(m.kind === 'deck' && { deck_id: m.deckId }),
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
@@ -213,7 +239,7 @@ export function registerSpaceTools(
     background: space.background ?? null,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
-    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
+    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, ...(g.private && { only_for_me: true }), modules: g.modules.map((m) => describeModule(m, path)) }))
   })
 
   const linkUrl = (input: string): string => {
@@ -428,7 +454,7 @@ export function registerSpaceTools(
       inputSchema: {
         path,
         module: moduleKind,
-        group_id: group.optional().describe('Leave out, with no group_title, for the first group'),
+        group_id: group.optional().describe('Leave out, with no group_title, for the first group that is not only for the user'),
         group_title: z.string().optional().describe('Makes a new group of this title and puts the module in it'),
         before_module_id: z.string().optional(),
         width: z.number().int().min(1).max(4).optional().describe('How many of the 4 columns it spans')
@@ -442,13 +468,14 @@ export function registerSpaceTools(
         ...edit(p, `Added a module to "${p}"`, (current) => {
           const s = withoutAutomatic(current, made, group_id)
           let groups = s.groups
-          let into = group_id ?? groups[0]?.id
+          let into = group_id ?? groups.find((g) => !isHiddenGroup(p, g))?.id
           if (group_title !== undefined || !into) {
             const fresh = newGroup(group_title ?? 'Modules')
             groups = [...groups, fresh]
             into = fresh.id
           }
           if (!groups.some((g) => g.id === into)) throw new Error(`There is no group ${into}`)
+          keepHiddenGroupPrivate(p, groups.find((g) => g.id === into), [made])
           if (wanted.kind === 'exam' && wanted.date) saveExam(ownExam(wanted, wanted.date, p))
           return {
             ...s,
@@ -493,6 +520,7 @@ export function registerSpaceTools(
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
           if (group_id && !s.groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+          keepHiddenGroupPrivate(p, s.groups.find((g) => g.id === group_id), [found])
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
@@ -659,6 +687,7 @@ export function registerSpaceTools(
       if (space) {
         const { groups } = spaceAt(space)
         if (group_id && !groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+        keepHiddenGroupPrivate(space, groups.find((g) => g.id === group_id), items.map((item) => ({ kind: 'note', path: [base, item.path].filter(Boolean).join('/') })))
       }
       for (const item of planNewItems(notes, base, items, skip_existing === true)) {
         if (item.exists) skipped.push(item.path)
@@ -927,9 +956,10 @@ export function registerSpaceTools(
       const found = source.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
       if (!found) throw new Error(`There is no module ${module_id}`)
       const undoToken = undoPoint()
-      const { id: _id, w, collapsed, ...kind } = found
+      const { id: _id, w, collapsed, private: _private, ...kind } = found
+      const isPrivate = found.private === true || source.groups.some((g) => g.private && g.modules.includes(found))
       const exam = found.kind === 'exam' ? examOf(from, found) : null
-      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed, ...(isPrivate && { private: true }) }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]

@@ -145,6 +145,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     sharedSpaceHere: call('sharedSpaces:here'),
     sharedSpaceOpen: call('sharedSpaces:open'),
     sharedSpaceClipboardLink: call('sharedSpaces:clipboardLink'),
+    sharedSpaceTakeOpenedLink: call('sharedSpaces:takeOpenedLink'),
+    onSharedSpaceLinkOpened: on<void>('sharedSpaces:linkOpened'),
     spaceActivity: call('spaceActivity:list'),
     spaceActivitySeen: call('spaceActivity:seen'),
     spaceActivityUnseen: call('spaceActivity:unseen'),

@@ -13,7 +13,7 @@ import {
   type SharedSpaceObstacle,
   type SharedSpaceSummary
 } from '../shared/sharedSpaces'
-import type { SyncRole } from '../shared/sync'
+import type { SyncInspect, SyncRole } from '../shared/sync'
 import type { EncryptedCodec } from './crypto'
 import type { SharedSpaceEngine } from './sharedSpaceEngine'
 import type { MemberEvent } from './spaceActivity'
@@ -98,6 +98,7 @@ export interface SpaceSharingHost {
   noteSharedAlone(doc: string, shared: boolean): void
   clock(): number
   account(): { url: string; user: string } | null
+  signedInTo(url: string): SyncInspect | null
   signedOut(): boolean
   locked(): boolean
   filesOn(): boolean
@@ -294,7 +295,7 @@ export class SpaceSharing {
     const link = parseLink(url)
     const account = this.host.account()
     const invite = { serverUrl: link.serverUrl, connectedTo: account?.url ?? null, name: null, owner: null, role: null, path: null }
-    if (!account) return { ...invite, next: 'connect' }
+    if (!account) return { ...invite, next: 'connect', signedIn: this.host.signedInTo(link.serverUrl) }
     if (account.url !== link.serverUrl) return { ...invite, next: 'other-server' }
     if (this.host.locked()) return { ...invite, next: 'unlock' }
     const { opened, content } = await this.look(link)

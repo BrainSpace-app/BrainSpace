@@ -17,7 +17,11 @@ import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import { useNoteContents } from '../noteContents'
-import { placeName, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { crossingMessage, isPrivateFolder, placeItems, placeName, placeOf, placeTitle, useSharedSpaces, withoutPrivate } from '../sharedSpaces'
+import { sharedWith } from '../../../shared/sharedSpaces'
+import type { MenuItem } from '../components/RowMenu'
+import { moveTogether } from '../moveTogether'
+import type { Chosen } from '../treeSelection'
 import styles from '../css/FolderPage.module.css'
 import dashboard from '../css/Dashboard.module.css'
 
@@ -57,6 +61,8 @@ export function FolderPage({
   onDeleteDeck = () => {},
   onExportDeck = () => {},
   onForgetAll = () => {},
+  onSyncSettings = () => {},
+  onShowSharedDeck = () => {},
   version = 0,
   notify = () => {},
   spaceFolders
@@ -103,6 +109,8 @@ export function FolderPage({
   onExportDeck?: (deck: DeckInfo) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
+  onSyncSettings?: () => void
+  onShowSharedDeck?: (space: string, deck: string) => void
   version?: number
   notify?: Notify
   /** The folders that have a space. */
@@ -117,11 +125,13 @@ export function FolderPage({
   }, [path])
   useEffect(loadLimits, [loadLimits, version])
 
-  const folder = useMemo(
-    () => contents && findFolderNode(contentTree(decks, contents.notes, contents.pdfs, contents.files), path),
-    [contents, decks, path]
-  )
   const { spaces: sharedSpaces } = useSharedSpaces()
+  const tree = useMemo(() => contents && contentTree(decks, contents.notes, contents.pdfs, contents.files), [contents, decks])
+  const folder = useMemo(() => tree && findFolderNode(tree, path), [tree, path])
+  const privateFolder = useMemo(() => {
+    const mount = tree && sharedWith(sharedSpaces, path)
+    return mount && mount.path !== path ? findFolderNode(tree, mount.path)?.children.find((node) => node.kind === 'folder' && isPrivateFolder(sharedSpaces, node.entry.path)) : undefined
+  }, [tree, sharedSpaces, path])
   const name = placeName(sharedSpaces, path) ?? noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
@@ -149,6 +159,22 @@ export function FolderPage({
   }
 
   const showSpace = space !== null
+  const placeMenu = (node: ContentNode): MenuItem[] => {
+    const item: Chosen = node.kind === 'deck' ? { kind: 'deck', id: node.deck.id } : { kind: node.kind === 'pdf' ? 'file' : node.kind, path: node.entry.path }
+    const from = placeOf(decks, item)
+    return placeItems(sharedSpaces, node.kind === 'deck' ? { kind: 'deck', folder: node.deck.folderPath ?? null } : { kind: node.kind, path: node.entry.path }, notify, (into) =>
+      moveTogether({
+        items: [item],
+        folder: into,
+        title: placeTitle(sharedSpaces, into),
+        decks,
+        reload: reloadDecks,
+        onNoteMoved: onMoved,
+        notify,
+        say: () => crossingMessage(sharedSpaces, node.kind === 'deck' ? node.deck.name : node.entry.name, [from], into)
+      })
+    )
+  }
   const exportHere = (): void =>
     void window.api.exportFolder(path).then(
       (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})${withoutPrivate(sharedSpaces, path)}`),
@@ -204,6 +230,7 @@ export function FolderPage({
           onLimits={() => setEditingLimits(true)}
           name={name}
           nodes={folder.children}
+          privateFolder={privateFolder}
           decks={decks}
           decksLoaded={decksLoaded}
           space={space}
@@ -231,6 +258,8 @@ export function FolderPage({
           onDeleteDeck={onDeleteDeck}
           onExportDeck={onExportDeck}
           onForgetAll={onForgetAll}
+          onSyncSettings={onSyncSettings}
+          onShowSharedDeck={onShowSharedDeck}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
           onOpenNote={onOpenNote}
@@ -252,6 +281,7 @@ export function FolderPage({
           name={name}
           nodes={folder.children}
           onOpen={openNode}
+          menuOf={placeMenu}
           renderCards={(deck) => <DeckCards deck={deck} decks={decks} version={version} notify={notify} onChanged={() => void reloadDecks()} />}
         />
       )}
