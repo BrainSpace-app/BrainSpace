@@ -585,6 +585,27 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(bob.sync.status().server.error).toBeNull()
   }, 60_000)
 
+  it('finishes a removal after a restart, though nothing is new on the server', async () => {
+    const ada = device('n-ada', 'ada')
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('n-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const deck = ada.service.createDeck('Botany')
+    ada.service.addCard({ deckId: deck.id, front: 'moss', back: 'x', tags: '' })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+    await ada.sync.now()
+    await ada.sync.now()
+    await ada.sync.stop()
+
+    const again = device('n-ada', 'ada')
+    await again.sync.unlock('server', { password: 'the sync password', webdavPassword: null })
+    await again.sync.now()
+    await again.sync.unshare(deck.id, 'bob')
+    expect((await again.sync.shareInfo(deck.id)).pendingRemovals).toEqual([])
+    expect(again.sync.status().server.error).toBeNull()
+  }, 60_000)
+
   it('leaves a set-aside update on the server when a rekey retry runs', async () => {
     // the upload of the new key fails after the member was deleted, as a crash would
     let failKeys = false

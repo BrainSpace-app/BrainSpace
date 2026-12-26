@@ -493,7 +493,10 @@ export class ServerTransport implements SyncTransport {
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
     const newest = this.unread.get(doc)
     this.unread.delete(doc)
-    if (cursor !== null && newest === Number(cursor)) return { updates: [], cursor, sources: [] }
+    if (cursor !== null && newest === Number(cursor)) {
+      this.read.set(doc, { seq: newest, count: this.read.get(doc)?.count ?? 0 })
+      return { updates: [], cursor, sources: [] }
+    }
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
     const sources: string[] = []
