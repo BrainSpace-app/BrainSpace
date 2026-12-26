@@ -2,15 +2,14 @@ import { createDecoder, hasContent, readTailAsUint8Array, readVarString, readVar
 import { createEncoder, toUint8Array, writeUint8Array, writeVarString, writeVarUint } from 'lib0/encoding'
 import ReconnectingSocket from 'partysocket/ws'
 
-const FROM_SERVER = { alive: 0, update: 1, changed: 2, presence: 3, invitations: 4, behind: 5 }
+const FROM_SERVER = { alive: 0, update: 1, changed: 2, presence: 3, invitations: 4, behind: 5, watching: 6 }
 const TO_SERVER = { watch: 1, presence: 2 }
 
 const SILENT_MS = 60_000
-const LATE_ANSWER_MS = 10_000
 const TRIES_TO_OPEN = 3
 
 export interface SocketEvents {
-  opened(): void
+  opened(id: string): void
   closed(): void
   watching(docs: readonly string[]): void
   updated(doc: string, seq: number, update: Uint8Array): void
@@ -27,8 +26,8 @@ export class ServerSocket {
   private isOpen = false
   private hasOpened = false
   private tries = 0
-  private unanswered: (readonly string[])[] = []
-  private answered: { docs: readonly string[]; at: number } | null = null
+  private lists = 0
+  private readonly unanswered = new Map<number, readonly string[]>()
 
   constructor(address: string, ticket: () => Promise<string>, private readonly on: SocketEvents) {
     const url = async (): Promise<string> => {
@@ -54,8 +53,9 @@ export class ServerSocket {
   watch(docs: readonly string[], added: readonly string[]): void {
     const message = createEncoder()
     writeVarUint(message, TO_SERVER.watch)
+    writeVarUint(message, ++this.lists)
     for (const doc of docs) writeVarString(message, doc)
-    if (this.send(toUint8Array(message))) this.unanswered.push(added)
+    if (this.send(toUint8Array(message))) this.unanswered.set(this.lists, added)
   }
 
   sendPresence(doc: string, data: Uint8Array): boolean {
@@ -79,8 +79,7 @@ export class ServerSocket {
     clearTimeout(this.silent)
     if (!this.isOpen) return
     this.isOpen = false
-    this.unanswered = []
-    this.answered = null
+    this.unanswered.clear()
     this.on.closed()
   }
 
@@ -99,7 +98,7 @@ export class ServerSocket {
     if (!hasContent(from)) return
     switch (readVarUint(from)) {
       case FROM_SERVER.alive:
-        return this.alive()
+        return this.opened(hasContent(from) ? readVarString(from) : '')
       case FROM_SERVER.update:
         return this.on.updated(readVarString(from), readVarUint(from), readTailAsUint8Array(from))
       case FROM_SERVER.changed:
@@ -110,21 +109,20 @@ export class ServerSocket {
         return this.on.invitations()
       case FROM_SERVER.behind:
         return this.on.behind()
+      case FROM_SERVER.watching:
+        return this.watching(readVarUint(from))
     }
   }
 
-  private alive(): void {
-    if (!this.isOpen) {
-      this.isOpen = this.hasOpened = true
-      return this.on.opened()
-    }
-    const docs = this.unanswered.shift()
-    if (docs) {
-      this.answered = { docs, at: performance.now() }
-      return this.on.watching(docs)
-    }
-    const last = this.answered
-    this.answered = null
-    if (last && performance.now() - last.at < LATE_ANSWER_MS) this.on.watching(last.docs)
+  private opened(id: string): void {
+    if (this.isOpen) return
+    this.isOpen = this.hasOpened = true
+    this.on.opened(id)
+  }
+
+  private watching(list: number): void {
+    const docs = this.unanswered.get(list)
+    this.unanswered.delete(list)
+    if (docs) this.on.watching(docs)
   }
 }
