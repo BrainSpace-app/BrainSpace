@@ -98,7 +98,8 @@ const open = async (role: SyncRole | null = 'write'): Promise<void> => {
           share: () => {},
           join: () => {},
           close: () => {},
-          mayRemove: () => true
+          mayRemove: () => true,
+          watch: () => () => {}
         }}
       >
         <Page />
