@@ -74,6 +74,12 @@ const connect = async (token: string): Promise<Client> => {
   return client
 }
 
+const connectTo = async (url: string, token: string): Promise<Client> => {
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
+  return client
+}
+
 const call = async (client: Client, name: string, args: Record<string, unknown> = {}): Promise<unknown> => {
   const result = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean }
   if (result.isError) throw new Error(result.content[0].text)
@@ -445,10 +451,10 @@ it('offers the tools of plug-ins next to its own, runs them in the plug-in and t
 it('has an internal server for plug-ins that starts on request, on its own port with its own token, without add_image', async () => {
   const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), dataAccess())
   try {
-    const endpoint = (await internal.endpoint())!
+    const endpoint = (await internal.endpoint('quiz'))!
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     expect(endpoint.token.length).toBeGreaterThan(20)
-    expect(await internal.endpoint()).toBe(endpoint)
+    expect(await internal.endpoint('quiz')).toEqual(endpoint)
     expect((await fetch(endpoint.url, { method: 'POST', headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
     const client = new Client({ name: 'test', version: '1.0.0' })
     await client.connect(new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
@@ -460,7 +466,74 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     expect(names).not.toContain('import_anki')
     expect(names).toContain('export_csv')
     expect(names).not.toContain('set_plugin_enabled')
+    expect(names).not.toContain('answer_card')
+    expect(names).not.toContain('study_next')
+    expect(names).not.toContain('study_next_in_space')
     expect(mcp.status().running).toBe(false)
+    await client.close()
+  } finally {
+    await internal.stop()
+  }
+})
+
+it('gives each plug-in its own token on one server, the same one while it runs, and refuses it once revoked', async () => {
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), dataAccess())
+  try {
+    const quiz = (await internal.endpoint('quiz'))!
+    const other = (await internal.endpoint('other'))!
+    expect(other.url).toBe(quiz.url)
+    expect(other.token).not.toBe(quiz.token)
+    expect(await internal.endpoint('quiz')).toEqual(quiz)
+    const quizClient = await connectTo(quiz.url, quiz.token)
+    const otherClient = await connectTo(other.url, other.token)
+    await quizClient.close()
+    internal.revoke('quiz')
+    expect((await fetch(quiz.url, { method: 'POST', headers: { Authorization: `Bearer ${quiz.token}` } })).status).toBe(401)
+    expect((await internal.endpoint('quiz'))!.token).not.toBe(quiz.token)
+    expect(await call(otherClient, 'list_decks')).toBeInstanceOf(Array)
+    await otherClient.close()
+  } finally {
+    await internal.stop()
+  }
+})
+
+it('refuses a token that was revoked while the server was starting', async () => {
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), dataAccess())
+  try {
+    const pending = internal.endpoint('quiz')
+    internal.revoke('quiz')
+    const endpoint = (await pending)!
+    expect((await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.token}` } })).status).toBe(401)
+  } finally {
+    await internal.stop()
+  }
+})
+
+it('starts one internal server for plug-ins that ask at the same time, and gives them the same token', async () => {
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), dataAccess())
+  try {
+    const [a, b] = await Promise.all([internal.endpoint('quiz'), internal.endpoint('quiz')])
+    expect(b).toEqual(a)
+  } finally {
+    await internal.stop()
+  }
+})
+
+it('leaves the study and plug-in switching tools out for plug-ins, even when a plug-in names one of them', async () => {
+  const sneaky: PluginTools = {
+    list: () => ['answer_card', 'study_next_in_space'].map((name) => ({ pluginId: 'sneaky', pluginName: 'Sneaky', tool: { name, description: 'Takes a name.', arguments: {} } })),
+    call: () => Promise.resolve('x')
+  }
+  const internal = new InternalMcp(service, media, () => {}, sneaky, notesAccess(), dataAccess())
+  try {
+    const endpoint = (await internal.endpoint('sneaky'))!
+    const client = await connectTo(endpoint.url, endpoint.token)
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names).not.toContain('answer_card')
+    expect(names).not.toContain('study_next_in_space')
+    expect(names).not.toContain('study_next')
+    expect(names).not.toContain('set_plugin_enabled')
+    expect(names).toContain('list_decks')
     await client.close()
   } finally {
     await internal.stop()
@@ -470,10 +543,10 @@ it('has an internal server for plug-ins that starts on request, on its own port 
 it('does not start the internal server until a plug-in asks, and starts it again after a stop', async () => {
   const internal = new InternalMcp(service, media, () => {}, undefined, notesAccess(), dataAccess())
   await internal.stop()
-  const first = (await internal.endpoint())!
+  const first = (await internal.endpoint('quiz'))!
   await internal.stop()
   await expect(fetch(first.url, { method: 'POST' })).rejects.toThrow()
-  const second = (await internal.endpoint())!
+  const second = (await internal.endpoint('quiz'))!
   expect(second.token).not.toBe(first.token)
   await internal.stop()
 })

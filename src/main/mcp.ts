@@ -11,6 +11,7 @@ import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolNam
 import { wellKnownShare } from '../shared/progress'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
+import type { McpEndpoint } from './pluginHostApi'
 import { downloadImage } from './imageDownload'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
@@ -118,13 +119,13 @@ Spaces are folders made into pages: groups with a heading, holding modules (deck
 images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
 the add/update/remove tools for groups and modules shape them, and create_folder, create_note, create_items (many
 folders and notes with texts in one call, shown in a space), write_note, move_item, rename_item and file_deck manage
-what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space and
-forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
+what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space (not for
+plug-ins' assistants) and forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
 token it returned; list_plugin_blocks tells which plug-in blocks a space can show.
 Data in and out: export_csv, import_csv, and (not for plug-ins' assistants) export_deck_file, import_deck_file, import_anki and
 backup_database; ask before importing or overwriting. forget_cards and reschedule_card change single cards; list_tags and
-card_topics show how cards are tagged and what they are about; get_sync_status, sync_now, list_plugins and
-set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
+card_topics show how cards are tagged and what they are about; get_sync_status, list_plugins and, not for plug-ins'
+assistants, sync_now and set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
 
 ${VARIANT_GUIDE}
 
@@ -136,7 +137,7 @@ Using them through the tools:
   not with update_card one by one. It saves the cards that are fine and lists the others with what is wrong: fix
   only those and send them again.
 - When asked to improve a deck, adding fitting types to its cards is one of the most useful things to do.
-- Quizzing: study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
+- Quizzing (not for plug-ins' assistants): study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
   would (right → 3 Good, partly → 2 Hard, wrong → 1 Again) when recording a rating with answer_card.`
 
 /** The card guide with the learner's current card type settings, as the server's instructions. */
@@ -159,9 +160,22 @@ function noteCalls(server: McpServer, calls: Set<Promise<unknown>>): McpServer {
   return server
 }
 
+function leaveOut(server: McpServer, names: ReadonlySet<string>): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const registerPrompt = server.registerPrompt.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const kept = (name: string, config: unknown, callback: ToolCallback) => (names.has(name) ? undefined : register(name, config, callback))
+  const keptPrompt = (name: string, config: unknown, callback: ToolCallback) => (names.has(name) ? undefined : registerPrompt(name, config, callback))
+  server.registerTool = kept as unknown as McpServer['registerTool']
+  server.registerPrompt = keptPrompt as unknown as McpServer['registerPrompt']
+  return server
+}
+
+const PLUGIN_LEFT_OUT: ReadonlySet<string> = new Set(['answer_card', 'study_next', 'study_next_in_space', 'quiz_deck'])
+
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
   const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
+  if (!addImage) leaveOut(server, PLUGIN_LEFT_OUT)
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
   registerCalendarTools(server, service, changed)
@@ -798,17 +812,20 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
   return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
 }
 
+type Admit = (request: IncomingMessage) => ((calls: Set<Promise<unknown>>) => McpServer) | null
+
 /** The tool calls each server is still running. */
 const callsOf = new WeakMap<Server, Set<Promise<unknown>>>()
 
 /** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
-function listenMcp(port: number, token: string, build: (calls: Set<Promise<unknown>>) => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
+function listenMcp(port: number, admit: Admit): Promise<{ http: Server; port: number } | { error: string }> {
   let actual = port
   const calls = new Set<Promise<unknown>>()
   // catches its own errors, so its promise never rejects
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
-    if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
+    const build = admit(req)
+    if (!build) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
     try {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -889,7 +906,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
+    const started = await listenMcp(port, (request) => (tokenMatches(request, token) ? (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data) : null))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -908,7 +925,8 @@ export class McpController {
  * leaves out add_image, which reads files and the web.
  */
 export class InternalMcp {
-  private started: Promise<{ url: string; token: string } | null> | null = null
+  private started: Promise<string | null> | null = null
+  private readonly tokens = new Map<string, string>()
   private server: Server | null = null
   // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
   private stopping: Promise<void> = Promise.resolve()
@@ -922,27 +940,41 @@ export class InternalMcp {
     private readonly data?: DataAccess
   ) {}
 
-  endpoint(): Promise<{ url: string; token: string } | null> {
+  async endpoint(pluginId: string): Promise<McpEndpoint | null> {
+    let token = this.tokens.get(pluginId)
+    if (token === undefined) {
+      token = newToken()
+      this.tokens.set(pluginId, token)
+    }
     this.started ??= this.start()
-    return this.started
+    const url = await this.started
+    return url ? { url, token } : null
   }
 
-  private async start(): Promise<{ url: string; token: string } | null> {
-    const token = newToken()
-    const started = await listenMcp(0, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
+  revoke(pluginId: string): void {
+    this.tokens.delete(pluginId)
+  }
+
+  private knows(request: IncomingMessage): boolean {
+    return [...this.tokens.values()].some((token) => tokenMatches(request, token))
+  }
+
+  private async start(): Promise<string | null> {
+    const started = await listenMcp(0, (request) => (this.knows(request) ? (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data) : null))
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null
       return null
     }
     this.server = started.http
-    return { url: `http://127.0.0.1:${started.port}${PATH}`, token }
+    return `http://127.0.0.1:${started.port}${PATH}`
   }
 
   async stop(): Promise<void> {
     const server = this.server
     this.server = null
     this.started = null
+    this.tokens.clear()
     if (server) this.stopping = closeMcp(server)
     await this.stopping
   }

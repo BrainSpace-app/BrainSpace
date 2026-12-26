@@ -104,7 +104,8 @@ const plugins = new PluginManager({
     emit(name, payload)
     if (name === PLUGIN_EVENTS.changed) refreshMenu()
   },
-  mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
+  mcpEndpoint: (pluginId: string): Promise<McpEndpoint | null> => internalMcp.endpoint(pluginId),
+  revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
   runtime: process.execPath,
   secrets: systemSecrets('BrainSpace plug-ins'),
   appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)

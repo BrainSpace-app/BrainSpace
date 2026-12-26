@@ -66,7 +66,8 @@ export interface PluginManagerOptions {
   handlers: () => Handlers
   emit: Emit
   /** The internal MCP server, started when a plug-in asks for it. */
-  mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
+  mcpEndpoint: (pluginId: string) => Promise<McpEndpoint | null> | McpEndpoint | null
+  revokeMcp?: (pluginId: string) => void
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
@@ -430,6 +431,7 @@ export class PluginManager implements Hooks {
     for (const entry of this.entries.values()) {
       this.clearWindowTimer(entry)
       entry.process?.stop()
+      this.o.revokeMcp?.(entry.id)
       this.state.doneLoading(entry.id)
     }
   }
@@ -697,7 +699,7 @@ export class PluginManager implements Hooks {
       handlers: this.o.handlers,
       settings: this.settings,
       mediaDir: this.o.mediaDir,
-      mcp: this.o.mcpEndpoint,
+      mcp: (pluginId) => (entry.live ? this.o.mcpEndpoint(pluginId) : null),
       changed: () => this.o.emit('data:changed'),
       callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args)
     })
@@ -717,6 +719,7 @@ export class PluginManager implements Hooks {
     this.clearWindowTimer(entry)
     entry.process?.stop()
     entry.process = null
+    this.o.revokeMcp?.(entry.id)
     entry.live = false
     entry.awaitingWindow = false
     for (const dependent of this.dependentsOf(entry.id)) {

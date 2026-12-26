@@ -165,9 +165,16 @@ update notice and can be dismissed; the page updates live.
 ### 1.7 Plug-in MCP tools and the internal MCP server
 
 `mcp.ts` registers tools declared in manifests (string, number and boolean arguments, converted to zod shapes) on the
-external MCP server. A second, internal MCP server (127.0.0.1, free port, random token, no `add_image`) starts when a
-plug-in asks for it with `backend.host('mcp')` and is stopped at quit. It exists so that a plug-in can give an AI
-program BrainSpace's tools over HTTP.
+external MCP server.
+
+A second, internal MCP server (127.0.0.1, free port) exists so that a plug-in can give an AI program BrainSpace's tools
+over HTTP. It serves all plug-ins from one HTTP server and starts when a plug-in first asks for it with
+`backend.host('mcp')`; it is stopped at quit. Each plug-in gets its own random token, the same one while the plug-in
+runs. A token stops working when the plug-in is switched off, turned off by a failed check or after repeated errors,
+reloaded, uninstalled, or the app quits. A script that stops on its own (when idle, or after a crash) keeps its token.
+A plug-in's assistant does not get `add_image` (it reads files and the web), `answer_card`, `study_next`,
+`study_next_in_space` or the `quiz_deck` prompt (they follow the learner's study session). The user's own MCP server
+keeps all of them.
 
 ### 1.8 Events to scripts
 
@@ -487,8 +494,10 @@ trust. These are the facts behind that sentence.
   the folder at once and deletes its secrets from the keychain in the background (before anything the plug-in stores
   after a reinstall); if the keychain does not answer they stay there. When a plug-in clears a secret and the keychain
   cannot delete it, the call fails and the name stays listed.
-- **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
-  plug-in (or a program it starts) read, change and delete cards, as the tools allow.
+- **`backend.host('mcp')` hands out the internal MCP server** with a token of the plug-in's own, which works only
+  while the plug-in is on (1.7). The token lets the plug-in (or a program it starts) read, change and delete cards, as
+  the tools allow. The study tools are left out, but that limits what the app hands out, not what the plug-in's own
+  process can do.
 - **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
