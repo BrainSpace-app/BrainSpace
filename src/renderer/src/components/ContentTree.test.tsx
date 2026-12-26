@@ -755,6 +755,14 @@ describe('a shared space', () => {
     expect(decks.find((deck) => deck.id === 9)?.folderPath).toBe('Neuroscience/Private')
   })
 
+  it('keeps the private folder from being renamed when it is a space', async () => {
+    folders.add('Neuroscience/Private')
+    await showTree({ ...open, spaceFolders: new Set(['Neuroscience', 'Neuroscience/Private']) })
+    menuOf('Only for me')
+    expect(labels()).toContain('Delete space…')
+    expect(labels()).not.toContain('Rename…')
+  })
+
   it('keeps the private folder from being renamed or moved, which would share it', async () => {
     folders.add('Neuroscience/Private')
     await showTree(open)

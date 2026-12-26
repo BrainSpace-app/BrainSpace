@@ -28,7 +28,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
-import { movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
+import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -432,6 +432,10 @@ export class Service {
     this.setSetting('deckFolders', folders)
     if (to === null || !spaces.some((mount) => isWithin(mount.path, from))) return
     this.setSetting(SHARED_SPACES_SETTING, Object.fromEntries(relocateSharedSpaces(spaces, from, to).map(({ doc, path }) => [doc, path])))
+  }
+
+  checkRename(path: string): void {
+    if (isPrivateFolder(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path)) throw new Error('The folder “Only for me” of a shared space keeps its name.')
   }
 
   checkFolderMove(path: string, folder: string): void {
