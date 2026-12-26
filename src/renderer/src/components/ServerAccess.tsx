@@ -178,14 +178,26 @@ function SyncPassword({ found, onBusy, onOtherAccount, onConnected }: { found: S
   )
 }
 
-export function ConnectServer({ url, signedIn, notify, onHold, onConnected }: { url: string; signedIn: SyncInspect | null; notify: Notify; onHold: (held: boolean) => void; onConnected: () => void }) {
+interface ConnectServerProps {
+  url: string
+  signedIn: SyncInspect | null
+  isAgreed: boolean
+  onAgree: () => void
+  notify: Notify
+  onHold: (held: boolean) => void
+  onConnected: () => void
+}
+
+export function ConnectServer({ url, signedIn, isAgreed, onAgree, notify, onHold, onConnected }: ConnectServerProps) {
   const [info, setInfo] = useState<SyncServerInfo | null>(null)
   const [found, setFound] = useState(signedIn)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const { busy, error, work } = useWork()
   const look = useCallback(() => work(async () => setInfo(await window.api.syncServerInfo(url))), [work, url])
-  useEffect(look, [look])
+  useEffect(() => {
+    if (isAgreed) look()
+  }, [isAgreed, look])
   useEffect(() => onHold(connecting || recoveryKey !== null), [onHold, connecting, recoveryKey])
   useEffect(() => () => onHold(false), [onHold])
 
@@ -196,6 +208,17 @@ export function ConnectServer({ url, signedIn, notify, onHold, onConnected }: { 
       This space is on <b className="selectable">{hostOf(url)}</b>.
     </p>
   )
+  if (!isAgreed)
+    return (
+      <div className={styles.step}>
+        {place}
+        <div className={styles.actions}>
+          <Button type="button" autoFocus onClick={onAgree}>
+            Continue
+          </Button>
+        </div>
+      </div>
+    )
   if (!info)
     return (
       <div className={styles.step}>

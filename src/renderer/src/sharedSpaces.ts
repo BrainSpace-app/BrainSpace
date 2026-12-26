@@ -24,7 +24,7 @@ export const ONLY_FOR_ME = 'Only for me'
 export const SHARE_WITH_EVERYONE = 'Share with everyone here'
 export const ROLE_LABELS: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
 
-type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null }
+type Dialog = { kind: 'share'; path: string } | { kind: 'join'; link: string | null; opening: number }
 
 export interface Leaving {
   name: string
@@ -116,7 +116,8 @@ export function useSharedSpacesState(notify: Notify): SharedSpacesState {
     return () => setIsWatched(false)
   }, [])
   const share = useCallback((path: string) => setDialog({ kind: 'share', path }), [])
-  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null }), [])
+  const openings = useRef(0)
+  const join = useCallback((link?: string) => setDialog({ kind: 'join', link: link ?? null, opening: ++openings.current }), [])
   const close = useCallback(() => setDialog(null), [])
   const mayRemove = useCallback(
     (path: string): boolean => {

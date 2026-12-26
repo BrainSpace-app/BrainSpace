@@ -128,7 +128,8 @@ The space opens at once. While its decks, notes and files arrive, the line at th
 have a folder with this name, the new space gets another name. You can move and rename the space; the others do not see
 that.
 
-**Not connected yet?** After step 3 the window helps you, and then goes on with step 4:
+**Not connected yet?** If you opened the link in your browser, the window names its server first. Click **Continue** if you
+know it. The window then helps you, and goes on with step 4:
 
 1. Click **Sign in…**. Your browser opens. Enter your user name, for example `ada`, and the password of your account.
    Without an account, create one there, or ask whoever sent you the link. Then BrainSpace comes to the front again.

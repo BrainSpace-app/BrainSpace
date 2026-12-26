@@ -105,6 +105,7 @@ function OtherServer({ invite, status, onLeft }: { invite: SharedSpaceInvite; st
 
 interface JoinSpaceProps {
   link: string | null
+  opening: number
   notify: Notify
   onArrived: (path: string) => Promise<void>
   onJoined: (path: string, folder: string) => Promise<void>
@@ -116,17 +117,29 @@ interface Progress {
   held: boolean
 }
 
-export function JoinSpaceDialog({ link, ...props }: JoinSpaceProps) {
-  const [shown, setShown] = useState(link)
+export function JoinSpaceDialog({ link, opening, ...props }: JoinSpaceProps) {
+  const [shown, setShown] = useState({ link, opening })
   const progress = useRef<Progress>({ link: null, held: false })
+  const waiting = useRef<{ link: string; opening: number } | null>(null)
+  const hold = useCallback((held: boolean): void => {
+    progress.current.held = held
+    if (held || !waiting.current) return
+    setShown(waiting.current)
+    waiting.current = null
+  }, [])
   useEffect(() => {
     const { link: current, held } = progress.current
-    if (link !== null && link !== current && !held) setShown(link)
-  }, [link])
-  return <JoinSteps key={shown} link={shown} progress={progress} {...props} />
+    if (link === null) return
+    const next = link === current ? null : { link, opening }
+    waiting.current = held ? next : null
+    if (next && !held) setShown(next)
+  }, [link, opening])
+  return <JoinSteps key={shown.opening} link={shown.link} progress={progress} onHold={hold} {...props} />
 }
 
-function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: JoinSpaceProps & { progress: RefObject<Progress> }) {
+type JoinStepsProps = Omit<JoinSpaceProps, 'opening'> & { progress: RefObject<Progress>; onHold: (held: boolean) => void }
+
+function JoinSteps({ link, progress, onHold, notify, onArrived, onJoined, onClose }: JoinStepsProps) {
   const { spaces } = useSharedSpaces()
   const [url, setUrl] = useState(link ?? '')
   const [isFromClipboard, setFromClipboard] = useState(false)
@@ -135,12 +148,14 @@ function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: Joi
   const [folder, setFolder] = useState('')
   const [joining, setJoining] = useState(false)
   const [held, setHeld] = useState(false)
+  const [isServerAgreed, setServerAgreed] = useState(link === null)
+  const agreeToServer = useCallback(() => setServerAgreed(true), [])
   const hold = useCallback(
     (next: boolean): void => {
-      progress.current.held = next
       setHeld(next)
+      onHold(next)
     },
-    [progress]
+    [onHold]
   )
   const { busy, error, work } = useWork()
   const typed = useRef(link !== null)
@@ -150,13 +165,19 @@ function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: Joi
       work(async () => {
         progress.current.link = address.trim()
         setFound(null)
-        setFound(await lookAt(address.trim()))
+        try {
+          setFound(await lookAt(address.trim()))
+        } catch (e) {
+          progress.current.link = null
+          throw e
+        }
       }),
     [work, progress]
   )
   const enter = (value: string): void => {
     typed.current = true
     progress.current.link = null
+    agreeToServer()
     setUrl(value)
     setFromClipboard(false)
     setFound(null)
@@ -244,6 +265,10 @@ function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: Joi
 
   const isLinkStep = !invite || canJoin || invite.next === 'open'
   const again = useCallback(() => look(url), [look, url])
+  const leftServer = (): void => {
+    agreeToServer()
+    again()
+  }
   const submit = (): void => {
     if (busy || !url.trim()) return
     if (!invite) look(url)
@@ -285,8 +310,8 @@ function JoinSteps({ link, progress, notify, onArrived, onJoined, onClose }: Joi
   }
   const serverStep = (): ReactNode => {
     if (!invite || !found) return null
-    if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} signedIn={invite.signedIn ?? null} notify={notify} onHold={hold} onConnected={again} />
-    if (invite.next === 'other-server') return <OtherServer invite={invite} status={found.status} onLeft={again} />
+    if (invite.next === 'connect') return <ConnectServer url={invite.serverUrl} signedIn={invite.signedIn ?? null} isAgreed={isServerAgreed} onAgree={agreeToServer} notify={notify} onHold={hold} onConnected={again} />
+    if (invite.next === 'other-server') return <OtherServer invite={invite} status={found.status} onLeft={leftServer} />
     return invite.next === 'unlock' ? <UnlockServer status={found.status} onUnlocked={again} /> : null
   }
   const close = (): void => {
