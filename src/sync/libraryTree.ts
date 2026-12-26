@@ -362,11 +362,14 @@ export class Tree {
 
   paths(): Map<string, string> {
     const paths = new Map<string, string>()
+    const onTheWay = new Set<string>()
     const of = (node: Node): string => {
       const known = paths.get(node.uid)
       if (known !== undefined) return known
       const parent = this.nodes.get(node.parent)
-      const path = joined(parent ? of(parent) : '', node.name)
+      onTheWay.add(node.uid)
+      const path = joined(parent && !onTheWay.has(parent.uid) ? of(parent) : '', node.name)
+      onTheWay.delete(node.uid)
       paths.set(node.uid, path)
       return path
     }

@@ -290,6 +290,17 @@ const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
   createdAt: row.created_at
 })
 
+const DECK_TEXTS = ['name', 'parent', 'description', 'icon', 'cover', 'dashboard'] as const
+
+function goneDeckFields(value: unknown): Fields {
+  if (typeof value !== 'object' || value === null) return {}
+  const known = value as Record<string, unknown>
+  const fields: Fields = {}
+  for (const key of DECK_TEXTS) if (typeof known[key] === 'string' || known[key] === null) fields[key] = known[key]
+  if (isFiniteNumber(known.createdAt)) fields.createdAt = known.createdAt
+  return fields
+}
+
 const reviewValue = (r: ReviewRow): Review => ({
   c: r.card_uid,
   r: r.rating,
@@ -1988,11 +1999,13 @@ export class SyncEngine {
 
   private heldTwice(shared: Loaded, kind: 'decks' | 'cards'): string[] {
     const own = this.separable()
-    return [...this.entries(shared, kind).keys()].filter((uid) => own.some((loaded) => this.entries(loaded, kind).has(uid)))
+    const held: string[] = []
+    this.each(shared, kind, (_, uid) => void (own.some((loaded) => this.entries(loaded, kind).has(uid)) && held.push(uid)))
+    return held
   }
 
   private overlap(one: Loaded, other: Loaded): boolean {
-    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind).keys()].some((uid) => this.entries(other, kind).has(uid)))
+    return (['decks', 'cards'] as const).some((kind) => [...this.entries(one, kind)].some(([uid, entry]) => entry instanceof Y.Map && this.entries(other, kind).has(uid)))
   }
 
   private settleDoubles(): void {
@@ -2128,7 +2141,7 @@ export class SyncEngine {
 
   private keepDecksOfLeftCards(shared: Loaded): void {
     const decks = this.entries(shared, 'decks')
-    const gone = shared.doc.getMap<Record<string, string | number | null>>(GONE)
+    const gone = shared.doc.getMap(GONE)
     const kept = new Set<string>()
     this.each(shared, 'cards', (card) => {
       const uid = str(card.get('deck'))
@@ -2136,7 +2149,7 @@ export class SyncEngine {
     })
     if (!kept.size) return
     this.transact(LOCAL, () => {
-      for (const uid of kept) this.setFields(decks, uid, gone.get(DECK_GONE + uid)!)
+      for (const uid of kept) this.setFields(decks, uid, goneDeckFields(gone.get(DECK_GONE + uid)))
     })
     for (const uid of kept) this.changed.decks.add(uid)
     this.each(shared, 'cards', (card, uid) => {
