@@ -9,12 +9,12 @@ export interface Hooks {
    * Tells every plug-in that hooks into `point`, except `except` (a plug-in's id); waits for them (briefly), and goes on
    * whatever they answer.
    */
-  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void>
+  notify(point: ExtensionPoint, payload: unknown, except?: string, timedOut?: Set<string>): Promise<void>
   /**
    * Gives `value` to the plug-ins that hook into `point`, one after the other, each getting what the one before made
    * of it. An answer that `accept` does not take is dropped, so a bad plug-in cannot hand the core nonsense.
    */
-  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T>
+  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null, timedOut?: Set<string>): Promise<T>
   /** The first plug-in that hooks into `point` and answers `args`; undefined when none does. */
   provide(point: ExtensionPoint, ...args: unknown[]): Promise<unknown>
   /** Whether a plug-in offers `point`, to show or hide what depends on it. */

@@ -22,20 +22,21 @@ export async function answerCard(
   given: Rating,
   takenMs: number
 ): Promise<AnswerResult> {
+  const timedOut = new Set<string>()
   const before = service.getCard(cardId)
   const asked: AnswerEvent = { cardId, deckId: before.deckId, rating: given, takenMs }
-  const event = await hooks.filter('study.rating', asked, acceptRating)
+  const event = await hooks.filter('study.rating', asked, acceptRating, timedOut)
   const rating = event.rating as Rating
-  await hooks.notify('study.beforeAnswer', event)
+  await hooks.notify('study.beforeAnswer', event, undefined, timedOut)
   const result = service.answer(cardId, rating, takenMs)
   const { leech, suspended } = result
   const card = service.getCard(cardId)
   const decided: AnswerOutcome = { cardId, due: card.due, intervalDays: card.kind === 'review' ? Math.max(0, Math.round((card.due - Date.now()) / DAY)) : null }
-  const adjusted = await hooks.filter('study.outcome', decided, acceptOutcome)
+  const adjusted = await hooks.filter('study.outcome', decided, acceptOutcome, timedOut)
   if (adjusted.due !== decided.due) service.adjustDue(cardId, adjusted.due)
   const suspendedByPlugin = adjusted.suspend === true && service.suspendIfPresent(cardId)
   const answered: AnsweredEvent = { ...event, ...(rating === given ? {} : { originalRating: given }), leech, suspended: suspended || suspendedByPlugin, due: adjusted.due }
-  await hooks.notify('study.afterAnswer', answered)
+  await hooks.notify('study.afterAnswer', answered, undefined, timedOut)
   return result
 }
 

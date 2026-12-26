@@ -10,6 +10,7 @@ import { Store } from '../db'
 import { MediaStore } from '../media'
 import { NO_HOOKS, type Hooks } from '../hooks'
 import { ProcessHooks, type HookTarget } from '../pluginHooks'
+import { PluginTimeout } from '../plugins'
 import { Service } from '../service'
 
 const NOW = Date.UTC(2026, 10, 13, 12)
@@ -141,6 +142,64 @@ describe('study.rating', () => {
     await answerCard(service, hooks, id, 1, 0)
     expect(seen).toEqual(['a 1', 'b 2', 'c 2'])
     expect(ratings(id)).toEqual([4])
+  })
+})
+
+describe('a plug-in that does not answer in time', () => {
+  const POINTS = ['study.rating', 'study.beforeAnswer', 'study.outcome', 'study.afterAnswer']
+  const plugin = (id: string, call: HookTarget['call']): HookTarget => ({
+    id,
+    name: id,
+    manifest: parseManifest({ id, name: id, version: '1', api: 1, main: 'main.js', extends: POINTS }),
+    call
+  })
+  const failing = (asked: string[], error: Error): HookTarget =>
+    plugin('failing', (point) => {
+      asked.push(point)
+      return Promise.reject(error)
+    })
+
+  it('is not asked again during that answer, while the others are and their changes count', async () => {
+    const slow: string[] = []
+    const others: string[] = []
+    let after: unknown
+    const working = plugin('working', (point, [payload]) => {
+      others.push(point)
+      after = payload
+      return Promise.resolve(point === 'study.rating' ? { rating: 4 } : point === 'study.outcome' ? { suspend: true } : null)
+    })
+    const hooks = new ProcessHooks(() => [failing(slow, new PluginTimeout('too slow')), working], { strict: false })
+    const id = add()
+    await answerCard(service, hooks, id, 1, 0)
+    expect(slow).toEqual(['study.rating'])
+    expect(others).toEqual(POINTS)
+    expect(after).toMatchObject({ cardId: id, rating: 4, originalRating: 1, suspended: true })
+    await answerCard(service, hooks, add('Next'), 1, 0)
+    expect(slow).toEqual(['study.rating', 'study.rating'])
+  })
+
+  it('is still asked by an answer that overlaps', async () => {
+    const asked: string[] = []
+    let release = (): void => {}
+    const [a, b] = [add('A'), add('B')]
+    const slowForA = plugin('slow', (point, [event]) => {
+      const { cardId } = event as AnswerEvent
+      asked.push(`${cardId === a ? 'a' : 'b'} ${point}`)
+      if (cardId === a) return Promise.reject(new PluginTimeout('too slow'))
+      return point === 'study.rating' ? new Promise((resolve) => (release = () => resolve(null))) : Promise.resolve(null)
+    })
+    const hooks = new ProcessHooks(() => [slowForA], { strict: false })
+    const second = answerCard(service, hooks, b, 3, 0)
+    await answerCard(service, hooks, a, 3, 0)
+    release()
+    await second
+    expect(asked).toEqual(['b study.rating', 'a study.rating', 'b study.beforeAnswer', 'b study.outcome', 'b study.afterAnswer'])
+  })
+
+  it('is told apart from one that answers with an error, which is asked at every point', async () => {
+    const asked: string[] = []
+    await answerCard(service, new ProcessHooks(() => [failing(asked, new Error('it did not answer in time'))], { strict: false }), add(), 3, 0)
+    expect(asked).toEqual(POINTS)
   })
 })
 
