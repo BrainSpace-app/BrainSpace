@@ -519,3 +519,53 @@ describe('a background of a plug-in', () => {
     expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'grid', playful: false, autoSort: true })
   })
 })
+
+describe('a group that is only for the user in a shared space', () => {
+  const GROUPS = ['mine', 'ours']
+  const mine = () => groupsOf('Math').find((g) => g.title === 'mine')!
+  const ours = () => groupsOf('Math').find((g) => g.title === 'ours')!
+
+  beforeEach(() => {
+    notes.createFolder('', 'Math')
+    notes.createFolder('Math', 'Private')
+    notes.createNote('Math', 'Rings')
+    notes.createNote('Math/Private', 'Diary')
+    call('create_space', { path: 'Math', empty: true })
+    for (const title of GROUPS) call('add_space_group', { path: 'Math', title })
+    const spaces = readSpaces(service.settings().spaces)
+    const groups = spaces.Math.groups.map((g) => (g.title === 'mine' ? { ...g, private: true } : g))
+    service.setSetting('spaces', { ...spaces, Math: { ...spaces.Math, groups } })
+    service.setSetting('sharedSpaces', { 's-00000000': 'Math' })
+  })
+
+  it('does not take what the others have', () => {
+    const { id: deck } = service.createDeck('Algebra')
+    const { id: sub } = service.createDeck('Groups', deck)
+    call('file_deck', { deck_id: deck, folder: 'Math' })
+    for (const module of [{ kind: 'note', path: 'Math/Rings' }, { kind: 'deck', deck_id: deck }, { kind: 'deck', deck_id: sub }])
+      expect(() => call('add_space_module', { path: 'Math', group_id: mine().id, module })).toThrow('is shared with everyone in the space "Math"')
+    expect(() => call('create_items', { base: 'Math', items: [{ path: 'Sums' }], space: 'Math', group_id: mine().id })).toThrow('is shared with everyone')
+    expect(mine().modules).toEqual([])
+    expect(() => notes.read('Math/Sums.md')).toThrow()
+
+    const { module_id } = call('add_space_module', { path: 'Math', group_id: ours().id, module: { kind: 'note', path: 'Math/Rings' } })
+    expect(() => call('update_space_module', { path: 'Math', module_id, group_id: mine().id })).toThrow('Math/Private')
+    expect(ours().modules).toHaveLength(1)
+  })
+
+  it('takes what is only for the user, and what shows no content', () => {
+    call('add_space_module', { path: 'Math', group_id: mine().id, module: { kind: 'note', path: 'Math/Private/Diary' } })
+    call('add_space_module', { path: 'Math', group_id: mine().id, module: { kind: 'text', html: 'x' } })
+    expect(mine().modules.map((m) => m.kind)).toEqual(['note', 'text'])
+  })
+
+  it('is not the one a module goes into without a group', () => {
+    call('add_space_module', { path: 'Math', module: { kind: 'text', html: 'x' } })
+    expect(mine().modules).toEqual([])
+    expect(ours().modules).toHaveLength(1)
+    call('delete_space_group', { path: 'Math', group_id: ours().id })
+    call('add_space_module', { path: 'Math', module: { kind: 'text', html: 'y' } })
+    expect(mine().modules).toEqual([])
+    expect(groupsOf('Math')).toHaveLength(2)
+  })
+})
