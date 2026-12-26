@@ -413,6 +413,7 @@ export class SpaceSharing {
         if (this.joiningNow.has(doc)) continue
         if (mine.has(doc) && mine.get(doc) === this.ownerOf(doc) && !this.mountOf(doc)) await mounts.mount(doc, joining[doc])
         this.change((state) => ({ ...state, joining: without(state.joining, doc) }))
+        if (!this.mountOf(doc)) this.forget(doc)
       }
     } catch {
       return
@@ -424,8 +425,8 @@ export class SpaceSharing {
     await this.host.keepOwners()
     await this.deleteEnded()
     const mounted = new Set(this.mounted().map((mount) => mount.doc))
-    const { known, sharing } = this.host.state()
-    for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc)) this.forget(doc)
+    const { known, sharing, joining } = this.host.state()
+    for (const doc of new Set([...Object.keys(known), ...sharing])) if (!mounted.has(doc) && !this.joiningNow.has(doc) && !(doc in joining)) this.forget(doc)
     const stale = [...mounted].filter((doc) => this.host.clock() - (this.fresh.get(doc) ?? -Infinity) >= MEMBERS_FOR_MS)
     if (stale.length) {
       try {

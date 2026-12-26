@@ -324,6 +324,22 @@ describe('sharing a space', () => {
     expect(eve.mounts()).toEqual({})
   })
 
+  it('finishes joining though a sync ran before the space could be put in place', async () => {
+    const ada = await device('ada')
+    const doc = await shared(ada)
+    const url = await linkOf(ada)
+    const bob = await device('bob')
+    server.fail = (line) => (line.endsWith('/join') ? 'after' : null)
+    await expect(bob.sync.sharedSpaceJoin(url)).rejects.toThrow(/reached/)
+    server.fail = (line) => (line === 'GET /docs' ? 'before' : null)
+    const { spaces } = bob.sync as unknown as { spaces: { beforeSync(): Promise<void>; afterSync(): Promise<void> } }
+    await spaces.beforeSync()
+    await spaces.afterSync()
+    server.fail = () => null
+    await bob.sync.now()
+    expect(bob.mounts()).toEqual({ [doc]: 'Algebra' })
+  })
+
   it('adds an account whose key was compared, which joins when it accepts', async () => {
     const ada = await device('ada')
     const doc = await shared(ada)
